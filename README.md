@@ -1,4 +1,4 @@
-# Honor PC Helper — 在 Windows 托盘中控制荣耀 MagicBook 硬件
+# Honor PC Helper — 荣耀电脑管家（HONOR PC Manager）的开源替代
 
 [English](README.en.md) | [Русский](README.ru.md)
 
@@ -8,7 +8,7 @@
 [![下载量](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)
 [![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011%20x64-blue)](#系统要求)
 
-**Honor PC Helper** 在 Windows 托盘中控制荣耀笔记本的硬件：电池充电阈值、键盘背光、性能模式、屏幕刷新率、触控板振动与边缘手势、触摸屏开关、麦克风与摄像头功能键，以及来自荣耀官方目录的驱动更新。它直接调用荣耀 BIOS 的 WMI 接口，因此荣耀电脑管家既不必安装，也不必运行。
+**Honor PC Helper** 是荣耀电脑管家（HONOR PC Manager）的轻量开源替代，在 Windows 托盘中直接控制荣耀 MagicBook 硬件：电池充电阈值、键盘背光、性能模式、屏幕刷新率、触控板振动与边缘手势、触摸屏开关、麦克风与摄像头功能键，以及来自荣耀官方目录的驱动更新。它直接调用荣耀 BIOS 的 WMI 接口，因此无需安装或运行荣耀电脑管家，也没有后台服务和遥测。
 
 单文件便携版 `.exe`（约 49 MB，自包含）：免安装、无服务、无遥测。唯一的后台网络请求是检查程序自身的新版本（GitHub Releases）：启动 2 分钟后一次，此后每 6 小时一次。只有打开**驱动程序**窗口时才会查询荣耀驱动目录。
 
@@ -125,6 +125,8 @@
 退出码：`0` 成功，`1` 失败，`2` 参数值无法解析。
 
 ## 疑难解答
+
+**需要安装荣耀电脑管家（HONOR PC Manager）吗？** 不需要，两者也可以共存。本程序直接调用 BIOS 的 WMI 接口，因此即使卸载荣耀电脑管家，充电限制、键盘背光、性能模式和刷新率等功能仍然可用；只有 HUNTER 模式切换等少数功能需要它。
 
 **菜单中缺少部分项目。** 说明该机型的 BIOS 或触控板不提供这些功能。
 

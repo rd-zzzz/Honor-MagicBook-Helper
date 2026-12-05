@@ -302,7 +302,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             menu.AddItem(
                 L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
                 ToggleTouchscreen,
-                @checked: TouchscreenController.IsEnabled() != false,
+                @checked: TouchscreenController.IsEnabled() == true,
                 tooltip: L.T(
                     "Выключает сенсорный экран, чтобы случайные касания не мешали работе.",
                     "Turns the touchscreen off so accidental touches do not interfere.",

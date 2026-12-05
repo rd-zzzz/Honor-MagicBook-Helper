@@ -15,6 +15,9 @@ internal sealed class BacklightScheduleService : IDisposable
 
     internal void Start() => _ = ApplyIfNeededAsync();
 
+    /// <summary>True while a manual level choice is in effect, up to the next schedule boundary.</summary>
+    private bool ManualOverrideActive => _manualOverrideUntil is { } until && until > DateTime.Now;
+
     internal async Task RestoreAfterResumeAsync()
     {
         if (_disposed || !await _restoreLock.WaitAsync(0))
@@ -36,6 +39,10 @@ internal sealed class BacklightScheduleService : IDisposable
                 await Task.Delay(2000);
                 if (_disposed)
                     return;
+                // A manual change made meanwhile wins: the remaining attempts
+                // would write the level computed at the start of the restore.
+                if (ManualOverrideActive)
+                    break;
 
                 try
                 {
@@ -48,12 +55,13 @@ internal sealed class BacklightScheduleService : IDisposable
                 }
             }
 
+            // A manual change made during the restore wins: neither the stored
+            // level nor the schedule may overwrite it.
+            if (ManualOverrideActive)
+                return;
+
             if (restored)
                 HardwareSettings.KeyboardBacklight = level;
-            // Если человек успел сменить уровень вручную, восстановление не
-            // должно затирать его выбор.
-            if (_manualOverrideUntil is { } manual && manual > DateTime.Now)
-                return;
             _manualOverrideUntil = null;
             await ApplyIfNeededAsync(force: true);
         }

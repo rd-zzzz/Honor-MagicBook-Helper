@@ -17,8 +17,8 @@ Fixed:
   failure so brightness falls back to the standard WMI path.
 - Unknown command-line arguments are logged and return exit code 2 instead of
   starting a second tray instance or reporting a fake success.
-- Wake-up restore runs once per resume instead of twice, and a manual keyboard
-  backlight change made during the restore is no longer overwritten.
+- Wake-up restore runs once per resume instead of twice, and it no longer clears
+  a keyboard backlight override made while the restore was running.
 - Switching the default microphone now updates the F7 LED immediately.
 - Driver scans stop when the window closes, the busy state is no longer cleared
   by a cancelled scan, and stale update links are reset.

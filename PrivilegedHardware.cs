@@ -438,7 +438,9 @@ internal static class PrivilegedHardware
             if (!process.WaitForExit((int)TimeSpan.FromMinutes(5).TotalMilliseconds))
             {
                 AppLog.Error($"Elevated hardware command {argument} did not finish in time");
-                return false;
+                // Экземпляр всё ещё работает - его окно ошибки могло ждать человека.
+                // Запрашивать права заново поверх него и повторять команду нельзя.
+                throw new ElevationHandledException();
             }
             // 1 и 2 - экземпляр уже отработал и показал причину; второй запрос
             // UAC здесь только повторил бы то же окно.

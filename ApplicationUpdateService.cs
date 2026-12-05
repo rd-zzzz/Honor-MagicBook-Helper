@@ -25,6 +25,7 @@ internal sealed class ApplicationUpdateService
     internal const string RestartArgument = "--restart-after";
 
     private const string BackupSuffix = ".old";
+    private const string TempSuffix = ".new";
 
     private static readonly Uri LatestReleaseApi =
         new("https://api.github.com/repos/rd-zzzz/honor-pc-helper/releases/latest");
@@ -291,14 +292,21 @@ internal sealed class ApplicationUpdateService
         // Сначала копия рядом с целевым файлом и только потом замена: если
         // копирование не удалось (диск полон, антивирус), прежний exe остаётся
         // на месте. Сбой самого переименования откатывается внутри скрипта.
-        var tempPath = targetPath + ".new";
+        var tempPath = targetPath + TempSuffix;
         var script = "$ErrorActionPreference='Stop';"
+            + "try {"
             + $"Copy-Item -LiteralPath {PsLiteral(downloadedPath)} -Destination {PsLiteral(tempPath)} -Force;"
             + $"Move-Item -LiteralPath {PsLiteral(targetPath)} -Destination {PsLiteral(backupPath)} -Force;"
             + "try {"
             + $"Move-Item -LiteralPath {PsLiteral(tempPath)} -Destination {PsLiteral(targetPath)} -Force"
             + "} catch {"
             + $"if (Test-Path -LiteralPath {PsLiteral(backupPath)}) {{ Move-Item -LiteralPath {PsLiteral(backupPath)} -Destination {PsLiteral(targetPath)} -Force }};"
+            + "throw }"
+            + "} catch {"
+            // A failed copy must not leave half of the new exe next to the app:
+            // the folder may be closed to the normal process, so only this
+            // script can remove the leftover.
+            + $"Remove-Item -LiteralPath {PsLiteral(tempPath)} -Force -ErrorAction SilentlyContinue;"
             + "throw }";
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var startInfo = new ProcessStartInfo("powershell.exe")
@@ -372,6 +380,9 @@ internal sealed class ApplicationUpdateService
                 foreach (var leftover in Directory.EnumerateFiles(
                              directory, $"{Path.GetFileName(targetPath)}.*{BackupSuffix}"))
                     TryDeleteFile(leftover);
+                // Неудачное обновление через UAC могло оставить половину нового exe.
+                // Скрипт теперь убирает её сам - здесь только запасной вариант.
+                TryDeleteFile(targetPath + TempSuffix);
             TryDeleteDirectory(UpdateRoot);
         }
         catch (Exception exception)

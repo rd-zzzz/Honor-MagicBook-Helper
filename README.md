@@ -158,11 +158,11 @@
 
 产物是单个自包含并经过压缩的 `dist\HonorPCHelper.exe`。
 
-## 捐赠（支持项目）
+## 支持原作者
 
-Honor PC Helper 免费、开源，没有广告与遥测。如果它让你不必再安装 HONOR PC Manager，欢迎支持后续开发——金额随意，完全自愿。
+这个社区构建基于 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，绝大部分代码由原作者完成。如果它让你不必再安装 HONOR PC Manager，欢迎通过 Ko-fi 支持上游开发；本分支只做少量本地改动，不接受捐赠。
 
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
+[![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 
 ---
 

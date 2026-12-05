@@ -159,11 +159,11 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
 
 The result is a single self-contained, compressed `dist\HonorPCHelper.exe`.
 
-## Donate
+## Supporting the original author
 
-Honor PC Helper is free, open source, and carries no ads or telemetry. If it saved you from installing HONOR PC Manager, you can support further development — any amount helps, and there is no obligation.
+This community build is based on [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); nearly all of the code is the original author's. If it saved you from installing HONOR PC Manager, you can support upstream development on Ko-fi. This fork only carries a few local changes and does not accept donations.
 
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
+[![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 
 ---
 

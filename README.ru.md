@@ -159,11 +159,11 @@
 
 Результат — один самодостаточный сжатый файл `dist\HonorPCHelper.exe`.
 
-## Донаты (поддержка проекта)
+## Поддержка автора оригинала
 
-Honor PC Helper бесплатен, с открытым исходным кодом, без рекламы и телеметрии. Если программа вам пригодилась, вы можете поддержать её развитие — любая сумма помогает, но это добровольно.
+Эта общественная сборка основана на [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); почти весь код написан автором оригинала. Если программа избавила вас от HONOR PC Manager, поддержать развитие исходного проекта можно на Ko-fi. Эта ветка содержит лишь небольшие локальные изменения и донаты не принимает.
 
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
+[![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 
 ---
 

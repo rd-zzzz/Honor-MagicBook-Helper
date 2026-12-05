@@ -36,6 +36,7 @@ internal static class Program
             "--set-keyboard-backlight" => Interactive(AlsoRegister(SetKeyboardBacklight), value),
             "--set-keyboard-backlight-timeout" => Interactive(AlsoRegister(SetKeyboardBacklightTimeout), value),
             "--set-camera-off" => Interactive(AlsoRegister(SetCameraOff), value),
+            "--set-touchscreen-off" => Interactive(AlsoRegister(SetTouchscreenOff), value),
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
             "--apply-battery-mode" => Silent(SetBatteryMode, value),
@@ -200,6 +201,15 @@ internal static class Program
             return false;
 
         CameraMuteController.SetCameraOff(off);
+        return true;
+    }
+
+    private static bool SetTouchscreenOff(string? value)
+    {
+        if (!bool.TryParse(value, out var off))
+            return false;
+
+        TouchscreenController.SetOff(off);
         return true;
     }
 

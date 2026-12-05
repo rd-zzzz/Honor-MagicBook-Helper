@@ -293,6 +293,18 @@ internal sealed class HelperApplicationContext : ApplicationContext
             TouchpadMenu.Build(touchpadSub);
         }
 
+        if (TouchscreenController.IsSupported())
+        {
+            menu.AddItem(
+                L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
+                ToggleTouchscreen,
+                @checked: TouchscreenController.IsEnabled() != false,
+                tooltip: L.T(
+                    "Выключает сенсорный экран, чтобы случайные касания не мешали работе.",
+                    "Turns the touchscreen off so accidental touches do not interfere.",
+                    "关闭触摸屏，避免误触影响操作。"));
+        }
+
         PowerUnlockMenu.Build(menu, UpdateTrayIcon);
 
         var displaySub = menu.AddSubMenu(
@@ -370,6 +382,27 @@ internal sealed class HelperApplicationContext : ApplicationContext
         catch (InvalidOperationException)
         {
         }
+    }
+
+    /// <summary>
+    /// Переключатель сенсорного экрана. Устройство выключается в дереве
+    /// устройств, а это меняет состояние системы, поэтому команда уходит
+    /// привилегированному экземпляру - как и остальные аппаратные настройки.
+    /// </summary>
+    private void ToggleTouchscreen()
+    {
+        var off = TouchscreenController.IsEnabled() != false;
+        _ = HardwareCommand.ApplyAsync(
+            () => PrivilegedHardware.TryRunTouchscreenTaskAsync(off),
+            "--set-touchscreen-off",
+            off.ToString(),
+            L.T("Не удалось запустить переключение сенсорного экрана.",
+                "Could not start the touchscreen switch.",
+                "无法启动触摸屏切换。"),
+            () => ShowNotification(
+                off
+                    ? L.T("Сенсорный экран выключен", "Touchscreen is off", "触摸屏已关闭")
+                    : L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏已开启")));
     }
 
     private void ToggleStartup()

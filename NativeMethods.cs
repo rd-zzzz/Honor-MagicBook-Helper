@@ -263,6 +263,59 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
 
+    // --- Сенсорный экран ---
+    //
+    // Переключатель повторяет диспетчер устройств: SetupAPI перечисляет
+    // HID-устройства, cfgmgr32 выключает и включает найденный узел. Обе
+    // операции меняют состояние системы и требуют прав администратора,
+    // поэтому вызываются только из привилегированного экземпляра.
+
+    internal static readonly Guid GuidDevClassHid = new("745a17a0-74d3-11d0-b6fe-00a0c90f57da");
+
+    internal const uint SpdrpHardwareId = 0x00000001;
+    internal const uint DnHasProblem = 0x00000400;
+    internal const uint CmProbDisabled = 22;
+    internal const uint CmLocateDevNodeNormal = 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SpDevInfoData
+    {
+        internal uint Size;
+        internal Guid ClassGuid;
+        internal uint DevInst;
+        internal IntPtr Reserved;
+    }
+
+    [LibraryImport("setupapi.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetupDiEnumDeviceInfo(
+        IntPtr deviceInfoSet, uint memberIndex, ref SpDevInfoData deviceInfoData);
+
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceRegistryPropertyW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetupDiGetDeviceRegistryProperty(
+        IntPtr deviceInfoSet, ref SpDevInfoData deviceInfoData, uint property,
+        out uint propertyRegDataType, IntPtr propertyBuffer, uint propertyBufferSize, out uint requiredSize);
+
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInstanceIdW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetupDiGetDeviceInstanceId(
+        IntPtr deviceInfoSet, ref SpDevInfoData deviceInfoData, IntPtr deviceInstanceId,
+        uint deviceInstanceIdSize, out uint requiredSize);
+
+    [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Locate_DevNodeW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint CM_Locate_DevNode(out uint deviceInstance, string deviceId, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    internal static partial uint CM_Get_DevNode_Status(
+        out uint status, out uint problemNumber, uint deviceInstance, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    internal static partial uint CM_Disable_DevNode(uint deviceInstance, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    internal static partial uint CM_Enable_DevNode(uint deviceInstance, uint flags);
+
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial SafeFileHandle CreateFile(
         string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes,

@@ -6,7 +6,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Wintego/Honor-PC-Helper/total)](https://github.com/Wintego/Honor-PC-Helper/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-blue)](#requirements)
 
-**Honor PC Helper** controls HONOR laptop hardware from the Windows tray: battery charge limit, keyboard backlight, performance mode, display refresh rate, touchpad haptics and edge gestures, the microphone and camera function keys, and driver updates from HONOR's catalogs. It drives the HONOR BIOS WMI interface directly, so HONOR PC Manager does not have to be installed or running.
+**Honor PC Helper** controls HONOR laptop hardware from the Windows tray: battery charge limit, keyboard backlight, performance mode, display refresh rate, touchpad haptics and edge gestures, the touchscreen switch, the microphone and camera function keys, and driver updates from HONOR's catalogs. It drives the HONOR BIOS WMI interface directly, so HONOR PC Manager does not have to be installed or running.
 
 One portable `.exe` (~49 MB, self-contained): no installer, no service, no telemetry. The only background network request is the app's own update check against GitHub Releases — 2 minutes after start, then every 6 hours. HONOR's driver catalogs are queried only while **Drivers** is open.
 
@@ -22,6 +22,7 @@ One portable `.exe` (~49 MB, self-contained): no installer, no service, no telem
 | **Keyboard → Schedule** | On/off, turn-on hour, turn-off hour, level | Turns the backlight on and off at whole hours. Changing the level by hand suspends the schedule until the next boundary |
 | **Touchpad → Vibration strength** | Low, Medium, High | Haptic feedback of the force pad. Shown only on models that have one |
 | **Touchpad → Edge gestures** | Brightness (left edge), Volume (right edge) | Enables or disables the vertical one-finger edge swipes |
+| **Touchscreen** | On/off checkbox | Disables the HID touch screen device, the same switch Device Manager has. The state survives a reboot; the item is shown only on models with a touchscreen |
 | **Performance mode** | On/off checkbox | Same switch as **Fn+P**. Requires AC power and at least 20% charge; turned off on sleep and when the charger is unplugged. The tray icon is filled while it is on. On models with HUNTER mode (MagicBook Pro 16 HUNTER) the item is greyed out while HUNTER is on: that mode is switched only in PC Manager |
 | **Refresh rate** | On/off checkbox, On battery: 60/120 Hz, On AC power: 60/120 Hz, Skip in full screen | Switches the panel refresh rate when the charger is plugged or unplugged. Off by default, and only acts while a single display is connected: with an external monitor or a wireless display the rate is left as it is. Full-screen games and video keep their rate |
 | **Update to …** | — | Appears while a newer release exists. Downloads and installs it; the app restarts |
@@ -32,15 +33,19 @@ Hovering the tray icon shows the live state: mode, backlight level, charge range
 
 ## Function keys
 
+**F3** turns the touchpad off and on. The firmware does the switching itself and the event carries the resulting state, so the app only reports it: there is neither an LED in the key nor a system indicator.
+
 **F7** mutes and unmutes the default recording device — the same mute Windows sound settings show — and sets the LED in the key to match. The LED follows a mute made anywhere else, such as from the volume mixer, and is restored at startup and after wake.
 
-**F8** turns the camera off and on and raises a system notification with the new state. The device stays connected and the switch works mid-call: apps receive a black frame. The state survives a reboot. The first press may ask for administrator rights once.
+**F8** turns the camera off and on and shows a card with the new state. The device stays connected and the switch works mid-call: apps receive a black frame. The state survives a reboot. The first press may ask for administrator rights once.
 
 **F12** opens the screen snip overlay, the same as Win+Shift+S. Windows itself cannot assign anything to this key: it sends a firmware event and a scan code with no virtual key behind it.
 
-**Fn+P** switches performance mode — the same switch as the tray menu item.
+**Fn+R** cycles the display refresh rate through the rates the current resolution supports. With HONOR PC Manager installed this was its OSD; the app repeats the same choice.
 
-Backlight level, haptics and edge gestures are reapplied after resume (including modern standby) and after the touchpad reconnects. The charge limit is checked after resume as well, and the chosen range is written back when the EC has dropped it. The refresh rate is checked after resume too: the driver brings back the firmware default.
+**Fn+P** switches performance mode — the same switch as the tray menu item — and shows a card with the result.
+
+Key presses report through a small semi-transparent card in the lower part of the screen: shell balloons do not replace the previous message but queue up, so with two quick presses the second one arrived seconds late. Backlight level, haptics and edge gestures are reapplied after resume (including modern standby) and after the touchpad reconnects. The charge limit is checked after resume as well, and the chosen range is written back when the EC has dropped it. The refresh rate is checked after resume too: the driver brings back the firmware default.
 
 Interface language follows the Windows display language: English, Russian, Simplified Chinese.
 
@@ -108,6 +113,7 @@ Without arguments the app runs as a tray icon.
 | `--set-keyboard-backlight-timeout <seconds>` | Same, for the idle timeout (0 = never) |
 | `--set-power-unlock <true\|false>` | Same, for performance mode |
 | `--set-camera-off <true\|false>` | Same, for the camera switch |
+| `--set-touchscreen-off <true\|false>` | Same, for the touchscreen switch |
 | `--apply-…` | The same settings, applied silently by the privileged task |
 | `--install-privileged-tasks` | Creates the privileged task without changing anything |
 | `--uninstall-privileged-tasks` | Removes it (run from an elevated prompt) |

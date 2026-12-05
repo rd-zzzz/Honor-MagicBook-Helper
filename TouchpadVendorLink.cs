@@ -100,7 +100,7 @@ internal static class TouchpadVendorLink
             error = new Win32Exception(Marshal.GetLastWin32Error(), L.T(
                 "Не удалось открыть тачпад для записи.",
                 "Could not open the touchpad for writing.",
-                "无法打开触控板进行写入。"));
+                "无法打开触控板以写入设置。"));
             return false;
         }
 
@@ -118,7 +118,7 @@ internal static class TouchpadVendorLink
             error = new Win32Exception(Marshal.GetLastWin32Error(), L.T(
                 "Не удалось записать настройку в тачпад.",
                 "Could not write the setting to the touchpad.",
-                "无法将设置写入触控板。"));
+                "设置未能写入触控板。"));
             return false;
         }
 

@@ -56,7 +56,7 @@ internal sealed class DriverManagerForm : Form
         _background = _dark ? Color.FromArgb(28, 28, 28) : Color.White;
         _foreground = _dark ? Color.WhiteSmoke : Color.FromArgb(30, 30, 30);
         _muted = _dark ? Color.FromArgb(135, 135, 135) : Color.Gray;
-        Text = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 和驱动程序更新");
+        Text = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1050, 700);
         Size = new Size(1280, 1050);
@@ -69,7 +69,7 @@ internal sealed class DriverManagerForm : Form
 
         var biosTitle = CreateTitle("BIOS", true);
         var biosPanel = CreatePanel(_biosTable);
-        var driversTitle = CreateTitle(L.T("Драйверы и программы", "Drivers and Software", "驱动程序和软件"), false);
+        var driversTitle = CreateTitle(L.T("Драйверы и программы", "Drivers and Software", "驱动与软件"), false);
         var driversPanel = CreatePanel(_driversTable);
         ConfigureLegend();
 
@@ -198,11 +198,11 @@ internal sealed class DriverManagerForm : Form
         ConfigureTransferButton(_exportButton, export, size,
             L.T("Сохранить все сторонние драйверы системы в один архив.",
                 "Save every third-party driver installed in the system to a single archive.",
-                "将系统中安装的所有第三方驱动程序保存到一个存档中。"));
+                "将系统中已安装的第三方驱动程序导出为一个压缩包。"));
         ConfigureTransferButton(_importButton, import, size,
             L.T("Установить драйверы из архива или файла INF.",
                 "Install drivers from an archive or an INF file.",
-                "从存档或 INF 文件安装驱动程序。"));
+                "从压缩包或 INF 文件安装驱动程序。"));
         _exportButton.Click += async (_, _) => await ExportDriversAsync();
         _importButton.Click += async (_, _) => await ImportDriversAsync();
         panel.Controls.Add(_exportButton);
@@ -249,7 +249,7 @@ internal sealed class DriverManagerForm : Form
         {
             Title = L.T("Экспорт драйверов", "Export drivers", "导出驱动程序"),
             FileName = $"{ReadModel()}-drivers-{DateTime.Now:yyyy-MM-dd}.zip",
-            Filter = $"{L.T("Архив драйверов", "Driver archive", "驱动程序存档")} (*.zip)|*.zip",
+            Filter = $"{L.T("Архив драйверов", "Driver archive", "驱动压缩包")} (*.zip)|*.zip",
             AddExtension = true,
             DefaultExt = "zip",
             OverwritePrompt = true
@@ -264,7 +264,7 @@ internal sealed class DriverManagerForm : Form
             result => L.T(
                 $"Сохранено пакетов драйверов: {result.PackageCount}.\n{archivePath}",
                 $"Driver packages saved: {result.PackageCount}.\n{archivePath}",
-                $"已保存驱动程序包：{result.PackageCount}。\n{archivePath}"),
+                $"已导出 {result.PackageCount} 个驱动程序包：\n{archivePath}"),
             refreshAfterwards: false);
     }
 
@@ -288,11 +288,11 @@ internal sealed class DriverManagerForm : Form
             result => L.T(
                 $"Установлено пакетов драйверов: {result.PackageCount}.",
                 $"Driver packages installed: {result.PackageCount}.",
-                $"已安装驱动程序包：{result.PackageCount}。")
+                $"已安装 {result.PackageCount} 个驱动程序包。")
                 + (result.RebootRequired
                     ? L.T("\nДля завершения установки нужна перезагрузка.",
                         "\nA restart is required to finish the installation.",
-                        "\n需要重新启动以完成安装。")
+                        "\n需要重启才能完成安装。")
                     : string.Empty),
             refreshAfterwards: true);
     }
@@ -396,7 +396,7 @@ internal sealed class DriverManagerForm : Form
         _serialNumber.Margin = new Padding(4);
         _legend.Controls.Add(_serialNumber, 1, 0);
         _legend.Controls.Add(LegendLabel(L.T("Легенда", "Legend", "图例"), true), 0, 1);
-        _legend.Controls.Add(LegendLabel(L.T("Версия не определена", "Can't check local version", "无法检查本地版本"), false, _muted), 1, 1);
+        _legend.Controls.Add(LegendLabel(L.T("Версия не определена", "Can't check local version", "无法检测本地版本"), false, _muted), 1, 1);
         _legend.Controls.Add(LegendLabel(L.T("Актуально", "Updated", "已更新"), false, _eco), 2, 1);
         _legend.Controls.Add(LegendLabel(L.T("Доступно обновление", "Update Available", "有可用更新"), false, _turbo), 3, 1);
     }
@@ -432,7 +432,7 @@ internal sealed class DriverManagerForm : Form
             var applicationCheck = check.Application;
             if (!result.IsComplete)
             {
-                _updatesLabel.Text = L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后再试");
+                _updatesLabel.Text = L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后重试");
                 _updatesLabel.ForeColor = _turbo;
                 return;
             }
@@ -443,8 +443,8 @@ internal sealed class DriverManagerForm : Form
                     && _driverRows.ContainsKey(update.Component.Id))
                 + (applicationCheck?.Update is null ? 0 : 1);
             _updatesLabel.Text = count == 0
-                ? L.T("Новых обновлений нет", "No new updates", "没有新更新")
-                : L.T($"Новых обновлений: {count}", $"New updates: {count}", $"新更新：{count}");
+                ? L.T("Новых обновлений нет", "No new updates", "暂无更新")
+                : L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新");
             _updatesLabel.ForeColor = count == 0 ? _eco : _turbo;
         }
         catch (OperationCanceledException)
@@ -585,7 +585,7 @@ internal sealed class DriverManagerForm : Form
                          .Where(c => c.Id > 0 && c.Id != 23 && c.Id is not 87 and not 88)
                          .OrderBy(Category).ThenBy(c => c.DisplayName))
                 AddRow(_driversTable, component, updatesById.GetValueOrDefault(component.Id));
-            Text = $"{L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 和驱动程序更新")}: {ReadModel()} {bios?.CurrentVersion}";
+            Text = $"{L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新")}: {ReadModel()} {bios?.CurrentVersion}";
             _initialListRendered = true;
             FitWindowToRows();
         }
@@ -631,7 +631,7 @@ internal sealed class DriverManagerForm : Form
             _toolTip.SetToolTip(version, L.T(
                 $"Нажмите, чтобы скачать драйвер версии {update.Version}.",
                 $"Click to download driver version {update.Version}.",
-                $"点击下载驱动程序版本 {update.Version}。"));
+                $"点击下载 {update.Version} 版驱动程序。"));
         version.LinkClicked += async (_, _) =>
         {
             if (version.Tag is DriverUpdate driverUpdate)
@@ -768,7 +768,7 @@ internal sealed class DriverManagerForm : Form
     {
         var versionText = link.Text;
         link.Enabled = false;
-        link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载... 0%");
+        link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载… 0%");
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Value = 0;
         _progress.Visible = true;
@@ -779,8 +779,8 @@ internal sealed class DriverManagerForm : Form
                 percent = Math.Clamp(percent, _progress.Minimum, _progress.Maximum);
                 _progress.Value = percent;
                 link.Text = percent < 100
-                    ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载... {percent}%")
-                    : L.T("Установка...", "Installing...", "正在安装...");
+                    ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载… {percent}%")
+                    : L.T("Установка...", "Installing...", "正在安装…");
             }));
         }
         catch (OperationCanceledException) { }
@@ -807,7 +807,7 @@ internal sealed class DriverManagerForm : Form
     {
         var versionText = link.Text;
         link.Enabled = false;
-        link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载... 0%");
+        link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载… 0%");
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Value = 0;
         _progress.Visible = true;
@@ -820,8 +820,8 @@ internal sealed class DriverManagerForm : Form
                 percent = Math.Clamp(percent, _progress.Minimum, _progress.Maximum);
                 _progress.Value = percent;
                 link.Text = percent < 100
-                    ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载... {percent}%")
-                    : L.T("Проверка файла...", "Verifying file...", "正在验证文件...");
+                    ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载… {percent}%")
+                    : L.T("Проверка файла...", "Verifying file...", "正在验证文件…");
             }), _downloadCancellation.Token);
         }
         catch (OperationCanceledException) { }
@@ -962,7 +962,7 @@ internal sealed class DriverManagerForm : Form
         // Windows Studio Effects processes the camera image; under "Graphics" the
         // row read as a display driver.
         76 or 78 => L.T("Камера", "Camera", "摄像头"),
-        88 => L.T("Программы и утилиты", "Software and utilities", "软件和实用工具"),
+        88 => L.T("Программы и утилиты", "Software and utilities", "软件和工具"),
         23 => "BIOS",
         _ => component.DisplayName
     };

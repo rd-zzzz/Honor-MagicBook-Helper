@@ -187,7 +187,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             ShowError(L.T(
                 $"Не удалось отслеживать Fn+P: {exception.Message}",
                 $"Failed to monitor Fn+P: {exception.Message}",
-                $"无法监听 Fn+P：{exception.Message}"));
+                $"无法注册 Fn+P 监听：{exception.Message}"));
         }
 
         _applicationUpdates.Start();
@@ -277,14 +277,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
             L.T("Ограничение заряда", "Charge limit", "充电限制"),
             L.T("Ограничение диапазона заряда для продления срока службы батареи.",
                 "Limit the charge range to extend battery lifespan.",
-                "限制充电区间，延长电池寿命。"));
+                "限制充电上限，延长电池寿命。"));
         BatteryProtectionMenu.Build(batterySub);
 
         var backlightSub = menu.AddSubMenu(
             L.T("Клавиатура", "Keyboard", "键盘"),
             L.T("Уровень подсветки, таймаут и автоматическое расписание.",
                 "Backlight level, timeout and automatic schedule.",
-                "背光亮度、超时时间和自动计划。"));
+                "调整背光亮度、熄灭时间和定时计划。"));
         KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule);
 
         if (TouchpadHapticsController.IsSupported())
@@ -293,7 +293,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 L.T("Тачпад", "Touchpad", "触控板"),
                 L.T("Интенсивность виброотклика и жесты на краях тачпада.",
                     "Vibration strength and touchpad edge gestures.",
-                    "振动反馈强度和触控板边缘手势。"));
+                    "调整振动强度和边缘手势。"));
             TouchpadMenu.Build(touchpadSub);
         }
 
@@ -306,7 +306,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 tooltip: L.T(
                     "Выключает сенсорный экран, чтобы случайные касания не мешали работе.",
                     "Turns the touchscreen off so accidental touches do not interfere.",
-                    "关闭触摸屏，避免误触影响操作。"));
+                    "关闭触摸屏，避免误触。"));
         }
 
         PowerUnlockMenu.Build(menu, UpdateTrayIcon);
@@ -315,7 +315,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             L.T("Частота обновления", "Refresh rate", "刷新率"),
             L.T("Частота экрана при работе от батареи и от сети.",
                 "Display refresh rate on battery and on AC power.",
-                "电池供电与接通电源时的屏幕刷新率。"));
+                "设置电池供电和接通电源时的刷新率。"));
         RefreshRateMenu.Build(displaySub, () => _ = _refreshRate.ApplyAsync("menu"));
 
         if (ApplicationUpdateWatcher.Available is { } applicationUpdate)
@@ -327,7 +327,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 tooltip: L.T(
                     $"Скачать и установить Honor PC Helper {version}. Приложение перезапустится.",
                     $"Download and install Honor PC Helper {version}. The app will restart.",
-                    $"下载并安装 Honor PC Helper {version}。应用程序将重新启动。"));
+                    $"下载并安装 Honor PC Helper {version}，完成后程序会自动重启。"));
         }
 
         menu.AddItem(
@@ -336,7 +336,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             tooltip: L.T(
                 "Проверка и установка драйверов и прошивок с сервера HONOR.",
                 "Check and install drivers and firmware from HONOR.",
-                "从 HONOR 检查并安装驱动程序和固件。"));
+                "检查并安装荣耀驱动程序和固件。"));
         menu.AddSeparator();
         menu.AddItem(
             L.T("Запускать вместе с Windows", "Start with Windows", "开机自启动"),
@@ -402,7 +402,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             off.ToString(),
             L.T("Не удалось запустить переключение сенсорного экрана.",
                 "Could not start the touchscreen switch.",
-                "无法启动触摸屏切换。"),
+                "无法切换触摸屏。"),
             () => ShowNotification(
                 off
                     ? L.T("Сенсорный экран выключен", "Touchscreen is off", "触摸屏已关闭")

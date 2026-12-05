@@ -137,7 +137,7 @@ internal sealed class ApplicationUpdateService
             throw new InvalidDataException(L.T(
                 "Размер загруженного обновления не совпадает с размером файла релиза.",
                 "The downloaded update size does not match the release asset.",
-                "下载的更新大小与发布文件不匹配。"));
+                "更新文件大小与发布信息不一致。"));
 
         using (var stream = File.OpenRead(path))
         {
@@ -145,7 +145,7 @@ internal sealed class ApplicationUpdateService
                 throw new InvalidDataException(L.T(
                     "Загруженный файл обновления повреждён.",
                     "The downloaded update file is invalid.",
-                    "下载的更新文件无效。"));
+                    "更新文件无效。"));
         }
 
         if (!string.IsNullOrWhiteSpace(update.Sha256))
@@ -156,7 +156,7 @@ internal sealed class ApplicationUpdateService
                 throw new InvalidDataException(L.T(
                     "Контрольная сумма обновления приложения не совпадает.",
                     "The application update checksum does not match.",
-                    "应用程序更新校验和不匹配。"));
+                    "更新文件校验和不匹配。"));
         }
 
         var fileVersionText = FileVersionInfo.GetVersionInfo(path).FileVersion;
@@ -167,7 +167,7 @@ internal sealed class ApplicationUpdateService
             throw new InvalidDataException(L.T(
                 "Версия загруженного приложения не совпадает с версией релиза.",
                 "The downloaded application version does not match the release.",
-                "下载的应用程序版本与发布版本不匹配。"));
+                "更新文件版本与发布版本不一致。"));
     }
 
     /// <summary>
@@ -332,7 +332,7 @@ internal sealed class ApplicationUpdateService
             ?? throw new InvalidOperationException(L.T(
                 "Не удалось запустить обновление приложения.",
                 "Could not start the application updater.",
-                "无法启动应用程序更新程序。"));
+                "无法启动更新程序。"));
         await process.WaitForExitAsync(cancellationToken);
         if (process.ExitCode != 0)
         {
@@ -366,7 +366,7 @@ internal sealed class ApplicationUpdateService
             ?? throw new InvalidOperationException(L.T(
                 "Не удалось перезапустить приложение.",
                 "Could not restart the application.",
-                "无法重新启动应用程序。"));
+                "无法重新启动程序。"));
     }
 
     /// <summary>Убирает следы прошлого обновления: прежний exe и скачанные файлы.</summary>

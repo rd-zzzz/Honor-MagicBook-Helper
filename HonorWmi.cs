@@ -49,7 +49,7 @@ internal sealed class HonorWmiSession : IDisposable
             ?? throw new InvalidOperationException(L.T(
                 "Интерфейс HONOR BIOS WMI не найден.",
                 "HONOR BIOS WMI interface was not found.",
-                "未找到 HONOR BIOS WMI 接口。"));
+                "未找到荣耀 BIOS 的 WMI 接口。"));
     }
 
     internal byte[] Call(ulong command)
@@ -70,7 +70,7 @@ internal sealed class HonorWmiSession : IDisposable
                     ?? throw new InvalidOperationException(L.T(
                         "BIOS не вернул ответ.",
                         "BIOS did not return a response.",
-                        "BIOS 未返回响应。"));
+                        "BIOS 没有返回结果。"));
 
                 if (output.Length > 0 && output[0] == 0)
                     return output;
@@ -80,7 +80,7 @@ internal sealed class HonorWmiSession : IDisposable
                 lastError = new HonorWmiCommandException(errorCode, L.T(
                     $"BIOS отклонил команду (код {errorCode}).",
                     $"BIOS rejected the command (code {errorCode}).",
-                    $"BIOS 拒绝了该命令（代码 {errorCode}）。"));
+                    $"BIOS 拒绝了该命令（错误码 {errorCode}）。"));
                 break;
             }
             catch (UnauthorizedAccessException exception)
@@ -88,14 +88,14 @@ internal sealed class HonorWmiSession : IDisposable
                 throw new InvalidOperationException(L.T(
                     "Для обращения к HONOR BIOS нужны права администратора.",
                     "Administrator privileges are required to access HONOR BIOS.",
-                    "访问 HONOR BIOS 需要管理员权限。"), exception);
+                    "访问荣耀 BIOS 需要管理员权限。"), exception);
             }
             catch (ManagementException exception)
             {
                 lastError = new InvalidOperationException(L.T(
                     "Ошибка HONOR BIOS WMI: ",
                     "HONOR BIOS WMI error: ",
-                    "HONOR BIOS WMI 错误：") + exception.Message, exception);
+                    "荣耀 BIOS WMI 错误：") + exception.Message, exception);
                 // Drop the cached instance so the next attempt reconnects.
                 _instance?.Dispose();
                 _instance = null;

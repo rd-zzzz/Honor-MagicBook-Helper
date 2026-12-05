@@ -15,7 +15,7 @@ internal static class PowerUnlockMenu
                 tooltip: L.T(
                     "Включён режим HUNTER. Его переключает HONOR PC Manager.",
                     "HUNTER mode is on. It is switched in HONOR PC Manager.",
-                    "已开启 HUNTER 模式，请在 HONOR PC Manager 中切换。"));
+                    "已进入 HUNTER 模式，可在荣耀电脑管家中切换。"));
             return;
         }
 
@@ -26,7 +26,7 @@ internal static class PowerUnlockMenu
             tooltip: L.T(
                 "Галочка: производительный режим. Без галочки: умный режим. Переключение также доступно через Fn+P.",
                 "Checked: performance mode. Unchecked: smart mode. Fn+P also switches modes.",
-                "勾选：高性能模式。取消勾选：智能模式。也可用 Fn+P 切换。"));
+                "勾选为高性能模式，取消勾选为智能模式；也可按 Fn+P 切换。"));
     }
 
     private static Task ApplyModeAsync(Action modeChanged)

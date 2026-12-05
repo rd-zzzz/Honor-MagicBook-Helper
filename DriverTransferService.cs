@@ -80,7 +80,7 @@ internal static class DriverTransferService
             return ReadResult() ?? new DriverTransferResult(false, 0, false, L.T(
                 $"Перенос драйверов завершился с кодом {process.ExitCode}.",
                 $"The driver transfer exited with code {process.ExitCode}.",
-                $"驱动程序传输以代码 {process.ExitCode} 结束。"));
+                $"驱动程序传输失败，退出代码 {process.ExitCode}。"));
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
@@ -176,7 +176,7 @@ internal static class DriverTransferService
                     return Fail(L.T(
                         "Файл или папка с драйверами не найдены.",
                         "The driver file or folder was not found.",
-                        "未找到驱动程序文件或文件夹。"));
+                        "未找到驱动文件或文件夹。"));
                 }
 
                 packages = Directory.GetFiles(directory, "*.inf", SearchOption.AllDirectories).Length;
@@ -184,7 +184,7 @@ internal static class DriverTransferService
                     return Fail(L.T(
                         "В выбранном источнике нет файлов драйверов (*.inf).",
                         "The selected source contains no driver files (*.inf).",
-                        "所选来源中没有驱动程序文件 (*.inf)。"));
+                        "所选来源中没有驱动文件 (*.inf)。"));
                 arguments = ["/add-driver", Path.Combine(Path.GetFullPath(directory), "*.inf"), "/subdirs", "/install"];
             }
 
@@ -308,7 +308,7 @@ internal static class DriverTransferService
                 throw new InvalidDataException(L.T(
                     "Архив драйверов содержит небезопасный путь.",
                     "The driver archive contains an unsafe path.",
-                    "驱动程序存档包含不安全的路径。"));
+                    "驱动压缩包包含不安全的路径。"));
             if (string.IsNullOrEmpty(entry.Name))
             {
                 Directory.CreateDirectory(destinationPath);

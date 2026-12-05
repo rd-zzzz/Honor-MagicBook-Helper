@@ -28,7 +28,7 @@ internal static class RefreshRateMenu
                     $"当前 {active.Width}×{active.Height}，{active.Hertz} Hz。")
                 : L.T("Встроенный экран не найден: подключено несколько экранов. Частота не меняется.",
                     "Internal display not found: more than one display is connected. The refresh rate is left alone.",
-                    "未找到内置屏幕（连接了多个显示器），不会切换刷新率。"));
+                    "未找到内置屏幕（可能连接了多个显示器），不会自动切换刷新率。"));
 
         if (rates.Count > 0)
         {
@@ -36,7 +36,7 @@ internal static class RefreshRateMenu
                 L.T("От батареи", "On battery", "电池供电"),
                 L.T("Частота обновления после отключения зарядки. Меньше герц - дольше работает батарея.",
                     "Refresh rate after AC power is disconnected. Fewer hertz means longer battery life.",
-                    "断开电源后使用的刷新率。刷新率越低，续航越长。"));
+                    "使用电池时的屏幕刷新率；数值越低越省电。"));
             AddRates(batterySub, rates, HardwareSettings.BatteryRefreshRate,
                 value => HardwareSettings.BatteryRefreshRate = value, onChanged);
 
@@ -44,7 +44,7 @@ internal static class RefreshRateMenu
                 L.T("От сети", "On AC power", "接通电源"),
                 L.T("Частота обновления после подключения зарядки.",
                     "Refresh rate after AC power is connected.",
-                    "接通电源后使用的刷新率。"));
+                    "接通电源时的屏幕刷新率。"));
             AddRates(acSub, rates, HardwareSettings.AcRefreshRate,
                 value => HardwareSettings.AcRefreshRate = value, onChanged);
         }
@@ -56,7 +56,7 @@ internal static class RefreshRateMenu
             @checked: HardwareSettings.SkipRefreshRateInFullScreen,
             tooltip: L.T("Игры и видео на весь экран сохраняют свою частоту.",
                 "Full-screen games and video keep their refresh rate.",
-                "全屏游戏和视频保持原有刷新率。"));
+                "全屏游戏或播放视频时保持当前刷新率。"));
     }
 
     private static void AddRates(

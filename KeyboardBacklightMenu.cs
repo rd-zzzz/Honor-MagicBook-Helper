@@ -15,7 +15,7 @@ internal static class KeyboardBacklightMenu
 
     private static readonly (ushort Seconds, string Ru, string En, string Zh)[] Timeouts =
     [
-        (0, "Не выключать", "Never", "不关闭"),
+        (0, "Не выключать", "Never", "常亮"),
         (15, "15 секунд", "15 seconds", "15 秒"),
         (30, "30 секунд", "30 seconds", "30 秒"),
         (60, "1 минута", "1 minute", "1 分钟"),
@@ -34,7 +34,7 @@ internal static class KeyboardBacklightMenu
 
         menu.AddSeparator();
 
-        AddHeader(menu, "Таймаут", "Timeout", "超时");
+        AddHeader(menu, "Таймаут", "Timeout", "熄灭时间");
         var timeout = HardwareSettings.KeyboardBacklightTimeout;
         foreach (var (seconds, ru, en, zh) in Timeouts)
             menu.AddItem(
@@ -130,6 +130,6 @@ internal static class KeyboardBacklightMenu
             seconds.ToString(),
             L.T("Не удалось изменить таймаут подсветки клавиатуры.",
                 "Could not change the keyboard backlight timeout.",
-                "无法更改键盘背光超时时间。"),
+                "无法修改键盘背光熄灭时间。"),
             () => HardwareSettings.KeyboardBacklightTimeout = seconds);
 }

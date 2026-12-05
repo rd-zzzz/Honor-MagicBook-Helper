@@ -271,7 +271,7 @@ internal sealed partial class DriverUpdateService
             throw new InvalidDataException(L.T(
                 "Адрес пакета драйвера не принадлежит серверу HONOR.",
                 "The driver package is not hosted on an HONOR server.",
-                "驱动程序包地址不属于 HONOR 服务器。"));
+                "驱动包地址不属于荣耀服务器。"));
         string? finalHost = null;
         var originalPackageName = GetOriginalPackageName(downloadUrl)
             ?? SafeFileName(update.PackageTitle ?? update.Component.DisplayName);
@@ -284,9 +284,9 @@ internal sealed partial class DriverUpdateService
             : extension;
         using var dialog = new SaveFileDialog
         {
-            Title = L.T("Сохранить драйвер", "Save driver", "保存驱动程序"),
+            Title = L.T("Сохранить драйвер", "Save driver", "保存驱动"),
             FileName = Path.ChangeExtension(originalPackageName, saveExtension),
-            Filter = $"{L.T("Файл драйвера", "Driver file", "驱动程序文件")} (*{saveExtension})|*{saveExtension}",
+            Filter = $"{L.T("Файл драйвера", "Driver file", "驱动文件")} (*{saveExtension})|*{saveExtension}",
             AddExtension = true,
             DefaultExt = saveExtension.TrimStart('.'),
             OverwritePrompt = true
@@ -311,7 +311,7 @@ internal sealed partial class DriverUpdateService
                 throw new HttpRequestException(L.T(
                     "Файл драйвера больше недоступен на сервере HONOR. Обновите список драйверов.",
                     "The driver file is no longer available on the HONOR server. Refresh the driver list.",
-                    "该驱动程序文件已无法从 HONOR 服务器获取。请刷新驱动程序列表。"),
+                    "该驱动文件已无法从荣耀服务器获取。请刷新驱动列表。"),
                     null, response.StatusCode);
             response.EnsureSuccessStatusCode();
             // Проверяется конечный адрес после всех перенаправлений, а не
@@ -321,7 +321,7 @@ internal sealed partial class DriverUpdateService
                 throw new InvalidDataException(L.T(
                     "Загрузка драйвера была перенаправлена за пределы сервера HONOR.",
                     "The driver download was redirected outside the HONOR server.",
-                    "驱动程序下载被重定向到 HONOR 服务器之外。"));
+                    "驱动下载被重定向到荣耀服务器之外。"));
             var total = response.Content.Headers.ContentLength;
             await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
             await using var destination = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
@@ -340,7 +340,7 @@ internal sealed partial class DriverUpdateService
                 throw new InvalidDataException(L.T(
                     "Загрузка драйвера прервалась: размер файла не совпал с ожидаемым.",
                     "The driver download was incomplete: the file size does not match.",
-                    "驱动程序下载不完整：文件大小与预期不符。"));
+                    "驱动下载不完整，文件大小与预期不符。"));
         }
 
         File.Move(partialPath, packagePath, overwrite: true);
@@ -353,7 +353,7 @@ internal sealed partial class DriverUpdateService
                 throw new InvalidDataException(L.T(
                     "Контрольная сумма пакета драйвера не совпадает.",
                     "The driver package checksum does not match.",
-                    "驱动程序包校验和不匹配。"));
+                    "驱动包校验和不匹配。"));
         }
 
         var fileToSave = packagePath;
@@ -375,7 +375,7 @@ internal sealed partial class DriverUpdateService
             throw new InvalidDataException(L.T(
                 "Не удалось проверить целостность пакета драйвера.",
                 "The driver package integrity could not be verified.",
-                "无法验证驱动程序包的完整性。"));
+                "无法验证驱动包的完整性。"));
 
         var destinationPath = Path.ChangeExtension(dialog.FileName, Path.GetExtension(fileToSave));
         if (!destinationPath.Equals(dialog.FileName, StringComparison.OrdinalIgnoreCase)

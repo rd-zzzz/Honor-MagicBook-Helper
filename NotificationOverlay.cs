@@ -3,7 +3,7 @@ using System.Drawing.Drawing2D;
 namespace HonorPCHelper;
 
 /// <summary>
-/// Всплывающая карточка в правом нижнем углу - замена шарику <see cref="NotifyIcon"/>.
+/// Всплывающая карточка по центру экрана - замена шарику <see cref="NotifyIcon"/>.
 ///
 /// Шарик оболочки (Shell_NotifyIcon с NIF_INFO) в Windows 11 превращается в
 /// системное уведомление, но второе сообщение не заменяет первое: оболочка
@@ -13,19 +13,29 @@ namespace HonorPCHelper;
 /// карточка одна, новое сообщение переписывает её текст, возвращает
 /// прозрачность и продлевает показ.
 ///
+/// Место и полупрозрачность повторяют экранную индикацию HONOR: реакция на
+/// функциональную клавишу видна по центру по горизонтали и ближе к низу
+/// экрана, там же, где её показывал прежний OSD. Текст - одна короткая строка,
+/// как у него же, поэтому ширина считается по надписи.
+///
 /// Окно не забирает фокус (WS_EX_NOACTIVATE) и не попадает ни в панель задач,
 /// ни в список Alt+Tab, поэтому печать в активном приложении не сбивается.
 /// </summary>
 internal sealed class NotificationOverlay : Form
 {
-    private const int CardWidth = 352;
+    private const int MaxCardWidth = 352;
     private const int CardPadding = 16;
-    private const int TitleGap = 6;
-    private const int ScreenMargin = 16;
+    private const int TextSlack = 16;
+    // Положение по вертикали повторяет прежнюю индикацию HONOR: по центру
+    // по горизонтали, но заметно ниже середины - ближе к нижней части экрана,
+    // где её видят боковым зрением и она не закрывает содержимое окна.
+    private const double VerticalBias = 0.86;
     private const int HoldMilliseconds = 3_000;
     private const int FadeIntervalMilliseconds = 15;
-    private const double FadeStep = 0.12;
-    private const double ShownOpacity = 0.97;
+    private const double FadeStep = 0.10;
+    // Полупрозрачность как у прежней индикации HONOR: карточка читается, но
+    // сквозь неё видно содержимое окна под ней.
+    private const double ShownOpacity = 0.86;
 
     // WS_EX_NOACTIVATE и WS_EX_TOOLWINDOW: окно не активируется и не мозолит
     // глаза в переключателе задач.
@@ -36,7 +46,6 @@ internal sealed class NotificationOverlay : Form
 
     private readonly Font _titleFont;
     private readonly Label _titleLabel;
-    private readonly Label _textLabel;
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
 
@@ -44,7 +53,7 @@ internal sealed class NotificationOverlay : Form
     /// Показывает карточку, заменяя предыдущую. false - карточку создать не
     /// удалось, и вызывающий откатывается на шарик оболочки.
     /// </summary>
-    internal static bool TryPresent(string title, string text)
+    internal static bool TryPresent(string title)
     {
         try
         {
@@ -52,7 +61,7 @@ internal sealed class NotificationOverlay : Form
             if (overlay is null || overlay.IsDisposed)
                 _current = overlay = new NotificationOverlay();
 
-            overlay.Present(title, text);
+            overlay.Present(title);
             return true;
         }
         catch (Exception exception)
@@ -90,15 +99,21 @@ internal sealed class NotificationOverlay : Form
         DoubleBuffered = true;
         BackColor = Color.FromArgb(32, 32, 32);
         ForeColor = Color.White;
-        Size = new Size(CardWidth, 96);
+        Size = new Size(MaxCardWidth, 56);
 
         var baseFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
         _titleFont = new Font(baseFont, FontStyle.Bold);
 
-        _titleLabel = CreateLabel(_titleFont, Color.White);
-        _textLabel = CreateLabel(baseFont, Color.FromArgb(212, 212, 212));
+        _titleLabel = new Label
+        {
+            AutoSize = false,
+            Font = _titleFont,
+            ForeColor = Color.White,
+            BackColor = Color.Transparent,
+            UseCompatibleTextRendering = false,
+            TextAlign = ContentAlignment.MiddleLeft
+        };
         Controls.Add(_titleLabel);
-        Controls.Add(_textLabel);
 
         _holdTimer = new System.Windows.Forms.Timer { Interval = HoldMilliseconds };
         _holdTimer.Tick += OnHoldTimerTick;
@@ -109,7 +124,6 @@ internal sealed class NotificationOverlay : Form
         // раньше срока, но она не мешает работать под собой.
         Click += OnCardClick;
         _titleLabel.Click += OnCardClick;
-        _textLabel.Click += OnCardClick;
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -124,24 +138,13 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    private static Label CreateLabel(Font font, Color color) => new()
-    {
-        AutoSize = false,
-        Font = font,
-        ForeColor = color,
-        BackColor = Color.Transparent,
-        UseCompatibleTextRendering = false,
-        TextAlign = ContentAlignment.TopLeft
-    };
-
-    private void Present(string title, string text)
+    private void Present(string title)
     {
         _holdTimer.Stop();
         _fadeTimer.Stop();
         Opacity = ShownOpacity;
 
         _titleLabel.Text = title;
-        _textLabel.Text = text;
         LayoutCard();
 
         if (!Visible)
@@ -151,29 +154,30 @@ internal sealed class NotificationOverlay : Form
         _holdTimer.Start();
     }
 
-    // Высота считается по фактическому переносу строк: тексты на трёх языках
-    // занимают разное число строк, а карточка не должна обрезать последнюю.
+    // Ширина считается по самой надписи: короткое «Микрофон выключен» не
+    // растягивается на всю карточку, а длинная строка переносится по границе.
+    // Запас по краям нужен потому, что MeasureText и отрисовка в Label
+    // расходятся на пару пикселей - без него обрезается последний иероглиф.
     private void LayoutCard()
     {
-        var inner = CardWidth - 2 * CardPadding;
-        var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
+        var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        var measured = TextRenderer.MeasureText(
+            _titleLabel.Text, _titleFont, new Size(int.MaxValue, int.MaxValue), flags);
 
-        var titleHeight = TextRenderer.MeasureText(
-            _titleLabel.Text, _titleFont, new Size(inner, int.MaxValue), flags).Height;
-        var textHeight = TextRenderer.MeasureText(
-            _textLabel.Text, _textLabel.Font, new Size(inner, int.MaxValue), flags).Height;
+        var width = Math.Min(MaxCardWidth, measured.Width + 2 * CardPadding + TextSlack);
+        var inner = width - 2 * CardPadding;
+        var height = TextRenderer.MeasureText(
+            _titleLabel.Text, _titleFont, new Size(inner, int.MaxValue),
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
 
-        _titleLabel.Bounds = new Rectangle(CardPadding, CardPadding, inner, titleHeight);
-        _textLabel.Bounds = new Rectangle(
-            CardPadding, CardPadding + titleHeight + TitleGap, inner, textHeight);
-
-        ClientSize = new Size(CardWidth, CardPadding + titleHeight + TitleGap + textHeight + CardPadding);
+        _titleLabel.Bounds = new Rectangle(CardPadding, CardPadding, inner, height);
+        ClientSize = new Size(width, height + 2 * CardPadding);
         ApplyRoundedRegion();
     }
 
     private void ApplyRoundedRegion()
     {
-        const int radius = 12;
+        var radius = Math.Min(ClientSize.Height / 2, 12);
         using var path = new GraphicsPath();
         var width = ClientSize.Width;
         var height = ClientSize.Height;
@@ -190,14 +194,16 @@ internal sealed class NotificationOverlay : Form
         previous?.Dispose();
     }
 
-    // Карточка появляется на том мониторе, где сейчас курсор: подсказка
-    // относится к действию, которое пользователь делает прямо здесь.
+    // Карточка появляется по центру того монитора, где сейчас курсор, но ниже
+    // середины: подсказка относится к действию, которое пользователь делает
+    // прямо здесь.
     private void PositionCard()
     {
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var top = area.Top + (int)Math.Round(area.Height * VerticalBias) - Height / 2;
         Location = new Point(
-            area.Right - Width - ScreenMargin,
-            area.Bottom - Height - ScreenMargin);
+            area.Left + (area.Width - Width) / 2,
+            Math.Clamp(top, area.Top, area.Bottom - Height));
     }
 
     private void OnHoldTimerTick(object? sender, EventArgs eventArgs)
@@ -239,7 +245,6 @@ internal sealed class NotificationOverlay : Form
             _holdTimer.Dispose();
             _fadeTimer.Dispose();
             _titleLabel.Dispose();
-            _textLabel.Dispose();
             _titleFont.Dispose();
         }
 

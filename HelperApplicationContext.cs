@@ -23,12 +23,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly BatteryProtectionService _batteryProtection;
     private readonly MicMuteService _micMute;
     private readonly CameraMuteService _cameraMute;
-    private readonly TouchpadToggleWatcher _touchpadKey;
-    // Состояние тачпада ведёт прошивка, и из системы его не видно: при
-    // запуске считается, что тачпад включён, дальше состояние считается
-    // по нажатиям F3. Переключает только эта клавиша, поэтому счёт не
-    // расходится с железом.
-    private bool _touchpadDisabled;
     private readonly RefreshRateService _refreshRate;
     private readonly ApplicationUpdateWatcher _applicationUpdates;
     private Icon _trayIcon;
@@ -82,7 +76,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _batteryProtection = new BatteryProtectionService();
         _micMute = new MicMuteService();
         _cameraMute = new CameraMuteService();
-        _touchpadKey = new TouchpadToggleWatcher(OnTouchpadKey);
         _refreshRate = new RefreshRateService();
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
@@ -256,7 +249,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 NativeMethods.UnregisterDeviceNotification(_hidNotification);
                 _hidNotification = IntPtr.Zero;
             }
-            _touchpadKey.Dispose();
             NotificationOverlay.Shutdown();
             _uiDispatcher.Dispose();
             _trayHoverTimer.Dispose();
@@ -525,14 +517,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         ShowNotification(
             muted
                 ? L.T("Микрофон выключен", "Microphone is off", "麦克风已关闭")
-                : L.T("Микрофон включён", "Microphone is on", "麦克风已开启"),
-            muted
-                ? L.T("Приложения не слышат звук.",
-                    "Apps receive no sound.",
-                    "应用程序听不到声音。")
-                : L.T("Звук снова доступен приложениям.",
-                    "Sound is available to apps again.",
-                    "应用程序可以再次获取声音。"));
+                : L.T("Микрофон включён", "Microphone is on", "麦克风已开启"));
     }
 
     // Клавиша F8. Запись в реестр и, при первом нажатии, запуск привилегированной
@@ -558,45 +543,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         ShowNotification(
             off
                 ? L.T("Камера выключена", "Camera is off", "摄像头已关闭")
-                : L.T("Камера включена", "Camera is on", "摄像头已开启"),
-            off
-                ? L.T("Приложения получают чёрный кадр.",
-                    "Apps receive a black frame.",
-                    "应用程序只会收到黑屏画面。")
-                : L.T("Изображение снова доступно приложениям.",
-                    "Video is available to apps again.",
-                    "应用程序可以再次获取画面。"));
-    }
-
-    // Клавиша F3. Тачпад переключает прошивка, приложение только показывает
-    // уведомление: ни лампочки, ни другого следа этого состояния в системе нет.
-    private void OnTouchpadKey()
-    {
-        if (_disposed)
-            return;
-
-        _touchpadDisabled = !_touchpadDisabled;
-        AppLog.Info($"Touchpad {(_touchpadDisabled ? "disabled" : "enabled")} by F3 key");
-        ShowTouchpadNotification(_touchpadDisabled);
-    }
-
-    /// <summary>
-    /// Переключение тачпада не видно ни на клавише, ни в системе, поэтому
-    /// о нём, как и о микрофоне с камерой, сообщает уведомление оболочки.
-    /// </summary>
-    private void ShowTouchpadNotification(bool disabled)
-    {
-        ShowNotification(
-            disabled
-                ? L.T("Тачпад выключен", "Touchpad is off", "触控板已关闭")
-                : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"),
-            disabled
-                ? L.T("Касания по панели не работают.",
-                    "Touches on the pad are ignored.",
-                    "触控板已停用，指针不会响应。")
-                : L.T("Панель снова отвечает на касания.",
-                    "The pad responds to touches again.",
-                    "触控板已恢复，指针可以正常使用。"));
+                : L.T("Камера включена", "Camera is on", "摄像头已开启"));
     }
 
     // Клавиша F12. Открывает выделение области экрана - то же, что Win+Shift+S.
@@ -623,7 +570,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // Сначала пробуется своя карточка: шарик оболочки не заменяет предыдущее
     // сообщение, а ставит его в очередь, и при частых нажатиях клавиш
     // микрофона и камеры второе уведомление опаздывало на несколько секунд.
-    private void ShowNotification(string title, string text)
+    private void ShowNotification(string title)
     {
         if (_disposed || _uiDispatcher.IsDisposed)
             return;
@@ -635,13 +582,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (_disposed)
                     return;
 
-                if (NotificationOverlay.TryPresent(title, text))
+                if (NotificationOverlay.TryPresent(title))
                     return;
 
                 _notifyIcon.ShowBalloonTip(
                     NotificationTimeoutMilliseconds,
                     title,
-                    text,
+                    string.Empty,
                     ToolTipIcon.Info);
             });
         }

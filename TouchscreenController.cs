@@ -35,8 +35,12 @@ internal static class TouchscreenController
         var instanceId = FindInstanceId();
         if (instanceId is null)
             return null;
+        // Устройство найдено, но открыть его узел не удалось: состояние
+        // неизвестно, и показывать «включён» было бы вымыслом.
+        if (!Locate(instanceId, out var deviceInstance))
+            return null;
 
-        return !IsDisabled(instanceId);
+        return !IsDisabled(deviceInstance);
     }
 
     // Выполняется в привилегированном экземпляре приложения.
@@ -117,11 +121,8 @@ internal static class TouchscreenController
     private static bool Locate(string instanceId, out uint deviceInstance)
         => NativeMethods.CM_Locate_DevNode(out deviceInstance, instanceId, NativeMethods.CmLocateDevNodeNormal) == 0;
 
-    private static bool IsDisabled(string instanceId)
+    private static bool IsDisabled(uint deviceInstance)
     {
-        if (!Locate(instanceId, out var deviceInstance))
-            return false;
-
         // Выключенное устройство остаётся в дереве, но получает проблему
         // CM_PROB_DISABLED - по ней и читается состояние для галочки в меню.
         return NativeMethods.CM_Get_DevNode_Status(out var status, out var problem, deviceInstance, 0) == 0

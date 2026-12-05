@@ -36,6 +36,10 @@ internal sealed class PowerModeEventService : IDisposable
     private const int HotkeyDebounceMilliseconds = 400;
 
     private readonly Action<bool> _onModeChanged;
+    // Тихий вариант: обновляет значок и состояние, но не показывает карточку.
+    // Событие HUNTER сообщает режим, а не нажатие Fn+P, и карточка "выключено"
+    // здесь была бы ложной.
+    private readonly Action<bool>? _onModeChangedSilent;
     private readonly Action<KeyboardBacklightLevel> _onBacklightChanged;
     private readonly Action _onMicMuteKey;
     private readonly Action _onCameraKey;
@@ -44,7 +48,7 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action _onRefreshRateKey;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private ManagementEventWatcher? _watcher;
-    private long _lastEventTime;
+    private long _lastEventTime = -500;
     // Отрицательные значения, чтобы вскоре после загрузки системы, когда
     // TickCount64 ещё мал, первое нажатие не попадало под собственный порог.
     private long _lastMicMuteKeyTime = -HotkeyDebounceMilliseconds;
@@ -63,9 +67,11 @@ internal sealed class PowerModeEventService : IDisposable
         Action onScreenshotKey,
         Action<bool> onTouchpadChanged,
         Action onRefreshRateKey,
-        Func<bool>? shouldIgnoreBacklightEvent = null)
+        Func<bool>? shouldIgnoreBacklightEvent = null,
+        Action<bool>? onModeChangedSilent = null)
     {
         _onModeChanged = onModeChanged;
+        _onModeChangedSilent = onModeChangedSilent;
         _onBacklightChanged = onBacklightChanged;
         _onMicMuteKey = onMicMuteKey;
         _onCameraKey = onCameraKey;
@@ -115,7 +121,8 @@ internal sealed class PowerModeEventService : IDisposable
 
     private void ProcessEvent(EventArrivedEventArgs eventArgs)
     {
-        var value = eventArgs.NewEvent.Properties["Force"]?.Value;
+        using var newEvent = eventArgs.NewEvent;
+        var value = newEvent?.Properties["Force"]?.Value;
         if (value is null)
             return;
 
@@ -180,7 +187,9 @@ internal sealed class PowerModeEventService : IDisposable
             _currentState = false;
             HardwareSettings.HunterModeActive = true;
             HardwareSettings.PerformanceModeActive = false;
-            _onModeChanged(false);
+            // Не _onModeChanged: тот ставит флаг "нажатие Fn+P" и показал бы
+            // карточку о выключении режима, хотя человек перешёл в HUNTER.
+            _onModeChangedSilent?.Invoke(false);
             return;
         }
 

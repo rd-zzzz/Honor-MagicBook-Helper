@@ -15,7 +15,16 @@ internal static class StartupManager
         get
         {
             using var key = Registry.CurrentUser.OpenSubKey(RegistryPath);
-            return key?.GetValue(ValueName) is string || File.Exists(LegacyShortcutPath);
+            if (key?.GetValue(ValueName) is string value)
+            {
+                // Запись остаётся после переноса exe. Без сверки пути пункт меню
+                // выглядел бы включённым, а нажатие выключало бы автозапуск.
+                var registered = value.Trim().Trim('"');
+                if (string.Equals(registered, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return File.Exists(LegacyShortcutPath);
         }
     }
 

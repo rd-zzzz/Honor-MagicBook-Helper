@@ -59,9 +59,15 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
                 if (check is not null)
                     Publish(check.Update);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Остановка приложения. Таймаут самой проверки приходит сюда же,
+                // но его токен не отменён - такую попытку повторяем по расписанию.
+                return;
+            }
             catch (OperationCanceledException)
             {
-                return;
+                AppLog.Info("Background application update check timed out");
             }
             catch (Exception exception)
             {

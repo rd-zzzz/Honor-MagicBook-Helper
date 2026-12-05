@@ -233,7 +233,21 @@ internal static class DriverTransferService
         // даёт вывод больше буфера канала, и процесс встал бы на записи.
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        // pnputil может зависнуть на повреждённом пакете; без предела дочерний
+        // процесс с правами администратора остался бы висеть после закрытия окна.
+        if (!process.WaitForExit((int)TimeSpan.FromMinutes(10).TotalMilliseconds))
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not stop the hung pnputil process", exception);
+            }
+            AppLog.Error("pnputil did not finish in time");
+            return (-1, "pnputil timed out");
+        }
         AppLog.Info($"pnputil finished with code {process.ExitCode}");
         return (process.ExitCode, standardOutput.Result + standardError.Result);
     }

@@ -106,6 +106,9 @@ internal sealed class TouchpadBrightnessService : IDisposable
             while (!cancellation.IsCancellationRequested)
             {
                 var count = await stream.ReadAsync(buffer, cancellation);
+                // Ноль означает конец потока; без выхода цикл крутился бы вхолостую.
+                if (count == 0)
+                    break;
                 if (count >= 3 && buffer[0] == TouchpadVendorLink.ReportId)
                     ProcessGesture(buffer[1], buffer[2]);
             }

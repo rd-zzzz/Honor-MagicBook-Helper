@@ -4,7 +4,8 @@ internal static class BatteryProtectionMenu
 {
     internal static void Build(NativePopupMenu menu)
     {
-        var currentMode = HardwareSettings.BatteryProtection ?? BatteryProtectionMode.Home;
+        // Пока режим неизвестен, ни один пункт не должен выглядеть выбранным.
+        var currentMode = HardwareSettings.BatteryProtection;
 
         menu.AddItem(
             L.T("Отключено", "Disabled", "关闭"),

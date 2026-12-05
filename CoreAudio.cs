@@ -81,4 +81,26 @@ internal static class CoreAudio
     {
         [PreserveSig] int OnNotify(IntPtr notificationData);
     }
+
+    // Уведомления об устройствах: без них смена микрофона по умолчанию
+    // не доходила до индикатора, пока пользователь не нажмёт F7.
+    [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IMMNotificationClient
+    {
+        [PreserveSig] int OnDeviceStateChanged(
+            [MarshalAs(UnmanagedType.LPWStr)] string deviceId, int newState);
+        [PreserveSig] int OnDeviceAdded([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
+        [PreserveSig] int OnDeviceRemoved([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
+        [PreserveSig] int OnDefaultDeviceChanged(
+            int flow, int role, [MarshalAs(UnmanagedType.LPWStr)] string? defaultDeviceId);
+        [PreserveSig] int OnPropertyValueChanged(
+            [MarshalAs(UnmanagedType.LPWStr)] string deviceId, PropertyKey key);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PropertyKey
+    {
+        public Guid FormatId;
+        public int PropertyId;
+    }
 }

@@ -5,6 +5,9 @@ namespace HonorPCHelper;
 internal sealed class HelperApplicationContext : ApplicationContext
 {
     private const int SensorRefreshIntervalMilliseconds = 5_000;
+    // Указатель на значке не требует опроса каждые пять секунд: каждый опрос
+    // поднимает привилегированный экземпляр. Десяти секунд хватает.
+    private const int TrayHoverIntervalMilliseconds = 10_000;
     // Мышь над иконкой трея генерирует поток событий, а сборка подсказки читает
     // реестр и WMI - поэтому обновление ограничено по частоте.
     private const int TooltipMinIntervalMilliseconds = 750;
@@ -104,7 +107,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _notifyIcon.MouseClick += OnTrayIconMouseClick;
         _trayHoverTimer = new System.Windows.Forms.Timer
         {
-            Interval = SensorRefreshIntervalMilliseconds
+            Interval = TrayHoverIntervalMilliseconds
         };
         _trayHoverTimer.Tick += OnTrayHoverTimerTick;
         _deviceChangeTimer = new System.Windows.Forms.Timer { Interval = 1_000 };
@@ -167,7 +170,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 HandleScreenshotKey,
                 HandleTouchpadChanged,
                 HandleRefreshRateKey,
-                ShouldIgnoreBacklightEvent);
+                ShouldIgnoreBacklightEvent,
+                HandlePowerModeChanged);
             events.Start();
             _powerModeEvents = events;
             // Приложение могло закрыться, пока служба поднималась.
@@ -431,8 +435,25 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private async void ApplyPowerModeChange(bool enabled)
     {
+        // async void: исключение отсюда завершило бы процесс.
+        try
+        {
+            await ApplyPowerModeChangeCoreAsync(enabled);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Performance mode change failed", exception);
+        }
+    }
+
+    private async Task ApplyPowerModeChangeCoreAsync(bool enabled)
+    {
         if (_disposed)
+        {
+            // Нажатие не должно пережить приложение и всплыть карточкой позже.
+            Interlocked.Exchange(ref _modeKeyNotificationPending, 0);
             return;
+        }
 
         // Карточка нужна только на нажатие клавиши: при пробуждении и отказе
         // по политике режим меняется сам, и уведомление было бы ложным.
@@ -479,7 +500,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private void HandlePowerModeChanged(bool enabled)
     {
         if (_disposed || _uiDispatcher.IsDisposed || _tooltipHandle == IntPtr.Zero)
+        {
+            // Флаг нажатия иначе остался бы висеть до следующей смены режима
+            // и дал бы ложную карточку.
+            Interlocked.Exchange(ref _modeKeyNotificationPending, 0);
             return;
+        }
 
         try
         {
@@ -522,6 +548,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // the display turning back on is the dependable wake signal.
     private void OnDisplayResume()
     {
+        AppLog.Info("Display turned on, restoring keyboard backlight");
+        RestoreAfterResume();
+    }
+
+    /// <summary>
+    /// Общая часть пробуждения: питание, подсветка, индикаторы и частота экрана.
+    /// Вызывается и по Resume, и по включению экрана; дебаунс общий, поэтому
+    /// одно пробуждение не выполняет восстановление дважды.
+    /// </summary>
+    private void RestoreAfterResume()
+    {
         if (_disposed)
             return;
 
@@ -531,7 +568,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         Interlocked.Exchange(ref _lastResumeRestore, now);
         Interlocked.Exchange(ref _suppressBacklightEventsUntil, now + ResumeSettleMilliseconds);
-        AppLog.Info("Display turned on, restoring keyboard backlight");
         _ = _backlightSchedule.RestoreAfterResumeAsync();
         _ = _batteryProtection.RestoreAfterResumeAsync();
         TouchpadHapticsController.Reapply();
@@ -914,6 +950,20 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private async void OnSystemPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs eventArgs)
     {
+        // async void: любая ошибка регистрации или обновления значка не должна
+        // доходить до верхнего уровня и ронять процесс.
+        try
+        {
+            await OnSystemPowerModeChangedCoreAsync(eventArgs);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("System power mode handling failed", exception);
+        }
+    }
+
+    private async Task OnSystemPowerModeChangedCoreAsync(Microsoft.Win32.PowerModeChangedEventArgs eventArgs)
+    {
         // Уход в сон и отключение зарядки человек с приложением не связывает:
         // окно UAC здесь недопустимо, режим снимается только через фоновую задачу.
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.Suspend)
@@ -941,10 +991,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
             HardwareSettings.PowerUnlock = false;
             HardwareSettings.PerformanceModeActive = false;
             HandlePowerModeChanged(false);
-            Interlocked.Exchange(ref _suppressBacklightEventsUntil, Environment.TickCount64 + ResumeSettleMilliseconds);
-            _ = _backlightSchedule.RestoreAfterResumeAsync();
-            _ = _batteryProtection.RestoreAfterResumeAsync();
-            _ = Task.Run(_micMute.Sync);
+            // Та же восстановительная работа, что и по включению экрана, и с тем
+            // же дебаунсом. Выполняется в потоке интерфейса: часть шагов трогает
+            // устройства и значок, а событие питания приходит из другого потока.
+            PostRestoreAfterResume();
+        }
+    }
+
+    private void PostRestoreAfterResume()
+    {
+        try
+        {
+            _uiDispatcher.BeginInvoke(RestoreAfterResume);
+        }
+        catch (InvalidOperationException)
+        {
+            // Приложение уже закрывается.
         }
     }
 

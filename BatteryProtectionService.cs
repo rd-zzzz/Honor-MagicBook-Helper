@@ -73,6 +73,7 @@ internal sealed class BatteryProtectionService : IDisposable
     public void Dispose()
     {
         _disposed = true;
-        _restoreLock.Dispose();
+        // Семафор не освобождается: в этот момент восстановление может ещё
+        // выполняться и его finally вызовет Release.
     }
 }

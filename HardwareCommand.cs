@@ -35,6 +35,11 @@ internal static class HardwareCommand
             // Пользователь отменил запрос UAC - молча выходим.
             PrivilegedHardware.NoteElevationDeclined();
         }
+        catch (ElevationHandledException)
+        {
+            // Привилегированный экземпляр уже показал ошибку оборудования.
+            // Второй UAC и второе окно были бы лишними.
+        }
         catch (Exception exception)
         {
             MessageBox.Show(exception.Message, "Honor PC Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -58,7 +63,17 @@ internal static class HardwareCommand
 
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException(startFailedMessage);
-        await process.WaitForExitAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Окно ошибки привилегированного экземпляра могло ждать человека.
+            AppLog.Error($"Elevated command {argument} did not finish in time");
+            return false;
+        }
         return process.ExitCode == 0;
     }
 }

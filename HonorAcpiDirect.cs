@@ -29,11 +29,13 @@ internal static class HonorAcpiDirect
     // GUID блока данных ACPI-WMI (класс OemWMIMethod).
     private const string DataBlockGuid = "abbc0f5b-8ea1-11d1-a000-c90629100000";
     private const string SecurityKeyPath = @"SYSTEM\CurrentControlSet\Control\WMI\Security";
+    private const int GrantRetryDelayMilliseconds = 5 * 60 * 1000;
 
     private static readonly Lock Gate = new();
     private static ManagementObject? _method;
     private static bool _accessDenied;
     private static bool _grantRequested;
+    private static long _nextGrantAttempt;
 
     /// <summary>
     /// Возвращает false, если прямой путь недоступен - вызывающий решает,
@@ -51,6 +53,14 @@ internal static class HonorAcpiDirect
             {
                 return CallCore(group, command, value);
             }
+            catch (UnauthorizedAccessException exception)
+            {
+                // Только отсутствие прав означает, что путь закрыт до выдачи
+                // разрешения. Раньше сюда попадали любые сбои, и один таймаут
+                // WMI выключал прямой путь до конца жизни процесса.
+                DenyAccess(group, command, exception);
+                return false;
+            }
             catch (Exception)
             {
                 // Кэш мог устареть (перезапуск WMI) - одна повторная попытка с нуля.
@@ -59,17 +69,33 @@ internal static class HonorAcpiDirect
                 {
                     return CallCore(group, command, value);
                 }
+                catch (UnauthorizedAccessException exception)
+                {
+                    DenyAccess(group, command, exception);
+                    return false;
+                }
                 catch (Exception retryException)
                 {
-                    _accessDenied = true;
+                    // Сбой непостоянен: следующий вызов снова попробует прямой
+                    // путь, а пока вызывающий пользуется запасным.
+                    Reset();
                     AppLog.Error(
                         $"Honor ACPI direct command {group:X2} {command:X2} unavailable",
                         retryException);
-                    RequestAccessOnce();
                     return false;
                 }
             }
         }
+    }
+
+    private static void DenyAccess(byte group, byte command, Exception exception)
+    {
+        _accessDenied = true;
+        Reset();
+        AppLog.Error(
+            $"Honor ACPI direct command {group:X2} {command:X2} needs access",
+            exception);
+        RequestAccessOnce();
     }
 
     private static bool CallCore(byte group, byte command, byte value)
@@ -88,13 +114,31 @@ internal static class HonorAcpiDirect
         using var parameters = _method.GetMethodParameters(MethodName);
         parameters["u8Input"] = input;
         using var result = _method.InvokeMethod(MethodName, parameters, null);
+        // Тот же признак отказа, что и у HonorWmiSession: нулевой первый байт
+        // ответа. Без проверки отклонённая прошивкой команда считалась
+        // выполненной, и яркость не откатывалась на WmiSetBrightness.
+        var output = result?["u8Output"] as byte[];
+        if (output is null || output.Length == 0)
+        {
+            AppLog.Error($"Honor ACPI direct command {group:X2} {command:X2} returned no response");
+            return false;
+        }
+
+        if (output[0] != 0)
+        {
+            AppLog.Error($"BIOS rejected Honor ACPI direct command {group:X2} {command:X2} "
+                + $"(code {output[0]})");
+            return false;
+        }
+
         return true;
     }
 
     private static ManagementObject? FindInstance()
     {
         using var searcher = new ManagementObjectSearcher(Namespace, $"SELECT * FROM {ClassName}");
-        return HonorWmiSession.SelectInstance(searcher.Get().Cast<ManagementObject>());
+        using var instances = searcher.Get();
+        return HonorWmiSession.SelectInstance(instances.Cast<ManagementObject>());
     }
 
     private static void Reset()
@@ -109,8 +153,14 @@ internal static class HonorAcpiDirect
     {
         if (_grantRequested)
             return;
-        _grantRequested = true;
 
+        // Право выдаётся не мгновенно, а неудачная попытка не должна запускать
+        // новый запрос UAC на каждое нажатие клавиши.
+        var now = Environment.TickCount64;
+        if (now < Interlocked.Read(ref _nextGrantAttempt))
+            return;
+
+        _grantRequested = true;
         _ = Task.Run(() =>
         {
             try
@@ -123,6 +173,13 @@ internal static class HonorAcpiDirect
                 // В том числе отказ от запроса UAC: остаётся запасной путь яркости.
                 AppLog.Error("Could not grant Honor ACPI direct access", exception);
                 return;
+            }
+            finally
+            {
+                // Разрешение могло не выдаться - через несколько минут можно
+                // попробовать снова, не дожидаясь перезапуска приложения.
+                Interlocked.Exchange(ref _nextGrantAttempt, Environment.TickCount64 + GrantRetryDelayMilliseconds);
+                _grantRequested = false;
             }
             lock (Gate)
             {

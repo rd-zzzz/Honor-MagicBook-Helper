@@ -31,6 +31,12 @@ internal enum Elevation
 /// </summary>
 internal sealed class PrivilegedCommandException(string message) : InvalidOperationException(message);
 
+/// <summary>
+/// Запасной экземпляр с UAC уже выполнил команду и сам показал пользователю
+/// результат; повторный запрос прав не нужен.
+/// </summary>
+internal sealed class ElevationHandledException : Exception;
+
 internal static class PrivilegedHardware
 {
     private const string TaskName = "Honor PC Helper Privileged Hardware";
@@ -351,6 +357,12 @@ internal static class PrivilegedHardware
                     return false;
                 }
             }
+            catch (ElevationHandledException)
+            {
+                // Привилегированный экземпляр уже показал результат пользователю;
+                // повторять команду через UAC нельзя.
+                throw;
+            }
             catch (Exception exception)
             {
                 _tasksVerified = false;
@@ -420,7 +432,18 @@ internal static class PrivilegedHardware
             using var process = Process.Start(startInfo);
             if (process is null)
                 return false;
-            process.WaitForExit();
+            // Привилегированный экземпляр показывает ошибку сам; без ожидания
+            // его диалог мог бы остаться без родителя, а вызывающий код -
+            // навсегда ждать ответа.
+            if (!process.WaitForExit((int)TimeSpan.FromMinutes(5).TotalMilliseconds))
+            {
+                AppLog.Error($"Elevated hardware command {argument} did not finish in time");
+                return false;
+            }
+            // 1 и 2 - экземпляр уже отработал и показал причину; второй запрос
+            // UAC здесь только повторил бы то же окно.
+            if (process.ExitCode is 1 or 2)
+                throw new ElevationHandledException();
             return process.ExitCode == 0;
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)

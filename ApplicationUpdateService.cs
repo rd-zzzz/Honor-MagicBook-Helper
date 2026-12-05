@@ -254,6 +254,11 @@ internal sealed class ApplicationUpdateService
     /// </summary>
     private static bool TryReplaceInPlace(string downloadedPath, string targetPath, string backupPath)
     {
+        // Прошлая попытка могла оставить backup без target: без восстановления
+        // File.Move ниже падал бы с FileNotFoundException и снова уходил в UAC.
+        if (!File.Exists(targetPath))
+            TryRestore(backupPath, targetPath);
+
         try
         {
             File.Move(targetPath, backupPath);
@@ -283,9 +288,18 @@ internal sealed class ApplicationUpdateService
         CancellationToken cancellationToken)
     {
         static string PsLiteral(string value) => "'" + value.Replace("'", "''") + "'";
+        // Сначала копия рядом с целевым файлом и только потом замена: если
+        // копирование не удалось (диск полон, антивирус), прежний exe остаётся
+        // на месте. Сбой самого переименования откатывается внутри скрипта.
+        var tempPath = targetPath + ".new";
         var script = "$ErrorActionPreference='Stop';"
+            + $"Copy-Item -LiteralPath {PsLiteral(downloadedPath)} -Destination {PsLiteral(tempPath)} -Force;"
             + $"Move-Item -LiteralPath {PsLiteral(targetPath)} -Destination {PsLiteral(backupPath)} -Force;"
-            + $"Copy-Item -LiteralPath {PsLiteral(downloadedPath)} -Destination {PsLiteral(targetPath)} -Force";
+            + "try {"
+            + $"Move-Item -LiteralPath {PsLiteral(tempPath)} -Destination {PsLiteral(targetPath)} -Force"
+            + "} catch {"
+            + $"if (Test-Path -LiteralPath {PsLiteral(backupPath)}) {{ Move-Item -LiteralPath {PsLiteral(backupPath)} -Destination {PsLiteral(targetPath)} -Force }};"
+            + "throw }";
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var startInfo = new ProcessStartInfo("powershell.exe")
         {
@@ -313,10 +327,15 @@ internal sealed class ApplicationUpdateService
                 "无法启动应用程序更新程序。"));
         await process.WaitForExitAsync(cancellationToken);
         if (process.ExitCode != 0)
+        {
+            // Скрипт откатывается сам, но если он всё же оставил приложение без
+            // exe, возвращаем прежнюю сборку - иначе Run указывал бы в пустоту.
+            TryRestore(backupPath, targetPath);
             throw new IOException(L.T(
                 "Не удалось заменить файл приложения.",
                 "Could not replace the application file.",
                 "无法替换应用程序文件。"));
+        }
     }
 
     /// <summary>

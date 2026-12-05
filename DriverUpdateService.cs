@@ -168,8 +168,25 @@ internal sealed partial class DriverUpdateService
         IEnumerable<DriverUpdate> updates,
         CancellationToken cancellationToken)
     {
-        var groups = updates.GroupBy(update => GetDownloadUrl(update.DownloadBaseUrl))
-            .Select(group => (Url: group.Key, Updates: group.ToArray()))
+        // Один пакет с относительным или битым адресом раньше валил всю проверку:
+        // UriBuilder бросал исключение до GroupBy. Такой пакет просто пропускаем.
+        var groups = updates
+            .Select(update =>
+            {
+                try
+                {
+                    return (Update: update, Url: (Uri?)GetDownloadUrl(update.DownloadBaseUrl));
+                }
+                catch (Exception exception)
+                {
+                    AppLog.Error($"Ignoring driver package with invalid URL: "
+                        + $"{update.Component.Name} {update.Version}", exception);
+                    return (Update: update, Url: null);
+                }
+            })
+            .Where(item => item.Url is not null)
+            .GroupBy(item => item.Url!)
+            .Select(group => (Url: group.Key, Updates: group.Select(item => item.Update).ToArray()))
             .ToArray();
         using var requestSlots = new SemaphoreSlim(SupportRequestConcurrency);
         var checks = groups.Select(async group =>
@@ -248,6 +265,14 @@ internal sealed partial class DriverUpdateService
             "HonorPCHelper", "DriverUpdates", $"{update.Component.Id}_{safeVersion}");
 
         var downloadUrl = GetDownloadUrl(update.DownloadBaseUrl);
+        // Пакет качается только с домена HONOR: раньше EndsWith("honor.com")
+        // пропускал notahonor.com и подобные подставные хосты.
+        if (!IsOfficialDriverHost(downloadUrl.Host))
+            throw new InvalidDataException(L.T(
+                "Адрес пакета драйвера не принадлежит серверу HONOR.",
+                "The driver package is not hosted on an HONOR server.",
+                "驱动程序包地址不属于 HONOR 服务器。"));
+        string? finalHost = null;
         var originalPackageName = GetOriginalPackageName(downloadUrl)
             ?? SafeFileName(update.PackageTitle ?? update.Component.DisplayName);
         var extension = Path.GetExtension(downloadUrl.AbsolutePath);
@@ -271,6 +296,9 @@ internal sealed partial class DriverUpdateService
 
         Directory.CreateDirectory(packageDirectory);
         var packagePath = Path.Combine(packageDirectory, "package" + extension);
+        // Неполный файл не должен попадать под именем пакета: проверка хеша
+        // увидела бы обрезанные данные, а .part заменяется целиком.
+        var partialPath = packagePath + ".part";
         var extractDirectory = Path.Combine(packageDirectory, "package");
         if (Directory.Exists(extractDirectory))
             Directory.Delete(extractDirectory, recursive: true);
@@ -286,9 +314,17 @@ internal sealed partial class DriverUpdateService
                     "该驱动程序文件已无法从 HONOR 服务器获取。请刷新驱动程序列表。"),
                     null, response.StatusCode);
             response.EnsureSuccessStatusCode();
+            // Проверяется конечный адрес после всех перенаправлений, а не
+            // исходный: иначе официальный хост мог увести на чужой.
+            finalHost = response.RequestMessage?.RequestUri?.Host;
+            if (finalHost is null || !IsOfficialDriverHost(finalHost))
+                throw new InvalidDataException(L.T(
+                    "Загрузка драйвера была перенаправлена за пределы сервера HONOR.",
+                    "The driver download was redirected outside the HONOR server.",
+                    "驱动程序下载被重定向到 HONOR 服务器之外。"));
             var total = response.Content.Headers.ContentLength;
             await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-            await using var destination = new FileStream(packagePath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+            await using var destination = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
             var buffer = new byte[81920];
             long written = 0;
             int read;
@@ -299,7 +335,15 @@ internal sealed partial class DriverUpdateService
                 if (total > 0)
                     progress?.Report((int)Math.Clamp(written * 100 / total.Value, 0, 100));
             }
+
+            if (total is > 0 && written != total.Value)
+                throw new InvalidDataException(L.T(
+                    "Загрузка драйвера прервалась: размер файла не совпал с ожидаемым.",
+                    "The driver download was incomplete: the file size does not match.",
+                    "驱动程序下载不完整：文件大小与预期不符。"));
         }
+
+        File.Move(partialPath, packagePath, overwrite: true);
 
         if (!string.IsNullOrWhiteSpace(update.Sha256))
         {
@@ -324,9 +368,7 @@ internal sealed partial class DriverUpdateService
             if (installer is not null)
                 fileToSave = installer;
         }
-        var fromOfficialSupport = downloadUrl.Host.EndsWith("service.hihonor.com", StringComparison.OrdinalIgnoreCase)
-            || downloadUrl.Host.EndsWith("honor.com", StringComparison.OrdinalIgnoreCase)
-            || downloadUrl.Host.EndsWith("hihonorcloud.com", StringComparison.OrdinalIgnoreCase);
+        var fromOfficialSupport = IsOfficialDriverHost(finalHost ?? downloadUrl.Host);
         if (Path.GetExtension(fileToSave).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             VerifyInstallerSignature(fileToSave, requireHonorPublisher: !fromOfficialSupport);
         else if (!fromOfficialSupport && string.IsNullOrWhiteSpace(update.Sha256))
@@ -1111,12 +1153,34 @@ internal sealed partial class DriverUpdateService
         return builder.Uri;
     }
 
+    private static bool IsOfficialDriverHost(string host)
+        => host.Equals("honor.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".honor.com", StringComparison.OrdinalIgnoreCase)
+            || host.Equals("hihonor.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".hihonor.com", StringComparison.OrdinalIgnoreCase)
+            || host.Equals("hihonorcloud.com", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".hihonorcloud.com", StringComparison.OrdinalIgnoreCase);
+
     private static void ExtractSafely(string archivePath, string destinationDirectory)
     {
+        const int maxEntries = 20_000;
+        const long maxTotalBytes = 8L * 1024 * 1024 * 1024;
+        const long maxEntryBytes = 2L * 1024 * 1024 * 1024;
+
         var destinationRoot = Path.GetFullPath(destinationDirectory) + Path.DirectorySeparatorChar;
         using var archive = ZipFile.OpenRead(archivePath);
+        if (archive.Entries.Count > maxEntries)
+            throw new InvalidDataException("The driver package contains too many files.");
+
+        long totalBytes = 0;
         foreach (var entry in archive.Entries)
         {
+            if (entry.Length < 0 || entry.Length > maxEntryBytes)
+                throw new InvalidDataException("The driver package contains an oversized file.");
+            totalBytes += entry.Length;
+            if (totalBytes > maxTotalBytes)
+                throw new InvalidDataException("The driver package is too large to extract.");
+
             var destinationPath = Path.GetFullPath(Path.Combine(destinationDirectory, entry.FullName));
             if (!destinationPath.StartsWith(destinationRoot, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The driver package contains an unsafe path.");

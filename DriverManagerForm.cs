@@ -40,6 +40,9 @@ internal sealed class DriverManagerForm : Form
     private readonly Color _muted;
     private CancellationTokenSource? _scanCancellation;
     private readonly CancellationTokenSource _transferCancellation = new();
+    // Скачивание пакета живёт дольше закрытия окна, если его не отменить:
+    // после Dispose прогресс и MessageBox обращались бы к мёртвой форме.
+    private readonly CancellationTokenSource _downloadCancellation = new();
     private Task<IReadOnlyList<DriverComponent>>? _initialComponentsTask;
     private IReadOnlyList<DriverComponent> _components = [];
     private bool _initialListRendered;
@@ -94,6 +97,8 @@ internal sealed class DriverManagerForm : Form
             _scanCancellation?.Dispose();
             _transferCancellation.Cancel();
             _transferCancellation.Dispose();
+            _downloadCancellation.Cancel();
+            _downloadCancellation.Dispose();
             _toolTip.Dispose();
         };
     }
@@ -420,7 +425,7 @@ internal sealed class DriverManagerForm : Form
         _updatesLabel.ForeColor = _eco;
         try
         {
-            var checkTask = GetUpdateCheckTask(force, _components);
+            var checkTask = GetUpdateCheckTask(force, _components, cancellation);
             var check = await checkTask.WaitAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
             var result = check.Drivers;
@@ -442,14 +447,29 @@ internal sealed class DriverManagerForm : Form
                 : L.T($"Новых обновлений: {count}", $"New updates: {count}", $"新更新：{count}");
             _updatesLabel.ForeColor = count == 0 ? _eco : _turbo;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            // Отменённая проверка не должна остаться в кэше: следующее открытие
+            // окна получило бы уже отменённую задачу.
+            lock (UpdateCheckLock)
+            {
+                if (_firstUpdateCheckTask?.IsCanceled == true)
+                    _firstUpdateCheckTask = null;
+            }
+        }
         catch (Exception exception)
         {
             AppLog.Error("Driver update check failed", exception);
             _updatesLabel.Text = L.T("Ошибка проверки", "Check failed", "检查失败");
             _updatesLabel.ForeColor = _turbo;
         }
-        finally { SetBusy(false); }
+        finally
+        {
+            // Старая отмена уже не управляет этим окном: новая проверка могла
+            // успеть включить занятость, и снимать её нельзя.
+            if (!cancellation.IsCancellationRequested)
+                SetBusy(false);
+        }
     }
 
     private async Task InitializeAsync()
@@ -476,21 +496,24 @@ internal sealed class DriverManagerForm : Form
 
     private Task<UpdateCheck> GetUpdateCheckTask(
         bool force,
-        IReadOnlyList<DriverComponent> components)
+        IReadOnlyList<DriverComponent> components,
+        CancellationToken cancellationToken)
     {
         lock (UpdateCheckLock)
         {
             if (!force && _firstUpdateCheckTask is not null)
                 return _firstUpdateCheckTask;
-            _firstUpdateCheckTask = RunUpdateCheckAsync(components);
+            _firstUpdateCheckTask = RunUpdateCheckAsync(components, cancellationToken);
             return _firstUpdateCheckTask;
         }
     }
 
-    private async Task<UpdateCheck> RunUpdateCheckAsync(IReadOnlyList<DriverComponent> components)
+    private async Task<UpdateCheck> RunUpdateCheckAsync(
+        IReadOnlyList<DriverComponent> components,
+        CancellationToken cancellationToken)
     {
-        var driverTask = Task.Run(() => _service.CheckAsync(components));
-        var applicationTask = Task.Run(() => _applicationUpdateService.CheckAsync());
+        var driverTask = Task.Run(() => _service.CheckAsync(components, cancellationToken), cancellationToken);
+        var applicationTask = Task.Run(() => _applicationUpdateService.CheckAsync(cancellationToken), cancellationToken);
         ApplicationUpdateCheck? application = null;
         try { application = await applicationTask; }
         catch (Exception exception) { AppLog.Error("Application update check failed", exception); }
@@ -700,6 +723,22 @@ internal sealed class DriverManagerForm : Form
                         $"可用版本：{update.Version}\n已安装：{installedVersion}"));
             }
 
+            // Пакет, который сервер больше не предлагает, раньше оставался
+            // красной кликабельной ссылкой навсегда: строка есть, обновления нет.
+            var updatedIds = updates.Select(update => update.Component.Id).ToHashSet();
+            foreach (var (id, row) in _driverRows)
+            {
+                if (updatedIds.Contains(id)) continue;
+                row.Date.Text = string.Empty;
+                row.Version.Text = DisplayVersion(null, row.Component);
+                row.Version.LinkColor = row.Component.CurrentVersion == "0" ? _muted : _eco;
+                row.Version.ActiveLinkColor = row.Version.LinkColor;
+                row.Version.Cursor = Cursors.Default;
+                row.Version.LinkBehavior = LinkBehavior.NeverUnderline;
+                row.Version.Tag = null;
+                _toolTip.SetToolTip(row.Version, string.Empty);
+            }
+
             if (_applicationVersion is null) return;
             var applicationUpdate = applicationCheck?.Update;
             var displayedVersion = applicationUpdate?.Version ?? applicationCheck?.LatestVersion
@@ -776,25 +815,32 @@ internal sealed class DriverManagerForm : Form
         {
             await _service.DownloadAsync(update, new Progress<int>(percent =>
             {
+                if (IsDisposed)
+                    return;
                 percent = Math.Clamp(percent, _progress.Minimum, _progress.Maximum);
                 _progress.Value = percent;
                 link.Text = percent < 100
                     ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载... {percent}%")
                     : L.T("Проверка файла...", "Verifying file...", "正在验证文件...");
-            }));
+            }), _downloadCancellation.Token);
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)
         {
             AppLog.Error("Driver download failed", exception);
-            MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            // Окно могли закрыть, пока пакет качался или проверялся.
+            if (!IsDisposed)
+                MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
-            _progress.Visible = false;
-            _progress.Style = ProgressBarStyle.Marquee;
-            link.Text = versionText;
-            link.Enabled = true;
+            if (!IsDisposed)
+            {
+                _progress.Visible = false;
+                _progress.Style = ProgressBarStyle.Marquee;
+                link.Text = versionText;
+                link.Enabled = true;
+            }
         }
     }
 

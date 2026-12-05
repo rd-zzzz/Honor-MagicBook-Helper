@@ -57,9 +57,10 @@ internal sealed class NotificationOverlay : Form
     /// </summary>
     internal static bool TryPresent(string title)
     {
+        NotificationOverlay? overlay = null;
         try
         {
-            var overlay = _current;
+            overlay = _current;
             if (overlay is null || overlay.IsDisposed)
                 _current = overlay = new NotificationOverlay();
 
@@ -69,7 +70,18 @@ internal sealed class NotificationOverlay : Form
         catch (Exception exception)
         {
             AppLog.Error("Notification overlay failed", exception);
-            _current = null;
+            // Show() мог успеть создать окно до исключения - иначе оно осталось
+            // бы висеть на экране без ссылки.
+            if (ReferenceEquals(_current, overlay))
+                _current = null;
+            try
+            {
+                overlay?.Hide();
+                overlay?.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
             return false;
         }
     }

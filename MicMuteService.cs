@@ -21,6 +21,8 @@ internal sealed class MicMuteService : IDisposable
     private CoreAudio.IMMDeviceEnumerator? _enumerator;
     private CoreAudio.IAudioEndpointVolume? _volume;
     private MuteCallback? _callback;
+    private DeviceNotificationClient? _notificationClient;
+    private IntPtr _notificationPointer;
     private string? _endpointId;
     private bool _failureLogged;
     private bool _disposed;
@@ -89,8 +91,7 @@ internal sealed class MicMuteService : IDisposable
         {
             _disposed = true;
             Release();
-            ReleaseComObject(_enumerator);
-            _enumerator = null;
+            ReleaseEnumerator();
         }
     }
 
@@ -103,7 +104,7 @@ internal sealed class MicMuteService : IDisposable
     {
         try
         {
-            _enumerator ??= CoreAudio.CreateEnumerator();
+            _enumerator ??= CreateRegisteredEnumerator();
 
             var status = _enumerator.GetDefaultAudioEndpoint(
                 CoreAudio.DataFlowCapture, CoreAudio.RoleConsole, out var device);
@@ -155,10 +156,56 @@ internal sealed class MicMuteService : IDisposable
         {
             LogFailureOnce($"Microphone mute is unavailable: {exception.Message}");
             Release();
-            ReleaseComObject(_enumerator);
-            _enumerator = null;
+            ReleaseEnumerator();
             return null;
         }
+    }
+
+    /// <summary>
+    /// Открывает перечислитель и подписывается на смену устройства по
+    /// умолчанию. Без подписки Resolve() узнавал о новом микрофоне только
+    /// при следующем нажатии F7, а индикатор продолжал отражать старый.
+    /// </summary>
+    private CoreAudio.IMMDeviceEnumerator CreateRegisteredEnumerator()
+    {
+        var enumerator = CoreAudio.CreateEnumerator();
+        var client = new DeviceNotificationClient(this);
+        var pointer = Marshal.GetComInterfaceForObject(client, typeof(CoreAudio.IMMNotificationClient));
+        if (enumerator.RegisterEndpointNotificationCallback(pointer) != 0)
+        {
+            Marshal.Release(pointer);
+            LogFailureOnce("Could not subscribe to audio device notifications");
+            return enumerator;
+        }
+
+        _notificationClient = client;
+        _notificationPointer = pointer;
+        return enumerator;
+    }
+
+    // Вызывается только под _gate.
+    private void ReleaseEnumerator()
+    {
+        if (_enumerator is not null && _notificationPointer != IntPtr.Zero)
+        {
+            try
+            {
+                _enumerator.UnregisterEndpointNotificationCallback(_notificationPointer);
+            }
+            catch (COMException)
+            {
+            }
+        }
+
+        if (_notificationPointer != IntPtr.Zero)
+        {
+            Marshal.Release(_notificationPointer);
+            _notificationPointer = IntPtr.Zero;
+        }
+
+        _notificationClient = null;
+        ReleaseComObject(_enumerator);
+        _enumerator = null;
     }
 
     // Вызывается только под _gate.
@@ -213,6 +260,38 @@ internal sealed class MicMuteService : IDisposable
     {
         if (value is not null && Marshal.IsComObject(value))
             Marshal.FinalReleaseComObject(value);
+    }
+
+    /// <summary>
+    /// Уведомления Core Audio. Приходят из потока звукового движка, поэтому
+    /// работа с микрофоном уходит в пул потоков: здесь нельзя ни ждать, ни
+    /// брать блокировку сервиса.
+    /// </summary>
+    private sealed class DeviceNotificationClient(MicMuteService owner) : CoreAudio.IMMNotificationClient
+    {
+        public int OnDeviceStateChanged(string deviceId, int newState) => 0;
+
+        public int OnDeviceAdded(string deviceId) => 0;
+
+        public int OnDeviceRemoved(string deviceId)
+        {
+            // Устройство могло быть текущей конечной точкой - Resolve() заново
+            // выберет микрофон по умолчанию.
+            if (!owner._disposed)
+                _ = Task.Run(owner.Sync);
+            return 0;
+        }
+
+        public int OnDefaultDeviceChanged(int flow, int role, string? defaultDeviceId)
+        {
+            if (flow != CoreAudio.DataFlowCapture || role != CoreAudio.RoleConsole || owner._disposed)
+                return 0;
+
+            _ = Task.Run(owner.Sync);
+            return 0;
+        }
+
+        public int OnPropertyValueChanged(string deviceId, CoreAudio.PropertyKey key) => 0;
     }
 
     /// <summary>

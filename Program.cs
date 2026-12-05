@@ -65,8 +65,16 @@ internal static class Program
             "--run-pending-hardware-command" => PrivilegedHardware.RunPendingCommand(),
             "--restart-after" => RunTrayAfter(value),
 
-            _ => RunTray()
+            // Неизвестный ключ раньше поднимал полноценный экземпляр в трее, а при
+            // уже запущенном приложении возвращал 0, то есть выдуманный успех.
+            _ => UnknownArgument(args[0])
         };
+    }
+
+    private static int UnknownArgument(string argument)
+    {
+        AppLog.Error($"Unknown command line argument: {argument}");
+        return 2;
     }
 
     /// <summary>
@@ -80,7 +88,13 @@ internal static class Program
             try
             {
                 using var previous = Process.GetProcessById(processId);
-                previous.WaitForExit(TimeSpan.FromSeconds(30));
+                if (!previous.WaitForExit(TimeSpan.FromSeconds(30)))
+                {
+                    // Прежний экземпляр держит mutex: новый сейчас молча завершится,
+                    // поэтому код возврата должен быть отличным от успеха.
+                    AppLog.Error($"Previous instance {processId} did not exit before restart");
+                    return 1;
+                }
             }
             catch (ArgumentException)
             {

@@ -30,6 +30,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private bool _tooltipAdded;
     private bool _disposed;
     private int _sensorRefreshInProgress;
+    // Клавиша Fn+P показывает карточку только когда режим применён, поэтому
+    // признак «это было нажатие» переживает переход в поток интерфейса.
+    private int _modeKeyNotificationPending;
     // Отрицательные значения, чтобы вскоре после загрузки системы, когда
     // TickCount64 ещё мал, первый опрос датчиков и первое пробуждение экрана
     // не попадали под свои же интервалы подавления.
@@ -157,7 +160,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         try
         {
             var events = new PowerModeEventService(
-                HandlePowerModeChanged,
+                HandlePowerModeKey,
                 HandleKeyboardBacklightChanged,
                 HandleMicMuteKey,
                 HandleCameraKey,
@@ -398,17 +401,47 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed)
             return;
 
+        // Карточка нужна только на нажатие клавиши: при пробуждении и отказе
+        // по политике режим меняется сам, и уведомление было бы ложным.
+        var notify = Interlocked.Exchange(ref _modeKeyNotificationPending, 0) == 1;
+
         if (enabled && !PerformanceModePolicy.CanEnable(out var reason))
         {
             // Режим включил сам человек клавишами Fn+P, поэтому один запрос UAC
             // здесь допустим - но не после того, как он уже отказал.
             await DisablePerformanceModeAsync(Elevation.UnlessDeclined);
             ShowError(reason);
+            // Отказ тоже виден: иначе клавиша молча не делает ничего.
+            ShowNotification(reason);
             return;
         }
 
         UpdateTrayIcon();
+
+        if (notify)
+            ShowPerformanceModeNotification(enabled);
     }
+
+    // Клавиша Fn+P. Режим включает прошивка, приложение приводит к нему систему
+    // и показывает результат в своей карточке.
+    private void HandlePowerModeKey(bool enabled)
+    {
+        if (_disposed)
+            return;
+
+        Interlocked.Exchange(ref _modeKeyNotificationPending, 1);
+        HandlePowerModeChanged(enabled);
+    }
+
+    private void ShowPerformanceModeNotification(bool enabled)
+        => ShowNotification(
+            enabled
+                ? L.T("Режим производительности включён",
+                    "Performance mode is on",
+                    "高性能模式已开启")
+                : L.T("Режим производительности выключен",
+                    "Performance mode is off",
+                    "高性能模式已关闭"));
 
     private void HandlePowerModeChanged(bool enabled)
     {

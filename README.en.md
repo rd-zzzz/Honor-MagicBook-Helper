@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) | [中文](README.md)
 
-> **This is a community build** (branch `community-build`): it adds the notification card, Fn+R / F3 / Fn+P hints and a touchscreen switch on top of the official `dev`. The built exe is on the [v1.13.5-local.1](https://github.com/rd-zzzz/Honor-PC-Helper/releases/tag/v1.13.5-local.1) release page; the official app lives in [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper).
+> **This is a community build** (branch `community-build`): it adds the notification card, Fn+R / F3 / Fn+P hints and a touchscreen switch on top of the official `dev`. The built exe is on the [latest release](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest) page; the official app lives in [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper).
 
 [![Latest release](https://img.shields.io/github/v/release/rd-zzzz/Honor-PC-Helper?label=download)](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)

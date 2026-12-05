@@ -2,7 +2,7 @@
 
 [English](README.en.md) | [中文](README.md)
 
-> **Это общественная сборка** (ветка `community-build`): к официальной `dev` добавлены карточки уведомлений, подсказки Fn+R / F3 / Fn+P и выключатель сенсорного экрана. Готовая сборка — в релизе [v1.13.5-local.1](https://github.com/rd-zzzz/Honor-PC-Helper/releases/tag/v1.13.5-local.1); официальное приложение — в [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper).
+> **Это общественная сборка** (ветка `community-build`): к официальной `dev` добавлены карточки уведомлений, подсказки Fn+R / F3 / Fn+P и выключатель сенсорного экрана. Готовая сборка — в [последнем релизе](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest); официальное приложение — в [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper).
 
 [![Последний релиз](https://img.shields.io/github/v/release/rd-zzzz/Honor-PC-Helper?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C)](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)
 [![Загрузки](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)

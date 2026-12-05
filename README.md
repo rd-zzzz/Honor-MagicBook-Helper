@@ -2,7 +2,7 @@
 
 [English](README.en.md) | [Русский](README.ru.md)
 
-> **这是社区构建分支**（`community-build`）：在官方 `dev` 基础上加入了通知卡片、Fn+R / F3 / Fn+P 提示和触摸屏开关。构建好的版本见本仓库 [v1.13.5-local.1](https://github.com/rd-zzzz/Honor-PC-Helper/releases/tag/v1.13.5-local.1)；官方版本在 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)。
+> **这是社区构建分支**（`community-build`）：在官方 `dev` 基础上加入了通知卡片、Fn+R / F3 / Fn+P 提示和触摸屏开关。构建好的版本见本仓库[最新发布](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)；官方版本在 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)。
 
 [![最新版本](https://img.shields.io/github/v/release/rd-zzzz/Honor-PC-Helper?label=%E4%B8%8B%E8%BD%BD)](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)
 [![下载量](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)

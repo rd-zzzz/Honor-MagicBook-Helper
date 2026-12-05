@@ -1,168 +1,169 @@
-# Honor PC Helper — HONOR MagicBook hardware control for Windows
+# Honor PC Helper — 在 Windows 托盘中控制荣耀 MagicBook 硬件
 
-[Русский](README.ru.md) | [中文](README.zh.md)
+[English](README.en.md) | [Русский](README.ru.md)
 
-[![Latest release](https://img.shields.io/github/v/release/Wintego/Honor-PC-Helper?label=download)](https://github.com/Wintego/Honor-PC-Helper/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Wintego/Honor-PC-Helper/total)](https://github.com/Wintego/Honor-PC-Helper/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-blue)](#requirements)
+> **这是社区构建分支**（`community-build`）：在官方 `dev` 基础上加入了通知卡片、Fn+R / F3 / Fn+P 提示和触摸屏开关。构建好的版本见本仓库 [v1.13.5-local.1](https://github.com/rd-zzzz/Honor-PC-Helper/releases/tag/v1.13.5-local.1)；官方版本在 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)。
 
-**Honor PC Helper** controls HONOR laptop hardware from the Windows tray: battery charge limit, keyboard backlight, performance mode, display refresh rate, touchpad haptics and edge gestures, the touchscreen switch, the microphone and camera function keys, and driver updates from HONOR's catalogs. It drives the HONOR BIOS WMI interface directly, so HONOR PC Manager does not have to be installed or running.
+[![最新版本](https://img.shields.io/github/v/release/rd-zzzz/Honor-PC-Helper?label=%E4%B8%8B%E8%BD%BD)](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)
+[![下载量](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)
+[![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011%20x64-blue)](#系统要求)
 
-One portable `.exe` (~49 MB, self-contained): no installer, no service, no telemetry. The only background network request is the app's own update check against GitHub Releases — 2 minutes after start, then every 6 hours. HONOR's driver catalogs are queried only while **Drivers** is open.
+**Honor PC Helper** 在 Windows 托盘中控制荣耀笔记本的硬件：电池充电阈值、键盘背光、性能模式、屏幕刷新率、触控板振动与边缘手势、触摸屏开关、麦克风与摄像头功能键，以及来自荣耀目录的驱动更新。它直接调用荣耀 BIOS 的 WMI 接口，因此荣耀电脑管家既不必安装，也不必运行。
 
-![Honor PC Helper tray menu on a HONOR MagicBook: charge limit, keyboard backlight, performance mode and touchpad settings](Assets/Screenshot-en.png)
+单个绿色 `.exe` 文件（约 49 MB，自包含）：免安装、无服务、无遥测。唯一的后台网络请求是检查程序自身的新版本（GitHub Releases）：启动 2 分钟后一次，此后每 6 小时一次。荣耀的驱动目录只在打开**驱动程序**时才会查询。
 
-## Tray menu
+![荣耀 MagicBook 上的 Honor PC Helper 托盘菜单：充电限制、键盘背光、性能模式与触控板设置](Assets/Screenshot-en.png)
 
-| Menu item | Options | Effect |
+## 托盘菜单
+
+| 菜单项 | 可选值 | 作用 |
 | --- | --- | --- |
-| **Charge limit** | Disabled (0–100%), Home 40–70%, Office 70–90%, Travel 95–100% | Writes both thresholds into the EC. They survive reboot and stay in effect while the app is not running |
-| **Keyboard → Backlight** | Off, Weak, Strong | Sets the backlight level. Changes made from the keyboard are reflected in the menu |
-| **Keyboard → Timeout** | Never, 15 s, 30 s, 1 min (default), 5 min | Idle timeout after which the firmware turns the backlight off |
-| **Keyboard → Schedule** | On/off, turn-on hour, turn-off hour, level | Turns the backlight on and off at whole hours. Changing the level by hand suspends the schedule until the next boundary |
-| **Touchpad → Vibration strength** | Low, Medium, High | Haptic feedback of the force pad. Shown only on models that have one |
-| **Touchpad → Edge gestures** | Brightness (left edge), Volume (right edge) | Enables or disables the vertical one-finger edge swipes |
-| **Touchscreen** | On/off checkbox | Disables the HID touch screen device, the same switch Device Manager has. The state survives a reboot; the item is shown only on models with a touchscreen |
-| **Performance mode** | On/off checkbox | Same switch as **Fn+P**. Requires AC power and at least 20% charge; turned off on sleep and when the charger is unplugged. The tray icon is filled while it is on. On models with HUNTER mode (MagicBook Pro 16 HUNTER) the item is greyed out while HUNTER is on: that mode is switched only in PC Manager |
-| **Refresh rate** | On/off checkbox, On battery: 60/120 Hz, On AC power: 60/120 Hz, Skip in full screen | Switches the panel refresh rate when the charger is plugged or unplugged. Off by default, and only acts while a single display is connected: with an external monitor or a wireless display the rate is left as it is. Full-screen games and video keep their rate |
-| **Update to …** | — | Appears while a newer release exists. Downloads and installs it; the app restarts |
-| **Drivers** | — | Opens the driver and BIOS window, see [Drivers](#drivers) |
-| **Start with Windows** | On/off checkbox | Adds or removes an `HKCU\…\Run` entry |
+| **充电限制** | 关闭（0–100%）、居家 40–70%、办公 70–90%、出行 95–100% | 将两个阈值写入电源控制器。重启后仍然有效，程序未运行时同样生效 |
+| **键盘 → 背光** | 关闭、弱、强 | 设置背光亮度。用键盘所做的更改会反映在菜单中 |
+| **键盘 → 超时** | 不关闭、15 秒、30 秒、1 分钟（默认）、5 分钟 | 空闲多久后由固件熄灭背光 |
+| **键盘 → 计划** | 开关、开启时间、关闭时间、亮度 | 在整点自动开启和关闭背光。手动更改亮度会让计划暂停到下一个时间点 |
+| **触控板 → 振动强度** | 低、中、高 | 压感触控板的振动反馈强度。仅在配备该触控板的机型上显示 |
+| **触控板 → 边缘手势** | 亮度（左边缘）、音量（右边缘） | 启用或禁用单指沿边缘的垂直滑动 |
+| **触摸屏** | 复选框 | 关闭“符合 HID 标准的触摸屏”设备，与设备管理器中的操作相同。状态跨重启保留；仅在带触摸屏的机型上显示 |
+| **高性能模式** | 复选框 | 与 **Fn+P** 等效。需要连接电源且电量不低于 20%；进入睡眠或拔掉电源时自动关闭。开启期间托盘图标为实心。在支持 HUNTER 模式的机型（MagicBook Pro 16 HUNTER）上，HUNTER 开启期间该项不可用：此模式只能在 PC Manager 中切换 |
+| **刷新率** | 开关、电池供电：60/120 Hz、接通电源：60/120 Hz、全屏时跳过 | 插拔电源时切换屏幕刷新率。默认关闭；仅在连接单个显示器时生效，外接显示器或无线投屏时保持原样。全屏游戏和视频不受影响 |
+| **驱动程序** | — | 打开驱动与 BIOS 窗口，见[驱动程序](#驱动程序) |
+| **开机自启动** | 复选框 | 添加或移除 `HKCU\…\Run` 项 |
 
-Hovering the tray icon shows the live state: mode, backlight level, charge range, charge/discharge power in watts, CPU and battery temperature, both fan speeds (with the target speed, where the firmware reports one). The mode is read back from the firmware too, so a change made in PC Manager shows up. Sensors are polled at most once every 5 seconds and only while the pointer is on the icon.
+将鼠标悬停在托盘图标上会显示实时状态：模式、背光亮度、充电区间、充放电功率（瓦）、CPU 与电池温度、两个风扇的转速（固件提供时还显示目标转速）。模式也会从固件读取，因此在 PC Manager 中切换模式后也能看到。传感器最多每 5 秒读取一次，且仅在指针位于图标上时读取。
 
-## Function keys
+## 功能键
 
-**F3** turns the touchpad off and on. The firmware does the switching itself and the event carries the resulting state, so the app only reports it: there is neither an LED in the key nor a system indicator.
+**F3** 关闭或开启触控板。开关由固件自己完成，事件里已经带着结果状态，应用只负责提示：按键上没有指示灯，系统中也没有对应开关。
 
-**F7** mutes and unmutes the default recording device — the same mute Windows sound settings show — and sets the LED in the key to match. The LED follows a mute made anywhere else, such as from the volume mixer, and is restored at startup and after wake.
+**F7** 静音或取消静音默认录音设备，即 Windows 声音设置中显示的那个静音开关，并让按键上的指示灯与之保持一致。通过音量合成器等其他途径进行的静音同样会反映到指示灯上；启动时与唤醒后也会重新同步。
 
-**F8** turns the camera off and on and shows a card with the new state. The device stays connected and the switch works mid-call: apps receive a black frame. The state survives a reboot. The first press may ask for administrator rights once.
+**F8** 关闭或开启摄像头，并弹出提示卡片显示新状态。设备保持连接，视频通话过程中同样可以切换：应用只会收到黑屏画面。该状态可跨重启保留。首次按下可能会请求一次管理员权限。
 
-**F12** opens the screen snip overlay, the same as Win+Shift+S. Windows itself cannot assign anything to this key: it sends a firmware event and a scan code with no virtual key behind it.
+**F12** 打开屏幕区域截图，与 Win+Shift+S 相同。Windows 本身无法为这个键指定功能：它发出的是固件事件和一个没有虚拟键码的扫描码。
 
-**Fn+R** cycles the display refresh rate through the rates the current resolution supports. With HONOR PC Manager installed this was its OSD; the app repeats the same choice.
+**Fn+R** 在当前分辨率支持的刷新率之间循环切换。装有荣耀电脑管家时这一步由它的 OSD 完成；应用重复同样的选择。
 
-**Fn+P** switches performance mode — the same switch as the tray menu item — and shows a card with the result.
+**Fn+P** 切换高性能模式，与托盘菜单中的开关相同，并弹出卡片显示结果。
 
-Key presses report through a small semi-transparent card in the lower part of the screen: shell balloons do not replace the previous message but queue up, so with two quick presses the second one arrived seconds late. Backlight level, haptics and edge gestures are reapplied after resume (including modern standby) and after the touchpad reconnects. The charge limit is checked after resume as well, and the chosen range is written back when the EC has dropped it. The refresh rate is checked after resume too: the driver brings back the firmware default.
+按键提示显示为屏幕下方一张半透明小卡片：系统气泡不会替换上一条消息，而是排队显示，连续按两次时第二条会晚几秒才出现。背光亮度、振动强度和边缘手势会在唤醒后（包括新式待机）以及触控板重新连接后重新应用。唤醒后还会检查充电限制：若电源控制器丢失了阈值，应用会把所选区间写回去。刷新率同样会在唤醒后复核：驱动会把固件的默认值带回来。
 
-Interface language follows the Windows display language: English, Russian, Simplified Chinese.
+界面语言跟随 Windows 显示语言：简体中文、英语、俄语。
 
-## Requirements
+## 系统要求
 
-- Windows 10 or 11, x64
-- A HONOR laptop that exposes the HONOR BIOS WMI interface (`OemWMIMethod` in `root\WMI`) — the MagicBook family ships with it
-- No .NET runtime: the release build is self-contained
-- HONOR PC Manager does **not** have to be installed or running
+- Windows 10 或 11，x64
+- 提供荣耀 BIOS WMI 接口（`root\WMI` 中的 `OemWMIMethod`）的荣耀笔记本 —— MagicBook 系列均具备
+- 无需安装 .NET 运行时：发布版本为自包含程序
+- **无需**安装或运行荣耀电脑管家
 
-Developed and verified on a HONOR MagicBook Pro 14 2026 (`ZQC-P`, BIOS 1.10, Windows 11 26200). The available features depend on the machine and the BIOS: touchpad haptics and edge gestures exist only on force-pad models, some machines expose fewer sensors. Anything the firmware does not answer is hidden from the menu.
+在 HONOR MagicBook Pro 14 2026（`ZQC-P`，BIOS 1.10，Windows 11 26200）上开发并验证。可用功能取决于机器与 BIOS 版本：触控板振动与边缘手势仅存在于压感触控板机型，部分机器可读取的传感器较少。固件不响应的项目不会出现在菜单中。
 
-## Install and run
+## 安装与运行
 
-1. Download `HonorPCHelper.exe` from the [latest release](https://github.com/Wintego/Honor-PC-Helper/releases/latest).
-2. Run it — no installation, no dependencies. The icon appears in the system tray.
-3. Left-click or right-click the icon to open the menu.
+1. 从[最新发布版本](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)下载 `HonorPCHelper.exe`。
+2. 直接运行 —— 无需安装、无需依赖。图标会出现在系统托盘中。
+3. 点击托盘图标即可打开菜单。
 
-### Administrator rights
+### 管理员权限
 
-Hardware commands go through a Task Scheduler task named **Honor PC Helper Privileged Hardware**, which runs this same exe as the current user with the highest privileges and applies one pending command. The task is created the first time you change a hardware setting — that is the one and only UAC prompt. From then on every change, including sensor reads, goes through the task without elevation.
+硬件命令通过名为 **Honor PC Helper Privileged Hardware** 的计划任务执行：它以当前用户的最高权限启动同一个 exe，并执行一条待处理命令。该任务在你首次修改硬件设置时创建 —— 这是唯一一次 UAC 提示。此后所有修改（包括读取传感器）都经由该任务完成，不再需要提权。
 
-The left-edge brightness gesture additionally needs a one-time permission on the ACPI-WMI data block `abbc0f5b-8ea1-11d1-a000-c90629100000` (`HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security`). The privileged task grants it to your account on first use; until then brightness falls back to `WmiSetBrightness`, which changes brightness in 3% steps without the Windows OSD.
+左边缘的亮度手势还需要对 ACPI-WMI 数据块 `abbc0f5b-8ea1-11d1-a000-c90629100000`（`HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security`）授予一次性权限。首次使用时由上述计划任务为你的账户授权；在此之前亮度将通过备用方式 `WmiSetBrightness` 调整 —— 每次 3%，但不会显示 Windows 原生 OSD。
 
-## Drivers
+## 驱动程序
 
-**Drivers** in the tray menu opens a window with the BIOS version and the driver and software list. The device inventory is built in the background a minute after startup, out of the way of other startup apps, so the list is usually already populated when you open it.
+托盘菜单中的**驱动程序**会打开一个窗口，显示 BIOS 版本以及驱动与软件列表。设备清单在程序启动约一分钟后于后台收集（避免与开机自启动争抢资源），因此窗口打开时列表通常已经填好。
 
-- The machine is matched against HONOR's catalogs by BIOS `DeviceTypeEx`/`CVersion`, board and product identifiers, CPU model and memory size.
-- Packages come from HONOR's update platform (`update.platform.hihonorcloud.com`) and, as a fallback, from the official support catalogs (`selfservice-ap/eu/cn.honor.com`). Links that answer 404/410 are dropped.
-- Green means the installed version matches the offered one, red means an update, grey means the local version could not be determined. A version counts as an update only when both numbers are comparable.
-- Clicking a version downloads the package, verifies it and asks where to save it: SHA-256 when the server publishes one, Authenticode signature on every `.exe`, and an Honor/Huawei publisher when the file did not come from an official HONOR host. Archives are unpacked with path-traversal protection.
-- **The installer is never started for you.** You get a verified file and decide whether to run it.
-- **Driver export and import.** The buttons in the list header save every third-party driver in the system to a single zip (`pnputil /export-driver`) and put them back from such an archive or from a single `.inf` (`pnputil /add-driver … /subdirs /install`). Both run in a child process elevated once per operation through UAC; after an import the list is rebuilt, and a required restart is reported separately.
+- 通过 BIOS 中的 `DeviceTypeEx`/`CVersion`、主板与产品标识、处理器型号和内存容量，将机型与荣耀目录进行匹配。
+- 软件包来自荣耀更新平台（`update.platform.hihonorcloud.com`），并以官方支持目录（`selfservice-ap/eu/cn.honor.com`）作为备选。返回 404/410 的链接会被剔除。
+- 绿色表示已安装版本与提供的版本一致，红色表示有更新，灰色表示无法确定本地版本。只有两个版本号确实可比较时才判定为更新。
+- 点击版本即可下载并校验软件包，然后保存到你指定的位置：服务器提供时校验 SHA-256，对每个 `.exe` 校验数字签名；若文件并非来自荣耀官方主机，还要求签名者为 Honor/Huawei。压缩包解压时带有路径穿越防护。
+- **不会自动运行安装程序。** 你得到的是一个已校验的文件，是否运行由你决定。
+- **驱动程序的导出与导入。** 列表标题栏中的按钮可将系统中所有第三方驱动程序保存为一个 zip（`pnputil /export-driver`），也可以从这样的存档或单个 `.inf` 重新安装（`pnputil /add-driver … /subdirs /install`）。两项操作都在子进程中执行，每次操作通过 UAC 提权一次；导入完成后列表会重新收集，若需要重启会另行提示。
 
-The same window shows the Honor PC Helper version and offers the update when a newer release exists.
+同一窗口还会显示 Honor PC Helper 的版本，并在有新版本时提供更新。
 
-## Updating the app
+## 应用更新
 
-The app checks GitHub Releases in the background — 2 minutes after start, then every 6 hours — and whenever the Drivers window is open. While a newer version is available, a red dot sits in the top-right corner of the tray icon and an **Update to …** item appears in the menu; it opens the Drivers window and starts the install.
+应用会在后台检查 GitHub Releases —— 启动 2 分钟后一次，此后每 6 小时一次 —— 打开驱动程序窗口时也会检查。有新版本时，托盘图标右上角会显示红点，菜单中出现**更新到 …**：该菜单项会打开驱动程序窗口并立即开始安装。
 
-The update is downloaded, then checked against the release asset size, the `sha256` digest published by GitHub, the PE header and the version resource. The running exe is renamed aside, the new build takes its place and starts as the ordinary user process — no administrator prompt, unless the exe lives in a write-protected folder such as `Program Files`. If anything fails, the previous build is put back. Leftovers are removed at the next start.
+更新下载后会与发布文件大小、GitHub 公布的 `sha256` 摘要、PE 头以及版本资源进行核对。随后将正在运行的 exe 改名，让新版本就位并以普通用户身份启动 —— 不会弹出管理员提示，除非该 exe 位于 `Program Files` 之类不可写的目录。若任何环节失败，会还原原先的版本。残留文件在下次启动时清除。
 
-## Where it keeps things
+## 数据存放位置
 
-| What | Where |
+| 内容 | 位置 |
 | --- | --- |
-| Settings and cached state | `HKCU\Software\HonorPCHelper` |
-| Autostart entry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorPCHelper` |
-| Camera state | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
-| Log (1 MB, rotated to `.1`) | `%LocalAppData%\HonorPCHelper\HonorPCHelper.log` |
-| Downloads (removed at next start) | `%LocalAppData%\HonorPCHelper\DriverUpdates`, `…\AppUpdates` |
-| Privileged task | Task Scheduler → `Honor PC Helper Privileged Hardware` |
+| 设置与状态缓存 | `HKCU\Software\HonorPCHelper` |
+| 开机自启动项 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorPCHelper` |
+| 摄像头状态 | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
+| 日志（1 MB，轮转为 `.1`） | `%LocalAppData%\HonorPCHelper\HonorPCHelper.log` |
+| 下载文件（下次启动时删除） | `%LocalAppData%\HonorPCHelper\DriverUpdates`、`…\AppUpdates` |
+| 特权计划任务 | 任务计划程序 → `Honor PC Helper Privileged Hardware` |
 
-Charge thresholds and the backlight timeout are stored by the firmware itself, not by this app.
+充电阈值和背光超时由固件自身保存，而非本程序保存。
 
-## Command line
+## 命令行参数
 
-Without arguments the app runs as a tray icon.
+不带参数运行时程序作为托盘图标运行。
 
-| Argument | Purpose |
+| 参数 | 用途 |
 | --- | --- |
-| `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | Applies the setting with elevation and registers the privileged task |
-| `--set-keyboard-backlight <Off\|Low\|High>` | Same, for the backlight level |
-| `--set-keyboard-backlight-timeout <seconds>` | Same, for the idle timeout (0 = never) |
-| `--set-power-unlock <true\|false>` | Same, for performance mode |
-| `--set-camera-off <true\|false>` | Same, for the camera switch |
-| `--set-touchscreen-off <true\|false>` | Same, for the touchscreen switch |
-| `--apply-…` | The same settings, applied silently by the privileged task |
-| `--install-privileged-tasks` | Creates the privileged task without changing anything |
-| `--uninstall-privileged-tasks` | Removes it (run from an elevated prompt) |
-| `--export-drivers <archive.zip>` | Exports the driver store into an archive (requires administrator rights) |
-| `--import-drivers <archive.zip\|folder\|file.inf>` | Adds the drivers to the store and installs them on the devices |
-| `--restart-after <pid>` | Used by the updater: waits for the old process, then starts the tray |
+| `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | 提权应用该设置并注册特权计划任务 |
+| `--set-keyboard-backlight <Off\|Low\|High>` | 同上，用于背光亮度 |
+| `--set-keyboard-backlight-timeout <秒>` | 同上，用于熄灭超时（0 表示不关闭） |
+| `--set-power-unlock <true\|false>` | 同上，用于高性能模式 |
+| `--set-camera-off <true\|false>` | 同上，用于摄像头开关 |
+| `--set-touchscreen-off <true\|false>` | 同上，用于触摸屏开关 |
+| `--apply-…` | 同样这些设置，由特权任务静默执行 |
+| `--install-privileged-tasks` | 仅创建特权计划任务，不改动任何设置 |
+| `--uninstall-privileged-tasks` | 删除该任务（需在管理员命令行中运行） |
+| `--export-drivers <存档.zip>` | 将驱动程序存储导出为存档（需要管理员权限） |
+| `--import-drivers <存档.zip\|文件夹\|文件.inf>` | 将驱动程序加入存储并安装到设备上 |
+| `--restart-after <pid>` | 供自更新使用：等待旧进程退出后启动托盘 |
 
-Exit codes: `0` success, `1` failure, `2` the argument value was not understood.
+退出码：`0` 成功，`1` 失败，`2` 参数值无法解析。
 
-## Troubleshooting
+## 疑难解答
 
-**Some menu items are missing.** Those features are not exposed by your BIOS or your touchpad.
+**菜单中缺少部分项目。** 说明这些功能未被该机型的 BIOS 或触控板暴露。
 
-**A setting does not apply.** Look at `%LocalAppData%\HonorPCHelper\HonorPCHelper.log`; every rejected BIOS command is logged with its error code. If the privileged task was deleted or the exe was moved, the next change re-registers it with one UAC prompt.
+**设置没有生效。** 查看 `%LocalAppData%\HonorPCHelper\HonorPCHelper.log`：每一条被拒绝的 BIOS 命令都会连同错误码一起记录。如果计划任务被删除或 exe 被移动，下一次修改会重新注册它，并弹出一次 UAC 提示。
 
-**Fn+P is not reflected in the menu.** The app listens to `OemWMIEvent`; if the WMI event subscription could not start, the reason is in the log.
+**Fn+P 没有反映在菜单中。** 应用监听 `OemWMIEvent` 事件；若订阅未能启动，原因会记录在日志中。
 
-**F7, F8 or F12 does nothing.** They ride on the same `OemWMIEvent` subscription as Fn+P, so check the log for that first. The event codes are `0x287` (microphone), `0x288` (camera) and `0x28E` (screenshot) on a MagicBook Pro 14; if yours sends something else, open an issue with the codes your machine reports.
+**F7、F8 或 F12 没有反应。** 这两个键与 Fn+P 依赖同一个 `OemWMIEvent` 订阅，请先在日志中检查订阅是否正常。MagicBook Pro 14 上的事件代码为 `0x287`（麦克风）、`0x288`（摄像头）与 `0x28E`（截图）；若你的机器发送其他代码，请提交 issue 并附上这些代码。
 
-**F8 shows the notification but the camera keeps filming.** The model ships a camera without the Device MFT that reads `CameraStatus`. Open an issue with the laptop model and the camera's device ID from Device Manager.
+**F8 弹出了通知，但摄像头仍在拍摄。** 你的机型使用的摄像头没有读取 `CameraStatus` 的 Device MFT。请提交 issue 并附上笔记本型号以及设备管理器中摄像头的设备 ID。
 
-**The brightness edge swipe changes brightness but shows no OSD.** The ACPI-WMI permission has not been granted yet — change any hardware setting once so the privileged task exists, then swipe again.
+**左边缘滑动能调亮度，但没有 OSD。** 说明尚未授予 ACPI-WMI 权限：先修改任意一项硬件设置以创建特权任务，然后再次滑动。
 
-**The driver check reports nothing.** The app ignores the system proxy, but a firewall can still block `hihonorcloud.com` and `honor.com`.
+**驱动检查没有任何结果。** 本程序忽略系统代理，但防火墙仍可能拦截 `hihonorcloud.com` 与 `honor.com`。
 
-## Uninstall
+## 卸载
 
-1. Untick **Start with Windows**, then **Exit**.
-2. From an elevated prompt: `HonorPCHelper.exe --uninstall-privileged-tasks`.
-3. Delete `HKCU\Software\HonorPCHelper`, `%LocalAppData%\HonorPCHelper` and the exe.
+1. 取消勾选**开机自启动**，然后选择**退出**。
+2. 在管理员命令行中执行：`HonorPCHelper.exe --uninstall-privileged-tasks`。
+3. 删除 `HKCU\Software\HonorPCHelper`、`%LocalAppData%\HonorPCHelper` 以及 exe 文件。
 
-Set the charge limit to **Disabled** before removing the app if you want the battery to charge to 100% again — the thresholds live in the EC and stay there.
+若希望电池恢复充至 100%，请在卸载前将**充电限制**设为**关闭**：阈值保存在电源控制器中，不会随程序一起消失。
 
-## Build from source
+## 从源码构建
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0):
+需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)：
 
 ```powershell
 .\build.ps1
 ```
 
-The result is a single self-contained, compressed `dist\HonorPCHelper.exe`.
+产物是单个自包含并经过压缩的 `dist\HonorPCHelper.exe`。
 
-## Donate
+## 捐赠（支持项目）
 
-Honor PC Helper is free, open source, and carries no ads or telemetry. If it saved you from installing HONOR PC Manager, you can support further development — any amount helps, and there is no obligation.
+Honor PC Helper 免费、开源，没有广告与遥测。如果它让你不必再安装 HONOR PC Manager，欢迎支持后续开发——金额随意，完全自愿。
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 
 ---
 
-Not affiliated with, endorsed by or supported by HONOR. HONOR and MagicBook are trademarks of their respective owners.
+本项目与荣耀（HONOR）无关，未获其认可或支持。HONOR 与 MagicBook 为各自所有者的商标。

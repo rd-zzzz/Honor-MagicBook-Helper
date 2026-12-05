@@ -186,6 +186,9 @@ internal static class HonorAcpiDirect
                 _accessDenied = false;
                 Reset();
             }
+            // Выдача удалась - следующая возможная блокировка снова может
+            // запросить разрешение, не дожидаясь пяти минут.
+            Interlocked.Exchange(ref _nextGrantAttempt, 0);
             AppLog.Info("Honor ACPI direct access granted");
         });
     }

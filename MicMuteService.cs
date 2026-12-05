@@ -276,8 +276,10 @@ internal sealed class MicMuteService : IDisposable
         public int OnDeviceRemoved(string deviceId)
         {
             // Устройство могло быть текущей конечной точкой - Resolve() заново
-            // выберет микрофон по умолчанию.
-            if (!owner._disposed)
+            // выберет микрофон по умолчанию. Чужие устройства не трогаем:
+            // иначе каждое отключение наушников писало бы в индикатор.
+            if (!owner._disposed
+                && string.Equals(owner._endpointId, deviceId, StringComparison.OrdinalIgnoreCase))
                 _ = Task.Run(owner.Sync);
             return 0;
         }

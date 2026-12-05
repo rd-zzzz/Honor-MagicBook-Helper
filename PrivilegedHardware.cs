@@ -451,6 +451,10 @@ internal static class PrivilegedHardware
             NoteElevationDeclined();
             throw;
         }
+        catch (ElevationHandledException)
+        {
+            throw;
+        }
         catch (Exception exception)
         {
             AppLog.Error("Could not initialize privileged hardware control", exception);

@@ -23,6 +23,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly BatteryProtectionService _batteryProtection;
     private readonly MicMuteService _micMute;
     private readonly CameraMuteService _cameraMute;
+    private readonly TouchpadToggleWatcher _touchpadKey;
+    // Состояние тачпада ведёт прошивка, и из системы его не видно: при
+    // запуске считается, что тачпад включён, дальше состояние считается
+    // по нажатиям F3. Переключает только эта клавиша, поэтому счёт не
+    // расходится с железом.
+    private bool _touchpadDisabled;
     private readonly RefreshRateService _refreshRate;
     private readonly ApplicationUpdateWatcher _applicationUpdates;
     private Icon _trayIcon;
@@ -76,6 +82,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _batteryProtection = new BatteryProtectionService();
         _micMute = new MicMuteService();
         _cameraMute = new CameraMuteService();
+        _touchpadKey = new TouchpadToggleWatcher(OnTouchpadKey);
         _refreshRate = new RefreshRateService();
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
@@ -249,6 +256,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 NativeMethods.UnregisterDeviceNotification(_hidNotification);
                 _hidNotification = IntPtr.Zero;
             }
+            _touchpadKey.Dispose();
+            NotificationOverlay.Shutdown();
             _uiDispatcher.Dispose();
             _trayHoverTimer.Dispose();
             _deviceChangeTimer.Dispose();
@@ -559,6 +568,37 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     "应用程序可以再次获取画面。"));
     }
 
+    // Клавиша F3. Тачпад переключает прошивка, приложение только показывает
+    // уведомление: ни лампочки, ни другого следа этого состояния в системе нет.
+    private void OnTouchpadKey()
+    {
+        if (_disposed)
+            return;
+
+        _touchpadDisabled = !_touchpadDisabled;
+        AppLog.Info($"Touchpad {(_touchpadDisabled ? "disabled" : "enabled")} by F3 key");
+        ShowTouchpadNotification(_touchpadDisabled);
+    }
+
+    /// <summary>
+    /// Переключение тачпада не видно ни на клавише, ни в системе, поэтому
+    /// о нём, как и о микрофоне с камерой, сообщает уведомление оболочки.
+    /// </summary>
+    private void ShowTouchpadNotification(bool disabled)
+    {
+        ShowNotification(
+            disabled
+                ? L.T("Тачпад выключен", "Touchpad is off", "触控板已关闭")
+                : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"),
+            disabled
+                ? L.T("Касания по панели не работают.",
+                    "Touches on the pad are ignored.",
+                    "触控板已停用，指针不会响应。")
+                : L.T("Панель снова отвечает на касания.",
+                    "The pad responds to touches again.",
+                    "触控板已恢复，指针可以正常使用。"));
+    }
+
     // Клавиша F12. Открывает выделение области экрана - то же, что Win+Shift+S.
     // Запуск через оболочку может занять время, поэтому не в потоке события WMI.
     private void HandleScreenshotKey()
@@ -580,6 +620,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     // Уведомление показывает значок в трее, а он живёт в потоке интерфейса.
+    // Сначала пробуется своя карточка: шарик оболочки не заменяет предыдущее
+    // сообщение, а ставит его в очередь, и при частых нажатиях клавиш
+    // микрофона и камеры второе уведомление опаздывало на несколько секунд.
     private void ShowNotification(string title, string text)
     {
         if (_disposed || _uiDispatcher.IsDisposed)
@@ -590,6 +633,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _uiDispatcher.BeginInvoke(() =>
             {
                 if (_disposed)
+                    return;
+
+                if (NotificationOverlay.TryPresent(title, text))
                     return;
 
                 _notifyIcon.ShowBalloonTip(

@@ -23,9 +23,11 @@ namespace HonorPCHelper;
 /// </summary>
 internal sealed class NotificationOverlay : Form
 {
-    private const int MaxCardWidth = 352;
-    private const int CardPadding = 16;
-    private const int TextSlack = 16;
+    private const int MaxCardWidth = 460;
+    private const int CardPadding = 22;
+    // Надпись крупнее системной: карточку читают боковым зрением и с расстояния,
+    // а не разглядывают в упор.
+    private const float TitleFontScale = 1.35f;
     // Положение по вертикали повторяет прежнюю индикацию HONOR: по центру
     // по горизонтали, но заметно ниже середины - ближе к нижней части экрана,
     // где её видят боковым зрением и она не закрывает содержимое окна.
@@ -35,7 +37,7 @@ internal sealed class NotificationOverlay : Form
     private const double FadeStep = 0.10;
     // Полупрозрачность как у прежней индикации HONOR: карточка читается, но
     // сквозь неё видно содержимое окна под ней.
-    private const double ShownOpacity = 0.86;
+    private const double ShownOpacity = 0.90;
 
     // WS_EX_NOACTIVATE и WS_EX_TOOLWINDOW: окно не активируется и не мозолит
     // глаза в переключателе задач.
@@ -102,11 +104,12 @@ internal sealed class NotificationOverlay : Form
         Size = new Size(MaxCardWidth, 56);
 
         var baseFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
-        _titleFont = new Font(baseFont, FontStyle.Bold);
+        _titleFont = new Font(baseFont.FontFamily, baseFont.Size * TitleFontScale, FontStyle.Bold);
 
         _titleLabel = new Label
         {
-            AutoSize = false,
+            AutoSize = true,
+            MaximumSize = new Size(MaxCardWidth - 2 * CardPadding, 0),
             Font = _titleFont,
             ForeColor = Color.White,
             BackColor = Color.Transparent,
@@ -154,24 +157,18 @@ internal sealed class NotificationOverlay : Form
         _holdTimer.Start();
     }
 
-    // Ширина считается по самой надписи: короткое «Микрофон выключен» не
-    // растягивается на всю карточку, а длинная строка переносится по границе.
-    // Запас по краям нужен потому, что MeasureText и отрисовка в Label
-    // расходятся на пару пикселей - без него обрезается последний иероглиф.
+    // Размер карточки считает сам Label: PreferredSize учитывает и перенос по
+    // границе MaximumSize, и настоящие метрики шрифта. Ручной MeasureText
+    // расходился с отрисовкой на смешанных строках (кириллица с латиницей,
+    // иероглифы с «Hz») и обрезал хвост.
     private void LayoutCard()
     {
-        var flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-        var measured = TextRenderer.MeasureText(
-            _titleLabel.Text, _titleFont, new Size(int.MaxValue, int.MaxValue), flags);
+        _titleLabel.Location = new Point(CardPadding, CardPadding);
+        var content = _titleLabel.PreferredSize;
 
-        var width = Math.Min(MaxCardWidth, measured.Width + 2 * CardPadding + TextSlack);
-        var inner = width - 2 * CardPadding;
-        var height = TextRenderer.MeasureText(
-            _titleLabel.Text, _titleFont, new Size(inner, int.MaxValue),
-            TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
-
-        _titleLabel.Bounds = new Rectangle(CardPadding, CardPadding, inner, height);
-        ClientSize = new Size(width, height + 2 * CardPadding);
+        ClientSize = new Size(
+            Math.Min(MaxCardWidth, content.Width + 2 * CardPadding),
+            content.Height + 2 * CardPadding);
         ApplyRoundedRegion();
     }
 

@@ -266,11 +266,25 @@ internal sealed class BatteryProtectionService : IDisposable
 
     private static bool NeedsHold(int limit)
         => HardwareSettings.BatteryHoldAboveLimit
-           && SystemInformation.PowerStatus is { PowerLineStatus: PowerLineStatus.Online, BatteryLifePercent: < 255 } status
-           && status.BatteryLifePercent > limit;
+           && TryGetPowerState(out var onAc, out var level)
+           && onAc && level > limit;
 
-    // 255 означает «уровень неизвестен»; для порогов хватает целого процента.
-    private static int Level() => (int)SystemInformation.PowerStatus.BatteryLifePercent;
+    // Вызывается только после NeedsHold, то есть когда уровень известен.
+    private static int Level() => TryGetPowerState(out _, out var level) ? level : 0;
+
+    /// <summary>
+    /// Источник питания и заряд в целых процентах. WinForms отдаёт заряд долей
+    /// от 0.0 до 1.0, а 255 - «уровень неизвестен». false - уровень неизвестен.
+    /// </summary>
+    private static bool TryGetPowerState(out bool onAc, out int level)
+    {
+        var status = SystemInformation.PowerStatus;
+        onAc = status.PowerLineStatus == PowerLineStatus.Online;
+        var fraction = status.BatteryLifePercent;
+        var known = fraction is >= 0 and < 255;
+        level = known ? (int)Math.Round(fraction * 100) : 0;
+        return known;
+    }
 
     private void NoteApplied(BatteryProtectionMode mode, bool hold)
     {

@@ -203,6 +203,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _ = ApplyRefreshRateAfterStartupAsync();
 
         _ = RefreshSensorsAsync();
+
+        // Удержание уровня работает, только пока приложение запущено: после
+        // аварийного закрытия в EC могли остаться пороги удержания, а при
+        // запуске на зарядке выше предела его нужно включить сразу.
+        if (HardwareSettings.BatteryHoldAboveLimit)
+            _ = _batteryProtection.RestoreAfterResumeAsync();
     }
 
     /// <summary>
@@ -278,7 +284,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             L.T("Ограничение диапазона заряда для продления срока службы батареи.",
                 "Limit the charge range to extend battery lifespan.",
                 "限制充电上限，延长电池寿命。"));
-        BatteryProtectionMenu.Build(batterySub);
+        BatteryProtectionMenu.Build(batterySub, _batteryProtection);
 
         var backlightSub = menu.AddSubMenu(
             L.T("Клавиатура", "Keyboard", "键盘"),
@@ -983,6 +989,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // Отключение и подключение зарядки - единственный повод менять
             // частоту: в остальное время выбор человека не трогается.
             _ = _refreshRate.ApplyAsync("power");
+            // Удержание уровня зависит от источника питания.
+            _batteryProtection.SchedulePowerCheck();
             return;
         }
 

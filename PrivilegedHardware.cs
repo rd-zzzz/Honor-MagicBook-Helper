@@ -42,6 +42,7 @@ internal static class PrivilegedHardware
     private const string TaskName = "Honor PC Helper Privileged Hardware";
     private const char CommandSeparator = '\u001F';
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
+    private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
     private const int PickupTimeoutMilliseconds = 10_000;
     // Задача ограничена минутой; самая долгая команда - отключение
     // ограничения заряда с секундной паузой - укладывается с запасом.
@@ -171,6 +172,10 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunBatteryTaskAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-battery-mode", mode.ToString()));
 
+    /// <summary>Произвольная пара порогов: удержание уровня пишет в EC не режим.</summary>
+    internal static Task<bool> TryRunBatteryThresholdsAsync(int start, int end)
+        => Task.Run(() => TryRunTask(Elevation.Interactive, BatteryThresholdsArgument, $"{start},{end}"));
+
     internal static Task<bool> TryRunPowerUnlockTaskAsync(bool enabled, Elevation elevation = Elevation.Interactive)
         => Task.Run(() => TryRunTask(elevation, "--apply-power-unlock", enabled.ToString()));
 
@@ -180,6 +185,9 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryReadSensorsTaskAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.UnlessDeclined));
 
+    internal static Task<bool> TryReadSensorsTaskAsync(Elevation elevation)
+        => Task.Run(() => TryReadSensorsTask(elevation));
+
     /// <summary>
     /// Восстановление настроек после пробуждения человек не инициировал,
     /// поэтому окно UAC там недопустимо: без установленной фоновой задачи
@@ -187,6 +195,9 @@ internal static class PrivilegedHardware
     /// </summary>
     internal static Task<bool> TryRunBatteryTaskSilentlyAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Never, "--apply-battery-mode", mode.ToString()));
+
+    internal static Task<bool> TryRunBatteryThresholdsSilentlyAsync(int start, int end)
+        => Task.Run(() => TryRunTask(Elevation.Never, BatteryThresholdsArgument, $"{start},{end}"));
 
     /// <summary>
     /// Уровень и таймаут подсветки одной командой: после пробуждения их
@@ -288,6 +299,9 @@ internal static class PrivilegedHardware
                 return true;
             case "--apply-battery-mode" when Enum.TryParse<BatteryProtectionMode>(value, true, out var mode):
                 new BatteryProtectionController().SetMode(mode);
+                return true;
+            case BatteryThresholdsArgument when BatteryProtectionController.TryParseThresholds(value, out var start, out var end):
+                new BatteryProtectionController().SetThresholds(start, end);
                 return true;
             case "--apply-power-unlock" when bool.TryParse(value, out var enabled):
                 new PowerUnlockController().SetEnabled(enabled);

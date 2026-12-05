@@ -21,6 +21,7 @@ internal static class HardwareSettings
     private const string HunterModeValue = "HunterModeActive";
     private const string BatteryProtectionValue = "BatteryProtectionMode";
     private const string PreferredBatteryProtectionValue = "PreferredBatteryProtectionMode";
+    private const string BatteryHoldAboveLimitValue = "BatteryHoldAboveLimit";
     private const string PowerUnlockValue = "PowerUnlockEnabled";
     private const string BacklightScheduleEnabledValue = "BacklightScheduleEnabled";
     private const string BacklightOnHourValue = "BacklightOnHour";
@@ -135,6 +136,18 @@ internal static class HardwareSettings
     {
         get => ReadEnum<BatteryProtectionMode>(PreferredBatteryProtectionValue);
         set => WriteEnum(PreferredBatteryProtectionValue, value);
+    }
+
+    /// <summary>
+    /// Не разряжать батарею до предела режима: пока питание от сети и заряд
+    /// выше предела, верхний порог поднимается до текущего уровня (см.
+    /// BatteryProtectionService). По умолчанию выключено: на части моделей
+    /// прошивке хватает самих порогов режима.
+    /// </summary>
+    internal static bool BatteryHoldAboveLimit
+    {
+        get => ReadInt(BatteryHoldAboveLimitValue) is { } value && value != 0;
+        set => WriteInt(BatteryHoldAboveLimitValue, value ? 1 : 0);
     }
 
     /// <summary>

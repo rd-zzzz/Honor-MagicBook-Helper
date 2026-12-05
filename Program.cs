@@ -32,6 +32,7 @@ internal static class Program
         return args[0] switch
         {
             "--set-battery-mode" => Interactive(AlsoRegister(SetBatteryMode), value),
+            "--set-battery-thresholds" => Interactive(AlsoRegister(SetBatteryThresholds), value),
             "--set-power-unlock" => Interactive(AlsoRegister(SetPowerUnlock), value),
             "--set-keyboard-backlight" => Interactive(AlsoRegister(SetKeyboardBacklight), value),
             "--set-keyboard-backlight-timeout" => Interactive(AlsoRegister(SetKeyboardBacklightTimeout), value),
@@ -40,6 +41,7 @@ internal static class Program
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
             "--apply-battery-mode" => Silent(SetBatteryMode, value),
+            "--apply-battery-thresholds" => Silent(SetBatteryThresholds, value),
             "--apply-power-unlock" => Silent(SetPowerUnlock, value),
             "--apply-keyboard-backlight" => Silent(SetKeyboardBacklight, value),
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
@@ -179,6 +181,15 @@ internal static class Program
             return false;
 
         new BatteryProtectionController().SetMode(mode);
+        return true;
+    }
+
+    private static bool SetBatteryThresholds(string? value)
+    {
+        if (!BatteryProtectionController.TryParseThresholds(value, out var start, out var end))
+            return false;
+
+        new BatteryProtectionController().SetThresholds(start, end);
         return true;
     }
 

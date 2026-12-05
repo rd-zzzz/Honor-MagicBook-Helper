@@ -47,6 +47,9 @@ internal static class DiagnosticsService
         };
         var protection = hasHardwareState && hardwareState.ChargeStart.HasValue && hardwareState.ChargeEnd.HasValue
             ? $"{hardwareState.ChargeStart}–{hardwareState.ChargeEnd}%"
+              + (BatteryProtectionController.IsHold(state.BatteryProtection, hardwareState.ChargeStart, hardwareState.ChargeEnd)
+                  ? L.T(" (удерж.)", " (hold)", "（保持）")
+                  : string.Empty)
             : state.BatteryProtection switch
             {
                 BatteryProtectionMode.Home => "40–70%",

@@ -19,6 +19,7 @@ One portable `.exe` (~49 MB, self-contained): no installer, no service, no telem
 | Menu item | Options | Effect |
 | --- | --- | --- |
 | **Charge limit** | Disabled (0–100%), Home 40–70%, Office 70–90%, Travel 95–100% | Writes both thresholds into the EC. They survive reboot and stay in effect while the app is not running |
+| **Charge limit → Keep the current level above the limit** | On/off checkbox | Off by default. On some models the firmware drains the battery down to the limit whenever the level is above it, and only then switches to the adapter. While the adapter is connected, this raises the upper threshold to the current level, so the battery neither charges nor drains; the tooltip marks it with "(hold)". The normal thresholds return once the level reaches the limit, the adapter is unplugged or the app closes |
 | **Keyboard → Backlight** | Off, Weak, Strong | Sets the backlight level. Changes made from the keyboard are reflected in the menu |
 | **Keyboard → Timeout** | Never, 15 s, 30 s, 1 min (default), 5 min | Idle timeout after which the firmware turns the backlight off |
 | **Keyboard → Schedule** | On/off, turn-on hour, turn-off hour, level | Turns the backlight on and off at whole hours. Changing the level by hand suspends the schedule until the next boundary |
@@ -47,7 +48,7 @@ Hovering the tray icon shows the live state: mode, backlight level, charge range
 
 **Fn+P** switches performance mode — the same switch as the tray menu item — and shows a card with the result.
 
-Key presses report through a small semi-transparent card in the lower part of the screen: shell balloons do not replace the previous message but queue up, so with two quick presses the second one arrived seconds late. Backlight level, haptics and edge gestures are reapplied after resume (including modern standby) and after the touchpad reconnects. The charge limit is checked after resume as well, and the chosen range is written back when the EC has dropped it. The refresh rate is checked after resume too: the driver brings back the firmware default.
+Key presses report through a small semi-transparent card in the lower part of the screen: shell balloons do not replace the previous message but queue up, so with two quick presses the second one arrived seconds late. Backlight level, haptics and edge gestures are reapplied after resume (including modern standby) and after the touchpad reconnects. The charge limit is checked after resume as well, and the chosen range is written back when the EC has dropped it. With "Keep the current level above the limit" on, the thresholds are re-checked on plug and unplug too. The refresh rate is checked after resume too: the driver brings back the firmware default.
 
 Interface language follows the Windows display language: English, Russian, Simplified Chinese.
 
@@ -111,6 +112,7 @@ Without arguments the app runs as a tray icon.
 | Argument | Purpose |
 | --- | --- |
 | `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | Applies the setting with elevation and registers the privileged task |
+| `--set-battery-thresholds <start,end>` | Writes any pair of charge thresholds, such as `40,80`, with elevation and registers the privileged task |
 | `--set-keyboard-backlight <Off\|Low\|High>` | Same, for the backlight level |
 | `--set-keyboard-backlight-timeout <seconds>` | Same, for the idle timeout (0 = never) |
 | `--set-power-unlock <true\|false>` | Same, for performance mode |

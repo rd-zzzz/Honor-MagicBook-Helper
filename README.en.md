@@ -1,4 +1,4 @@
-# Honor PC Helper — HONOR MagicBook hardware control for Windows
+# Honor PC Helper — a lightweight open-source alternative to HONOR PC Manager
 
 [Русский](README.ru.md) | [中文](README.md)
 
@@ -8,7 +8,7 @@
 [![Downloads](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-blue)](#requirements)
 
-**Honor PC Helper** controls HONOR laptop hardware from the Windows tray: battery charge limit, keyboard backlight, performance mode, display refresh rate, touchpad haptics and edge gestures, the touchscreen switch, the microphone and camera function keys, and driver updates from HONOR's catalogs. It drives the HONOR BIOS WMI interface directly, so HONOR PC Manager does not have to be installed or running.
+**Honor PC Helper** is a lightweight, open-source alternative to HONOR PC Manager. It controls HONOR MagicBook hardware from the Windows tray: battery charge limit, keyboard backlight, performance mode, display refresh rate, touchpad haptics and edge gestures, the touchscreen switch, the microphone and camera function keys, and driver updates from HONOR's catalogs. It drives the HONOR BIOS WMI interface directly, so HONOR PC Manager does not have to be installed or running.
 
 One portable `.exe` (~49 MB, self-contained): no installer, no service, no telemetry. The only background network request is the app's own update check against GitHub Releases — 2 minutes after start, then every 6 hours. HONOR's driver catalogs are queried only while **Drivers** is open.
 
@@ -31,7 +31,7 @@ One portable `.exe` (~49 MB, self-contained): no installer, no service, no telem
 | **Drivers** | — | Opens the driver and BIOS window, see [Drivers](#drivers) |
 | **Start with Windows** | On/off checkbox | Adds or removes an `HKCU\…\Run` entry |
 
-Hovering the tray icon shows the live state: mode, backlight level, charge range, charge/discharge power in watts, CPU and battery temperature, both fan speeds (with the target speed, where the firmware reports one). The mode is read back from the firmware too, so a change made in PC Manager shows up. Sensors are polled at most once every 5 seconds and only while the pointer is on the icon.
+Hovering the tray icon shows the live state: mode, backlight level, charge range, charge/discharge power in watts, CPU and battery temperature, both fan speeds (with the target speed, where the firmware reports one). The mode is read back from the firmware too, so a change made in PC Manager shows up. Sensors are polled at most once every 10 seconds and only while the pointer is on the icon.
 
 ## Function keys
 
@@ -56,7 +56,7 @@ Interface language follows the Windows display language: English, Russian, Simpl
 - Windows 10 or 11, x64
 - A HONOR laptop that exposes the HONOR BIOS WMI interface (`OemWMIMethod` in `root\WMI`) — the MagicBook family ships with it
 - No .NET runtime: the release build is self-contained
-- HONOR PC Manager does **not** have to be installed or running
+- HONOR PC Manager is **not required**. If it is installed, uninstall all of its components — the main app, background service, startup entry and hotkey/OSD modules — and keep the HONOR drivers. Running both at once makes them compete for the same hardware controls; the F7 microphone-mute hotkey has conflicted in practice
 
 Developed and verified on a HONOR MagicBook Pro 14 2026 (`ZQC-P`, BIOS 1.10, Windows 11 26200). The available features depend on the machine and the BIOS: touchpad haptics and edge gestures exist only on force-pad models, some machines expose fewer sensors. Anything the firmware does not answer is hidden from the menu.
 
@@ -127,6 +127,8 @@ Exit codes: `0` success, `1` failure, `2` the argument value was not understood.
 
 ## Troubleshooting
 
+**Do I need HONOR PC Manager?** No. In fact, uninstall all of its components — the main app, background service, startup entry and hotkey/OSD modules — and keep only the HONOR drivers. Running both at once makes them compete for the same hardware controls: the F7 microphone-mute hotkey has conflicted in practice, which can leave the shortcut dead or the LED out of sync. Honor PC Helper is meant as a lightweight replacement that reduces the resident resource footprint and some of the bugs of the original suite. After uninstalling PC Manager, the charge limit, keyboard backlight, performance mode and refresh rate still work; only a few features, such as switching HUNTER mode, need it.
+
 **Some menu items are missing.** Those features are not exposed by your BIOS or your touchpad.
 
 **A setting does not apply.** Look at `%LocalAppData%\HonorPCHelper\HonorPCHelper.log`; every rejected BIOS command is logged with its error code. If the privileged task was deleted or the exe was moved, the next change re-registers it with one UAC prompt.
@@ -161,7 +163,7 @@ The result is a single self-contained, compressed `dist\HonorPCHelper.exe`.
 
 ## Supporting the original author
 
-This community build is based on [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); nearly all of the code is the original author's. If it saved you from installing HONOR PC Manager, you can support upstream development on Ko-fi. This fork only carries a few local changes and does not accept donations.
+This community build is based on [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); nearly all of the code is the original author's. If it let you remove HONOR PC Manager, you can support upstream development on Ko-fi. This fork only carries a few local changes and does not accept donations.
 
 [![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 

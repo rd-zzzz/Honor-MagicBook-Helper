@@ -1,4 +1,4 @@
-# Honor PC Helper — 荣耀电脑管家（HONOR PC Manager）的开源替代
+# Honor PC Helper — 荣耀电脑管家（HONOR PC Manager）的轻量级开源替代
 
 [English](README.en.md) | [Русский](README.ru.md)
 
@@ -55,7 +55,7 @@
 - Windows 10 或 11，x64
 - 提供荣耀 BIOS WMI 接口（`root\WMI` 中的 `OemWMIMethod`）的荣耀笔记本 —— MagicBook 系列均具备
 - 无需安装 .NET 运行时：发布版本为自包含程序
-- **无需**安装或运行荣耀电脑管家
+- **无需**安装荣耀电脑管家；若已安装，建议卸载其全部组件（荣耀驱动可保留），避免两边同时接管硬件热键
 
 在荣耀 MagicBook Pro 14 2026（`ZQC-P`，BIOS 1.10，Windows 11 26200）上开发并验证。可用功能取决于机型和 BIOS 版本：触控板振动与边缘手势仅存在于压感触控板机型，部分机型能读取的传感器较少。固件不响应的项目不会出现在菜单中。
 
@@ -126,7 +126,7 @@
 
 ## 疑难解答
 
-**需要安装荣耀电脑管家（HONOR PC Manager）吗？** 不需要，两者也可以共存。本程序直接调用 BIOS 的 WMI 接口，因此即使卸载荣耀电脑管家，充电限制、键盘背光、性能模式和刷新率等功能仍然可用；只有 HUNTER 模式切换等少数功能需要它。
+**需要安装荣耀电脑管家（HONOR PC Manager）吗？** 不需要，而且建议把荣耀电脑管家的组件全部卸载（主程序、后台服务、开机自启以及热键/OSD 模块），只保留荣耀驱动。两边同时运行会争抢同一套硬件控制：此前的 F7 麦克风静音快捷键就出现过冲突，可能导致快捷键失灵或指示灯状态不同步。Honor PC Helper 的定位是轻量替代，减少原版电脑管家的常驻资源占用和部分 bug；卸载后，充电限制、键盘背光、性能模式和刷新率等功能仍然可用，只有 HUNTER 模式切换等少数功能需要它。
 
 **菜单中缺少部分项目。** 说明该机型的 BIOS 或触控板不提供这些功能。
 
@@ -162,7 +162,7 @@
 
 ## 支持原作者
 
-这个社区构建基于 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，绝大部分代码由原作者完成。如果它让你不必再安装荣耀电脑管家，欢迎通过 Ko-fi 支持上游开发；本分支只做少量本地改动，不接受捐赠。
+这个社区构建基于 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，绝大部分代码由原作者完成。如果它让你能卸掉荣耀电脑管家，欢迎通过 Ko-fi 支持上游开发；本分支只做少量本地改动，不接受捐赠。
 
 [![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 

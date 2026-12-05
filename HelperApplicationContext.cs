@@ -162,6 +162,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 HandleMicMuteKey,
                 HandleCameraKey,
                 HandleScreenshotKey,
+                HandleTouchpadChanged,
+                HandleRefreshRateKey,
                 ShouldIgnoreBacklightEvent);
             events.Start();
             _powerModeEvents = events;
@@ -544,6 +546,63 @@ internal sealed class HelperApplicationContext : ApplicationContext
             off
                 ? L.T("Камера выключена", "Camera is off", "摄像头已关闭")
                 : L.T("Камера включена", "Camera is on", "摄像头已开启"));
+    }
+
+    // Клавиша F3. Панель гасит и включает сама прошивка, и событие несёт уже
+    // готовое состояние - отдельным кодом на выключение и на включение.
+    // Приложению остаётся показать его: ни лампочки, ни индикатора в системе нет.
+    private void HandleTouchpadChanged(bool disabled)
+    {
+        if (_disposed)
+            return;
+
+        AppLog.Info($"Touchpad {(disabled ? "disabled" : "enabled")} by F3 key");
+        ShowNotification(
+            disabled
+                ? L.T("Тачпад выключен", "Touchpad is off", "触控板已关闭")
+                : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"));
+    }
+
+    // Клавиша Fn+R. Пока был установлен Honor PC Manager, частоту переключал
+    // его OSD; после удаления клавиша молчит, поэтому выбор частоты повторён
+    // здесь: следующая поддерживаемая частота в текущем разрешении, по кругу.
+    private void HandleRefreshRateKey()
+    {
+        if (_disposed)
+            return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (RefreshRateController.Query() is not { } mode)
+                    return;
+
+                var rates = RefreshRateController.AvailableRates(mode);
+                if (rates.Count < 2)
+                    return;
+
+                var next = rates.FirstOrDefault(rate => rate > mode.Hertz);
+                if (next == 0)
+                    next = rates[0];
+
+                if (!RefreshRateController.TrySet(mode, next))
+                {
+                    AppLog.Error($"Refresh rate switch to {next} Hz by Fn+R failed at {mode.Width}x{mode.Height}");
+                    return;
+                }
+
+                AppLog.Info($"Refresh rate {mode.Hertz} -> {next} Hz at {mode.Width}x{mode.Height} (Fn+R)");
+                ShowNotification(L.T(
+                    $"Частота обновления: {next} Гц",
+                    $"Refresh rate: {next} Hz",
+                    $"刷新率：{next} Hz"));
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Refresh rate switch by Fn+R failed", exception);
+            }
+        });
     }
 
     // Клавиша F12. Открывает выделение области экрана - то же, что Win+Shift+S.

@@ -17,6 +17,17 @@ internal sealed class PowerModeEventService : IDisposable
     // разный (встречался и E0_77), а событие идёт по общей схеме с F7 и F8.
     private const uint ScreenshotKeyCode = 0x28E;
 
+    // Клавиша тачпада F3. Панель гасит и включает сама прошивка, а событие
+    // несёт готовое состояние: на выключение и на включение свои коды.
+    // Ни флага в реестре, ни состояния устройства при этом не меняется.
+    private const uint TouchpadOffKeyCode = 0x2A3;
+    private const uint TouchpadOnKeyCode = 0x283;
+
+    // Клавиша Fn+R. Раньше её обрабатывал OSD Honor PC Manager: переключал
+    // частоту панели и показывал свою карточку. Из события известен только
+    // сам факт нажатия, поэтому частоту приложение выбирает само.
+    private const uint RefreshRateKeyCode = 0x2A7;
+
     // Клавиша переключает состояние, поэтому лишнее событие обошлось бы дорого.
     // На проверенной машине одно нажатие даёт ровно одно событие, но у другой
     // прошивки это не гарантировано. Порог подавляющий - отсчёт продлевается
@@ -29,6 +40,8 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action _onMicMuteKey;
     private readonly Action _onCameraKey;
     private readonly Action _onScreenshotKey;
+    private readonly Action<bool> _onTouchpadChanged;
+    private readonly Action _onRefreshRateKey;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private ManagementEventWatcher? _watcher;
     private long _lastEventTime;
@@ -37,6 +50,9 @@ internal sealed class PowerModeEventService : IDisposable
     private long _lastMicMuteKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastCameraKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastScreenshotKeyTime = -HotkeyDebounceMilliseconds;
+    // У тачпада два кода на одно нажатие, поэтому общий для пары отсчёт.
+    private long _lastTouchpadKeyTime = -HotkeyDebounceMilliseconds;
+    private long _lastRefreshRateKeyTime = -HotkeyDebounceMilliseconds;
     private volatile bool _currentState = HardwareSettings.PerformanceModeActive;
 
     internal PowerModeEventService(
@@ -45,6 +61,8 @@ internal sealed class PowerModeEventService : IDisposable
         Action onMicMuteKey,
         Action onCameraKey,
         Action onScreenshotKey,
+        Action<bool> onTouchpadChanged,
+        Action onRefreshRateKey,
         Func<bool>? shouldIgnoreBacklightEvent = null)
     {
         _onModeChanged = onModeChanged;
@@ -52,6 +70,8 @@ internal sealed class PowerModeEventService : IDisposable
         _onMicMuteKey = onMicMuteKey;
         _onCameraKey = onCameraKey;
         _onScreenshotKey = onScreenshotKey;
+        _onTouchpadChanged = onTouchpadChanged;
+        _onRefreshRateKey = onRefreshRateKey;
         _shouldIgnoreBacklightEvent = shouldIgnoreBacklightEvent;
     }
 
@@ -118,6 +138,20 @@ internal sealed class PowerModeEventService : IDisposable
         {
             if (Accept(ref _lastScreenshotKeyTime))
                 _onScreenshotKey();
+            return;
+        }
+
+        if (code is TouchpadOffKeyCode or TouchpadOnKeyCode)
+        {
+            if (Accept(ref _lastTouchpadKeyTime))
+                _onTouchpadChanged(code == TouchpadOffKeyCode);
+            return;
+        }
+
+        if (code == RefreshRateKeyCode)
+        {
+            if (Accept(ref _lastRefreshRateKeyTime))
+                _onRefreshRateKey();
             return;
         }
 

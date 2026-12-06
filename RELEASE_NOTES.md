@@ -16,9 +16,24 @@ Added:
   side effect of disabling the tray/OSD services. Each action asks for elevation
   once, like the other hardware commands; the app itself keeps running unprivileged.
   Uninstalling HONOR PC Manager the normal way remains the more reliable option
-  if disabling the services does not fully stop it. A process with no matching
-  service, HnDisplayEngine.exe (HnLcdEnhancement), was observed surviving after
-  disabling the services on the test machine; this release does not address it.
+  if disabling the services does not fully stop it.
+- "Disable HONOR services" now also terminates the processes that outlive their
+  services, by exact process name. A test on the same machine showed that
+  stopping MBAMainService leaves 13 HONOR processes running - PCManagerTray,
+  ControlCenterTrayUI, the performance arbiter and others - because they are not
+  part of the service's job object. MBAProcessWatcher is killed first, since it
+  relaunches its siblings. OSD_Daemon needs no handling: it does exit together
+  with osdservice. HnDisplayEngine.exe (HnLcdEnhancement) is deliberately left
+  alone: it is unrelated to the tray and OSD, has no service, and would simply be
+  restarted.
+
+Fixed:
+
+- Settings: if `HKCU\Software\HonorPCHelper` was deleted while the app was
+  running, the cached registry handle stayed marked for deletion. Every sensor
+  refresh then failed and the tray tooltip fell back to "?" for the backlight and
+  charge limit until the app was restarted. The key is now reopened and the
+  operation retried once.
 
 ## Honor PC Helper 1.14.0
 

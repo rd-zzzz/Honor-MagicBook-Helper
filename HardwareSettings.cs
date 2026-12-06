@@ -48,6 +48,51 @@ internal static class HardwareSettings
     // Вызывается только под Gate.
     private static RegistryKey Key() => _key ??= Registry.CurrentUser.CreateSubKey(RegistryPath, true);
 
+    /// <summary>
+    /// Обращение к ключу с восстановлением после его удаления.
+    ///
+    /// Ветка открывается один раз и живёт весь сеанс, но внешняя программа -
+    /// чистильщик реестра, установщик, ручной сброс настроек - может удалить
+    /// её из-под работающего приложения. Открытый дескриптор после этого
+    /// помечен на удаление: чтение возвращает пустоту, а запись падает с
+    /// IOException "недопустимая операция над разделом, помеченным для
+    /// удаления". Без повтора подсказка показывала бы "?" до перезапуска
+    /// приложения, а опрос датчиков не проходил бы вовсе, поэтому первая же
+    /// неудача сбрасывает дескриптор и повторяет обращение уже к новой ветке.
+    /// </summary>
+    private static T Retry<T>(Func<RegistryKey, T> action)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return action(Key());
+            }
+            catch (Exception) when (attempt == 0)
+            {
+                _key?.Dispose();
+                _key = null;
+            }
+        }
+    }
+
+    private static void Retry(Action<RegistryKey> action)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                action(Key());
+                return;
+            }
+            catch (Exception) when (attempt == 0)
+            {
+                _key?.Dispose();
+                _key = null;
+            }
+        }
+    }
+
     internal readonly record struct TooltipState(
         string? SensorSnapshot,
         bool PerformanceModeActive,
@@ -60,13 +105,12 @@ internal static class HardwareSettings
     {
         lock (Gate)
         {
-            var key = Key();
-            return new TooltipState(
+            return Retry(key => new TooltipState(
                 key.GetValue(SensorSnapshotValue) as string,
                 key.GetValue(PerformanceModeValue) as int? is { } performance && performance != 0,
                 key.GetValue(HunterModeValue) as int? is { } hunter && hunter != 0,
                 ParseEnum<KeyboardBacklightLevel>(key.GetValue(KeyboardBacklightValue) as string),
-                ParseEnum<BatteryProtectionMode>(key.GetValue(BatteryProtectionValue) as string));
+                ParseEnum<BatteryProtectionMode>(key.GetValue(BatteryProtectionValue) as string)));
         }
     }
 
@@ -147,7 +191,7 @@ internal static class HardwareSettings
     {
         lock (Gate)
         {
-            Key().DeleteValue(LegacyBatteryHoldAboveLimitValue, throwOnMissingValue: false);
+            Retry(key => key.DeleteValue(LegacyBatteryHoldAboveLimitValue, throwOnMissingValue: false));
         }
     }
 
@@ -160,11 +204,13 @@ internal static class HardwareSettings
     {
         lock (Gate)
         {
-            var key = Key();
-            if (key.GetValue(PreferredBatteryProtectionValue) is not null)
-                return;
-            if (key.GetValue(BatteryProtectionValue) is string current)
-                key.SetValue(PreferredBatteryProtectionValue, current, RegistryValueKind.String);
+            Retry(key =>
+            {
+                if (key.GetValue(PreferredBatteryProtectionValue) is not null)
+                    return;
+                if (key.GetValue(BatteryProtectionValue) is string current)
+                    key.SetValue(PreferredBatteryProtectionValue, current, RegistryValueKind.String);
+            });
         }
     }
 
@@ -278,34 +324,40 @@ internal static class HardwareSettings
     private static string? ReadString(string name)
     {
         lock (Gate)
-            return Key().GetValue(name) as string;
+            return Retry(key => key.GetValue(name) as string);
     }
 
     private static void WriteString(string name, string? value)
     {
         lock (Gate)
         {
-            if (value is null)
-                Key().DeleteValue(name, false);
-            else
-                Key().SetValue(name, value, RegistryValueKind.String);
+            Retry(key =>
+            {
+                if (value is null)
+                    key.DeleteValue(name, false);
+                else
+                    key.SetValue(name, value, RegistryValueKind.String);
+            });
         }
     }
 
     private static int? ReadInt(string name)
     {
         lock (Gate)
-            return Key().GetValue(name) as int?;
+            return Retry(key => key.GetValue(name) as int?);
     }
 
     private static void WriteInt(string name, int? value)
     {
         lock (Gate)
         {
-            if (value is null)
-                Key().DeleteValue(name, false);
-            else
-                Key().SetValue(name, value.Value, RegistryValueKind.DWord);
+            Retry(key =>
+            {
+                if (value is null)
+                    key.DeleteValue(name, false);
+                else
+                    key.SetValue(name, value.Value, RegistryValueKind.DWord);
+            });
         }
     }
 

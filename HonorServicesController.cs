@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace HonorPCHelper;
 
 /// <summary>
@@ -29,7 +31,48 @@ internal static class HonorServicesController
 
     private const string SecuritySdkServiceName = "QAXDefender.SDK";
 
-    internal static bool SetEnabled(bool enabled) => enabled ? EnableAll(CoreServiceNames) : DisableAll(CoreServiceNames);
+    /// <summary>
+    /// Процессы, которые PC Manager оставляет после остановки служб. Служба
+    /// останавливает только свой собственный процесс: дочерние exe не входят
+    /// в общий Job-объект (в отличие от OSD_Daemon, который уходит вместе с
+    /// osdservice) и продолжают работать - вместе с ними остаются значок в
+    /// трее, центр уведомлений и арбитр производительного режима.
+    ///
+    /// MBAProcessWatcher стоит первым: он поднимает убитые соседние процессы
+    /// заново, поэтому его нужно убрать до остальных. HnDisplayEngine.exe
+    /// (HnLcdEnhancement) в список не входит: к трею и OSD он отношения не
+    /// имеет, за ним нет службы, и после kill его всё равно поднимут заново -
+    /// убийство только мигало бы улучшением экрана.
+    /// </summary>
+    private static readonly string[] LeftoverProcesses =
+    [
+        "MBAProcessWatcher",
+        "PCManagerTray",
+        "ControlCenterTrayUI",
+        "MessageCenterUI",
+        "MBAMessageCenter",
+        "MBAAntiVirus",
+        "HnPerformanceCenter",
+        "HnPerfPowerNexus",
+        "HnRSMService",
+        "HnCloudService",
+        "HnTrustCircleService",
+        "HnExScreen"
+    ];
+
+    private const string WatcherProcessName = "MBAProcessWatcher";
+
+    internal static bool SetEnabled(bool enabled)
+    {
+        if (enabled)
+            return EnableAll(CoreServiceNames);
+
+        // Останавливать процессы нужно в любом случае: службы могут уже быть
+        // выключены с прошлого раза, а их потомки - всё ещё висеть в памяти.
+        var servicesStopped = DisableAll(CoreServiceNames);
+        var processesStopped = StopLeftoverProcesses();
+        return servicesStopped && processesStopped;
+    }
 
     /// <summary>
     /// Отдельный переключатель для антивирусного SDK: отключается только
@@ -54,6 +97,87 @@ internal static class HonorServicesController
                 ok = false;
         }
         return ok;
+    }
+
+    /// <summary>
+    /// Добивает то, что осталось после остановки служб. Второй проход нужен
+    /// из-за сторожа: он мог успеть поднять соседа между двумя проходами.
+    /// </summary>
+    private static bool StopLeftoverProcesses()
+    {
+        var ok = true;
+        foreach (var name in LeftoverProcesses)
+        {
+            if (!KillProcesses(name))
+                ok = false;
+            // Даём сторожу проявиться, прежде чем проверять остальных.
+            if (name == WatcherProcessName)
+                Thread.Sleep(300);
+        }
+
+        foreach (var name in LeftoverProcesses)
+        {
+            if (CountProcesses(name) > 0 && !KillProcesses(name))
+                ok = false;
+        }
+        return ok;
+    }
+
+    private static bool KillProcesses(string name)
+    {
+        var ok = true;
+        Process[] processes;
+        try
+        {
+            processes = Process.GetProcessesByName(name);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Could not enumerate HONOR process {name}", exception);
+            return false;
+        }
+
+        foreach (var process in processes)
+        {
+            using (process)
+            {
+                try
+                {
+                    var processId = process.Id;
+                    process.Kill();
+                    if (process.WaitForExit(3000))
+                    {
+                        AppLog.Info($"HONOR process stopped: {name} ({processId})");
+                        continue;
+                    }
+                    // Процесс ещё жив: считать отключение выполненным нельзя,
+                    // иначе меню покажет успех при работающем трее PC Manager.
+                    AppLog.Error($"HONOR process {name} ({processId}) did not exit after kill");
+                    ok = false;
+                }
+                catch (Exception exception)
+                {
+                    // Процесс мог завершиться сам между перечислением и kill -
+                    // это не ошибка, но проверить это уже нечем: HasExited на
+                    // уже закрытом объекте тоже бросает.
+                    AppLog.Error($"Could not stop HONOR process {name}", exception);
+                    ok = false;
+                }
+            }
+        }
+        return ok;
+    }
+
+    private static int CountProcesses(string name)
+    {
+        try
+        {
+            return Process.GetProcessesByName(name).Length;
+        }
+        catch
+        {
+            return 0;
+        }
     }
 
     private static bool EnableAll(string[] names)

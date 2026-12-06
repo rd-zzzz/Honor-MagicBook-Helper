@@ -1,3 +1,11 @@
+## Honor PC Helper 1.13.9
+
+Fixes:
+
+- The Fn+P toggle event (WMI `0x2A6`) now reads the current performance mode from the registry instead of a copy cached at startup, so a mode changed from the menu or by the firmware is no longer toggled from stale state.
+- Charge limit: a power-source change now re-reads the controller when the hold state did not change, catching thresholds that the firmware silently restored. When the hold state does change (plugging or unplugging the adapter), the app still writes immediately without reading first, preserving the original fast response.
+- Driver downloads: removed an unreachable publisher check that only applied to files outside official HONOR hosts. The download URL and every redirect target must already belong to an official HONOR domain; every `.exe` is now checked only for a valid signature. The Chinese, English and Russian READMEs were updated to match.
+
 ## Honor PC Helper 1.13.8
 
 Charge limit:

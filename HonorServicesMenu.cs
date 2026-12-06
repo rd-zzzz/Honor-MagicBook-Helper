@@ -22,13 +22,20 @@ internal static class HonorServicesMenu
             async () => await SetEnabledAsync(false),
             tooltip: L.T(
                 "Останавливает и отключает автозапуск служб MBAMainService, GuardService, OSDServer и " +
-                "HnUpdateService. Названия служб могут отличаться на других моделях и версиях PC Manager - если " +
-                "ничего не изменилось, надёжнее удалить HONOR PC Manager обычным способом через \"Параметры\" Windows.",
+                "HnUpdateService, а затем завершает все фоновые процессы HONOR, оставшиеся в каталоге " +
+                "установки (трей, центр уведомлений, движки решений). Это не только правка настроек: " +
+                "подходящие процессы действительно закрываются. Встроенная защита QiAnXin и улучшение экрана " +
+                "не затрагиваются. Если ничего не изменилось, надёжнее удалить HONOR PC Manager.",
                 "Stops and disables autostart for the MBAMainService, GuardService, OSDServer and " +
-                "HnUpdateService services. Service names may differ on other models and PC Manager versions - if " +
-                "nothing changes, uninstalling HONOR PC Manager the normal way through Windows Settings is more reliable.",
-                "停止并禁用 MBAMainService、GuardService、OSDServer、HnUpdateService 四个服务的自启动。不同机型和" +
-                "电脑管家版本的服务名称可能不同——如果没有效果，建议直接通过 Windows 设置卸载荣耀电脑管家更可靠。"));
+                "HnUpdateService services, then terminates every HONOR background process still running " +
+                "under the install directory (tray, notification centre, decision engines). This is more " +
+                "than a settings change: matching processes are actually closed. The bundled QiAnXin " +
+                "protection and the display enhancement are left alone. If nothing changes, uninstalling " +
+                "HONOR PC Manager is more reliable.",
+                "停止并禁用 MBAMainService、GuardService、OSDServer、HnUpdateService 四个服务的自启动，" +
+                "然后结束荣耀安装目录下仍在运行的全部后台进程（托盘、通知中心、决策引擎等）。这不只是改设置：" +
+                "匹配到的进程会被真正关闭。奇安信的防护组件与屏幕增强会保留。如果仍无效果，" +
+                "建议直接卸载荣耀电脑管家。"));
         menu.AddItem(
             L.T("Включить службы HONOR обратно", "Re-enable HONOR services", "重新启用荣耀服务"),
             async () => await SetEnabledAsync(true),

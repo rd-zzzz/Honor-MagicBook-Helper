@@ -353,9 +353,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         menu.AddSeparator();
         var honorServicesSub = menu.AddSubMenu(
             L.T("Службы HONOR", "HONOR services", "荣耀服务"),
-            L.T("Отключение фоновых служб HONOR PC Manager, конфликтующих с этим приложением.",
-                "Disabling the background HONOR PC Manager services that conflict with this app.",
-                "关闭与本程序冲突的荣耀电脑管家后台服务。"));
+            L.T("Отключение фоновых служб HONOR PC Manager, конфликтующих с этим приложением, вместе с их процессами.",
+                "Disabling the background HONOR PC Manager services that conflict with this app, along with their processes.",
+                "关闭与本程序冲突的荣耀电脑管家后台服务，并结束其残留进程。"));
         HonorServicesMenu.Build(honorServicesSub);
         menu.AddSeparator();
         menu.AddItem(

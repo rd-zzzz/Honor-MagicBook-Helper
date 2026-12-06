@@ -123,11 +123,18 @@ internal static class HonorServicesController
     /// отдельный переключатель, реальная защита не должна гаснуть вместе с
     /// треем; HnLcdEnhancement - улучшение экрана, к трею и OSD отношения не
     /// имеет, за ним нет службы, и его всё равно поднимут заново.
+    ///
+    /// \Driver\ добавлен заранее, хотя сейчас в нём нет запущенных файлов:
+    /// это каталог, где живут компоненты, связанные с оборудованием, а не с
+    /// интерфейсом PC Manager. Список исключений пополняется по факту, то есть
+    /// всегда отстаёт от реальности - а этот каталог закрывает целый класс
+    /// будущих исключений, не дожидаясь, пока что-то сломается.
     /// </summary>
     private static readonly string[] KeptPathFragments =
     [
         @"\PCManager\qspublic\",
-        @"\HnLcdEnhancement\"
+        @"\HnLcdEnhancement\",
+        @"\Driver\"
     ];
 
     internal static bool SetEnabled(bool enabled)
@@ -197,10 +204,10 @@ internal static class HonorServicesController
             KillUnderRoots(roots);
 
         var remaining = new List<string>();
-        foreach (var process in ProcessesUnderRoots(roots))
+        foreach (var (process, path) in ProcessesUnderRoots(roots))
         {
             using (process)
-                remaining.Add($"{process.ProcessName} ({process.Id})");
+                remaining.Add($"{process.ProcessName} ({process.Id}) {path}");
         }
 
         foreach (var name in remaining)
@@ -208,10 +215,15 @@ internal static class HonorServicesController
         return remaining.Count == 0;
     }
 
-    /// <summary>Все процессы, чей exe лежит внутри каталогов установки.</summary>
-    private static List<Process> ProcessesUnderRoots(List<string> roots)
+    /// <summary>
+    /// Все процессы, чей exe лежит внутри каталогов установки. Путь отдаётся
+    /// вместе с процессом: он попадает в журнал, и по нему потом видно, что
+    /// именно было закрыто, если какая-то функция оборудования перестанет
+    /// работать.
+    /// </summary>
+    private static List<(Process Process, string Path)> ProcessesUnderRoots(List<string> roots)
     {
-        var result = new List<Process>();
+        var result = new List<(Process, string)>();
         foreach (var process in Process.GetProcesses())
         {
             try
@@ -228,7 +240,7 @@ internal static class HonorServicesController
                     process.Dispose();
                     continue;
                 }
-                result.Add(process);
+                result.Add((process, path));
             }
             catch
             {
@@ -263,10 +275,10 @@ internal static class HonorServicesController
 
     private static void KillUnderRoots(List<string> roots)
     {
-        foreach (var process in ProcessesUnderRoots(roots))
+        foreach (var (process, path) in ProcessesUnderRoots(roots))
         {
             using (process)
-                Kill(process, process.ProcessName);
+                Kill(process, process.ProcessName, path);
         }
     }
 
@@ -290,18 +302,19 @@ internal static class HonorServicesController
         }
     }
 
-    private static void Kill(Process process, string name)
+    private static void Kill(Process process, string name, string? path = null)
     {
+        var location = path is null ? string.Empty : $" {path}";
         try
         {
             var processId = process.Id;
             process.Kill();
             if (process.WaitForExit(3000))
-                AppLog.Info($"HONOR process stopped: {name} ({processId})");
+                AppLog.Info($"HONOR process stopped: {name} ({processId}){location}");
             else
                 // Не приговор: решение принимает StopLeftoverProcesses по
                 // состоянию после второго прохода.
-                AppLog.Info($"HONOR process {name} ({processId}) is still terminating");
+                AppLog.Info($"HONOR process {name} ({processId}) is still terminating{location}");
         }
         catch (Exception exception)
         {

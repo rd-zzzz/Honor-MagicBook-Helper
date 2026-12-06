@@ -27,11 +27,17 @@ Added:
   files rename themselves on update (`AwarenessDecision.exe202612611…`), so no
   fixed list stays complete. `MBAProcessWatcher` is still killed first, since it
   relaunches its siblings; the result is counted from the state after a second
-  pass, not from each individual kill. Two paths are deliberately kept:
-  `PCManager\qspublic` (the QiAnXin SDK with its own toggle) and
-  `HnLcdEnhancement` (display enhancement, unrelated to the tray and OSD, with no
-  service behind it). `OSD_Daemon` needs no special case: it exits together with
-  osdservice, which was verified on the test machine.
+  pass, not from each individual kill. Three paths are deliberately kept:
+  `PCManager\qspublic` (the QiAnXin SDK with its own toggle), `HnLcdEnhancement`
+  (display enhancement, unrelated to the tray and OSD, with no service behind it)
+  and `Driver` (hardware-side components rather than PC Manager's interface - the
+  exception list is built from what has been observed failing, so this one closes
+  a whole class of cases in advance). Every stopped process is logged with its
+  full path, so a feature that turns out to be broken afterwards can be traced
+  back to this sweep. `OSD_Daemon` needs no special case: it exits together with
+  osdservice, which was verified on the test machine. The "Disable HONOR services"
+  tooltip now says that the action closes processes, not just stops services and
+  edits their autostart.
 
 Fixed:
 

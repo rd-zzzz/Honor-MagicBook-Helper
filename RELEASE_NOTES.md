@@ -44,6 +44,15 @@ Fixed:
   charge limit until the app was restarted. The key is now reopened and the
   operation retried once.
 
+Removed:
+
+- The startup deletion of the `BatteryHoldAboveLimit` registry value left behind
+  by 1.13.8–1.13.10. It existed only to stop a downgrade to those builds from
+  reading the value as "hold enabled"; current builds never read it, so the
+  cleanup had nothing left to protect. A downgrade from this release to
+  1.13.8–1.13.10 is therefore no longer cleaned up beforehand - that value, if it
+  is still in the registry, is left where it is.
+
 ## Honor PC Helper 1.14.0
 
 Removed:

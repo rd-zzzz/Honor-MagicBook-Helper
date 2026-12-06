@@ -21,7 +21,6 @@ internal static class HardwareSettings
     private const string HunterModeValue = "HunterModeActive";
     private const string BatteryProtectionValue = "BatteryProtectionMode";
     private const string PreferredBatteryProtectionValue = "PreferredBatteryProtectionMode";
-    private const string LegacyBatteryHoldAboveLimitValue = "BatteryHoldAboveLimit";
     private const string PowerUnlockValue = "PowerUnlockEnabled";
     private const string BacklightScheduleEnabledValue = "BacklightScheduleEnabled";
     private const string BacklightOnHourValue = "BacklightOnHour";
@@ -180,19 +179,6 @@ internal static class HardwareSettings
     {
         get => ReadEnum<BatteryProtectionMode>(PreferredBatteryProtectionValue);
         set => WriteEnum(PreferredBatteryProtectionValue, value);
-    }
-
-    /// <summary>
-    /// Удаляет значение, оставшееся от версий с удержанием уровня. Иначе
-    /// сборка 1.13.8-1.13.10 после отката снова прочитала бы его как
-    /// включённое и повторила бы прежнее поведение.
-    /// </summary>
-    internal static void RemoveLegacyBatteryHoldSetting()
-    {
-        lock (Gate)
-        {
-            Retry(key => key.DeleteValue(LegacyBatteryHoldAboveLimitValue, throwOnMissingValue: false));
-        }
     }
 
     /// <summary>

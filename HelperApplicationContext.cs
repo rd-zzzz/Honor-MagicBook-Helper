@@ -89,7 +89,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // переносится до первого опроса датчиков - иначе пороги, потерянные
         // прошивкой, успеют его перезаписать.
         HardwareSettings.SeedPreferredBatteryProtection();
-        HardwareSettings.RemoveLegacyBatteryHoldSetting();
         _trayIcon = TrayIconFactory.Create(
             HardwareSettings.PerformanceModeActive || HardwareSettings.HunterModeActive,
             ApplicationUpdateWatcher.Available is not null);

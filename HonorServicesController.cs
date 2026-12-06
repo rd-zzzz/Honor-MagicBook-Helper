@@ -32,39 +32,103 @@ internal static class HonorServicesController
     private const string SecuritySdkServiceName = "QAXDefender.SDK";
 
     /// <summary>
-    /// Процессы, которые PC Manager оставляет после остановки служб. Служба
-    /// останавливает только свой собственный процесс: дочерние exe не входят
-    /// в общий Job-объект (в отличие от OSD_Daemon, который уходит вместе с
-    /// osdservice) и продолжают работать - вместе с ними остаются значок в
-    /// трее, центр уведомлений и арбитр производительного режима.
+    /// Каталоги с процессами PC Manager. Служба останавливает только свой
+    /// собственный процесс: дочерние exe не входят в общий Job-объект (в
+    /// отличие от OSD_Daemon, который уходит вместе с osdservice) и остаются
+    /// работать - вместе с ними остаются значок в трее, центр уведомлений,
+    /// арбитр производительного режима и фоновые "решатели"
+    /// (AwarenessDecision, CollabrativeDecision и подобные).
     ///
-    /// MBAProcessWatcher стоит первым: он поднимает убитые соседние процессы
-    /// заново, поэтому его нужно убрать до остальных. HnDisplayEngine.exe
-    /// (HnLcdEnhancement) в список не входит: к трею и OSD он отношения не
-    /// имеет, за ним нет службы, и после kill его всё равно поднимут заново -
-    /// убийство только мигало бы улучшением экрана.
+    /// Перечислять их по именам нельзя: часть файлов переименовывает себя при
+    /// самообновлении (на проверенной машине работал
+    /// AwarenessDecision.exe202612611...), и любой список имён устареет в
+    /// следующем обновлении PC Manager. Поэтому берутся все процессы, чей
+    /// файл лежит внутри каталогов, где живут сами службы.
     /// </summary>
-    private static readonly string[] LeftoverProcesses =
-    [
-        "MBAProcessWatcher",
-        "PCManagerTray",
-        "ControlCenterTrayUI",
-        "PCManager",
-        "MessageCenterUI",
-        "MBAMessageCenter",
-        "MBAAntiVirus",
-        "HNAccountUI",
-        "AdvancedService",
-        "ManagerUpdate",
-        "HnPerformanceCenter",
-        "HnPerfPowerNexus",
-        "HnRSMService",
-        "HnCloudService",
-        "HnTrustCircleService",
-        "HnExScreen"
-    ];
+    private static List<string> InstallRoots()
+    {
+        var roots = new List<string>();
+        foreach (var name in CoreServiceNames)
+        {
+            var imagePath = ServiceImagePath(name);
+            if (imagePath is null)
+                continue;
+            var root = InstallationRootFor(imagePath);
+            if (root is null)
+                continue;
+            if (!roots.Contains(root, StringComparer.OrdinalIgnoreCase))
+                roots.Add(root);
+        }
+        return roots;
+    }
+
+    /// <summary>
+    /// Путь к exe службы из её ветки в реестре. ImagePath бывает в кавычках и
+    /// с аргументами; путь через \SystemRoot\ или \??\ не разбирается - такие
+    /// службы просто не дают корня.
+    /// </summary>
+    private static string? ServiceImagePath(string name)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Services\" + name);
+            if (key?.GetValue("ImagePath") is not string raw || string.IsNullOrWhiteSpace(raw))
+                return null;
+
+            var path = raw.Trim();
+            if (path.StartsWith('"'))
+            {
+                var end = path.IndexOf('"', 1);
+                path = end > 1 ? path[1..end] : path.Trim('"');
+            }
+            else
+            {
+                var exe = path.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+                if (exe > 0)
+                    path = path[..(exe + 4)];
+            }
+            return System.IO.Path.IsPathRooted(path) && System.IO.File.Exists(path) ? path : null;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Could not read the image path of HONOR service {name}", exception);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Каталог установки - ближайший предок с именем HONOR, а если такого нет
+    /// (osdservice лежит в System32\RPC\OSD), то каталог самого exe. Второй
+    /// случай даёт узкий корень: под ним нет ничего, кроме файлов OSD.
+    /// </summary>
+    private static string? InstallationRootFor(string imagePath)
+    {
+        var directory = System.IO.Path.GetDirectoryName(imagePath);
+        if (string.IsNullOrEmpty(directory))
+            return null;
+
+        for (var current = directory; !string.IsNullOrEmpty(current); current = System.IO.Path.GetDirectoryName(current))
+        {
+            if (string.Equals(System.IO.Path.GetFileName(current), "HONOR", StringComparison.OrdinalIgnoreCase))
+                return current;
+        }
+        return directory;
+    }
 
     private const string WatcherProcessName = "MBAProcessWatcher";
+
+    /// <summary>
+    /// Что намеренно остаётся работать. Антивирусный SDK QiAnXin - это
+    /// отдельный переключатель, реальная защита не должна гаснуть вместе с
+    /// треем; HnLcdEnhancement - улучшение экрана, к трею и OSD отношения не
+    /// имеет, за ним нет службы, и его всё равно поднимут заново.
+    /// </summary>
+    private static readonly string[] KeptPathFragments =
+    [
+        @"\PCManager\qspublic\",
+        @"\HnLcdEnhancement\"
+    ];
 
     internal static bool SetEnabled(bool enabled)
     {
@@ -104,8 +168,9 @@ internal static class HonorServicesController
     }
 
     /// <summary>
-    /// Добивает то, что осталось после остановки служб. Второй проход нужен
-    /// из-за сторожа: он мог успеть поднять соседа между двумя проходами.
+    /// Добивает то, что осталось после остановки служб: сначала сторож, потом
+    /// все процессы внутри каталогов установки. Второй проход нужен из-за
+    /// сторожа - он мог успеть поднять соседа между проходами.
     ///
     /// Итог считается по последнему состоянию, а не по каждой попытке: на
     /// тестовой машине HnRSMService не успевал закрыться за отведённые три
@@ -114,29 +179,95 @@ internal static class HonorServicesController
     /// </summary>
     private static bool StopLeftoverProcesses()
     {
-        foreach (var name in LeftoverProcesses)
+        // Сторож поднимает убитых соседей, поэтому уходит первым.
+        KillProcesses(WatcherProcessName);
+        Thread.Sleep(300);
+
+        var roots = InstallRoots();
+        if (roots.Count == 0)
         {
-            if (CountProcesses(name) == 0)
-                continue;
-            KillProcesses(name);
-            // Даём сторожу проявиться, прежде чем проверять остальных.
-            if (name == WatcherProcessName)
-                Thread.Sleep(300);
+            // Без корней перечислять нечего: лучше честный отказ, чем отчёт
+            // об успехе при работающем трее PC Manager.
+            AppLog.Error("Could not determine the HONOR installation directories");
+            return false;
         }
+        AppLog.Info($"HONOR installation directories: {string.Join("; ", roots)}");
+
+        for (var pass = 0; pass < 2; pass++)
+            KillUnderRoots(roots);
 
         var remaining = new List<string>();
-        foreach (var name in LeftoverProcesses)
+        foreach (var process in ProcessesUnderRoots(roots))
         {
-            if (CountProcesses(name) == 0)
-                continue;
-            KillProcesses(name);
-            if (CountProcesses(name) > 0)
-                remaining.Add(name);
+            using (process)
+                remaining.Add($"{process.ProcessName} ({process.Id})");
         }
 
         foreach (var name in remaining)
             AppLog.Error($"HONOR process {name} is still running after the kill attempts");
         return remaining.Count == 0;
+    }
+
+    /// <summary>Все процессы, чей exe лежит внутри каталогов установки.</summary>
+    private static List<Process> ProcessesUnderRoots(List<string> roots)
+    {
+        var result = new List<Process>();
+        foreach (var process in Process.GetProcesses())
+        {
+            try
+            {
+                if (process.Id == Environment.ProcessId)
+                {
+                    process.Dispose();
+                    continue;
+                }
+
+                var path = process.MainModule?.FileName;
+                if (path is null || !IsUnder(path, roots) || IsKept(path))
+                {
+                    process.Dispose();
+                    continue;
+                }
+                result.Add(process);
+            }
+            catch
+            {
+                // Процесс завершился, либо его модуль недоступен без прав -
+                // в обоих случаях это не то, что здесь ищется.
+                process.Dispose();
+            }
+        }
+        return result;
+    }
+
+    private static bool IsUnder(string path, List<string> roots)
+    {
+        foreach (var root in roots)
+        {
+            // Разделитель обязателен: иначе "…\HONOR2" попал бы под "…\HONOR".
+            if (path.StartsWith(root + System.IO.Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsKept(string path)
+    {
+        foreach (var fragment in KeptPathFragments)
+        {
+            if (path.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return string.Equals(System.IO.Path.GetFileName(path), "HonorPCHelper.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void KillUnderRoots(List<string> roots)
+    {
+        foreach (var process in ProcessesUnderRoots(roots))
+        {
+            using (process)
+                Kill(process, process.ProcessName);
+        }
     }
 
     private static void KillProcesses(string name)
@@ -155,41 +286,29 @@ internal static class HonorServicesController
         foreach (var process in processes)
         {
             using (process)
-            {
-                try
-                {
-                    var processId = process.Id;
-                    process.Kill();
-                    if (process.WaitForExit(3000))
-                        AppLog.Info($"HONOR process stopped: {name} ({processId})");
-                    else
-                        // Не приговор: решение принимает StopLeftoverProcesses
-                        // по состоянию после второго прохода.
-                        AppLog.Info($"HONOR process {name} ({processId}) is still terminating");
-                }
-                catch (Exception exception)
-                {
-                    // Процесс мог завершиться сам между перечислением и kill -
-                    // это не ошибка, но проверить это уже нечем: HasExited на
-                    // уже закрытом объекте тоже бросает.
-                    AppLog.Error($"Could not stop HONOR process {name}", exception);
-                }
-            }
+                Kill(process, name);
         }
     }
 
-    private static int CountProcesses(string name)
+    private static void Kill(Process process, string name)
     {
         try
         {
-            var processes = Process.GetProcessesByName(name);
-            foreach (var process in processes)
-                process.Dispose();
-            return processes.Length;
+            var processId = process.Id;
+            process.Kill();
+            if (process.WaitForExit(3000))
+                AppLog.Info($"HONOR process stopped: {name} ({processId})");
+            else
+                // Не приговор: решение принимает StopLeftoverProcesses по
+                // состоянию после второго прохода.
+                AppLog.Info($"HONOR process {name} ({processId}) is still terminating");
         }
-        catch
+        catch (Exception exception)
         {
-            return 0;
+            // Процесс мог завершиться сам между перечислением и kill - это не
+            // ошибка, но проверить это уже нечем: HasExited на уже закрытом
+            // объекте тоже бросает.
+            AppLog.Error($"Could not stop HONOR process {name}", exception);
         }
     }
 

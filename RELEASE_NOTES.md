@@ -18,18 +18,20 @@ Added:
   Uninstalling HONOR PC Manager the normal way remains the more reliable option
   if disabling the services does not fully stop it.
 - "Disable HONOR services" now also terminates the processes that outlive their
-  services, by exact process name. A test on the same machine showed that
-  stopping MBAMainService leaves 13 HONOR processes running - PCManagerTray,
-  ControlCenterTrayUI, the performance arbiter and others - because they are not
-  part of the service's job object; PC Manager then keeps spawning more
-  (PCManager, HNAccountUI) from the children that were killed. MBAProcessWatcher
-  is killed first, since it relaunches its siblings. The result is counted from
-  the state after a second pass, not from each individual kill: HnRSMService
-  needs longer than three seconds to close and must not turn a reached goal into
-  a reported failure. OSD_Daemon needs no handling: it does exit together with
-  osdservice. HnDisplayEngine.exe (HnLcdEnhancement) is deliberately left alone:
-  it is unrelated to the tray and OSD, has no service, and would simply be
-  restarted.
+  services. They are found by install directory, not by name: the roots come from
+  the service `ImagePath` values (`C:\Program Files\HONOR` and the OSD folder
+  under System32), and every process whose executable sits under one of them is
+  killed. A test on the same machine showed why a name list is not enough -
+  stopping MBAMainService leaves 13 HONOR processes running, and PC Manager keeps
+  spawning more (`AwarenessDecision`, `CollabrativeDecision`, `LinkTurbo`) whose
+  files rename themselves on update (`AwarenessDecision.exe202612611…`), so no
+  fixed list stays complete. `MBAProcessWatcher` is still killed first, since it
+  relaunches its siblings; the result is counted from the state after a second
+  pass, not from each individual kill. Two paths are deliberately kept:
+  `PCManager\qspublic` (the QiAnXin SDK with its own toggle) and
+  `HnLcdEnhancement` (display enhancement, unrelated to the tray and OSD, with no
+  service behind it). `OSD_Daemon` needs no special case: it exits together with
+  osdservice, which was verified on the test machine.
 
 Fixed:
 

@@ -118,7 +118,12 @@ internal sealed class BatteryProtectionService : IDisposable
     /// Перечитать EC, даже когда служба считает пороги верными. Нужно после
     /// пробуждения и при смене пункта меню: там EC мог измениться без службы.
     /// </param>
-    internal async Task EnforceAsync(Elevation elevation, bool verify = false)
+    /// <param name="verifyOnFlip">
+    /// Читать EC и при смене состояния удержания. false оставляет событию
+    /// питания прежний быстрый путь: сразу писать по текущему заряду, не
+    /// тратя секунду на чтение, пока адаптер уже подключён.
+    /// </param>
+    internal async Task EnforceAsync(Elevation elevation, bool verify = false, bool verifyOnFlip = true)
     {
         if (_disposed)
             return;
@@ -136,15 +141,18 @@ internal sealed class BatteryProtectionService : IDisposable
         {
             var runElevation = elevation;
             var runVerify = verify;
+            var runVerifyOnFlip = verifyOnFlip;
             while (!_disposed)
             {
-                await EnforceOnceAsync(runElevation, runVerify);
+                await EnforceOnceAsync(runElevation, runVerify, runVerifyOnFlip);
 
                 var pending = Interlocked.Exchange(ref _rerunElevation, -1);
                 if (pending < 0)
                     break;
                 runElevation = (Elevation)Math.Max(pending, (int)elevation);
                 runVerify = true;
+                // Решение о чтении при смене состояния остаётся за исходным
+                // вызовом: повтор лишь переигрывает проход с новым состоянием.
             }
         }
         catch (Exception exception)
@@ -217,7 +225,7 @@ internal sealed class BatteryProtectionService : IDisposable
             StopHoldTimer();
     }
 
-    private async Task EnforceOnceAsync(Elevation elevation, bool verify)
+    private async Task EnforceOnceAsync(Elevation elevation, bool verify, bool verifyOnFlip = true)
     {
         if (_disposed || HardwareSettings.PreferredBatteryProtection is not { } mode)
             return;
@@ -228,14 +236,31 @@ internal sealed class BatteryProtectionService : IDisposable
         var hold = !wholeMode && CanHold(limit, out level);
         var end = hold ? level - HoldGap : limit;
 
-        if (!verify && hold == _holdActive)
+        // Состояние не изменилось - EC можно не трогать, но только когда
+        // проверка не требуется. При verify вызывающий ждёт сверку с тем, что
+        // реально лежит в контроллере: прошивка могла потерять пороги, а
+        // служба об этом не знает.
+        var stateUnchanged = hold == _holdActive;
+        // Чтение при смене состояния - отдельное решение. Событию питания
+        // важнее записать пороги сразу: пока идёт чтение, адаптер уже
+        // подключён, а в EC ещё старые пороги.
+        var shouldRead = verify && (stateUnchanged || verifyOnFlip);
+        if (!shouldRead)
         {
-            SetTimer(hold);
-            return;
-        }
+            if (stateUnchanged)
+            {
+                SetTimer(hold);
+                return;
+            }
 
-        if (verify)
+            // Смена состояния без чтения: end посчитан по текущему заряду,
+            // продолжать прежнее удержание из EC нечем.
+            AppLog.Info($"Charge thresholds -> {start}–{end} ({(hold ? "hold" : mode.ToString())})");
+        }
+        else
         {
+            // Читается и при неизменившемся состоянии: прошивка могла вернуть
+            // свои пороги, не сообщив об этом.
             (int? Start, int? End) current;
             try
             {
@@ -276,13 +301,6 @@ internal sealed class BatteryProtectionService : IDisposable
 
             var from = current.Start is { } fromStart && current.End is { } fromEnd ? $"{fromStart}–{fromEnd}" : "?";
             AppLog.Info($"Charge thresholds {from} in EC differ from {start}–{end}, writing");
-        }
-        // Без проверки EC не перечитывается: служба уже знает, что пороги
-        // разошлись, а каждая секунда чтения - это секунда разряда батареи
-        // после подключения адаптера.
-        else
-        {
-            AppLog.Info($"Charge thresholds -> {start}–{end} ({(hold ? "hold" : mode.ToString())})");
         }
 
         if (elevation == Elevation.Interactive)
@@ -497,7 +515,10 @@ internal sealed class BatteryProtectionService : IDisposable
             {
                 seen = Volatile.Read(ref _powerVersion);
                 await Task.Delay(PowerChangeDelayMilliseconds);
-                await EnforceAsync(Elevation.Never);
+                // Сверка нужна, когда флаг удержания не изменился: прошивка
+                // могла вернуть свои пороги, не сообщив об этом. При смене
+                // состояния пишем сразу, не читая EC: адаптер уже подключён.
+                await EnforceAsync(Elevation.Never, verify: true, verifyOnFlip: false);
             } while (!_disposed && Volatile.Read(ref _powerVersion) != seen);
         }
         finally

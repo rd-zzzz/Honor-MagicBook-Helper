@@ -57,7 +57,6 @@ internal sealed class PowerModeEventService : IDisposable
     // У тачпада два кода на одно нажатие, поэтому общий для пары отсчёт.
     private long _lastTouchpadKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastRefreshRateKeyTime = -HotkeyDebounceMilliseconds;
-    private volatile bool _currentState = HardwareSettings.PerformanceModeActive;
 
     internal PowerModeEventService(
         Action<bool> onModeChanged,
@@ -184,7 +183,6 @@ internal sealed class PowerModeEventService : IDisposable
         {
             // HUNTER на игровых моделях (issue #7). Событие сообщает итоговый
             // режим, а не нажатие, поэтому повтор безвреден и порог не нужен.
-            _currentState = false;
             HardwareSettings.HunterModeActive = true;
             HardwareSettings.PerformanceModeActive = false;
             // Не _onModeChanged: тот ставит флаг "нажатие Fn+P" и показал бы
@@ -201,15 +199,19 @@ internal sealed class PowerModeEventService : IDisposable
             return;
 
         Interlocked.Exchange(ref _lastEventTime, now);
-        _currentState = code switch
+        // 0x2A6 сообщает только факт переключения, поэтому новое состояние
+        // берётся из фактического значения в реестре: копия, прочитанная при
+        // создании службы, устаревала после смены режима из меню или опроса
+        // датчиков, и переключение шло от неверного состояния.
+        var newState = code switch
         {
             0x2A0 => false,
             0x2A1 => true,
-            _ => !_currentState
+            _ => !HardwareSettings.PerformanceModeActive
         };
         HardwareSettings.HunterModeActive = false;
-        HardwareSettings.PerformanceModeActive = _currentState;
-        _onModeChanged(_currentState);
+        HardwareSettings.PerformanceModeActive = newState;
+        _onModeChanged(newState);
     }
 
     /// <summary>

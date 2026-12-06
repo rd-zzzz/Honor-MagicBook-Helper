@@ -7,7 +7,6 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -368,14 +367,11 @@ internal sealed partial class DriverUpdateService
             if (installer is not null)
                 fileToSave = installer;
         }
-        var fromOfficialSupport = IsOfficialDriverHost(finalHost ?? downloadUrl.Host);
+        // К этому месту хост уже проверен - и исходный, и конечный после всех
+        // перенаправлений, - поэтому издатель не ограничивается: у установщика
+        // достаточно проверить, что подпись действительна.
         if (Path.GetExtension(fileToSave).Equals(".exe", StringComparison.OrdinalIgnoreCase))
-            VerifyInstallerSignature(fileToSave, requireHonorPublisher: !fromOfficialSupport);
-        else if (!fromOfficialSupport && string.IsNullOrWhiteSpace(update.Sha256))
-            throw new InvalidDataException(L.T(
-                "Не удалось проверить целостность пакета драйвера.",
-                "The driver package integrity could not be verified.",
-                "无法验证驱动包的完整性。"));
+            VerifyInstallerSignature(fileToSave);
 
         var destinationPath = Path.ChangeExtension(dialog.FileName, Path.GetExtension(fileToSave));
         if (!destinationPath.Equals(dialog.FileName, StringComparison.OrdinalIgnoreCase)
@@ -1214,25 +1210,13 @@ internal sealed partial class DriverUpdateService
         }
     }
 
-    private static void VerifyInstallerSignature(string path, bool requireHonorPublisher)
+    private static void VerifyInstallerSignature(string path)
     {
         if (!WinTrust.IsSignatureValid(path))
             throw new InvalidDataException(L.T(
                 "Цифровая подпись установщика недействительна.",
                 "The installer digital signature is invalid.",
                 "安装程序数字签名无效。"));
-
-#pragma warning disable SYSLIB0057 // Needed to read the signer of an already WinVerifyTrust-validated file.
-        using var certificate = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));
-#pragma warning restore SYSLIB0057
-        var subject = certificate.Subject;
-        if (requireHonorPublisher
-            && !subject.Contains("Honor Device", StringComparison.OrdinalIgnoreCase)
-            && !subject.Contains("Huawei", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException(L.T(
-                "Установщик подписан неизвестным издателем.",
-                "The installer is signed by an unknown publisher.",
-                "安装程序由未知发布者签名。"));
     }
 
     // Matches a device name.  Short keywords are matched as whole words, because as

@@ -185,6 +185,9 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunHonorServicesTaskAsync(bool enabled)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-services", enabled.ToString()));
 
+    internal static Task<bool> TryRunHonorSecuritySdkTaskAsync(bool enabled)
+        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-security-sdk", enabled.ToString()));
+
     internal static Task<bool> TryReadSensorsTaskAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.UnlessDeclined));
 
@@ -317,6 +320,9 @@ internal static class PrivilegedHardware
                 return true;
             case "--apply-honor-services" when bool.TryParse(value, out var honorServicesEnabled):
                 HonorServicesController.SetEnabled(honorServicesEnabled);
+                return true;
+            case "--apply-honor-security-sdk" when bool.TryParse(value, out var securitySdkEnabled):
+                HonorServicesController.SetSecuritySdkEnabled(securitySdkEnabled);
                 return true;
             case "--grant-brightness-access":
                 HonorAcpiDirect.GrantAccess();

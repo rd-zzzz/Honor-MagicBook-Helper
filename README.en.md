@@ -28,7 +28,8 @@ One portable `.exe` (~49 MB, self-contained): no installer, no service, no telem
 | **Performance mode** | On/off checkbox | Same switch as **Fn+P**. Requires AC power and at least 20% charge; turned off on sleep and when the charger is unplugged. The tray icon is filled while it is on. On models with HUNTER mode (MagicBook Pro 16 HUNTER) the item is greyed out while HUNTER is on: that mode is switched only in PC Manager |
 | **Refresh rate** | On/off checkbox, On battery: 60/120 Hz, On AC power: 60/120 Hz, Skip in full screen | Switches the panel refresh rate when the charger is plugged or unplugged. Off by default, and only acts while a single display is connected: with an external monitor or a wireless display the rate is left as it is. Full-screen games and video keep their rate |
 | **Update to …** | — | Appears while a newer release exists. Downloads and installs it; the app restarts |
-| **HONOR services** | Disable / re-enable | Stops and disables (or restores) autostart for the OSDServer, MBAMainService and HnUpdateService services. The service names haven't been verified on this hardware; if nothing changes, uninstall HONOR PC Manager directly |
+| **HONOR services** | Disable / re-enable | Stops and disables (or restores) autostart for the MBAMainService, GuardService, OSDServer and HnUpdateService services, verified on a MagicBook Pro 14 with HONOR PC Manager 20.0.0.60. Does not touch the bundled QiAnXin antivirus SDK (QAXDefender.SDK) - that has its own toggle below |
+| **HONOR security SDK** | Disable / re-enable | Separately disables (or restores) the QAXDefender.SDK antivirus SDK bundled with PC Manager. Kept apart from "HONOR services" so that turning off real-time protection is never a side effect |
 | **Drivers** | — | Opens the driver and BIOS window, see [Drivers](#drivers) |
 | **Start with Windows** | On/off checkbox | Adds or removes an `HKCU\…\Run` entry |
 

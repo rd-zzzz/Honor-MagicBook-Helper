@@ -39,6 +39,7 @@ internal static class Program
             "--set-camera-off" => Interactive(AlsoRegister(SetCameraOff), value),
             "--set-touchscreen-off" => Interactive(AlsoRegister(SetTouchscreenOff), value),
             "--set-honor-services" => Interactive(AlsoRegister(SetHonorServices), value),
+            "--set-honor-security-sdk" => Interactive(AlsoRegister(SetHonorSecuritySdk), value),
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
             "--apply-battery-mode" => Silent(SetBatteryMode, value),
@@ -48,6 +49,7 @@ internal static class Program
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
             "--apply-honor-services" => Silent(SetHonorServices, value),
             "--apply-camera-off" => Silent(SetCameraOff, value),
+            "--apply-honor-security-sdk" => Silent(SetHonorSecuritySdk, value),
 
             // Приходит и со значением (через фоновую задачу), и без него,
             // когда задача ещё не установлена и приложение поднимается через UAC.
@@ -246,6 +248,15 @@ internal static class Program
             return false;
 
         HonorServicesController.SetEnabled(enabled);
+        return true;
+    }
+
+    private static bool SetHonorSecuritySdk(string? value)
+    {
+        if (!bool.TryParse(value, out var enabled))
+            return false;
+
+        HonorServicesController.SetSecuritySdkEnabled(enabled);
         return true;
     }
 

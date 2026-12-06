@@ -1,26 +1,48 @@
 namespace HonorPCHelper;
 
 /// <summary>
-/// Включение и отключение фоновых служб HONOR (PC Manager, OSD, обновления),
-/// которые могут конфликтовать с этим приложением. Выполняется через
+/// Включение и отключение фоновых служб HONOR (PC Manager, OSD, обновления,
+/// Guard), которые могут конфликтовать с этим приложением. Выполняется через
 /// одноразовый запрос прав, как и остальные аппаратные команды - приложение
 /// само не держит повышенные права постоянно.
 ///
-/// Имена служб нужно проверить на машине с установленным HONOR PC Manager:
-/// это единственный способ убедиться, что они верны для конкретной модели
-/// и версии. Если после отключения ничего не изменилось, надёжнее удалить
-/// HONOR PC Manager обычным способом через "Параметры" Windows.
+/// Проверено на машине с HONOR PC Manager 20.0.0.60 (MagicBook Pro 14):
+/// у всех перечисленных служб Start = 2 (Automatic) в исходном состоянии,
+/// поэтому восстановление автозапуска пишет именно 2. Автозапуска через
+/// планировщик или HKCU\…\Run у этих служб нет - всё держится на SCM.
+///
+/// Отдельно вынесен QAXDefender.SDK (антивирусный SDK QiAnXin, которым
+/// PC Manager комплектуется): это компонент реальной защиты, а не просто
+/// трея/OSD, поэтому его отключение - самостоятельное, явное действие,
+/// не входящее в основную пару "отключить/включить службы HONOR".
 /// </summary>
 internal static class HonorServicesController
 {
-    private static readonly string[] ServiceNames = ["OSDServer", "MBAMainService", "HnUpdateService"];
+    // Порядок важен при отключении: MBAMainService держит дочерний
+    // MBAProcessWatcher, который перезапускает убитые дочерние процессы
+    // (трей, центр уведомлений, антивирус и т.д.) - его нужно остановить
+    // первым, чтобы некому было их поднимать обратно. GuardService может
+    // по смыслу названия тоже следить за процессами, поэтому идёт следом,
+    // до OSD и обновлений.
+    private static readonly string[] CoreServiceNames =
+        ["MBAMainService", "GuardService", "OSDServer", "HnUpdateService"];
 
-    internal static bool SetEnabled(bool enabled) => enabled ? EnableAll() : DisableAll();
+    private const string SecuritySdkServiceName = "QAXDefender.SDK";
 
-    private static bool DisableAll()
+    internal static bool SetEnabled(bool enabled) => enabled ? EnableAll(CoreServiceNames) : DisableAll(CoreServiceNames);
+
+    /// <summary>
+    /// Отдельный переключатель для антивирусного SDK: отключается только
+    /// явным вызовом, не входит в <see cref="SetEnabled"/>.
+    /// </summary>
+    internal static bool SetSecuritySdkEnabled(bool enabled) => enabled
+        ? EnableAll([SecuritySdkServiceName])
+        : DisableAll([SecuritySdkServiceName]);
+
+    private static bool DisableAll(string[] names)
     {
         var ok = true;
-        foreach (var name in ServiceNames)
+        foreach (var name in names)
         {
             // Останов и отключение автозапуска - раздельные попытки: если
             // служба не успела остановиться вовремя, отключение автозапуска
@@ -34,15 +56,15 @@ internal static class HonorServicesController
         return ok;
     }
 
-    private static bool EnableAll()
+    private static bool EnableAll(string[] names)
     {
         var ok = true;
-        foreach (var name in ServiceNames)
+        foreach (var name in names)
         {
             if (!TryRestoreAutostart(name))
                 ok = false;
         }
-        foreach (var name in ServiceNames)
+        foreach (var name in names)
         {
             if (!TryStartService(name))
                 ok = false;
@@ -121,10 +143,10 @@ internal static class HonorServicesController
                 @"SYSTEM\CurrentControlSet\Services\" + name, writable: true);
             if (key is null)
                 return false;
-            // 2 = Automatic. Большинство служб HONOR по умолчанию ставятся
-            // именно так; если у конкретной службы изначально было 3
-            // (Manual), это сделает автозапуск шире прежнего, но лучше так,
-            // чем оставить службу выключенной после явного "включить".
+            // 2 = Automatic. Проверено на реальной установке: у всех служб
+            // из CoreServiceNames и у QAXDefender.SDK исходное значение
+            // именно 2, так что восстановление его записывает - не
+            // приближение, а точный откат.
             key.SetValue("Start", 2, Microsoft.Win32.RegistryValueKind.DWord);
             return true;
         }

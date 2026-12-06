@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal enum TouchpadHapticsLevel
 {
@@ -8,24 +8,24 @@ internal enum TouchpadHapticsLevel
 }
 
 /// <summary>
-/// Интенсивность виброотклика тачпада Honor (Goodix force pad).
-/// Подкоманда 0x02 vendor-репорта, см. <see cref="TouchpadVendorLink"/>:
-/// 0 - низкая, 1 - умеренная, 2 - высокая.
+/// Honor touchpad haptic feedback intensity (Goodix force pad).
+/// Subcommand 0x02 of the vendor report, see <see cref="TouchpadVendorLink"/>:
+/// 0 - low, 1 - medium, 2 - high.
 /// </summary>
 internal static class TouchpadHapticsController
 {
     internal static bool IsSupported() => TouchpadVendorLink.IsSupported();
 
     /// <summary>
-    /// Применяет уровень к прошивке тачпада. Бросает исключение, если устройство
-    /// не найдено или репорт не удалось записать.
+    /// Applies the level to the touchpad firmware. Throws if the device
+    /// is not found or the report could not be written.
     /// </summary>
     internal static void SetLevel(TouchpadHapticsLevel level)
         => TouchpadVendorLink.Send(TouchpadVendorLink.HapticsCommand, (byte)level);
 
     /// <summary>
-    /// Повторно применяет сохранённый уровень: прошивка сбрасывает его
-    /// при переподключении устройства и после выхода из сна.
+    /// Reapplies the saved level: the firmware resets it
+    /// when the device reconnects and after waking from sleep.
     /// </summary>
     internal static void Reapply()
     {

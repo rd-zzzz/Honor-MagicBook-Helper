@@ -3,7 +3,7 @@
 > 分析对象：<https://github.com/seerge/g-helper>
 > 版本：v0.295，commit `f4b1435`（2026-11-25）
 > 规模：170 个 C# 文件、67,833 行；与界面直接相关的约 13,700 行
-> 目的：为 Honor PC Helper 增加 G-Helper 风格页面提供实现依据，而不是复刻外观
+> 目的：为 Honor MagicBook Helper 增加 G-Helper 风格页面提供实现依据，而不是复刻外观
 
 ---
 
@@ -14,7 +14,7 @@
 - 真正值得借鉴的不是配色，而是三条数据规则：**能力门控**（不支持的硬件整块不显示）、**状态回读**（所有 `Visualise*` 从设备/配置重新渲染）、**写入事务**（模式切换串行、可取消、写完复读）。
 - 视觉是“低成本、高信息密度”：固定宽度、纵向卡片、1px 边框、无圆角无阴影、语义色只出现在边框和状态文字上。
 - 这套实现是产品定位倒推的：要替代 Armoury Crate，就必须小、快、免安装、无后台服务，于是选择 WinForms + 直接调用 OEM ACPI 驱动，而不是 Web 技术栈。
-- 对 Honor PC Helper：保留现有“侧边栏 + 页面 + 卡片”的骨架，吸收它的状态模型、模式分层、能力门控、提交去抖和托盘联动；不要照搬 79 处机型硬编码和整套自绘控件。
+- 对 Honor MagicBook Helper：保留现有“侧边栏 + 页面 + 卡片”的骨架，吸收它的状态模型、模式分层、能力门控、提交去抖和托盘联动；不要照搬 79 处机型硬编码和整套自绘控件。
 
 ---
 
@@ -333,7 +333,7 @@ UI 的响应不是“置灰”，而是三种更彻底的做法：
 
 ---
 
-## 9. 对 Honor PC Helper 的落地建议
+## 9. 对 Honor MagicBook Helper 的落地建议
 
 ### 9.1 你已经有的是对的
 
@@ -407,7 +407,7 @@ UI 的响应不是“置灰”，而是三种更彻底的做法：
 
 ### 9.5 如果你说的是 Web 页面
 
-G-Helper 没有任何 HTML/CSS/JS 前端（`docs/index.html` 只是官网跳转页）。如果 Honor PC Helper 要做 Web 页面，只有两条路：
+G-Helper 没有任何 HTML/CSS/JS 前端（`docs/index.html` 只是官网跳转页）。如果 Honor MagicBook Helper 要做 Web 页面，只有两条路：
 
 1. **WebView2 嵌 HTML**：C# 通过 `postMessage` / `AddHostObjectToScript` 暴露硬件 API。优点是 UI 自由；代价是内存 +100–200MB、启动 +1s、需要 WebView2 Runtime，和“轻量托盘工具”的定位冲突。
 2. **本地 HTTP 服务 + 浏览器**：C# 起 `HttpListener`，页面用 `fetch` 调。要处理端口占用、鉴权、防火墙提示，体验更像“设备管理页”，不像“笔记本工具”。

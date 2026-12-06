@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal enum KeyboardBacklightLevel
 {
@@ -23,7 +23,7 @@ internal sealed class KeyboardBacklightController
         SetLevel(session, level);
     }
 
-    /// <summary>Уровень и таймаут за одно подключение к BIOS.</summary>
+    /// <summary>Level and timeout within a single connection to the BIOS.</summary>
     internal void SetState(KeyboardBacklightLevel level, ushort timeoutSeconds)
     {
         using var session = new HonorWmiSession();

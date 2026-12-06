@@ -1,12 +1,12 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Полоса 0–100 % с выделенным рабочим диапазоном заряда. Нужна, чтобы
-/// «40–70 %» читалось как положение на шкале, а не как два числа в тексте:
-/// у режимов Home/Office/Travel разница видна только когда диапазоны стоят
-/// рядом на одной оси.
+/// A 0–100 % bar with the working charge range highlighted. Needed so that
+/// «40–70 %» reads as a position on the scale, not as two numbers in the text:
+/// in the Home/Office/Travel modes the difference is visible only when the ranges sit
+/// next to each other on the same axis.
 ///
-/// Только чтение: значения ставит страница, кликов здесь нет.
+/// Read-only: the page sets the values, there are no clicks here.
 /// </summary>
 internal sealed class RangeBar : Control
 {
@@ -60,8 +60,8 @@ internal sealed class RangeBar : Control
         using (var band = new SolidBrush(AppTheme.Accent))
             graphics.FillRectangle(band, startX, top, Math.Max(1, endX - startX), trackHeight);
 
-        // Засечки на границах диапазона: полоска в 4 точки сама по себе
-        // не говорит, где именно начинается «70–90 %».
+        // Ticks at the range boundaries: a 4-point strip by itself
+        // does not say exactly where «70–90 %» begins.
         var tick = (int)Math.Round(3 * ScaleFactor);
         using (var pen = new Pen(AppTheme.SelectedBorder))
         {

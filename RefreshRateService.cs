@@ -1,16 +1,16 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Держит частоту обновления в соответствии с источником питания.
+/// Keeps the refresh rate in line with the power source.
 ///
-/// Поводом служат события питания и включение экрана - отдельного таймера нет:
-/// между событиями источник питания не меняется, а режим экрана человек может
-/// поменять сам, и навязывать ему выбор приложения не нужно.
+/// The triggers are power events and display wake-up - there is no separate timer:
+/// between events the power source does not change, and the person can change
+/// the display mode themselves, so there is no need to impose the application's choice on them.
 /// </summary>
 internal sealed class RefreshRateService
 {
-    // Драйвер применяет режим не мгновенно, а оболочка присылает StatusChange
-    // очередью: отключение зарядки даёт два-три события подряд.
+    // The driver does not apply the mode instantly, and the shell sends StatusChange
+    // in a queue: unplugging the charger produces two or three events in a row.
     private const int DebounceMilliseconds = 1_500;
     private const int RetryDelayMilliseconds = 500;
     private const int Attempts = 2;
@@ -19,9 +19,9 @@ internal sealed class RefreshRateService
     private long _lastApply = -DebounceMilliseconds;
 
     /// <summary>
-    /// Один проход: сравнить текущий режим с желаемым и переключить, если они
-    /// разошлись. Вызывается из обработчиков событий, поэтому исключения
-    /// наружу не выпускает.
+    /// A single pass: compare the current mode with the desired one and switch if they
+    /// differ. Called from event handlers, so it does not let exceptions
+    /// escape.
     /// </summary>
     internal async Task ApplyAsync(string trigger)
     {

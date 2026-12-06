@@ -1,9 +1,9 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Режим производительности: один переключатель. В HUNTER режиме блок
-/// только для чтения - этот режим включает HONOR PC Manager, и приложение
-/// не должно делать вид, что может его снять.
+/// Performance mode: a single switch. In HUNTER mode the block is
+/// read-only - that mode is enabled by HONOR PC Manager, and the application
+/// must not pretend that it can turn it off.
 /// </summary>
 internal sealed class PerformancePage : ControlPanelPage
 {
@@ -90,8 +90,8 @@ internal sealed class PerformancePage : ControlPanelPage
 
         if (enabled && !PerformanceModePolicy.CanEnable(out var reason))
         {
-            // В меню это диалог, потому что подсказка трея не вмещает текст.
-            // В окне есть место - показываем причину строкой, не прерывая работу.
+            // In the menu this is a dialog because the tray tooltip cannot fit the text.
+            // The window has room - so show the reason as a line without interrupting work.
             _updating = true;
             _switch.Checked = false;
             _updating = false;

@@ -1,13 +1,13 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Пределы заряда живут в контроллере батареи, и после пробуждения - в первую
-/// очередь после закрытия и открытия крышки - прошивка на части моделей
-/// возвращает их к 0-100 %. Служба сверяет пороги с режимом, выбранным
-/// в меню, и восстанавливает их, если EC их потерял.
+/// The charge limits live in the battery controller, and after resume - first
+/// of all after closing and opening the lid - the firmware on some models
+/// resets them to 0-100 %. The service compares the thresholds with the mode
+/// selected in the menu and restores them if the EC has lost them.
 ///
-/// Проверка идёт несколько раз: пороги сбрасываются не в момент пробуждения,
-/// а через несколько секунд после него, когда EC заканчивает инициализацию.
+/// The check runs several times: the thresholds are reset not at the moment
+/// of resume but a few seconds later, when the EC finishes initialization.
 /// </summary>
 internal sealed class BatteryProtectionService : IDisposable
 {
@@ -21,9 +21,9 @@ internal sealed class BatteryProtectionService : IDisposable
         if (_disposed || HardwareSettings.PreferredBatteryProtection is not { } preferred)
             return;
 
-        // Восстановление идёт само по себе, без участия человека, поэтому оно
-        // возможно только через фоновую задачу: показывать запрос UAC после
-        // каждого открытия крышки нельзя.
+        // Restoration happens on its own, without human involvement, so it is
+        // possible only through the background task: showing a UAC prompt after
+        // every lid opening is not acceptable.
         if (!PrivilegedHardware.AreTasksAvailable() || !await _restoreLock.WaitAsync(0))
             return;
 
@@ -64,8 +64,8 @@ internal sealed class BatteryProtectionService : IDisposable
     }
 
     /// <summary>
-    /// Пороги из EC; (null, null), если опрос не удался - тогда настройку
-    /// имеет смысл применить заново, а не считать её уцелевшей.
+    /// Thresholds from the EC; (null, null) if the poll failed - then it makes
+    /// sense to apply the setting again rather than consider it survived.
     /// </summary>
     private static async Task<(int? Start, int? End)> ReadThresholdsAsync()
     {
@@ -79,7 +79,7 @@ internal sealed class BatteryProtectionService : IDisposable
     public void Dispose()
     {
         _disposed = true;
-        // Семафор не освобождается: проход может ещё выполняться и его finally
-        // вызовет Release.
+        // The semaphore is not released: a pass may still be running and its
+        // finally block will call Release.
     }
 }

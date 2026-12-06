@@ -1,8 +1,8 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Единое подменю трея «Тачпад»: интенсивность виброотклика и жесты на краях экрана.
-/// Обе группы живут в прошивке тачпада и переприменяются в одних и тех же точках.
+/// The single "Touchpad" tray submenu: haptic feedback strength and gestures at the screen edges.
+/// Both groups live in the touchpad firmware and are re-applied at the same points.
 /// </summary>
 internal static class TouchpadMenu
 {

@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class PerformanceModePolicy
 {

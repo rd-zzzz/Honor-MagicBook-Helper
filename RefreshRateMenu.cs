@@ -1,11 +1,11 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class RefreshRateMenu
 {
     /// <summary>
-    /// Строит подменю. Список частот берётся у панели: в разрешении 3120x2080
-    /// их две, но у другой модели или при другом разрешении их может быть
-    /// больше, и пункты меню должны совпадать с тем, что поддерживает экран.
+    /// Builds the submenu. The list of refresh rates comes from the panel: at 3120x2080
+    /// there are two of them, but on another model or at another resolution there may be
+    /// more, and the menu items must match what the display supports.
     /// </summary>
     internal static void Build(NativePopupMenu menu, Action onChanged)
     {

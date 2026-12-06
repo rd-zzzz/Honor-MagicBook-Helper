@@ -1,9 +1,9 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Обзор: четыре полосы состояния, каждая ведёт на свою страницу. Значения
-/// берутся из того же <see cref="DeviceState"/>, что и подсказка трея, поэтому
-/// расхождения между окном и значком быть не может.
+/// Overview: four status strips, each leading to its own page. The values
+/// come from the same <see cref="DeviceState"/> as the tray tooltip, so
+/// there can be no discrepancy between the window and the icon.
 /// </summary>
 internal sealed class OverviewPage : ControlPanelPage
 {
@@ -33,8 +33,8 @@ internal sealed class OverviewPage : ControlPanelPage
                 "State at a glance. Click any strip to open its settings.",
                 "一眼看清当前状态；点击任意一段进入对应设置。"));
 
-        // Высоты строк считаются от реальных шрифтов: при 225 % подпись
-        // занимает 36 точек, и жёсткие проектные 92 точки всё обрезали бы.
+        // Row heights are computed from the actual fonts: at 225 % the caption
+        // takes 36 points, and the hard-coded design value of 92 points would cut everything off.
         var legend = AppTheme.LegendFont.Height;
         _captionTop = Owner.Scale(6);
         _valueTop = _captionTop + legend + Owner.Scale(2);
@@ -81,9 +81,9 @@ internal sealed class OverviewPage : ControlPanelPage
     private (Label Value, Label Sub) AddSegment(
         TableLayoutPanel strip, int column, string caption, Action navigate)
     {
-        // Ручная раскладка вместо вложенной таблицы: три строки с известными
-        // высотами проще держать в фиксированной полосе 92 точки, а таблица
-        // в режиме AutoSize подрезала бы главное значение.
+        // Manual layout instead of a nested table: three rows with known
+        // heights are easier to keep in a fixed 92-point strip, while a table
+        // in AutoSize mode would clip the main value.
         var cell = new Panel
         {
             Dock = DockStyle.Fill,
@@ -125,8 +125,8 @@ internal sealed class OverviewPage : ControlPanelPage
         cell.Resize += (_, _) =>
             subLabel.Width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - Owner.Scale(24));
 
-        // Полоса целиком - одна кнопка: подсветка при наведении и нажатии
-        // показывает это до клика. Раньше курсор был единственной подсказкой.
+        // The whole strip is one button: highlighting on hover and press
+        // shows this before the click. Previously the cursor was the only hint.
         var normal = AppTheme.Background;
         var hovered = AppTheme.Surface;
         var pressed = AppTheme.SurfacePressed;
@@ -141,8 +141,8 @@ internal sealed class OverviewPage : ControlPanelPage
 
         if (column > 0)
         {
-            // Разделитель рисуется, а не занимает колонку: четыре равные
-            // полосы проще держать в процентах.
+            // The separator is drawn rather than occupying a column: four equal
+            // strips are easier to keep as percentages.
             cell.Paint += (_, paint) =>
             {
                 using var pen = new Pen(AppTheme.Separator);
@@ -187,8 +187,8 @@ internal sealed class OverviewPage : ControlPanelPage
 
         if (RefreshRateController.Query() is { } display)
         {
-            // Частота - главное значение, разрешение уходит в пояснение:
-            // строка «3120×2080 @ 120 Hz» не влезает в четвёртую часть окна.
+            // The refresh rate is the main value, the resolution goes into the caption:
+            // the string «3120×2080 @ 120 Hz» does not fit into a quarter of the window.
             _displayValue.Text = $"{display.Hertz} Hz";
             _displaySub.Text = $"{display.Width}×{display.Height} · " + (power.PowerLineStatus == PowerLineStatus.Online
                 ? L.T("от сети", "on AC power", "接通电源")

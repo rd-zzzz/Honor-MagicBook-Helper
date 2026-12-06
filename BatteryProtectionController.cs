@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal enum BatteryProtectionMode
 {
@@ -12,7 +12,7 @@ internal sealed class BatteryProtectionController
 {
     private const ulong SetThresholdsCommand = 0x00001003;
 
-    /// <summary>Пороги начала и конца зарядки, которые режим пишет в EC.</summary>
+    /// <summary>Charge start and end thresholds that the mode writes to the EC.</summary>
     internal static (int Start, int End) Thresholds(BatteryProtectionMode mode) => mode switch
     {
         BatteryProtectionMode.Home => (40, 70),
@@ -22,7 +22,7 @@ internal sealed class BatteryProtectionController
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
-    /// <summary>Режим по порогам, прочитанным из EC; null - пара порогов не наша.</summary>
+    /// <summary>Mode for the thresholds read from the EC; null - the pair of thresholds is not ours.</summary>
     internal static BatteryProtectionMode? FromThresholds(int? start, int? end) => (start, end) switch
     {
         (40, 70) => BatteryProtectionMode.Home,
@@ -47,8 +47,8 @@ internal sealed class BatteryProtectionController
     }
 
     /// <summary>
-    /// Записывает только пороги. Отличается от <see cref="SetMode"/> тем, что
-    /// годится для любой пары, а не только для четырёх режимов.
+    /// Writes the thresholds only. Differs from <see cref="SetMode"/> in that it
+    /// works for any pair, not just for the four modes.
     /// </summary>
     internal void SetThresholds(int start, int end)
     {
@@ -56,7 +56,7 @@ internal sealed class BatteryProtectionController
         SetThresholds(session, start, end);
     }
 
-    /// <summary>Значение аргумента командной строки вида "40,80".</summary>
+    /// <summary>Value of a command-line argument such as "40,80".</summary>
     internal static bool TryParseThresholds(string? value, out int start, out int end)
     {
         start = end = 0;

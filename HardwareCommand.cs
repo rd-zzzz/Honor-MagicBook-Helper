@@ -1,11 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Итог применения настройки для окна панели: в окне отказ показывается
-/// строкой внутри раздела, а не диалогом, поэтому исход нужен отдельным значением.
+/// The result of applying a setting for the control panel window: in the window a refusal is shown
+/// as a line inside the section rather than a dialog, so the outcome is needed as a separate value.
 /// </summary>
 internal enum HardwareApplyOutcome
 {
@@ -16,20 +16,20 @@ internal enum HardwareApplyOutcome
 }
 
 /// <summary>
-/// Общий сценарий применения аппаратной настройки из меню трея.
+/// The common scenario for applying a hardware setting from the tray menu.
 ///
-/// Сначала команда уходит фоновой задаче планировщика, которая уже работает
-/// с правами администратора и не показывает запрос UAC. Если задача ещё
-/// не установлена или не ответила, приложение перезапускается с повышением
-/// прав: этот запуск и выполняет настройку, и регистрирует задачу на будущее.
+/// First the command goes to the background scheduler task, which already runs
+/// with administrator rights and does not show a UAC prompt. If the task is not
+/// installed yet or did not respond, the application is restarted elevated:
+/// that run both applies the setting and registers the task for the future.
 /// </summary>
 internal static class HardwareCommand
 {
-    /// <param name="tryPrivilegedTask">Попытка выполнить команду через фоновую задачу.</param>
-    /// <param name="argument">Аргумент командной строки для запасного запуска с UAC.</param>
-    /// <param name="value">Значение аргумента.</param>
-    /// <param name="startFailedMessage">Сообщение, если процесс не удалось запустить.</param>
-    /// <param name="onApplied">Вызывается только после успешного применения.</param>
+    /// <param name="tryPrivilegedTask">Attempt to execute the command through the background task.</param>
+    /// <param name="argument">Command-line argument for the fallback launch with UAC.</param>
+    /// <param name="value">The argument value.</param>
+    /// <param name="startFailedMessage">Message if the process could not be started.</param>
+    /// <param name="onApplied">Called only after a successful apply.</param>
     internal static async Task ApplyAsync(
         Func<Task<bool>> tryPrivilegedTask,
         string argument,
@@ -44,32 +44,32 @@ internal static class HardwareCommand
         }
         catch (HardwareCommandBusyException exception)
         {
-            // Не отказ оборудования и не отказ от прав: команда просто не
-            // попала в единственный слот, потому что там уже другая. Человек
-            // нажал кнопку - ему нужно об этом сказать, но не как об ошибке.
-            MessageBox.Show(exception.Message, "Honor PC Helper",
+            // Not a hardware refusal and not a refusal of elevation: the command simply did
+            // not get into the single slot because another one is already there. The person
+            // pressed the button - they need to be told about it, but not as an error.
+            MessageBox.Show(exception.Message, "Honor MagicBook Helper",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
-            // Пользователь отменил запрос UAC - молча выходим.
+            // The user cancelled the UAC prompt - exit silently.
             PrivilegedHardware.NoteElevationDeclined();
         }
         catch (ElevationHandledException)
         {
-            // Привилегированный экземпляр уже показал ошибку оборудования.
-            // Второй UAC и второе окно были бы лишними.
+            // The privileged instance has already shown the hardware error.
+            // A second UAC and a second window would be redundant.
         }
         catch (Exception exception)
         {
-            MessageBox.Show(exception.Message, "Honor PC Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(exception.Message, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
     /// <summary>
-    /// То же применение, но для окна: исход возвращается вызывающему, чтобы
-    /// строка состояния раздела показала «применено / отменено / занято / отказ».
-    /// Диалогов здесь нет: в окне они только прерывают работу.
+    /// The same apply, but for the window: the outcome is returned to the caller so
+    /// the section status line shows "applied / declined / busy / failure".
+    /// There are no dialogs here: in the window they only interrupt the work.
     /// </summary>
     internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyInlineAsync(
         Func<Task<bool>> tryPrivilegedTask, string argument, string value)
@@ -96,13 +96,13 @@ internal static class HardwareCommand
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
-            // Человек закрыл запрос UAC: это не ошибка оборудования.
+            // The person dismissed the UAC prompt: this is not a hardware error.
             PrivilegedHardware.NoteElevationDeclined();
             return (HardwareApplyOutcome.Declined, null);
         }
         catch (ElevationHandledException)
         {
-            // Повышенный экземпляр уже показал причину отказа сам.
+            // The elevated instance has already shown the reason for the refusal itself.
             return (HardwareApplyOutcome.Failed, L.T(
                 "Настройка не применилась. Подробности в журнале.",
                 "The setting was not applied. See the log for details.",
@@ -118,9 +118,9 @@ internal static class HardwareCommand
     {
         var executable = Environment.ProcessPath
             ?? throw new InvalidOperationException(L.T(
-                "Не удалось определить путь к HonorPCHelper.exe.",
-                "Could not determine the path to HonorPCHelper.exe.",
-                "无法确定 HonorPCHelper.exe 的路径。"));
+                "Не удалось определить путь к HonorMagicBookHelper.exe.",
+                "Could not determine the path to HonorMagicBookHelper.exe.",
+                "无法确定 HonorMagicBookHelper.exe 的路径。"));
         var startInfo = new ProcessStartInfo(executable)
         {
             UseShellExecute = true,
@@ -138,7 +138,7 @@ internal static class HardwareCommand
         }
         catch (OperationCanceledException)
         {
-            // Окно ошибки привилегированного экземпляра могло ждать человека.
+            // The error window of the privileged instance could have been waiting for a person.
             AppLog.Error($"Elevated command {argument} did not finish in time");
             return false;
         }

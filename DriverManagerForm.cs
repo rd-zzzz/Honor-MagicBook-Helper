@@ -3,7 +3,7 @@ using System.Management;
 using System.Drawing.Drawing2D;
 using Microsoft.Win32;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed class DriverManagerForm : Form
 {
@@ -11,8 +11,8 @@ internal sealed class DriverManagerForm : Form
     private sealed record UpdateCheck(DriverCheckResult Drivers, ApplicationUpdateCheck? Application);
     private static readonly Lock UpdateCheckLock = new();
     private static Task<UpdateCheck>? _firstUpdateCheckTask;
-    // Шрифты общие для всех открытий окна и для панели управления:
-    // новый Font на каждую надпись копил бы GDI-объекты при повторном открытии.
+    // The fonts are shared by all openings of the window and by the control panel:
+    // a new Font for every label would pile up GDI objects when it is reopened.
     private static readonly Font BaseFont = AppTheme.BaseFont;
     private static readonly Font BoldFont = AppTheme.BoldFont;
     private static readonly Font LinkFont = AppTheme.LinkFont;
@@ -40,8 +40,8 @@ internal sealed class DriverManagerForm : Form
     private readonly Color _muted;
     private CancellationTokenSource? _scanCancellation;
     private readonly CancellationTokenSource _transferCancellation = new();
-    // Скачивание пакета живёт дольше закрытия окна, если его не отменить:
-    // после Dispose прогресс и MessageBox обращались бы к мёртвой форме.
+    // A package download outlives the window closing if it is not cancelled:
+    // after Dispose the progress and MessageBox would address a dead form.
     private readonly CancellationTokenSource _downloadCancellation = new();
     private Task<IReadOnlyList<DriverComponent>>? _initialComponentsTask;
     private IReadOnlyList<DriverComponent> _components = [];
@@ -104,10 +104,10 @@ internal sealed class DriverManagerForm : Form
     }
 
     /// <summary>
-    /// Список устройств собирается ещё при запуске программы, поэтому к моменту
-    /// открытия окна он обычно уже готов. Тогда строки появляются до первого
-    /// показа окна: оно открывается сразу нужной высоты и не подрастает через
-    /// секунду после открытия.
+    /// The device list is being built while the program is still starting, so by the time
+    /// the window opens it is usually ready. Then the rows appear before the first
+    /// showing of the window: it opens at the required height at once and does not grow
+    /// a second after opening.
     /// </summary>
     protected override void OnLoad(EventArgs e)
     {
@@ -123,9 +123,9 @@ internal sealed class DriverManagerForm : Form
 
     private Panel CreateTitle(string title, bool includeRefresh)
     {
-        // Заголовок раздела драйверов должен вмещать кнопки переноса, а их
-        // высота считается от шрифта: при масштабировании интерфейса он
-        // растёт, и фиксированные 52 точки обрезали бы подписи.
+        // The drivers section header must accommodate the transfer buttons, and their
+        // height is calculated from the font: when the interface is scaled it
+        // grows, and fixed 52 points would clip the labels.
         var panel = new Panel
         {
             Dock = DockStyle.Top,
@@ -180,18 +180,18 @@ internal sealed class DriverManagerForm : Form
     }
 
     /// <summary>
-    /// Кнопки переноса драйверов живут в заголовке раздела «Драйверы и
-    /// программы»: они относятся ко всему списку, а не к отдельной строке.
+    /// The driver transfer buttons live in the header of the «Drivers and
+    /// Software» section: they relate to the whole list, not to a single row.
     /// </summary>
     private Panel AddTransferButtons(Panel panel)
     {
-        // Подписи короткие: раздел уже называется «Драйверы и программы»,
-        // а подробность уходит в подсказку.
+        // The labels are short: the section is already called «Drivers and Software»,
+        // and the detail goes into the tooltip.
         var export = L.T("Экспорт", "Export", "导出");
         var import = L.T("Импорт", "Import", "导入");
-        // Одинаковая ширина по самой длинной подписи: пара кнопок разного
-        // размера в заголовке смотрится неряшливо, а длина подписи зависит
-        // и от языка, и от масштаба интерфейса.
+        // The same width based on the longest label: a pair of buttons of different
+        // sizes in the header looks sloppy, and the label length depends
+        // on both the language and the interface scale.
         var size = new Size(
             Math.Max(TransferButtonWidth(export), TransferButtonWidth(import)),
             TransferButtonHeight);
@@ -346,8 +346,8 @@ internal sealed class DriverManagerForm : Form
             }
         }
 
-        // Установленные версии изменились, поэтому список пересобирается
-        // заново — иначе он показывал бы то, что было до импорта.
+        // The installed versions changed, so the list is rebuilt
+        // from scratch — otherwise it would show what was there before the import.
         if (succeeded && refreshAfterwards && !IsDisposed)
         {
             _components = await _service.BuildDeviceListAsync();
@@ -449,8 +449,8 @@ internal sealed class DriverManagerForm : Form
         }
         catch (OperationCanceledException)
         {
-            // Отменённая проверка не должна остаться в кэше: следующее открытие
-            // окна получило бы уже отменённую задачу.
+            // A cancelled check must not stay in the cache: the next opening of the
+            // window would get an already cancelled task.
             lock (UpdateCheckLock)
             {
                 if (_firstUpdateCheckTask?.IsCanceled == true)
@@ -465,8 +465,8 @@ internal sealed class DriverManagerForm : Form
         }
         finally
         {
-            // Старая отмена уже не управляет этим окном: новая проверка могла
-            // успеть включить занятость, и снимать её нельзя.
+            // The old cancellation no longer controls this window: a new check might have
+            // managed to set the busy state, and it must not be cleared.
             if (!cancellation.IsCancellationRequested)
                 SetBusy(false);
         }
@@ -477,10 +477,10 @@ internal sealed class DriverManagerForm : Form
         _ = LoadSerialNumberAsync();
         if (!_initialListRendered)
         {
-            // Пока список не собран, окно остаётся невидимым: иначе пользователь
-            // видит пустое окно, которое через секунду вырастает по высоте.
-            // Ожидание ограничено по времени, чтобы окно не пропало совсем,
-            // если инвентаризация устройств затянулась.
+            // While the list is not assembled yet the window stays invisible: otherwise the user
+            // sees an empty window that grows in height a second later.
+            // The wait is limited in time so that the window does not disappear entirely
+            // if the device inventory takes too long.
             var loading = LoadInitialListAsync();
             try { await loading.WaitAsync(InitialListTimeout); }
             catch (TimeoutException) { }
@@ -488,7 +488,7 @@ internal sealed class DriverManagerForm : Form
             if (IsDisposed) return;
             Opacity = 1;
             try { await loading; }
-            catch { /* причина уже записана в журнал */ }
+            catch { /* the reason is already written to the log */ }
         }
         if (!IsDisposed)
             await ScanAsync(force: false);
@@ -517,8 +517,8 @@ internal sealed class DriverManagerForm : Form
         ApplicationUpdateCheck? application = null;
         try { application = await applicationTask; }
         catch (Exception exception) { AppLog.Error("Application update check failed", exception); }
-        // Сорвавшаяся проверка ничего не говорит о наличии обновления, поэтому
-        // точку на значке трея гасит или зажигает только удавшаяся.
+        // A check that failed says nothing about the presence of an update, so
+        // only a successful one turns the dot on the tray icon off or on.
         if (application is not null)
             ApplicationUpdateWatcher.Publish(application.Update);
         return new UpdateCheck(await driverTask, application);
@@ -591,8 +591,8 @@ internal sealed class DriverManagerForm : Form
         }
         finally { ResumeLayout(true); }
 
-        // Запуск откладывается до конца раскладки: иначе полоса загрузки
-        // появилась бы в окне, которое ещё подбирает себе высоту.
+        // The launch is deferred until the end of layout: otherwise the progress bar
+        // would appear in a window that is still adjusting its height.
         if (_requestedApplicationUpdate is not null && IsHandleCreated)
             BeginInvoke(StartRequestedApplicationUpdate);
     }
@@ -602,9 +602,9 @@ internal sealed class DriverManagerForm : Form
         var row = table.RowCount++;
         table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(40, Font.Height + 16)));
         table.Controls.Add(Cell(Category(component)), 0, row);
-        // Название строки берётся только из локальных данных об устройстве:
-        // после проверки обновлений оно не меняется, поэтому список остаётся
-        // тем же самым, а проверка лишь дополняет строки состоянием версий.
+        // The row title is taken only from local data about the device:
+        // after the update check it does not change, so the list remains
+        // the very same, and the check only complements the rows with version state.
         var title = Cell(RowTitle(component));
         var date = Cell(FormatDate(update?.ReleaseDate));
         table.Controls.Add(title, 1, row);
@@ -642,9 +642,9 @@ internal sealed class DriverManagerForm : Form
     }
 
     /// <summary>
-    /// Обновление, запрошенное из меню трея. Строка приложения появляется
-    /// только после первой отрисовки списка, поэтому запрос либо выполняется
-    /// сразу, либо ждёт её.
+    /// An update requested from the tray menu. The application row appears
+    /// only after the first rendering of the list, so the request is either carried out
+    /// at once or waits for it.
     /// </summary>
     internal void RequestApplicationUpdate(ApplicationUpdate update)
     {
@@ -657,7 +657,7 @@ internal sealed class DriverManagerForm : Form
     {
         var update = _requestedApplicationUpdate;
         _requestedApplicationUpdate = null;
-        // Отключённая ссылка означает, что загрузка уже идёт.
+        // A disabled link means the download is already in progress.
         if (update is null || IsDisposed || _applicationVersion is not { Enabled: true } link)
             return;
         _ = DownloadApplicationUpdateAsync(update, link);
@@ -668,7 +668,7 @@ internal sealed class DriverManagerForm : Form
         var row = table.RowCount++;
         table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(40, Font.Height + 16)));
         table.Controls.Add(Cell(L.T("Программа", "Software", "软件")), 0, row);
-        table.Controls.Add(Cell("Honor PC Helper"), 1, row);
+        table.Controls.Add(Cell("Honor MagicBook Helper"), 1, row);
         table.Controls.Add(Cell(string.Empty), 2, row);
 
         var update = check?.Update;
@@ -723,8 +723,8 @@ internal sealed class DriverManagerForm : Form
                         $"可用版本：{update.Version}\n已安装：{installedVersion}"));
             }
 
-            // Пакет, который сервер больше не предлагает, раньше оставался
-            // красной кликабельной ссылкой навсегда: строка есть, обновления нет.
+            // A package that the server no longer offers used to remain
+            // a red clickable link forever: the row is there, the update is not.
             var updatedIds = updates.Select(update => update.Component.Id).ToHashSet();
             foreach (var (id, row) in _driverRows)
             {
@@ -753,9 +753,9 @@ internal sealed class DriverManagerForm : Form
             _toolTip.SetToolTip(_applicationVersion, applicationUpdate is null
                 ? string.Empty
                 : L.T(
-                    $"Нажмите, чтобы скачать и установить Honor PC Helper {applicationUpdate.Version}.",
-                    $"Click to download and install Honor PC Helper {applicationUpdate.Version}.",
-                    $"点击下载并安装 Honor PC Helper {applicationUpdate.Version}。"));
+                    $"Нажмите, чтобы скачать и установить Honor MagicBook Helper {applicationUpdate.Version}.",
+                    $"Click to download and install Honor MagicBook Helper {applicationUpdate.Version}.",
+                    $"点击下载并安装 Honor MagicBook Helper {applicationUpdate.Version}。"));
         }
         finally
         {
@@ -792,7 +792,7 @@ internal sealed class DriverManagerForm : Form
         }
         finally
         {
-            // После удачного обновления форма уже закрывается вместе с приложением.
+            // After a successful update the form is already closing together with the application.
             if (!IsDisposed)
             {
                 _progress.Visible = false;
@@ -828,7 +828,7 @@ internal sealed class DriverManagerForm : Form
         catch (Exception exception)
         {
             AppLog.Error("Driver download failed", exception);
-            // Окно могли закрыть, пока пакет качался или проверялся.
+            // The window could have been closed while the package was downloading or being verified.
             if (!IsDisposed)
                 MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }

@@ -1,18 +1,18 @@
 using Microsoft.Win32;
 using System.Drawing.Drawing2D;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class TrayIconFactory
 {
-    // Значков всего восемь: две темы на два режима и на два состояния
-    // обновления. UserPreferenceChanged приходит пачками при любой смене
-    // системных настроек, поэтому готовые значки переиспользуются, а не
-    // рисуются заново вместе с GDI-хендлом.
+    // There are only eight icons in total: two themes times two modes and two update
+    // states. UserPreferenceChanged arrives in bursts on any change of
+    // system settings, so the finished icons are reused rather than
+    // redrawn together with the GDI handle.
     private static readonly Lock Gate = new();
     private static readonly Dictionary<(int Size, bool Dark, bool Performance, bool Update), Icon> Cache = [];
 
-    /// <summary>Точка обновления - тот же красный, что и в окне драйверов.</summary>
+    /// <summary>The update dot - the same red as in the driver window.</summary>
     private static readonly Color UpdateAccent = Color.FromArgb(255, 45, 45);
 
     internal static bool IsDarkTheme
@@ -27,8 +27,8 @@ internal static class TrayIconFactory
     }
 
     /// <summary>
-    /// Возвращает значок трея. Значок принадлежит фабрике и живёт до конца
-    /// работы процесса - освобождать его у вызывающей стороны не нужно.
+    /// Returns the tray icon. The icon belongs to the factory and lives until the
+    /// process exits - the caller does not need to dispose it.
     /// </summary>
     internal static Icon Create(bool performanceMode, bool updateAvailable = false)
     {
@@ -105,9 +105,9 @@ internal static class TrayIconFactory
     }
 
     /// <summary>
-    /// Рисует точку в правом верхнем углу. Под точкой значок стирается
-    /// начисто: иначе рамка приложения просвечивала бы сквозь сглаженный
-    /// край и точка теряла бы форму на светлой теме.
+    /// Draws the dot in the top-right corner. Under the dot the icon is erased
+    /// cleanly: otherwise the application frame would show through the antialiased
+    /// edge and the dot would lose its shape on the light theme.
     /// </summary>
     private static void DrawUpdateDot(Graphics graphics, int size, float scale, float stroke)
     {

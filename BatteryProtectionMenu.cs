@@ -1,10 +1,10 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class BatteryProtectionMenu
 {
     internal static void Build(NativePopupMenu menu)
     {
-        // Пока режим неизвестен, ни один пункт не должен выглядеть выбранным.
+        // Until the mode is known, no item should look selected.
         var currentMode = HardwareSettings.BatteryProtection;
 
         menu.AddItem(
@@ -53,8 +53,8 @@ internal static class BatteryProtectionMenu
             () =>
             {
                 HardwareSettings.BatteryProtection = mode;
-                // Выбор человека нужен и после пробуждения: опрос датчиков
-                // перепишет BatteryProtection тем, что осталось в EC.
+                // The user's choice is needed after wake-up too: polling the sensors
+                // would overwrite BatteryProtection with whatever is left in the EC.
                 HardwareSettings.PreferredBatteryProtection = mode;
             });
 }

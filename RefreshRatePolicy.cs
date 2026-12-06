@@ -1,25 +1,25 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Какую частоту обновления должно иметь приложение при текущем источнике
-/// питания. Отдельно от службы: правило читается в одном месте, а переключение
-/// и повторные попытки остаются в RefreshRateService.
+/// Which refresh rate the application should have with the current power
+/// source. Separate from the service: the rule is read in one place, while switching
+/// and retries stay in RefreshRateService.
 /// </summary>
 internal static class RefreshRatePolicy
 {
     /// <summary>
-    /// Полноэкранное приложение: игра или видео занимают экран целиком, и смена
-    /// режима вырвала бы из них кадр. Оболочка сообщает об этом через состояние
-    /// уведомлений, отдельного опроса окон не нужно.
+    /// Full-screen application: a game or a video takes the whole screen, and a mode
+    /// change would drop a frame from it. The shell reports this through the notification
+    /// state, a separate window poll is not needed.
     /// </summary>
     internal static bool IsFullScreen()
         => NativeMethods.SHQueryUserNotificationState(out var state) == 0
            && state is NativeMethods.QunsRunningD3dFullScreen or NativeMethods.QunsPresentationMode;
 
     /// <summary>
-    /// Частота для текущего источника питания, Гц. null - переключать нечего:
-    /// функция выключена, частота для этого источника не задана или на экране
-    /// полноэкранное приложение.
+    /// The rate for the current power source, in Hz. null - there is nothing to switch:
+    /// the feature is off, no rate is set for this source, or a full-screen
+    /// application is on screen.
     /// </summary>
     internal static uint? Target()
     {

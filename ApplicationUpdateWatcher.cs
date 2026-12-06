@@ -1,34 +1,34 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Фоновая проверка новой версии приложения. Окно драйверов узнаёт об
-/// обновлении только пока открыто, а значок в трее должен показывать точку
-/// и без него, поэтому найденное обновление хранится здесь: и значок, и меню,
-/// и окно берут его из одного места.
+/// Background check for a new application version. The drivers window learns about
+/// an update only while it is open, but the tray icon must show the dot
+/// without it too, so the found update is stored here: the icon, the menu
+/// and the window all take it from one place.
 /// </summary>
 internal sealed class ApplicationUpdateWatcher : IDisposable
 {
-    // Первая проверка отложена: при запуске сеть занята автозагрузкой,
-    // а сама точка в трее ничего не ждёт от первых секунд работы.
+    // The first check is deferred: at startup the network is busy with autostart,
+    // and the tray dot itself expects nothing from the first seconds of operation.
     private static readonly TimeSpan FirstDelay = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan Interval = TimeSpan.FromHours(6);
 
     private static readonly Lock Gate = new();
     private static ApplicationUpdate? _available;
 
-    /// <summary>Сообщает, что найденное обновление появилось или сменилось.</summary>
+    /// <summary>Reports that a found update has appeared or changed.</summary>
     internal static event Action? Changed;
 
-    /// <summary>Доступное обновление приложения или null, если его нет.</summary>
+    /// <summary>The available application update, or null if there is none.</summary>
     internal static ApplicationUpdate? Available
     {
         get { lock (Gate) return _available; }
     }
 
     /// <summary>
-    /// Запоминает результат проверки. Вызывается и отсюда, и из окна драйверов:
-    /// проверка там свежее фоновой, поэтому её результат тоже гасит или
-    /// зажигает точку на значке.
+    /// Stores the check result. Called both from here and from the drivers window:
+    /// the check there is fresher than the background one, so its result also clears or
+    /// lights the dot on the icon.
     /// </summary>
     internal static void Publish(ApplicationUpdate? update)
     {
@@ -54,15 +54,15 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
             try
             {
                 await Task.Delay(delay, cancellationToken);
-                // Null - GitHub не ответил по существу: прежнее состояние точки остаётся.
+                // Null - GitHub did not answer substantively: the previous state of the dot remains.
                 var check = await _service.CheckAsync(cancellationToken);
                 if (check is not null)
                     Publish(check.Update);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Остановка приложения. Таймаут самой проверки приходит сюда же,
-                // но его токен не отменён - такую попытку повторяем по расписанию.
+                // Application shutdown. The check's own timeout lands here too,
+                // but its token is not cancelled - such an attempt is retried on schedule.
                 return;
             }
             catch (OperationCanceledException)
@@ -71,8 +71,8 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
             }
             catch (Exception exception)
             {
-                // Сеть недоступна или GitHub ответил ошибкой - к следующей
-                // проверке это пройдёт само, поэтому только запись в журнал.
+                // The network is unavailable or GitHub answered with an error - by the next
+                // check this will have passed on its own, so it is only logged.
                 AppLog.Error("Background application update check failed", exception);
             }
             delay = Interval;

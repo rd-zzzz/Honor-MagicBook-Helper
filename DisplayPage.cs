@@ -1,12 +1,12 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Дисплей: переключение частоты вслед за источником питания.
+/// Display: switching the refresh rate to follow the power source.
 ///
-/// Если внутренний экран не определён (подключено несколько мониторов или
-/// проекция), блок остаётся на месте, но недоступен, а причина написана
-/// постоянно. В меню трея эта же фраза живёт в подсказке, и увидеть её можно
-/// только наведя указатель; здесь её не нужно искать.
+/// If the internal display is not identified (several monitors connected or
+/// projection is active), the section stays in place but is unavailable, and the reason is written
+/// permanently. In the tray menu the same phrase lives in a tooltip, and it can only be seen
+/// by hovering the pointer; here it does not have to be looked for.
 /// </summary>
 internal sealed class DisplayPage : ControlPanelPage
 {
@@ -15,7 +15,7 @@ internal sealed class DisplayPage : ControlPanelPage
     private readonly Label _titleStatus;
     private readonly Label _modeLabel;
     private readonly Label _notice;
-    // Создаётся в конце построения раздела, а обработчики выше на неё ссылаются.
+    // Created at the end of building the section, while the handlers above already reference it.
     private Label _status = null!;
     private readonly List<(uint Rate, RadioButton Button)> _batteryRates = [];
     private readonly List<(uint Rate, RadioButton Button)> _acRates = [];
@@ -234,9 +234,9 @@ internal sealed class DisplayPage : ControlPanelPage
             _modeLabel.Text = string.Empty;
         }
 
-        // Сохранённое значение может отсутствовать в списке доступных
-        // (например, экран переключили в другое разрешение): тогда ни одна
-        // кнопка не выбрана, и об этом сказано прямо.
+        // The saved value may be missing from the list of available ones
+        // (for example, the display was switched to another resolution): then no
+        // button is selected, and this is said outright.
         var missing = new List<string>();
         if (_batteryRates.Count > 0 && _batteryRates.All(pair => pair.Rate != battery))
             missing.Add($"{L.T("от батареи", "on battery", "电池供电")} {battery} Hz");

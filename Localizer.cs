@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal enum AppLanguage
 {

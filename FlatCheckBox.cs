@@ -1,9 +1,9 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Плоский флажок без системного синего акцента. Остаётся настоящим CheckBox:
-/// пробел, Tab и экранный диктор работают как обычно, меняется только рисунок -
-/// квадрат с рамкой, заливка акцентом и галочка.
+/// Flat checkbox without the system blue accent. It remains a real CheckBox:
+/// space, Tab and the screen reader work as usual; only the drawing changes -
+/// a square with a border, an accent fill and a check mark.
 /// </summary>
 internal sealed class FlatCheckBox : CheckBox
 {

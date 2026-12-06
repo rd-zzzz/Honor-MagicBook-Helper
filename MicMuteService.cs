@@ -1,19 +1,19 @@
 using System.Runtime.InteropServices;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Клавиша F7: выключение микрофона вместе с индикатором на самой клавише.
+/// F7 key: muting the microphone together with the indicator on the key itself.
 ///
-/// Прошивка по нажатию только шлёт событие OemWMIEvent 0x287 - ни звук,
-/// ни лампочку она не трогает. Honor PC Manager делал и то, и другое; без него
-/// клавиша мертва, а индикатор остаётся в прежнем положении. Здесь переключается
-/// общий mute конечной точки захвата (его видят все программы и параметры звука
-/// Windows), а следом лампочка приводится к тому же состоянию.
+/// On press the firmware only sends an OemWMIEvent 0x287 event - it touches
+/// neither the audio nor the LED. Honor PC Manager did both; without it
+/// the key is dead and the indicator stays in its previous position. Here we toggle
+/// the shared mute of the capture endpoint (all programs and Windows sound
+/// settings see it), and then the LED is brought to the same state.
 ///
-/// Состояние микрофона слушается через IAudioEndpointVolumeCallback, поэтому
-/// выключение микрофона мимо клавиши - из микшера или параметров звука -
-/// тоже доходит до индикатора.
+/// The microphone state is monitored through IAudioEndpointVolumeCallback, so
+/// muting the microphone bypassing the key - from the mixer or the sound settings -
+/// also reaches the indicator.
 /// </summary>
 internal sealed class MicMuteService : IDisposable
 {
@@ -26,12 +26,12 @@ internal sealed class MicMuteService : IDisposable
     private string? _endpointId;
     private bool _failureLogged;
     private bool _disposed;
-    // Что последним записано в индикатор: -1 - неизвестно, 0 - погашен, 1 - горит.
-    // Уведомление звукового движка приходит и на каждое движение громкости
-    // микрофона, а вызов BIOS нужен только когда меняется сам признак mute.
+    // What was last written to the indicator: -1 - unknown, 0 - off, 1 - lit.
+    // The audio engine notification arrives on every change of the microphone
+    // volume as well, but a BIOS call is needed only when the mute flag itself changes.
     private int _ledState = -1;
 
-    /// <summary>Приводит индикатор к текущему состоянию микрофона.</summary>
+    /// <summary>Brings the indicator to the current microphone state.</summary>
     internal void Sync()
     {
         lock (_gate)
@@ -43,15 +43,15 @@ internal sealed class MicMuteService : IDisposable
             if (volume is null || volume.GetMute(out var muted) != 0)
                 return;
 
-            // Прошивка могла погасить индикатор во сне, поэтому запись обязательна.
+            // The firmware could have turned the indicator off during sleep, so the write is mandatory.
             UpdateLed(muted, force: true);
         }
     }
 
     /// <summary>
-    /// Переключает микрофон и индикатор и возвращает новое состояние:
-    /// true - выключен. null - переключить не удалось, причина уже в журнале.
-    /// Вызывается из обработчика события WMI.
+    /// Toggles the microphone and the indicator and returns the new state:
+    /// true - muted. null - the toggle failed, the reason is already in the log.
+    /// Called from the WMI event handler.
     /// </summary>
     internal bool? Toggle()
     {
@@ -73,8 +73,8 @@ internal sealed class MicMuteService : IDisposable
             var target = !muted;
             if (volume.SetMute(target, IntPtr.Zero) != 0)
             {
-                // Конечная точка могла исчезнуть вместе с устройством - следующий
-                // вызов найдёт её заново.
+                // The endpoint could have disappeared together with the device - the next
+                // call will find it again.
                 Release();
                 return null;
             }
@@ -96,9 +96,9 @@ internal sealed class MicMuteService : IDisposable
     }
 
     /// <summary>
-    /// Возвращает регулятор конечной точки по умолчанию, переоткрывая его,
-    /// когда устройство ввода сменилось: иначе клавиша продолжала бы выключать
-    /// прежний микрофон.
+    /// Returns the volume control of the default endpoint, reopening it
+    /// when the input device has changed: otherwise the key would keep muting
+    /// the previous microphone.
     /// </summary>
     private CoreAudio.IAudioEndpointVolume? Resolve()
     {
@@ -110,7 +110,7 @@ internal sealed class MicMuteService : IDisposable
                 CoreAudio.DataFlowCapture, CoreAudio.RoleConsole, out var device);
             if (status != 0 || device is null)
             {
-                // На машине без микрофона это штатный ответ, а не поломка.
+                // On a machine without a microphone this is a normal reply, not a failure.
                 if (status != CoreAudio.ErrorNotFound)
                     LogFailureOnce($"No default capture endpoint (0x{status:X8})");
                 Release();
@@ -162,9 +162,9 @@ internal sealed class MicMuteService : IDisposable
     }
 
     /// <summary>
-    /// Открывает перечислитель и подписывается на смену устройства по
-    /// умолчанию. Без подписки Resolve() узнавал о новом микрофоне только
-    /// при следующем нажатии F7, а индикатор продолжал отражать старый.
+    /// Opens the enumerator and subscribes to changes of the default
+    /// device. Without the subscription Resolve() learned about a new microphone only
+    /// on the next F7 press, and the indicator kept reflecting the old one.
     /// </summary>
     private CoreAudio.IMMDeviceEnumerator CreateRegisteredEnumerator()
     {
@@ -183,7 +183,7 @@ internal sealed class MicMuteService : IDisposable
         return enumerator;
     }
 
-    // Вызывается только под _gate.
+    // Called only under _gate.
     private void ReleaseEnumerator()
     {
         if (_enumerator is not null && _notificationPointer != IntPtr.Zero)
@@ -208,7 +208,7 @@ internal sealed class MicMuteService : IDisposable
         _enumerator = null;
     }
 
-    // Вызывается только под _gate.
+    // Called only under _gate.
     private void Release()
     {
         if (_volume is not null)
@@ -233,9 +233,9 @@ internal sealed class MicMuteService : IDisposable
     }
 
     /// <summary>
-    /// Приводит индикатор к состоянию микрофона. Без force запись пропускается,
-    /// если индикатор уже в нужном положении: смена mute через клавишу даёт
-    /// ещё и уведомление звукового движка, и лампочка писалась бы дважды.
+    /// Brings the indicator to the microphone state. Without force the write is skipped
+    /// if the indicator is already in the right position: a mute change via the key also
+    /// produces an audio engine notification, and the LED would be written twice.
     /// </summary>
     private void UpdateLed(bool muted, bool force)
     {
@@ -263,9 +263,9 @@ internal sealed class MicMuteService : IDisposable
     }
 
     /// <summary>
-    /// Уведомления Core Audio. Приходят из потока звукового движка, поэтому
-    /// работа с микрофоном уходит в пул потоков: здесь нельзя ни ждать, ни
-    /// брать блокировку сервиса.
+    /// Core Audio notifications. They arrive from the audio engine thread, so
+    /// the work with the microphone goes to the thread pool: here one must neither wait
+    /// nor take the service lock.
     /// </summary>
     private sealed class DeviceNotificationClient(MicMuteService owner) : CoreAudio.IMMNotificationClient
     {
@@ -275,9 +275,9 @@ internal sealed class MicMuteService : IDisposable
 
         public int OnDeviceRemoved(string deviceId)
         {
-            // Устройство могло быть текущей конечной точкой - Resolve() заново
-            // выберет микрофон по умолчанию. Чужие устройства не трогаем:
-            // иначе каждое отключение наушников писало бы в индикатор.
+            // The device could have been the current endpoint - Resolve() will choose
+            // the default microphone again. We do not touch other devices:
+            // otherwise every headphone disconnection would write to the indicator.
             if (!owner._disposed
                 && string.Equals(owner._endpointId, deviceId, StringComparison.OrdinalIgnoreCase))
                 _ = Task.Run(owner.Sync);
@@ -297,8 +297,8 @@ internal sealed class MicMuteService : IDisposable
     }
 
     /// <summary>
-    /// Уведомление приходит из звукового движка, и задерживать его нельзя,
-    /// поэтому обращение к BIOS уходит в пул потоков.
+    /// The notification comes from the audio engine and must not be delayed,
+    /// so the BIOS access goes to the thread pool.
     /// </summary>
     private sealed class MuteCallback(MicMuteService owner) : CoreAudio.IAudioEndpointVolumeCallback
     {

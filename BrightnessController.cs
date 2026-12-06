@@ -1,6 +1,6 @@
 using System.Management;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class BrightnessController
 {
@@ -8,9 +8,9 @@ internal static class BrightnessController
     private static ManagementObject? _brightness;
     private static ManagementObject[] _methods = [];
 
-    // Меняет яркость через WMI. Возвращает новое значение в процентах или -1, если монитор недоступен.
-    // WMI-объекты кэшируются: жест тачпада вызывает метод десятки раз подряд, а поиск
-    // через ManagementObjectSearcher на каждый тик заметно дороже самого вызова.
+    // Changes the brightness through WMI. Returns the new value in percent, or -1 if the monitor is unavailable.
+    // WMI objects are cached: a touchpad gesture calls the method dozens of times in a row, and searching
+    // through ManagementObjectSearcher on every tick is noticeably more expensive than the call itself.
     internal static int Change(int delta)
     {
         lock (Gate)
@@ -21,7 +21,7 @@ internal static class BrightnessController
             }
             catch (ManagementException)
             {
-                // Кэш устарел (смена монитора, перезапуск WMI) - переинициализация и одна повторная попытка.
+                // The cache is stale (monitor change, WMI restart) - reinitialize and retry once.
                 Reset();
                 return ChangeCore(delta);
             }
@@ -35,7 +35,7 @@ internal static class BrightnessController
         if (_brightness is null)
             return -1;
 
-        _brightness.Get(); // обновить CurrentBrightness
+        _brightness.Get(); // refresh CurrentBrightness
         var current = Convert.ToInt32(_brightness["CurrentBrightness"]);
         var target = (byte)Math.Clamp(current + delta, 0, 100);
         foreach (var monitor in _methods)

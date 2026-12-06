@@ -1,46 +1,46 @@
 using System.Drawing.Drawing2D;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Всплывающая карточка по центру экрана - замена шарику <see cref="NotifyIcon"/>.
+/// A pop-up card at the centre of the screen - a replacement for the <see cref="NotifyIcon"/> balloon.
 ///
-/// Шарик оболочки (Shell_NotifyIcon с NIF_INFO) в Windows 11 превращается в
-/// системное уведомление, но второе сообщение не заменяет первое: оболочка
-/// держит очередь и показывает следующее только после того, как истечёт
-/// время предыдущего. Клавиши микрофона и камеры нажимают подряд, и вторая
-/// карточка опаздывала на несколько секунд. Своё окно решает это иначе:
-/// карточка одна, новое сообщение переписывает её текст, возвращает
-/// прозрачность и продлевает показ.
+/// In Windows 11 the shell balloon (Shell_NotifyIcon with NIF_INFO) turns into a
+/// system notification, but a second message does not replace the first: the shell
+/// keeps a queue and shows the next one only once the previous one's
+/// time is up. The microphone and camera keys get pressed one after another, and the second
+/// card arrived several seconds late. Our own window solves this differently:
+/// there is one card, a new message overwrites its text, restores
+/// the opacity and extends the display.
 ///
-/// Место и полупрозрачность повторяют экранную индикацию HONOR: реакция на
-/// функциональную клавишу видна по центру по горизонтали и ближе к низу
-/// экрана, там же, где её показывал прежний OSD. Текст - одна короткая строка,
-/// как у него же, поэтому ширина считается по надписи.
+/// The position and translucency repeat HONOR's on-screen indicator: the reaction to
+/// a function key is visible centred horizontally and nearer the bottom of the
+/// screen, in the same place the old OSD showed it. The text is one short line,
+/// as with that one too, so the width is computed from the label.
 ///
-/// Окно не забирает фокус (WS_EX_NOACTIVATE) и не попадает ни в панель задач,
-/// ни в список Alt+Tab, поэтому печать в активном приложении не сбивается.
+/// The window does not take focus (WS_EX_NOACTIVATE) and does not appear in the taskbar
+/// or the Alt+Tab list, so typing in the active application is not disturbed.
 /// </summary>
 internal sealed class NotificationOverlay : Form
 {
     private const int MaxCardWidth = 460;
     private const int CardPadding = 22;
-    // Надпись крупнее системной: карточку читают боковым зрением и с расстояния,
-    // а не разглядывают в упор.
+    // The label is larger than the system font: the card is read in peripheral vision and from a distance,
+    // not examined up close.
     private const float TitleFontScale = 1.35f;
-    // Положение по вертикали повторяет прежнюю индикацию HONOR: по центру
-    // по горизонтали, но заметно ниже середины - ближе к нижней части экрана,
-    // где её видят боковым зрением и она не закрывает содержимое окна.
+    // The vertical position repeats HONOR's former indicator: horizontally
+    // centred, but noticeably below the middle - nearer the bottom of the screen,
+    // where it is caught in peripheral vision and does not cover the window content.
     private const double VerticalBias = 0.86;
     private const int HoldMilliseconds = 3_000;
     private const int FadeIntervalMilliseconds = 15;
     private const double FadeStep = 0.10;
-    // Полупрозрачность как у прежней индикации HONOR: карточка читается, но
-    // сквозь неё видно содержимое окна под ней.
+    // Translucency as in HONOR's former indicator: the card is readable, but
+    // the content of the window underneath shows through it.
     private const double ShownOpacity = 0.90;
 
-    // WS_EX_NOACTIVATE и WS_EX_TOOLWINDOW: окно не активируется и не мозолит
-    // глаза в переключателе задач.
+    // WS_EX_NOACTIVATE and WS_EX_TOOLWINDOW: the window does not activate and does not
+    // clutter the task switcher.
     private const int WsExNoActivate = 0x08000000;
     private const int WsExToolWindow = 0x00000080;
 
@@ -52,8 +52,8 @@ internal sealed class NotificationOverlay : Form
     private readonly System.Windows.Forms.Timer _fadeTimer;
 
     /// <summary>
-    /// Показывает карточку, заменяя предыдущую. false - карточку создать не
-    /// удалось, и вызывающий откатывается на шарик оболочки.
+    /// Shows the card, replacing the previous one. false - the card could not be
+    /// created, and the caller falls back to the shell balloon.
     /// </summary>
     internal static bool TryPresent(string title)
     {
@@ -70,8 +70,8 @@ internal sealed class NotificationOverlay : Form
         catch (Exception exception)
         {
             AppLog.Error("Notification overlay failed", exception);
-            // Show() мог успеть создать окно до исключения - иначе оно осталось
-            // бы висеть на экране без ссылки.
+            // Show() may have managed to create the window before the exception - otherwise it would
+            // be left hanging on screen without a reference.
             if (ReferenceEquals(_current, overlay))
                 _current = null;
             try
@@ -86,7 +86,7 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    /// <summary>Закрывает карточку при выходе из приложения.</summary>
+    /// <summary>Closes the card when the application exits.</summary>
     internal static void Shutdown()
     {
         var overlay = _current;
@@ -135,8 +135,8 @@ internal sealed class NotificationOverlay : Form
         _fadeTimer = new System.Windows.Forms.Timer { Interval = FadeIntervalMilliseconds };
         _fadeTimer.Tick += OnFadeTimerTick;
 
-        // Карточка не должна перехватывать мышь: по ней можно закрыть её
-        // раньше срока, но она не мешает работать под собой.
+        // The card must not capture the mouse: clicking it closes it
+        // early, but it does not get in the way of working underneath.
         Click += OnCardClick;
         _titleLabel.Click += OnCardClick;
     }
@@ -169,10 +169,10 @@ internal sealed class NotificationOverlay : Form
         _holdTimer.Start();
     }
 
-    // Размер карточки считает сам Label: PreferredSize учитывает и перенос по
-    // границе MaximumSize, и настоящие метрики шрифта. Ручной MeasureText
-    // расходился с отрисовкой на смешанных строках (кириллица с латиницей,
-    // иероглифы с «Hz») и обрезал хвост.
+    // The Label computes the card size itself: PreferredSize accounts both for wrapping at
+    // the MaximumSize boundary and for the real font metrics. Manual MeasureText
+    // disagreed with rendering on mixed strings (Cyrillic with Latin,
+    // CJK characters with "Hz") and cut off the tail.
     private void LayoutCard()
     {
         _titleLabel.Location = new Point(CardPadding, CardPadding);
@@ -203,9 +203,9 @@ internal sealed class NotificationOverlay : Form
         previous?.Dispose();
     }
 
-    // Карточка появляется по центру того монитора, где сейчас курсор, но ниже
-    // середины: подсказка относится к действию, которое пользователь делает
-    // прямо здесь.
+    // The card appears at the centre of the monitor the cursor is on, but below
+    // the middle: the hint refers to an action the user is performing
+    // right here.
     private void PositionCard()
     {
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;

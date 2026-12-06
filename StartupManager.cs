@@ -1,14 +1,11 @@
 using Microsoft.Win32;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class StartupManager
 {
     private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string ValueName = "HonorPCHelper";
-
-    private static string LegacyShortcutPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.Startup), "HonorPCHelper.lnk");
+    private const string ValueName = "HonorMagicBookHelper";
 
     internal static bool IsEnabled
     {
@@ -17,14 +14,15 @@ internal static class StartupManager
             using var key = Registry.CurrentUser.OpenSubKey(RegistryPath);
             if (key?.GetValue(ValueName) is string value)
             {
-                // Запись остаётся после переноса exe. Без сверки пути пункт меню
-                // выглядел бы включённым, а нажатие выключало бы автозапуск.
+                // The value stays behind after the exe is moved. Without comparing
+                // the path, the menu item would look enabled, while clicking it
+                // would turn autostart off.
                 var registered = value.Trim().Trim('"');
                 if (string.Equals(registered, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
                     return true;
             }
 
-            return File.Exists(LegacyShortcutPath);
+            return false;
         }
     }
 
@@ -40,7 +38,6 @@ internal static class StartupManager
         else
         {
             key.DeleteValue(ValueName, false);
-            File.Delete(LegacyShortcutPath);
         }
     }
 }

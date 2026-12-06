@@ -1,16 +1,16 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Состояние устройства, приведённое к одному виду для подсказки трея и панели
-/// управления. Раньше чтение, перевод в текст и сборка строки жили в одном
-/// методе подсказки; окно нуждалось в первых двух шагах без третьего, и копия
-/// логики рано или поздно разошлась бы с оригиналом (например, в вопросе,
-/// когда показывать «?» вместо значения).
+/// Device state normalized to a single form for the tray tooltip and the control
+/// panel. Previously reading, converting to text and assembling the line lived in one
+/// tooltip method; the window needed the first two steps without the third, and a copy
+/// of the logic would sooner or later diverge from the original (for example, in the
+/// question of when to show "?" instead of a value).
 ///
-/// Правила ровно те же, что были у подсказки:
-/// 1. снимок датчиков свежий (не старше 30 секунд) - берём то, что в железе;
-/// 2. снимок отсутствует или устарел - падаем на значения из реестра;
-/// 3. нет ни того, ни другого - null, и вызывающий сам решает, что показать.
+/// The rules are exactly the same as the tooltip had:
+/// 1. the sensor snapshot is fresh (no older than 30 seconds) - take what is in the hardware;
+/// 2. the snapshot is missing or stale - fall back to the values from the registry;
+/// 3. neither is available - null, and the caller decides what to show.
 /// </summary>
 internal readonly record struct DeviceState(
     bool HasHardwareState,
@@ -62,12 +62,12 @@ internal readonly record struct DeviceState(
             fresh ? hardware.BatteryTemperature : null,
             fresh ? hardware.Fan1Rpm : null,
             fresh ? hardware.Fan2Rpm : null,
-            // MagicBook Pro 14 цель не сообщает: нули под неё и при вращении.
+            // MagicBook Pro 14 does not report the target: it returns zeros even while spinning.
             fresh && hardware.Fan1TargetRpm is > 0 ? hardware.Fan1TargetRpm : null,
             fresh && hardware.Fan2TargetRpm is > 0 ? hardware.Fan2TargetRpm : null);
     }
 
-    /// <summary>Пороги, которые пишет режим; null для неизвестного режима.</summary>
+    /// <summary>The thresholds the mode writes; null for an unknown mode.</summary>
     internal static (int Start, int End)? NominalRange(BatteryProtectionMode? mode) => mode switch
     {
         BatteryProtectionMode.Home => (40, 70),

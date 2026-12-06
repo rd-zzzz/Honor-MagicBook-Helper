@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal readonly record struct HardwareSensorSnapshot(
     DateTime SampledAt,
@@ -24,7 +24,7 @@ internal readonly record struct HardwareSensorSnapshot(
     {
         snapshot = default;
         var parts = value?.Split('|');
-        // Девять полей пишут прежние версии: фоновая задача может ещё указывать на старый файл.
+        // Previous versions write nine fields: the background task may still point at an old file.
         if (parts is not { Length: 9 or 12 } || !long.TryParse(parts[1], out var ticks))
             return false;
 
@@ -52,14 +52,14 @@ internal static class HardwareSensorController
     private const ulong BatteryThresholdsGetCommand = 0x00001103;
     private const ulong PerformanceModeGetCommand = 0x00000E04;
 
-    // EC обновляет обороты раз в секунду, и чтение посреди обновления даёт
-    // порванное значение: на FMB-P попадались 12269, 26785, 53645 при ~2000
-    // реальных (issue #8). Такое показываем как "?". Порог с запасом над полным
-    // ШИМ, поэтому правдоподобные на вид разрывы вроде 5560 он пропускает.
+    // The EC updates the fan speed once a second, and reading in the middle of an update yields
+    // a torn value: on FMB-P we saw 12269, 26785, 53645 against ~2000
+    // actual (issue #8). Such a value is shown as "?". The threshold has margin above full
+    // PWM, so plausible-looking glitches like 5560 pass through.
     private const int FanPlausibleMaxRpm = 8000;
 
-    // Значения 04 0E: 0 - умный, 1 - производительный, 3 - HUNTER.
-    // HUNTER снят с MagicBook Pro 16 HUNTER 2024 (issue #7).
+    // Values 04 0E: 0 - smart, 1 - performance, 3 - HUNTER.
+    // HUNTER was captured from a MagicBook Pro 16 HUNTER 2024 (issue #7).
     private const int SmartMode = 0;
     private const int PerformanceMode = 1;
     private const int HunterMode = 3;
@@ -79,9 +79,9 @@ internal static class HardwareSensorController
             fan1Target, fan2Target, performanceMode);
         HardwareSettings.SensorSnapshot = snapshot.Serialize(requestId);
 
-        // Режим мог смениться в обход приложения: из PC Manager или до его запуска.
-        // HUNTER приложение не переключает, поэтому производительный режим
-        // в нём считается выключенным - иначе уход в сон снял бы HUNTER.
+        // The mode could have changed outside the application: from PC Manager or before it started.
+        // The application does not switch to HUNTER, so performance mode
+        // is considered off in that mode - otherwise going to sleep would clear HUNTER.
         if (performanceMode is SmartMode or PerformanceMode or HunterMode)
         {
             HardwareSettings.HunterModeActive = performanceMode == HunterMode;
@@ -100,7 +100,7 @@ internal static class HardwareSensorController
             ?? HardwareSettings.BatteryProtection;
     }
 
-    // Ответ 02 08: байты 1-2 - фактические обороты, 3-4 - целевые, на которые выводит прошивка.
+    // Response 02 08: bytes 1-2 are the actual speed, 3-4 the target the firmware is driving toward.
     private static (int? Actual, int? Target) ReadFan(HonorWmiSession session, byte index)
     {
         try
@@ -126,7 +126,7 @@ internal static class HardwareSensorController
         }
         catch (HonorWmiCommandException)
         {
-            // Модель без этой команды: отказ повторялся бы при каждом опросе датчиков.
+            // A model without this command: the failure would repeat on every sensor poll.
             return null;
         }
         catch (Exception exception)

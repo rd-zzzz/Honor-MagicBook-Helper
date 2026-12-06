@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class TouchpadGesturesMenu
 {
@@ -35,7 +35,7 @@ internal static class TouchpadGesturesMenu
         catch (Exception exception)
         {
             AppLog.Error($"Failed to set touchpad edge gesture {gesture}", exception);
-            MessageBox.Show(exception.Message, "Honor PC Helper",
+            MessageBox.Show(exception.Message, "Honor MagicBook Helper",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

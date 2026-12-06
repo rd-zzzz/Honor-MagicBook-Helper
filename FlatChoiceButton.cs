@@ -1,15 +1,15 @@
 using System.Drawing.Drawing2D;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Выбор из двух-четырёх вариантов: остаётся настоящим RadioButton (Tab, пробел,
-/// экранный диктор, состояние «недоступно»), но рисуется сам.
+/// A choice between two to four options: it stays a real RadioButton (Tab, space,
+/// screen reader, the "disabled" state), but paints itself.
 ///
-/// Отличие от системной кнопки одно и важное: выбранное состояние - это
-/// приглушённая рамка плюс очень слабый градиент сверху, а не сплошная
-/// заливка акцентом. Так «высокая производительность» читается как горящая
-/// полоска, а не как синий прямоугольник из другой эпохи.
+/// There is one important difference from the system button: the selected state is
+/// a muted border plus a very faint gradient at the top, not a solid accent
+/// fill. That way "high performance" reads as a glowing strip rather than a
+/// blue rectangle from another era.
 /// </summary>
 internal sealed class FlatChoiceButton : RadioButton
 {

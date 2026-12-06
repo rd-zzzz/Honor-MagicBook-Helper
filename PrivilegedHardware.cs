@@ -3,72 +3,72 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Можно ли ради команды показать запрос UAC, если фоновая задача ещё
-/// не зарегистрирована или указывает на прежний путь приложения.
+/// Whether a UAC prompt may be shown for a command if the background task is not
+/// yet registered or points to the previous application path.
 /// </summary>
 internal enum Elevation
 {
-    /// <summary>Команда идёт только через задачу: её не инициировал человек.</summary>
+    /// <summary>The command goes only through the task: a human did not initiate it.</summary>
     Never,
 
     /// <summary>
-    /// Запрос допустим, пока человек не отклонил его в этом сеансе: иначе
-    /// фоновые действия - опрос датчиков при наведении на значок - показывали
-    /// бы окно UAC снова и снова.
+    /// The prompt is allowed until a human declines it in this session: otherwise
+    /// background actions - sensor polling when hovering over the icon - would
+    /// show the UAC window again and again.
     /// </summary>
     UnlessDeclined,
 
-    /// <summary>Действие пользователя: спросить можно всегда.</summary>
+    /// <summary>A user action: asking is always allowed.</summary>
     Interactive
 }
 
 /// <summary>
-/// Привилегированный экземпляр выполнил команду, но оборудование её отклонило.
-/// Сообщение - то, что записал привилегированный экземпляр.
+/// The privileged instance executed the command, but the hardware rejected it.
+/// The message is what the privileged instance wrote.
 /// </summary>
 internal sealed class PrivilegedCommandException(string message) : InvalidOperationException(message);
 
 /// <summary>
-/// Запасной экземпляр с UAC уже выполнил команду и сам показал пользователю
-/// результат; повторный запрос прав не нужен.
+/// The fallback instance with UAC has already executed the command and shown the user
+/// the result itself; a second request for rights is not needed.
 /// </summary>
 internal sealed class ElevationHandledException : Exception;
 
 /// <summary>
-/// Слот команды занят чужой командой или был подменён во время ожидания.
-/// Действие из меню сообщает об этом человеку сразу, вместо того чтобы
-/// молча ждать тайм-аут и уходить за UAC.
+/// The command slot is occupied by someone else's command or was replaced while waiting.
+/// An action from the menu reports this to the user immediately instead of
+/// silently waiting for the timeout and going for UAC.
 /// </summary>
 internal sealed class HardwareCommandBusyException(string message) : InvalidOperationException(message);
 
 internal static class PrivilegedHardware
 {
-    private const string TaskName = "Honor PC Helper Privileged Hardware";
+    private const string TaskName = "Honor MagicBook Helper Privileged Hardware";
     private const char CommandSeparator = '\u001F';
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
-    // Задача запускается планировщиком, а не сразу: на этой машине первый
-    // запуск после замены exe и запуск сразу после выхода из сна занимали
-    // около десяти секунд. Десятисекундного ожидания не хватало - команда
-    // помечалась как непринятая, и вызывающий уходил за UAC, хотя задача
-    // её всё-таки брала.
+    // The task is started by the scheduler, not immediately: on this machine the first
+    // start after the exe was replaced and a start right after waking from sleep took
+    // about ten seconds. A ten-second wait was not enough - the command was
+    // marked as not picked up, and the caller went for UAC even though the task
+    // did take it after all.
     private const int PickupTimeoutMilliseconds = 15_000;
-    // Задача ограничена минутой; самая долгая команда - отключение
-    // ограничения заряда с секундной паузой - укладывается с запасом.
+    // The task is limited to one minute; the longest command - disabling the
+    // charge limit with a one-second pause - fits with room to spare.
     private const int ResultTimeoutMilliseconds = 30_000;
     private static readonly object RunLock = new();
 
-    // Человек закрыл запрос UAC. Фоновые действия больше не спрашивают
-    // до конца сеанса; действия из меню спрашивают по-прежнему.
+    // A human closed the UAC prompt. Background actions no longer ask
+    // until the end of the session; actions from the menu still ask as before.
     private static volatile bool _elevationDeclined;
 
-    // Проверка задачи создаёт COM-объект планировщика и стоит десятки
-    // миллисекунд, а команда уходит на каждое изменение настройки и на каждый
-    // опрос датчиков. Результат кэшируется и сбрасывается, как только запуск
-    // задачи не удался, - тогда следующая попытка проверит регистрацию заново.
+    // Checking the task creates a COM object of the scheduler and costs tens of
+    // milliseconds, while a command goes out on every setting change and every
+    // sensor poll. The result is cached and reset as soon as running the
+    // task fails - then the next attempt checks the registration again.
     private static volatile bool _tasksVerified;
     private static bool _taskMismatchReported;
 
@@ -83,7 +83,7 @@ internal static class PrivilegedHardware
             service = CreateService();
             folder = service.GetFolder("\\");
             definition = service.NewTask(0);
-            definition.RegistrationInfo.Description = "Honor PC Helper privileged hardware control";
+            definition.RegistrationInfo.Description = "Honor MagicBook Helper privileged hardware control";
             definition.Principal.UserId = WindowsIdentity.GetCurrent().Name;
             definition.Principal.LogonType = 3;
             definition.Principal.RunLevel = 1;
@@ -98,8 +98,8 @@ internal static class PrivilegedHardware
             action.Arguments = "--run-pending-hardware-command";
             folder.RegisterTaskDefinition(TaskName, definition, 6, null, null, 3, null);
             _tasksVerified = true;
-            // Задача теперь наша: если её снова перехватит другая сборка,
-            // об этом стоит написать ещё раз.
+            // The task is now ours: if another build takes it over again,
+            // that is worth reporting once more.
             _taskMismatchReported = false;
         }
         finally
@@ -135,10 +135,10 @@ internal static class PrivilegedHardware
                 && string.Equals(Convert.ToString(action.Arguments)?.Trim(), "--run-pending-hardware-command", StringComparison.Ordinal);
             if (!_tasksVerified)
             {
-                // Без этой строки в журнале оставалось только «задача недоступна»,
-                // и причину приходилось искать вручную: чаще всего задача
-                // осталась от другой сборки, потому что её перерегистрировал
-                // последний запуск с повышением прав.
+                // Without this line the log only kept "task unavailable",
+                // and the cause had to be searched for manually: most often the task
+                // was left over from another build because the last elevated
+                // run had re-registered it.
                 ReportTaskMismatch(executablePath);
             }
             return _tasksVerified;
@@ -158,9 +158,9 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Объясняет в журнале, почему задача считается недоступной. Пишется один
-    /// раз за запуск: проверка вызывается на каждом опросе датчиков, и без
-    /// флага журнал забивался бы одинаковыми строками.
+    /// Explains in the log why the task is considered unavailable. It is written once
+    /// per run: the check is called on every sensor poll, and without the
+    /// flag the log would be flooded with identical lines.
     /// </summary>
     private static void ReportTaskMismatch(string? registeredPath)
     {
@@ -191,8 +191,6 @@ internal static class PrivilegedHardware
             folder = service.GetFolder("\\");
             _tasksVerified = false;
             DeleteTask(folder, TaskName);
-            DeleteTask(folder, "Honor PC Helper Hardware Command");
-            DeleteTask(folder, "Honor PC Helper Hardware Settings");
         }
         finally
         {
@@ -220,7 +218,7 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunBatteryTaskAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-battery-mode", mode.ToString()));
 
-    /// <summary>Произвольная пара порогов: удержание уровня пишет в EC не режим.</summary>
+    /// <summary>An arbitrary pair of thresholds: level holding writes thresholds to the EC, not a mode.</summary>
     internal static Task<bool> TryRunBatteryThresholdsAsync(int start, int end)
         => Task.Run(() => TryRunTask(Elevation.Interactive, BatteryThresholdsArgument, $"{start},{end}"));
 
@@ -243,9 +241,9 @@ internal static class PrivilegedHardware
         => Task.Run(() => TryReadSensorsTask(elevation));
 
     /// <summary>
-    /// Восстановление настроек после пробуждения человек не инициировал,
-    /// поэтому окно UAC там недопустимо: без установленной фоновой задачи
-    /// команда просто не выполняется.
+    /// Restoring settings after wake-up was not initiated by a human,
+    /// so a UAC window is unacceptable there: without an installed background task
+    /// the command simply does not run.
     /// </summary>
     internal static Task<bool> TryRunBatteryTaskSilentlyAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Never, "--apply-battery-mode", mode.ToString()));
@@ -254,9 +252,9 @@ internal static class PrivilegedHardware
         => Task.Run(() => TryRunTask(Elevation.Never, BatteryThresholdsArgument, $"{start},{end}"));
 
     /// <summary>
-    /// Уровень и таймаут подсветки одной командой: после пробуждения их
-    /// переприменяют несколько раз подряд, и каждая отдельная команда стоила бы
-    /// ещё одного запуска привилегированного экземпляра.
+    /// Backlight level and timeout in one command: after wake-up they are
+    /// reapplied several times in a row, and each separate command would cost
+    /// another launch of the privileged instance.
     /// </summary>
     internal static Task<bool> TryRunBacklightStateTaskSilentlyAsync(KeyboardBacklightLevel level, ushort seconds)
         => Task.Run(() => TryRunTask(Elevation.Never, BacklightStateArgument, $"{level},{seconds}"));
@@ -264,7 +262,7 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryReadSensorsSilentlyAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.Never));
 
-    /// <summary>Запоминает отказ от UAC, чтобы фоновые действия больше не спрашивали.</summary>
+    /// <summary>Remembers the UAC refusal so that background actions no longer ask.</summary>
     internal static void NoteElevationDeclined() => _elevationDeclined = true;
 
     private static bool TryReadSensorsTask(Elevation elevation)
@@ -279,9 +277,9 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Ждёт результата привилегированного экземпляра. Пауза начинается с пяти
-    /// миллисекунд и растёт до пятидесяти: обычный ответ приходит почти сразу,
-    /// и фиксированный шаг в 50 мс заметно задерживал бы применение настройки.
+    /// Waits for the result of the privileged instance. The pause starts at five
+    /// milliseconds and grows to fifty: a normal reply arrives almost immediately,
+    /// and a fixed 50 ms step would noticeably delay applying the setting.
     /// </summary>
     private static bool WaitFor(Func<bool> completed, int timeoutMilliseconds)
     {
@@ -300,16 +298,16 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Точка входа фоновой задачи. Команда лежит в реестре вместе с номером
-    /// запроса, и по этому же номеру вызывающий находит итог: иначе отказ BIOS
-    /// выглядел бы для меню как успех - оно видело бы только, что команду забрали.
+    /// Entry point of the background task. The command is stored in the registry together with the
+    /// request ID, and the caller finds the outcome by that same ID: otherwise a BIOS refusal
+    /// would look like success to the menu - it would only see that the command was picked up.
     /// </summary>
     internal static int RunPendingCommand()
     {
         var command = HardwareSettings.PendingHardwareCommand;
         if (string.IsNullOrEmpty(command))
         {
-            // Задача успела стартовать уже после того, как вызывающий сдался и снял команду.
+            // The task managed to start after the caller had already given up and withdrawn the command.
             AppLog.Error("Privileged instance found no pending command");
             return 2;
         }
@@ -337,7 +335,7 @@ internal static class PrivilegedHardware
         }
     }
 
-    /// <summary>Выполняет команду; false - команда или её значение не разобраны.</summary>
+    /// <summary>Executes the command; false - the command or its value was not parsed.</summary>
     private static bool Execute(string argument, string value)
     {
         switch (argument)
@@ -367,8 +365,8 @@ internal static class PrivilegedHardware
                 TouchscreenController.SetOff(touchscreenOff);
                 return true;
             case "--apply-honor-services" when bool.TryParse(value, out var honorServicesEnabled):
-                // Итог важен: если хоть один процесс PC Manager пережил попытку,
-                // меню не должно показывать "отключено".
+                // The outcome matters: if even one PC Manager process survived the attempt,
+                // the menu must not show "disabled".
                 return HonorServicesController.SetEnabled(honorServicesEnabled);
             case "--apply-honor-security-sdk" when bool.TryParse(value, out var securitySdkEnabled):
                 return HonorServicesController.SetSecuritySdkEnabled(securitySdkEnabled);
@@ -397,19 +395,19 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Отдаёт команду фоновой задаче и ждёт её итога. true - команда выполнена;
-    /// false - задача недоступна или не ответила. Если привилегированный
-    /// экземпляр команду выполнил, а оборудование её отклонило, бросает
-    /// <see cref="PrivilegedCommandException"/>: повторять её через UAC незачем.
+    /// Hands the command to the background task and waits for its outcome. true - the command was executed;
+    /// false - the task is unavailable or did not respond. If the privileged
+    /// instance executed the command but the hardware rejected it, throws
+    /// <see cref="PrivilegedCommandException"/>: there is no point repeating it via UAC.
     ///
-    /// Слот PendingHardwareCommand - одно значение в реестре, а не очередь,
-    /// поэтому своя команда никогда не пишется поверх чужой: перед записью
-    /// слот проверяется на пустоту, после записи значение перечитывается,
-    /// а признаком получения считается не "слот опустел", а "слот больше
-    /// не содержит нашу команду". Занятый или подменённый слот даёт
-    /// <see cref="HardwareCommandBusyException"/> для действия из меню; фоновые
-    /// шаги (сенсоры, восстановление после пробуждения) пропускаются молча -
-    /// их данные обновятся сами.
+    /// The PendingHardwareCommand slot is a single registry value, not a queue,
+    /// so our command is never written over someone else's: before writing,
+    /// the slot is checked for emptiness; after writing, the value is re-read,
+    /// and the sign of pickup is not "the slot became empty" but "the slot no longer
+    /// contains our command". A busy or replaced slot yields
+    /// <see cref="HardwareCommandBusyException"/> for a menu action; background
+    /// steps (sensors, restore after wake-up) are skipped silently -
+    /// their data will update on its own.
     /// </summary>
     private static bool TryRunTask(Elevation elevation, string argument, string value)
     {
@@ -440,14 +438,14 @@ internal static class PrivilegedHardware
             }
             catch (HardwareCommandBusyException)
             {
-                // Слот подменили во время ожидания: это не отказ задачи,
-                // и уходить за UAC отсюда нельзя.
+                // The slot was replaced while waiting: this is not a task failure,
+                // and going for UAC from here is not allowed.
                 throw;
             }
             catch (ElevationHandledException)
             {
-                // Привилегированный экземпляр уже показал результат пользователю;
-                // повторять команду через UAC нельзя.
+                // The privileged instance has already shown the result to the user;
+                // repeating the command via UAC is not allowed.
                 throw;
             }
             catch (Exception exception)
@@ -470,15 +468,15 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Занимает слот, только если он пуст. Чужую команду не трогаем: она либо
-    /// ещё не забрана задачей, либо записана снаружи. Сразу после записи
-    /// значение перечитывается - окно между проверкой и записью невелико,
-    /// но не нулевое.
+    /// Occupies the slot only if it is empty. Someone else's command is left alone: it has either
+    /// not been picked up by the task yet or was written from outside. Immediately after writing,
+    /// the value is re-read - the window between the check and the write is small,
+    /// but not zero.
     ///
-    /// Восстановление после пробуждения (Elevation.Never) повторяет попытку:
-    /// пропущенный шаг там означает, что настройка осталась несверенной до
-    /// следующего события питания, а свежие данные сенсоров, наоборот, придут
-    /// сами, поэтому сенсоры слот уступают сразу.
+    /// The post-wake-up restore (Elevation.Never) retries the attempt:
+    /// a skipped step there means the setting stayed unverified until
+    /// the next power event, whereas fresh sensor data, on the contrary, will arrive
+    /// by itself, so sensors yield the slot immediately.
     /// </summary>
     private static bool TryReserveSlot(string command, Elevation elevation)
     {
@@ -506,9 +504,9 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Ждёт, пока команда перестанет быть нашей. Опустевший слот означает, что
-    /// её забрали; слот с другой командой - что её подменили, и это отдельный
-    /// исход, а не "задача не ответила".
+    /// Waits until the command is no longer ours. An emptied slot means it was
+    /// picked up; a slot with another command means it was replaced, and that is a separate
+    /// outcome, not "the task did not respond".
     /// </summary>
     private static bool WaitForPickup(string command, Elevation elevation)
     {
@@ -526,14 +524,14 @@ internal static class PrivilegedHardware
 
         if (!picked)
         {
-            // Слот мог опустеть в последний момент, когда ожидание уже
-            // закончилось: задача способна начать работу на границе интервала.
-            // Проверяем ещё раз, прежде чем объявлять, что команду не взяли.
+            // The slot could have emptied at the last moment when the wait had
+            // already ended: the task may start working on the interval boundary.
+            // Check once more before declaring that the command was not picked up.
             if (string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
                 return true;
 
-            // Задача не ответила: возможно, она указывает на прежний путь
-            // приложения. Следующая команда проверит регистрацию заново.
+            // The task did not respond: perhaps it points to the previous application
+            // path. The next command will check the registration again.
             _tasksVerified = false;
             AppLog.Error("Privileged hardware task did not pick up the command in time");
             return false;
@@ -547,8 +545,8 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Снимает команду, только если в слоте всё ещё наша. Безусловная очистка
-    /// удалила бы команду, которую уже записал кто-то другой.
+    /// Withdraws the command only if the slot still holds ours. An unconditional clear
+    /// would delete a command that someone else had already written.
     /// </summary>
     private static void ReleasePendingCommand(string requestId)
     {
@@ -559,9 +557,9 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Слот занят чужой командой. Действие, которое человек только что запустил,
-    /// обязано сказать об этом: иначе вызывающий решит, что задача не ответила,
-    /// и уйдёт за UAC. Фоновые шаги просто пропускают цикл.
+    /// The slot is occupied by someone else's command. An action that a human has just started
+    /// must say so: otherwise the caller will decide that the task did not respond
+    /// and will go for UAC. Background steps simply skip the cycle.
     /// </summary>
     private static void ReportConflict(string? occupant, Elevation elevation)
     {
@@ -585,7 +583,7 @@ internal static class PrivilegedHardware
         _ => false
     };
 
-    /// <summary>Итог команды, которую привилегированный экземпляр уже забрал.</summary>
+    /// <summary>The outcome of a command that the privileged instance has already picked up.</summary>
     private static bool WaitForResult(string requestId, string argument, Elevation elevation)
     {
         string[]? result = null;
@@ -597,9 +595,9 @@ internal static class PrivilegedHardware
             || result is null)
         {
             AppLog.Error($"Privileged hardware command {argument} returned no result");
-            // Пока задача выполняла команду, слот мог занять кто-то другой.
-            // Это другой исход, чем "задача не ответила", и уходить за UAC
-            // в этом случае не нужно.
+            // While the task was executing the command, someone else could have taken the slot.
+            // This is a different outcome than "the task did not respond", and going for UAC
+            // is not needed in this case.
             var occupant = HardwareSettings.PendingHardwareCommand;
             if (!string.IsNullOrEmpty(occupant)
                 && !occupant.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
@@ -635,18 +633,18 @@ internal static class PrivilegedHardware
             using var process = Process.Start(startInfo);
             if (process is null)
                 return false;
-            // Привилегированный экземпляр показывает ошибку сам; без ожидания
-            // его диалог мог бы остаться без родителя, а вызывающий код -
-            // навсегда ждать ответа.
+            // The privileged instance shows the error itself; without waiting,
+            // its dialog could be left without a parent, and the calling code
+            // would wait for a response forever.
             if (!process.WaitForExit((int)TimeSpan.FromMinutes(5).TotalMilliseconds))
             {
                 AppLog.Error($"Elevated hardware command {argument} did not finish in time");
-                // Экземпляр всё ещё работает - его окно ошибки могло ждать человека.
-                // Запрашивать права заново поверх него и повторять команду нельзя.
+                // The instance is still running - its error window may have been waiting for a human.
+                // Requesting rights again on top of it and repeating the command is not allowed.
                 throw new ElevationHandledException();
             }
-            // 1 и 2 - экземпляр уже отработал и показал причину; второй запрос
-            // UAC здесь только повторил бы то же окно.
+            // 1 and 2 - the instance has already finished and shown the reason; a second UAC
+            // request here would only repeat the same window.
             if (process.ExitCode is 1 or 2)
                 throw new ElevationHandledException();
             return process.ExitCode == 0;
@@ -691,7 +689,7 @@ internal static class PrivilegedHardware
     }
 
     private static string GetExecutablePath() => Environment.ProcessPath
-        ?? throw new InvalidOperationException("Could not determine the path to HonorPCHelper.exe.");
+        ?? throw new InvalidOperationException("Could not determine the path to HonorMagicBookHelper.exe.");
 
     private static void Release(object? value)
     {

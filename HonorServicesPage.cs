@@ -1,13 +1,13 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Службы HONOR: две независимые группы разовых действий и постоянная строка
-/// результата. Кнопки, а не флажки: это не состояние «включено», а действие,
-/// и служб может не быть вовсе (PC Manager удалён).
+/// HONOR services: two independent groups of one-off actions and a permanent result
+/// line. Buttons, not checkboxes: this is not an "enabled" state but an action,
+/// and the services may not exist at all (PC Manager removed).
 ///
-/// Отключение действительно завершает процессы, а не только меняет настройку,
-/// поэтому предупреждение о поведении стоит в тексте постоянно, а не в
-/// подсказке, которую нужно найти указателем.
+/// Disabling really terminates processes rather than only changing a setting,
+/// so the warning about that behaviour sits in the text permanently, not in a
+/// tooltip that has to be found with the pointer.
 /// </summary>
 internal sealed class HonorServicesPage : ControlPanelPage
 {
@@ -190,9 +190,9 @@ internal sealed class HonorServicesPage : ControlPanelPage
     }
 
     /// <summary>
-    /// Результат берётся из отдельного значения реестра, которое пишет
-    /// привилегированный экземпляр: формат результата команды не расширялся,
-    /// поэтому старые сборки читают его как раньше.
+    /// The result comes from a separate registry value written by the
+    /// privileged instance: the command result format was not extended,
+    /// so older builds read it as before.
     /// </summary>
     private void ShowResult()
     {
@@ -260,9 +260,9 @@ internal sealed class HonorServicesPage : ControlPanelPage
     }
 
     /// <summary>
-    /// Повторная проверка без прав администратора: Status и Start служб
-    /// читаются и из обычного процесса, поэтому «действительно остановлены
-    /// и отключены» подтверждается фактом, а не только отчётом задачи.
+    /// A re-check without administrator rights: the Status and Start of the services
+    /// are read from an ordinary process too, so "actually stopped
+    /// and disabled" is confirmed by fact, not only by the task's report.
     /// </summary>
     private static string VerifyCoreServices(bool core)
     {

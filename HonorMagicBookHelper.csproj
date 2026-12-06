@@ -6,17 +6,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>2.0.0</Version>
-    <AssemblyName>HonorPCHelper</AssemblyName>
-    <RootNamespace>HonorPCHelper</RootNamespace>
-    <ApplicationIcon>Assets\HonorPCHelper.ico</ApplicationIcon>
+    <Version>2.1.0</Version>
+    <AssemblyName>HonorMagicBookHelper</AssemblyName>
+    <RootNamespace>HonorMagicBookHelper</RootNamespace>
+    <ApplicationIcon>Assets\HonorMagicBookHelper.ico</ApplicationIcon>
 
-    <!-- Фоновое приложение с крошечной кучей: параллельный сборщик мусора
-         держал бы лишний поток и лишнюю память без всякой пользы. -->
+    <!-- Background app with a tiny heap: the concurrent garbage collector
+         would keep an extra thread and extra memory for no benefit. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-    <!-- Тексты интерфейса приложение подставляет само; локализованные ресурсы
-         зависимостей только увеличивают portable-файл. -->
+    <!-- The app supplies its own UI strings; localized resources of the
+         dependencies would only make the portable file larger. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 

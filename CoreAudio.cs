@@ -1,22 +1,22 @@
 using System.Runtime.InteropServices;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Минимальный интероп Core Audio: конечная точка захвата по умолчанию
-/// и её общий признак «выключен».
+/// Minimal Core Audio interop: the default capture endpoint
+/// and its shared "muted" flag.
 ///
-/// Клавиша F7 у Honor гасит не микшер приложения, а сам вход, поэтому здесь
-/// используется IAudioEndpointVolume конечной точки, а не сеансовый регулятор:
-/// такой mute видят все программы и показывают настройки звука Windows.
+/// The F7 key on Honor mutes not the application mixer but the input itself, so
+/// the endpoint's IAudioEndpointVolume is used here, not the session regulator:
+/// every program sees such a mute and the Windows sound settings show it.
 ///
-/// Методы интерфейсов объявлены с PreserveSig и в порядке таблицы вызовов;
-/// хвост, который приложению не нужен, опущен - на раскладку это не влияет.
+/// The interface methods are declared with PreserveSig and in vtable order;
+/// the tail the application does not need is omitted - this does not affect the layout.
 /// </summary>
 internal static class CoreAudio
 {
     internal const int DataFlowCapture = 1;
-    // eConsole - то самое «устройство по умолчанию», которое показывают параметры звука.
+    // eConsole - the very "default device" that the sound settings display.
     internal const int RoleConsole = 0;
     internal const int ClsCtxInprocServer = 1;
 
@@ -25,8 +25,8 @@ internal static class CoreAudio
     private static readonly Guid DeviceEnumeratorClass = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
     internal static Guid AudioEndpointVolumeId = new("5CDF2C82-841E-4546-9722-0CF74078229A");
 
-    // Смещение поля bMuted в AUDIO_VOLUME_NOTIFICATION_DATA:
-    // GUID guidEventContext (16 байт), затем BOOL bMuted.
+    // Offset of the bMuted field in AUDIO_VOLUME_NOTIFICATION_DATA:
+    // the GUID guidEventContext (16 bytes), then the BOOL bMuted.
     internal const int MutedOffset = 16;
 
     internal static IMMDeviceEnumerator CreateEnumerator()
@@ -82,8 +82,8 @@ internal static class CoreAudio
         [PreserveSig] int OnNotify(IntPtr notificationData);
     }
 
-    // Уведомления об устройствах: без них смена микрофона по умолчанию
-    // не доходила до индикатора, пока пользователь не нажмёт F7.
+    // Device notifications: without them, a change of the default microphone
+    // did not reach the indicator until the user pressed F7.
     [ComImport, Guid("7991EEC9-7E89-4D85-8390-6C703CEC60C0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IMMNotificationClient
     {

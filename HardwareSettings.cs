@@ -1,19 +1,19 @@
 using Microsoft.Win32;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Состояние приложения в HKCU\Software\HonorPCHelper.
+/// Application state under HKCU\Software\HonorMagicBookHelper.
 ///
-/// Ветка открывается один раз и остаётся открытой на всё время работы процесса:
-/// сборка меню трея читает два десятка значений подряд, а открытие ключа
-/// заметно дороже самого чтения. GetValue и SetValue каждый раз обращаются
-/// к реестру, поэтому значения, записанные привилегированным экземпляром
-/// приложения, видны сразу - на этом построен обмен через PendingHardwareCommand.
+/// The key is opened once and stays open for the whole lifetime of the process:
+/// building the tray menu reads a couple dozen values in a row, and opening the key
+/// is noticeably more expensive than the read itself. GetValue and SetValue go to
+/// the registry every time, so values written by the privileged instance of
+/// the application are visible immediately - the exchange via PendingHardwareCommand is built on that.
 /// </summary>
 internal static class HardwareSettings
 {
-    private const string RegistryPath = @"Software\HonorPCHelper";
+    private const string RegistryPath = @"Software\HonorMagicBookHelper";
     private const string KeyboardBacklightValue = "KeyboardBacklightLevel";
     private const string KeyboardBacklightTimeoutValue = "KeyboardBacklightTimeout";
     private const ushort DefaultBacklightTimeout = 60;
@@ -40,25 +40,25 @@ internal static class HardwareSettings
     private const string HonorServiceActionResultValue = "HonorServiceActionResult";
     private const string SensorSnapshotValue = "SensorSnapshot";
 
-    // Обращения идут из UI-потока, фоновых задач и обработчика событий WMI,
-    // поэтому доступ к общему ключу сериализуется.
+    // Access comes from the UI thread, background tasks and the WMI event handler,
+    // so access to the shared key is serialized.
     private static readonly Lock Gate = new();
     private static RegistryKey? _key;
 
-    // Вызывается только под Gate.
+    // Called only under Gate.
     private static RegistryKey Key() => _key ??= Registry.CurrentUser.CreateSubKey(RegistryPath, true);
 
     /// <summary>
-    /// Обращение к ключу с восстановлением после его удаления.
+    /// Registry access with recovery after the key has been deleted.
     ///
-    /// Ветка открывается один раз и живёт весь сеанс, но внешняя программа -
-    /// чистильщик реестра, установщик, ручной сброс настроек - может удалить
-    /// её из-под работающего приложения. Открытый дескриптор после этого
-    /// помечен на удаление: чтение возвращает пустоту, а запись падает с
-    /// IOException "недопустимая операция над разделом, помеченным для
-    /// удаления". Без повтора подсказка показывала бы "?" до перезапуска
-    /// приложения, а опрос датчиков не проходил бы вовсе, поэтому первая же
-    /// неудача сбрасывает дескриптор и повторяет обращение уже к новой ветке.
+    /// The key is opened once and lives for the whole session, but an external program -
+    /// a registry cleaner, an installer, a manual settings reset - may delete
+    /// it from under the running application. The open handle then becomes
+    /// marked for deletion: reads return nothing, and writes fail with
+    /// IOException "an invalid operation was attempted on a registry key marked
+    /// for deletion". Without a retry the tooltip would show "?" until the application
+    /// is restarted, and the sensor poll would not run at all, so the very first
+    /// failure drops the handle and repeats the access against the new key.
     /// </summary>
     private static T Retry<T>(Func<RegistryKey, T> action)
     {
@@ -100,7 +100,7 @@ internal static class HardwareSettings
         KeyboardBacklightLevel? KeyboardBacklight,
         BatteryProtectionMode? BatteryProtection);
 
-    /// <summary>Читает всё, что нужно подсказке трея, за один заход.</summary>
+    /// <summary>Reads everything the tray tooltip needs in a single pass.</summary>
     internal static TooltipState ReadTooltipState()
     {
         lock (Gate)
@@ -126,7 +126,7 @@ internal static class HardwareSettings
         set => WriteString(PendingHardwareCommandValue, value);
     }
 
-    /// <summary>Итог последней команды привилегированного экземпляра: номер запроса и код.</summary>
+    /// <summary>Result of the privileged instance's last command: request number and code.</summary>
     internal static string? HardwareCommandResult
     {
         get => ReadString(HardwareCommandResultValue);
@@ -134,9 +134,9 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Итог последнего действия со службами HONOR: время, цель, число служб
-    /// и процессов. Отдельное значение, а не поле результата команды: формат
-    /// последнего читают и старые сборки, которые о новом поле не знают.
+    /// Result of the last HONOR services action: time, target, number of services
+    /// and processes. A separate value, not a field of the command result: the
+    /// format of the latter is also read by older builds that do not know about the new field.
     /// </summary>
     internal static string? HonorServiceActionResult
     {
@@ -162,7 +162,7 @@ internal static class HardwareSettings
         set => WriteInt(BacklightOffHourValue, Math.Clamp(value, 0, 23));
     }
 
-    /// <summary>Уровень, который включает расписание. Off здесь бессмысленно, поэтому заменяется на Low.</summary>
+    /// <summary>Level the schedule turns on. Off makes no sense here, so it is replaced with Low.</summary>
     internal static KeyboardBacklightLevel BacklightScheduleLevel
     {
         get => ReadEnum<KeyboardBacklightLevel>(BacklightScheduleLevelValue) is { } level
@@ -174,8 +174,8 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Режим, который сейчас в EC. Значение перечитывается при каждом опросе
-    /// датчиков, поэтому прошивка, забывшая пороги, его перепишет.
+    /// Mode currently in the EC. The value is re-read on every sensor
+    /// poll, so firmware that forgets the thresholds will overwrite it.
     /// </summary>
     internal static BatteryProtectionMode? BatteryProtection
     {
@@ -184,8 +184,8 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Режим, выбранный человеком в меню. Опрос датчиков его не трогает -
-    /// именно к нему возвращаются пороги после пробуждения.
+    /// Mode the person selected in the menu. The sensor poll leaves it alone -
+    /// it is the mode the thresholds return to after wake-up.
     /// </summary>
     internal static BatteryProtectionMode? PreferredBatteryProtection
     {
@@ -194,9 +194,9 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Переносит выбор, сделанный до появления отдельного значения: при первом
-    /// запуске новой сборки в BatteryProtectionMode лежит последний режим,
-    /// который пользователь видел в меню.
+    /// Carries over the choice made before the separate value existed: on the first
+    /// launch of a new build, BatteryProtectionMode holds the last mode
+    /// the user saw in the menu.
     /// </summary>
     internal static void SeedPreferredBatteryProtection()
     {
@@ -225,8 +225,8 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Таймаут автоотключения подсветки в секундах; 0 - не выключать.
-    /// Если пользователь ничего не выбирал, действует умолчание - 1 минута.
+    /// Backlight auto-off timeout in seconds; 0 - do not turn off.
+    /// If the user has not chosen anything, the default applies - 1 minute.
     /// </summary>
     internal static ushort KeyboardBacklightTimeout
     {
@@ -237,11 +237,11 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Переключение частоты обновления вслед за источником питания.
+    /// Switching the refresh rate to follow the power source.
     ///
-    /// По умолчанию выключено: режим экрана приложение меняет только после
-    /// того, как человек выбрал это в меню. Обратная сторона - на новой
-    /// установке пункт выглядит неактивным, пока его не включат.
+    /// Off by default: the application changes the display mode only after
+    /// the person has chosen that in the menu. The downside is that on a fresh
+    /// installation the item looks inactive until it is turned on.
     /// </summary>
     internal static bool RefreshRateSwitch
     {
@@ -249,7 +249,7 @@ internal static class HardwareSettings
         set => WriteInt(RefreshRateSwitchValue, value ? 1 : 0);
     }
 
-    /// <summary>Частота на батарее, Гц. 0 - не переключать.</summary>
+    /// <summary>Refresh rate on battery, Hz. 0 - do not switch.</summary>
     internal static uint BatteryRefreshRate
     {
         get => ReadInt(BatteryRefreshRateValue) is int value and >= 0
@@ -258,7 +258,7 @@ internal static class HardwareSettings
         set => WriteInt(BatteryRefreshRateValue, (int)value);
     }
 
-    /// <summary>Частота от сети, Гц. 0 - не переключать.</summary>
+    /// <summary>Refresh rate on AC power, Hz. 0 - do not switch.</summary>
     internal static uint AcRefreshRate
     {
         get => ReadInt(AcRefreshRateValue) is int value and >= 0
@@ -268,8 +268,8 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Не трогать частоту, пока на экране полноэкранное приложение: смена
-    /// режима вырывает кадр из игры и перезапускает вывод видео.
+    /// Do not touch the refresh rate while a full-screen application is on screen: switching
+    /// the mode rips a frame out of the game and restarts video output.
     /// </summary>
     internal static bool SkipRefreshRateInFullScreen
     {
@@ -284,9 +284,9 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Идентификатор контроллера сенсорного экрана (родительский I2C HID узел,
-    /// например ACPI\FTSC1000\2). Нужен, чтобы включить его обратно: у
-    /// выключенного узла дочерние наборы исчезают из перечисления.
+    /// Touchscreen controller identifier (the parent I2C HID node,
+    /// for example ACPI\FTSC1000\2). Needed to turn it back on: with a
+    /// disabled node the child collections disappear from enumeration.
     /// </summary>
     internal static string? TouchscreenControllerId
     {
@@ -301,8 +301,8 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Режим HUNTER, третий режим игровых моделей. Его включает только
-    /// HONOR PC Manager; приложение режим показывает, но не переключает.
+    /// HUNTER mode, the third mode of gaming models. Only
+    /// HONOR PC Manager enables it; the application shows the mode but does not switch it.
     /// </summary>
     internal static bool HunterModeActive
     {
@@ -311,8 +311,8 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Состояние жеста на краю экрана. null - пользователь его не менял,
-    /// действует умолчание прошивки (жест включён).
+    /// State of the edge gesture. null - the user has not changed it,
+    /// the firmware default applies (the gesture is on).
     /// </summary>
     internal static bool? GetTouchpadEdgeGesture(TouchpadEdgeGesture gesture)
         => ReadInt(TouchpadEdgeGesturePrefix + gesture) is { } value ? value != 0 : null;

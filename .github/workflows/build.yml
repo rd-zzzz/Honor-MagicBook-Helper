@@ -23,14 +23,15 @@ jobs:
         shell: pwsh
         run: ./build.ps1
 
-      # Тег и версия в csproj должны совпадать: иначе приложение предложит
-      # обновление по тегу, а проверка FileVersion откажется его ставить.
-      # Суффикс после дефиса (-local.1) в сравнении не участвует.
+      # The tag and the version in the csproj must match: otherwise the app
+      # offers an update from the tag while the FileVersion check refuses to
+      # install it. A suffix after a dash (-local.1) does not take part in the
+      # comparison.
       - name: Verify version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          [xml]$project = Get-Content HonorPCHelper.csproj
+          [xml]$project = Get-Content HonorMagicBookHelper.csproj
           $version = [string]$project.Project.PropertyGroup.Version
           $tagVersion = $env:GITHUB_REF_NAME.TrimStart('v').Split('-')[0]
           if ($tagVersion -ne $version) {
@@ -39,11 +40,11 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: HonorPCHelper
-          path: dist/HonorPCHelper.exe
+          name: HonorMagicBookHelper
+          path: dist/HonorMagicBookHelper.exe
           retention-days: 14
 
-  # Права на запись нужны только публикации релиза, а не всей сборке.
+  # Write access is needed only to publish the release, not for the whole build.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
@@ -55,13 +56,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: HonorPCHelper
+          name: HonorMagicBookHelper
           path: dist
 
-      # Описание релиза берётся из RELEASE_NOTES.md: файл лежит рядом с кодом,
-      # правится в том же коммите и не зависит от того, как CI выгрузил тег.
+      # The release description comes from RELEASE_NOTES.md: the file lives next
+      # to the code, is edited in the same commit, and does not depend on how CI
+      # checked out the tag.
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/HonorPCHelper.exe
+          files: dist/HonorMagicBookHelper.exe
           body_path: RELEASE_NOTES.md

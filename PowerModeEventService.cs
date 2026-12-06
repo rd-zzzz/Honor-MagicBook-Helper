@@ -1,44 +1,44 @@
 using System.Management;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed class PowerModeEventService : IDisposable
 {
-    // Клавиша микрофона; код совпадает с KEY_MICMUTE из huawei-wmi.
+    // Microphone key; the code matches KEY_MICMUTE from huawei-wmi.
     private const uint MicMuteKeyCode = 0x287;
 
-    // Клавиша камеры. Код снят с MagicBook Pro 14: huawei-wmi отдаёт его
-    // как KEY_WLAN, но на этой клавиатуре F8 - именно камера.
+    // Camera key. The code was captured from a MagicBook Pro 14: huawei-wmi reports it
+    // as KEY_WLAN, but on this keyboard F8 is exactly the camera.
     private const uint CameraKeyCode = 0x288;
 
-    // Клавиша скриншота на F12. Код снят с MagicBook Pro 14. Вместе с событием
-    // прошивка шлёт скан-код E0_78 без виртуальной клавиши, поэтому ни Windows,
-    // ни PC Manager назначить на неё действие не могут. Скан-код у моделей
-    // разный (встречался и E0_77), а событие идёт по общей схеме с F7 и F8.
+    // Screenshot key on F12. The code was captured from a MagicBook Pro 14. Along with the event
+    // the firmware sends the scan code E0_78 without a virtual key, so neither Windows
+    // nor PC Manager can assign an action to it. The scan code differs between models
+    // (E0_77 has also been seen), while the event follows the same scheme as F7 and F8.
     private const uint ScreenshotKeyCode = 0x28E;
 
-    // Клавиша тачпада F3. Панель гасит и включает сама прошивка, а событие
-    // несёт готовое состояние: на выключение и на включение свои коды.
-    // Ни флага в реестре, ни состояния устройства при этом не меняется.
+    // Touchpad key F3. The panel is switched off and on by the firmware itself, and the event
+    // carries the ready-made state: there are separate codes for off and for on.
+    // Neither a registry flag nor the device state changes in the process.
     private const uint TouchpadOffKeyCode = 0x2A3;
     private const uint TouchpadOnKeyCode = 0x283;
 
-    // Клавиша Fn+R. Раньше её обрабатывал OSD Honor PC Manager: переключал
-    // частоту панели и показывал свою карточку. Из события известен только
-    // сам факт нажатия, поэтому частоту приложение выбирает само.
+    // Fn+R key. It used to be handled by the Honor PC Manager OSD: it switched
+    // the panel refresh rate and showed its own card. The event only reveals
+    // the fact of the press itself, so the application picks the refresh rate on its own.
     private const uint RefreshRateKeyCode = 0x2A7;
 
-    // Клавиша переключает состояние, поэтому лишнее событие обошлось бы дорого.
-    // На проверенной машине одно нажатие даёт ровно одно событие, но у другой
-    // прошивки это не гарантировано. Порог подавляющий - отсчёт продлевается
-    // и погашенным событием, - поэтому пачка любой длины даёт ровно одно
-    // переключение, по первому событию и без задержки.
+    // The key toggles state, so an extra event would be expensive.
+    // On the machine tested, one press produces exactly one event, but with other
+    // firmware this is not guaranteed. The threshold is suppressing - the countdown is extended
+    // even by a suppressed event - so a burst of any length yields exactly one
+    // toggle, from the first event and without delay.
     private const int HotkeyDebounceMilliseconds = 400;
 
     private readonly Action<bool> _onModeChanged;
-    // Тихий вариант: обновляет значок и состояние, но не показывает карточку.
-    // Событие HUNTER сообщает режим, а не нажатие Fn+P, и карточка "выключено"
-    // здесь была бы ложной.
+    // The quiet variant: updates the icon and the state, but does not show a card.
+    // The HUNTER event reports the mode, not an Fn+P press, and a "disabled" card
+    // would be false here.
     private readonly Action<bool>? _onModeChangedSilent;
     private readonly Action<KeyboardBacklightLevel> _onBacklightChanged;
     private readonly Action _onMicMuteKey;
@@ -49,12 +49,12 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private ManagementEventWatcher? _watcher;
     private long _lastEventTime = -500;
-    // Отрицательные значения, чтобы вскоре после загрузки системы, когда
-    // TickCount64 ещё мал, первое нажатие не попадало под собственный порог.
+    // Negative values, so that soon after system boot, when
+    // TickCount64 is still small, the first press does not fall under its own threshold.
     private long _lastMicMuteKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastCameraKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastScreenshotKeyTime = -HotkeyDebounceMilliseconds;
-    // У тачпада два кода на одно нажатие, поэтому общий для пары отсчёт.
+    // The touchpad has two codes for one press, so the countdown is shared by the pair.
     private long _lastTouchpadKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastRefreshRateKeyTime = -HotkeyDebounceMilliseconds;
 
@@ -181,12 +181,12 @@ internal sealed class PowerModeEventService : IDisposable
 
         if (code == 0x2A8)
         {
-            // HUNTER на игровых моделях (issue #7). Событие сообщает итоговый
-            // режим, а не нажатие, поэтому повтор безвреден и порог не нужен.
+            // HUNTER on gaming models (issue #7). The event reports the resulting
+            // mode, not a press, so a repeat is harmless and no threshold is needed.
             HardwareSettings.HunterModeActive = true;
             HardwareSettings.PerformanceModeActive = false;
-            // Не _onModeChanged: тот ставит флаг "нажатие Fn+P" и показал бы
-            // карточку о выключении режима, хотя человек перешёл в HUNTER.
+            // Not _onModeChanged: that one sets the "Fn+P pressed" flag and would show
+            // a card about the mode being switched off, even though the person switched to HUNTER.
             _onModeChangedSilent?.Invoke(false);
             return;
         }
@@ -199,10 +199,10 @@ internal sealed class PowerModeEventService : IDisposable
             return;
 
         Interlocked.Exchange(ref _lastEventTime, now);
-        // 0x2A6 сообщает только факт переключения, поэтому новое состояние
-        // берётся из фактического значения в реестре: копия, прочитанная при
-        // создании службы, устаревала после смены режима из меню или опроса
-        // датчиков, и переключение шло от неверного состояния.
+        // 0x2A6 reports only the fact of a toggle, so the new state
+        // is taken from the actual value in the registry: the copy read when the
+        // service was created went stale after a mode change from the menu or a sensor
+        // poll, and the toggle started from the wrong state.
         var newState = code switch
         {
             0x2A0 => false,
@@ -215,8 +215,8 @@ internal sealed class PowerModeEventService : IDisposable
     }
 
     /// <summary>
-    /// Пропускает первое событие пачки и гасит остальные. Отсчёт сдвигается
-    /// и погашенным событием: пока прошивка повторяет нажатие, порог не истекает.
+    /// Lets the first event of a burst through and suppresses the rest. The countdown is moved
+    /// forward by a suppressed event too: while the firmware repeats the press, the threshold does not expire.
     /// </summary>
     private static bool Accept(ref long lastTime)
     {

@@ -1,14 +1,14 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed class NativePopupMenu : IDisposable
 {
-    // Идентификаторы пунктов должны укладываться в 16 бит: WM_MENUSELECT
-    // отдаёт их младшим словом WPARAM. Счётчик локальный для меню, поэтому
-    // при многократном открытии трея он не переполняется.
+    // Item identifiers must fit into 16 bits: WM_MENUSELECT
+    // reports them in the low word of WPARAM. The counter is local to the menu, so it
+    // does not overflow when the tray menu is opened repeatedly.
     private const int FirstItemId = 1000;
     private const int LastItemId = 0xEFFF;
 
-    /// <summary>Общее состояние корневого меню и всех его подменю.</summary>
+    /// <summary>Shared state of the root menu and all of its submenus.</summary>
     private sealed class MenuState
     {
         internal readonly Dictionary<int, Action> Callbacks = [];
@@ -17,7 +17,7 @@ internal sealed class NativePopupMenu : IDisposable
         internal int NextId = FirstItemId;
     }
 
-    // Меню отслеживается только в UI-потоке, где создаётся и обрабатывается.
+    // The menu is tracked only in the UI thread where it is created and handled.
     [ThreadStatic] private static NativePopupMenu? _activeMenu;
 
     internal IntPtr Handle { get; }
@@ -105,7 +105,7 @@ internal sealed class NativePopupMenu : IDisposable
 
     public void Dispose()
     {
-        // DestroyMenu рекурсивно уничтожает вложенные подменю.
+        // DestroyMenu destroys nested submenus recursively.
         if (_ownsHandle && Handle != IntPtr.Zero)
             NativeMethods.DestroyMenu(Handle);
     }

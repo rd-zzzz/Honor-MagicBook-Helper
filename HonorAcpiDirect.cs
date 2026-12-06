@@ -3,21 +3,21 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Прямой вызов ACPI-WMI Honor из обычного пользовательского процесса:
-/// OemWMIMethod.OemWMIfun, вход 64 байта `&lt;группа&gt; &lt;команда&gt; &lt;значение&gt;`.
-/// Тем же путём идёт Honor PC Manager (снято хуком IWbemServices::ExecMethod
-/// в MBAMessageCenter.exe).
+/// A direct ACPI-WMI Honor call from an ordinary user process:
+/// OemWMIMethod.OemWMIfun, a 64-byte input `&lt;group&gt; &lt;command&gt; &lt;value&gt;`.
+/// Honor PC Manager uses the same path (captured with an IWbemServices::ExecMethod
+/// hook in MBAMessageCenter.exe).
 ///
-/// Этот путь нужен там, где команда идёт в ответ на нажатие клавиши и обязана
-/// отработать сразу: круг через привилегированную задачу стоит сотни
-/// миллисекунд, и шаг яркости или индикатор микрофона заметно отставали бы.
-/// Блок данных по умолчанию доступен только администраторам, поэтому право
-/// вызывать его выдаётся текущему пользователю один раз - привилегированной
-/// задачей. Разрешение выдаётся на весь блок, поэтому одной выдачи хватает
-/// всем командам этого пути.
+/// This path is needed where a command runs in response to a key press and must
+/// take effect immediately: a round trip through the privileged task costs hundreds of
+/// milliseconds, and a brightness step or the microphone indicator would lag noticeably.
+/// The data block is available only to administrators by default, so the right
+/// to call it is granted to the current user once - by the privileged
+/// task. The permission covers the whole block, so one grant is enough
+/// for all commands on this path.
 /// </summary>
 internal static class HonorAcpiDirect
 {
@@ -26,7 +26,7 @@ internal static class HonorAcpiDirect
     private const string MethodName = "OemWMIfun";
     private const int InputLength = 64;
 
-    // GUID блока данных ACPI-WMI (класс OemWMIMethod).
+    // GUID of the ACPI-WMI data block (class OemWMIMethod).
     private const string DataBlockGuid = "abbc0f5b-8ea1-11d1-a000-c90629100000";
     private const string SecurityKeyPath = @"SYSTEM\CurrentControlSet\Control\WMI\Security";
     private const int GrantRetryDelayMilliseconds = 5 * 60 * 1000;
@@ -38,9 +38,9 @@ internal static class HonorAcpiDirect
     private static long _nextGrantAttempt;
 
     /// <summary>
-    /// Возвращает false, если прямой путь недоступен - вызывающий решает,
-    /// чем его заменить: яркость откатывается на WmiSetBrightness,
-    /// индикатор микрофона просто остаётся как есть.
+    /// Returns false if the direct path is unavailable - the caller decides
+    /// what to fall back to: brightness reverts to WmiSetBrightness,
+    /// the microphone indicator simply stays as it is.
     /// </summary>
     internal static bool TryCall(byte group, byte command, byte value)
     {
@@ -55,15 +55,15 @@ internal static class HonorAcpiDirect
             }
             catch (UnauthorizedAccessException exception)
             {
-                // Только отсутствие прав означает, что путь закрыт до выдачи
-                // разрешения. Раньше сюда попадали любые сбои, и один таймаут
-                // WMI выключал прямой путь до конца жизни процесса.
+                // Only a lack of rights means the path is closed until the permission
+                // is granted. Previously any failure landed here, and one WMI
+                // timeout disabled the direct path for the rest of the process lifetime.
                 DenyAccess(group, command, exception);
                 return false;
             }
             catch (Exception)
             {
-                // Кэш мог устареть (перезапуск WMI) - одна повторная попытка с нуля.
+                // The cache may be stale (a WMI restart) - one retry from scratch.
                 Reset();
                 try
                 {
@@ -76,8 +76,8 @@ internal static class HonorAcpiDirect
                 }
                 catch (Exception retryException)
                 {
-                    // Сбой непостоянен: следующий вызов снова попробует прямой
-                    // путь, а пока вызывающий пользуется запасным.
+                    // The failure is transient: the next call will try the direct
+                    // path again, and meanwhile the caller uses the fallback.
                     Reset();
                     AppLog.Error(
                         $"Honor ACPI direct command {group:X2} {command:X2} unavailable",
@@ -109,14 +109,14 @@ internal static class HonorAcpiDirect
         input[1] = command;
         input[2] = value;
 
-        // Параметры и ответ - COM-объекты WMI: без Dispose они держатся до
-        // сборки мусора, а жест яркости вызывает метод десятки раз подряд.
+        // The parameters and the response are WMI COM objects: without Dispose they are held until
+        // garbage collection, and a brightness gesture calls the method dozens of times in a row.
         using var parameters = _method.GetMethodParameters(MethodName);
         parameters["u8Input"] = input;
         using var result = _method.InvokeMethod(MethodName, parameters, null);
-        // Тот же признак отказа, что и у HonorWmiSession: нулевой первый байт
-        // ответа. Без проверки отклонённая прошивкой команда считалась
-        // выполненной, и яркость не откатывалась на WmiSetBrightness.
+        // The same failure sign as in HonorWmiSession: a zero first byte
+        // of the response. Without the check, a command rejected by the firmware was considered
+        // executed, and brightness did not revert to WmiSetBrightness.
         var output = result?["u8Output"] as byte[];
         if (output is null || output.Length == 0)
         {
@@ -147,15 +147,15 @@ internal static class HonorAcpiDirect
         _method = null;
     }
 
-    // Один раз за сеанс просит привилегированную задачу выдать текущему пользователю
-    // право вызывать блок данных. После успеха путь снова становится доступен.
+    // Once per session, asks the privileged task to grant the current user
+    // the right to call the data block. After success the path becomes available again.
     private static void RequestAccessOnce()
     {
         if (_grantRequested)
             return;
 
-        // Право выдаётся не мгновенно, а неудачная попытка не должна запускать
-        // новый запрос UAC на каждое нажатие клавиши.
+        // The right is not granted instantly, and a failed attempt must not start
+        // a new UAC prompt on every key press.
         var now = Environment.TickCount64;
         if (now < Interlocked.Read(ref _nextGrantAttempt))
             return;
@@ -170,14 +170,14 @@ internal static class HonorAcpiDirect
             }
             catch (Exception exception)
             {
-                // В том числе отказ от запроса UAC: остаётся запасной путь яркости.
+                // Including a refusal of the UAC prompt: the brightness fallback remains.
                 AppLog.Error("Could not grant Honor ACPI direct access", exception);
                 return;
             }
             finally
             {
-                // Разрешение могло не выдаться - через несколько минут можно
-                // попробовать снова, не дожидаясь перезапуска приложения.
+                // The permission may not have been granted - after a few minutes one can
+                // try again without waiting for an application restart.
                 Interlocked.Exchange(ref _nextGrantAttempt, Environment.TickCount64 + GrantRetryDelayMilliseconds);
                 _grantRequested = false;
             }
@@ -186,14 +186,14 @@ internal static class HonorAcpiDirect
                 _accessDenied = false;
                 Reset();
             }
-            // Выдача удалась - следующая возможная блокировка снова может
-            // запросить разрешение, не дожидаясь пяти минут.
+            // The grant succeeded - the next possible block can request
+            // permission again without waiting five minutes.
             Interlocked.Exchange(ref _nextGrantAttempt, 0);
             AppLog.Info("Honor ACPI direct access granted");
         });
     }
 
-    // Выполняется в привилегированном экземпляре приложения.
+    // Runs in the privileged instance of the application.
     internal static void GrantAccess()
     {
         var sid = WindowsIdentity.GetCurrent().User

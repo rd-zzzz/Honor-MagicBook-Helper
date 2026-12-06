@@ -1,9 +1,9 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Батарея: четыре режима ограничения заряда. Подписи показывают настоящий
-/// диапазон, который пишется в EC, а не только верхнюю границу: иначе легко
-/// решить, что зарядка начнётся с любого процента ниже предела.
+/// Battery: four charge limit modes. The labels show the actual
+/// range written to the EC, not just the upper bound: otherwise it is easy
+/// to decide that charging will start from any percentage below the limit.
 /// </summary>
 internal sealed class BatteryPage : ControlPanelPage
 {
@@ -45,8 +45,8 @@ internal sealed class BatteryPage : ControlPanelPage
         var row = CreateRow();
         foreach (var (mode, ru, en, zh, ruSub, enSub, zhSub) in Modes)
         {
-            // 140 - чтобы четыре кнопки оставались в одной строке при ширине
-            // окна по умолчанию: 4 × (140 + 8) укладывается в карточку 900 точек.
+            // 140 - so that four buttons stay on one line at the default
+            // window width: 4 × (140 + 8) fits into the 900-pixel card.
             var button = CreateChoice($"{L.T(ru, en, zh)}\n{L.T(ruSub, enSub, zhSub)}", 140, 54);
             button.CheckedChanged += (_, _) =>
             {
@@ -58,8 +58,8 @@ internal sealed class BatteryPage : ControlPanelPage
         }
         section.Controls.Add(row);
 
-        // Шкала показывает тот же диапазон, что и подписи кнопок: «40–70 %»
-        // словами и «40–70 %» на оси - два разных представления одного факта.
+        // The scale shows the same range as the button labels: "40–70 %"
+        // in words and "40–70 %" on the axis - two different representations of the same fact.
         _rangeBar = new RangeBar
         {
             Margin = new Padding(0, Owner.Scale(4), 0, Owner.Scale(2))
@@ -155,8 +155,8 @@ internal sealed class BatteryPage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied && !IsDisposed)
         {
             HardwareSettings.BatteryProtection = mode;
-            // Выбор человека нужен после пробуждения: опрос датчиков перепишет
-            // BatteryProtection тем, что осталось в EC.
+            // The person's choice is needed after wake-up: polling the sensors will overwrite
+            // BatteryProtection with what is left in the EC.
             HardwareSettings.PreferredBatteryProtection = mode;
             SetStatus(_status, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
             Owner.RefreshOverview();

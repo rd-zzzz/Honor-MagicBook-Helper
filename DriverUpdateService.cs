@@ -11,7 +11,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed record DriverComponent(
     int Id,
@@ -52,9 +52,9 @@ internal sealed partial class DriverUpdateService
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
         UseProxy = false,
-        // Каталоги HONOR отдают объёмный JSON, а между запросами проходят
-        // секунды: сжатие и переиспользование соединений заметно сокращают
-        // время проверки.
+        // HONOR catalogs return bulky JSON, and requests are seconds apart:
+        // compression and connection reuse noticeably shorten
+        // the check time.
         AutomaticDecompression = DecompressionMethods.All,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2)
     })
@@ -167,8 +167,8 @@ internal sealed partial class DriverUpdateService
         IEnumerable<DriverUpdate> updates,
         CancellationToken cancellationToken)
     {
-        // Один пакет с относительным или битым адресом раньше валил всю проверку:
-        // UriBuilder бросал исключение до GroupBy. Такой пакет просто пропускаем.
+        // A single package with a relative or broken address used to break the whole check:
+        // UriBuilder threw before GroupBy. We simply skip such a package.
         var groups = updates
             .Select(update =>
             {
@@ -261,11 +261,11 @@ internal sealed partial class DriverUpdateService
         var safeVersion = SafeFileName(update.Version);
         var packageDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "HonorPCHelper", "DriverUpdates", $"{update.Component.Id}_{safeVersion}");
+            "HonorMagicBookHelper", "DriverUpdates", $"{update.Component.Id}_{safeVersion}");
 
         var downloadUrl = GetDownloadUrl(update.DownloadBaseUrl);
-        // Пакет качается только с домена HONOR: раньше EndsWith("honor.com")
-        // пропускал notahonor.com и подобные подставные хосты.
+        // The package is downloaded only from an HONOR domain: previously EndsWith("honor.com")
+        // let through notahonor.com and similar impostor hosts.
         if (!IsOfficialDriverHost(downloadUrl.Host))
             throw new InvalidDataException(L.T(
                 "Адрес пакета драйвера не принадлежит серверу HONOR.",
@@ -295,8 +295,8 @@ internal sealed partial class DriverUpdateService
 
         Directory.CreateDirectory(packageDirectory);
         var packagePath = Path.Combine(packageDirectory, "package" + extension);
-        // Неполный файл не должен попадать под именем пакета: проверка хеша
-        // увидела бы обрезанные данные, а .part заменяется целиком.
+        // An incomplete file must not end up under the package name: the hash check
+        // would see truncated data, and .part is replaced as a whole.
         var partialPath = packagePath + ".part";
         var extractDirectory = Path.Combine(packageDirectory, "package");
         if (Directory.Exists(extractDirectory))
@@ -313,8 +313,8 @@ internal sealed partial class DriverUpdateService
                     "该驱动文件已无法从荣耀服务器获取。请刷新驱动列表。"),
                     null, response.StatusCode);
             response.EnsureSuccessStatusCode();
-            // Проверяется конечный адрес после всех перенаправлений, а не
-            // исходный: иначе официальный хост мог увести на чужой.
+            // The final address after all redirects is checked, not the
+            // original one: otherwise an official host could lead to a foreign one.
             finalHost = response.RequestMessage?.RequestUri?.Host;
             if (finalHost is null || !IsOfficialDriverHost(finalHost))
                 throw new InvalidDataException(L.T(
@@ -367,9 +367,9 @@ internal sealed partial class DriverUpdateService
             if (installer is not null)
                 fileToSave = installer;
         }
-        // К этому месту хост уже проверен - и исходный, и конечный после всех
-        // перенаправлений, - поэтому издатель не ограничивается: у установщика
-        // достаточно проверить, что подпись действительна.
+        // By this point the host has already been checked - both the original and the final one after all
+        // redirects - so the publisher is not restricted: for the installer
+        // it is enough to check that the signature is valid.
         if (Path.GetExtension(fileToSave).Equals(".exe", StringComparison.OrdinalIgnoreCase))
             VerifyInstallerSignature(fileToSave);
 
@@ -436,9 +436,9 @@ internal sealed partial class DriverUpdateService
 
     private static List<DriverComponent> ReadInstalledComponents()
     {
-        // Win32_PnPSignedDriver - самый медленный запрос всей проверки.
-        // Однопроходное перечисление отдаёт объекты по мере готовности
-        // и не держит весь результат в памяти.
+        // Win32_PnPSignedDriver is the slowest query of the whole check.
+        // A single-pass enumeration yields objects as they become available
+        // and does not keep the whole result in memory.
         using var searcher = new ManagementObjectSearcher(
             "SELECT DeviceName, DeviceID, DeviceClass, DriverVersion, DriverProviderName "
             + "FROM Win32_PnPSignedDriver")
@@ -538,9 +538,9 @@ internal sealed partial class DriverUpdateService
             Options = ForwardOnly()
         };
         using var missingResults = missingSearcher.Get();
-        // Однонаправленная выборка освобождает строку при переходе к следующей,
-        // поэтому значения копируются во время обхода, а сортируются копии:
-        // OrderBy по живой выборке читал уже освобождённые объекты.
+        // A forward-only result set releases a row when moving to the next one,
+        // so the values are copied during the walk and the copies are sorted:
+        // OrderBy over a live result set read already released objects.
         var missingDevices = new List<(string? Name, string? DeviceId, string? PnpClass)>();
         foreach (var item in missingResults)
         {
@@ -686,9 +686,9 @@ internal sealed partial class DriverUpdateService
         // endpoints for a known offering, so retrying it once per regional
         // product-tree endpoint only repeats an identical request.
         var endpoints = knownOfferings.Count > 0 ? SupportEndpoints.Take(1) : SupportEndpoints;
-        // Сервер каталога иногда подвисает на минуту-другую. С одним сервером
-        // запасного нет, поэтому сорвавшийся запрос повторяется один раз;
-        // при нескольких запасным служит следующий регион.
+        // The catalog server sometimes hangs for a minute or two. With a single server
+        // there is no spare, so a failed request is retried once;
+        // with several, the next region serves as the spare.
         var attempts = knownOfferings.Count > 0 ? 2 : 1;
         foreach (var endpoint in endpoints)
         {

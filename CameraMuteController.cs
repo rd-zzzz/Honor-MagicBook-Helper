@@ -2,25 +2,25 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Win32;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Выключатель камеры (клавиша F8).
+/// Camera switch (F8 key).
 ///
-/// Камера остаётся включённым устройством: кадры гасит Device MFT в драйвере
-/// камеры. Он читает `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus`
-/// прямо в обработке кадра (`ControlPrivacy` в SonixDeviceMFT.dll), поэтому
-/// запись значения меняет картинку сразу и на живом потоке - ни переподключения
-/// устройства, ни перезапуска приложений не требуется. 1 - камера видит,
-/// 0 - приложения получают чёрный кадр.
+/// The camera remains an enabled device: frames are suppressed by the Device MFT in the
+/// camera driver. It reads `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus`
+/// right in the frame processing (`ControlPrivacy` in SonixDeviceMFT.dll), so
+/// writing the value changes the picture immediately, even on a live stream - neither reconnecting
+/// the device nor restarting applications is required. 1 - the camera sees,
+/// 0 - applications receive a black frame.
 ///
-/// Тем же значением пользуется Honor PC Manager: снято зондом с работающего
-/// MagicBook Pro 14 - по нажатию F8 (событие OemWMIEvent 0x288) он переключает
-/// именно CameraStatus, не трогая ни выключатели приватности Windows,
-/// ни состояние самого устройства.
+/// The same value is used by Honor PC Manager: captured by a probe from a running
+/// MagicBook Pro 14 - when F8 is pressed (OemWMIEvent 0x288) it toggles
+/// exactly CameraStatus, without touching either the Windows privacy switches
+/// or the state of the device itself.
 ///
-/// Ветка принадлежит администраторам, поэтому право записи выдаётся текущему
-/// пользователю один раз - привилегированной задачей, как и для ACPI-WMI.
+/// The key belongs to administrators, so write permission is granted to the current
+/// user once - by the privileged task, as for ACPI-WMI.
 /// </summary>
 internal static class CameraMuteController
 {
@@ -28,8 +28,8 @@ internal static class CameraMuteController
     private const string CameraStatusValue = "CameraStatus";
 
     /// <summary>
-    /// true - камера сейчас выключена. Значения нет (драйвер с этим MFT
-    /// не установлен) - считаем камеру включённой.
+    /// true - the camera is currently off. If the value is absent (a driver with this MFT
+    /// is not installed) - the camera is considered on.
     /// </summary>
     internal static bool IsCameraOff()
     {
@@ -46,8 +46,8 @@ internal static class CameraMuteController
     }
 
     /// <summary>
-    /// true - право записи уже выдано и значение пишется прямо отсюда.
-    /// Проверка ничего не меняет: ветка только открывается на запись.
+    /// true - write permission has already been granted and the value is written from here directly.
+    /// The check changes nothing: the key is only opened for writing.
     /// </summary>
     internal static bool IsWriteAllowed()
     {
@@ -56,8 +56,8 @@ internal static class CameraMuteController
     }
 
     /// <summary>
-    /// Быстрый путь: запись из обычного процесса. Возвращает false, пока право
-    /// на запись не выдано, - тогда вызывающий идёт через привилегированную задачу.
+    /// Fast path: writing from a normal process. Returns false until write
+    /// permission is granted - then the caller goes through the privileged task.
     /// </summary>
     internal static bool TrySetCameraOff(bool off)
     {
@@ -81,9 +81,9 @@ internal static class CameraMuteController
     {
         try
         {
-            // Права выданы точечно, на два действия со значениями: открытие
-            // ветки целиком на запись просило бы ещё и создание подразделов
-            // и упиралось бы в отказ.
+            // The rights are granted narrowly, for two value operations: opening
+            // the whole key for writing would also request creating subkeys
+            // and would run into a denial.
             return Registry.LocalMachine.OpenSubKey(
                 SettingsPath,
                 RegistryKeyPermissionCheck.ReadWriteSubTree,
@@ -91,13 +91,13 @@ internal static class CameraMuteController
         }
         catch (Exception)
         {
-            // Отказ в доступе здесь штатный: ветка открыта на запись только
-            // администраторам, пока право не выдано.
+            // Access denied is expected here: the key is opened for writing only to
+            // administrators until the permission is granted.
             return null;
         }
     }
 
-    // Выполняется в привилегированном экземпляре приложения.
+    // Runs in the privileged instance of the application.
     internal static void SetCameraOff(bool off)
     {
         using var key = Registry.LocalMachine.CreateSubKey(SettingsPath, true)
@@ -108,26 +108,26 @@ internal static class CameraMuteController
         key.SetValue(CameraStatusValue, off ? 0 : 1, RegistryValueKind.DWord);
     }
 
-    // Выполняется в привилегированном экземпляре приложения.
+    // Runs in the privileged instance of the application.
     internal static void GrantAccess()
     {
         var sid = WindowsIdentity.GetCurrent().User
             ?? throw new InvalidOperationException("Не удалось определить SID пользователя.");
 
-        // Ветку заводит установщик драйвера камеры, но на свежей системе её
-        // может ещё не быть: сначала создаём, потом выдаём права.
+        // The key is created by the camera driver installer, but on a fresh system it
+        // may not exist yet: create it first, then grant the rights.
         Registry.LocalMachine.CreateSubKey(SettingsPath, true)?.Dispose();
 
-        // Смена списка доступа требует отдельного права, в обычное открытие
-        // на запись оно не входит.
+        // Changing the access list requires a separate right; normal write access
+        // does not include it.
         using var key = Registry.LocalMachine.OpenSubKey(
             SettingsPath,
             RegistryKeyPermissionCheck.ReadWriteSubTree,
             RegistryRights.ReadPermissions | RegistryRights.ChangePermissions)
             ?? throw new InvalidOperationException("Не удалось открыть ветку выключателя камеры.");
 
-        // Права выдаются точечно - на чтение и запись значений этой ветки:
-        // остальное её содержимое настраивает драйвер камеры.
+        // The rights are granted narrowly - for reading and writing the values of this key:
+        // the rest of its contents is configured by the camera driver.
         var security = key.GetAccessControl(AccessControlSections.Access);
         security.AddAccessRule(new RegistryAccessRule(
             sid,

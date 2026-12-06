@@ -1,15 +1,15 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Клавиша F8: выключение камеры.
+/// The F8 key: turning the camera off.
 ///
-/// Прошивка по нажатию только шлёт событие OemWMIEvent 0x288 - саму камеру она
-/// не трогает. Honor PC Manager по этому событию переключал значение
-/// <see cref="CameraMuteController"/>; без него клавиша мертва.
+/// On a press the firmware only sends the OemWMIEvent 0x288 event - it does
+/// not touch the camera itself. Honor PC Manager toggled the
+/// <see cref="CameraMuteController"/> value on that event; without it the key is dead.
 ///
-/// Ветка реестра принадлежит администраторам, поэтому первое нажатие идёт
-/// через привилегированную задачу - она выдаёт текущему пользователю право
-/// записи. Дальше значение пишется прямо отсюда, и клавиша отрабатывает сразу.
+/// The registry key belongs to administrators, so the first press goes
+/// through the privileged task - it grants the current user write
+/// access. After that the value is written straight from here, and the key responds immediately.
 /// </summary>
 internal sealed class CameraMuteService
 {
@@ -17,14 +17,14 @@ internal sealed class CameraMuteService
     private bool _accessRequested;
 
     /// <summary>
-    /// Готовит быстрый путь заранее, при запуске приложения. Иначе выдача права
-    /// записи - запуск привилегированной задачи, около секунды - доставалась
-    /// первому нажатию F8, и клавиша отрабатывала с заметной задержкой ровно
-    /// один раз за установку.
+    /// Prepares the fast path in advance, at application start. Otherwise granting
+    /// write access - launching the privileged task, about a second - landed on
+    /// the first F8 press, and the key responded with a noticeable delay exactly
+    /// once per installation.
     ///
-    /// Окно UAC здесь недопустимо: запуск приложения человек с камерой
-    /// не связывает. Поэтому без зарегистрированной фоновой задачи подготовка
-    /// молча пропускается, и права выдаются по первому нажатию, как раньше.
+    /// A UAC prompt is unacceptable here: launching the application is not something
+    /// a person associates with the camera. So without a registered background task the preparation
+    /// is silently skipped, and access is granted on the first press, as before.
     /// </summary>
     internal void Prepare()
     {
@@ -36,8 +36,8 @@ internal sealed class CameraMuteService
             if (!PrivilegedHardware.AreTasksAvailable())
                 return;
 
-            // Неудача при запуске не должна лишать первое нажатие собственной
-            // попытки: во время загрузки системы планировщик бывает занят.
+            // A failure at startup must not deprive the first press of its own
+            // attempt: during system boot the scheduler is sometimes busy.
             try
             {
                 if (!GrantAccessOnce(Elevation.Never))
@@ -52,8 +52,8 @@ internal sealed class CameraMuteService
     }
 
     /// <summary>
-    /// Переключает камеру и возвращает новое состояние: true - выключена.
-    /// null - переключить не удалось, причина уже в журнале.
+    /// Toggles the camera and returns the new state: true - off.
+    /// null - the toggle failed, the reason is already in the log.
     /// </summary>
     internal bool? Toggle()
     {
@@ -75,20 +75,20 @@ internal sealed class CameraMuteService
 
         try
         {
-            // Права ещё не выданы. Сначала выдаём их: запуск задачи стоит секунд,
-            // и платить эту цену на каждом нажатии незачем - после выдачи значение
-            // пишется прямо отсюда.
+            // Access has not been granted yet. Grant it first: launching the task costs seconds,
+            // and there is no point paying that price on every press - once granted, the value
+            // is written straight from here.
             if (GrantAccessOnce(Elevation.Interactive) && CameraMuteController.TrySetCameraOff(off))
                 return true;
 
-            // Выдать права не удалось - остаётся длинный путь: значение пишет
-            // сама привилегированная задача.
+            // Granting access failed - the long path remains: the privileged task
+            // itself writes the value.
             if (PrivilegedHardware.TryRunCameraTask(off))
                 return true;
         }
         catch (Exception exception)
         {
-            // В том числе отказ от запроса UAC - клавиша тогда просто не сработала.
+            // Including a refusal of the UAC prompt - the key then simply did not work.
             AppLog.Error("Could not switch the camera", exception);
             return false;
         }
@@ -98,9 +98,9 @@ internal sealed class CameraMuteService
     }
 
     /// <summary>
-    /// Один раз за сеанс просит привилегированную задачу выдать текущему
-    /// пользователю право записи. Повторные попытки не делаются: если задача
-    /// недоступна, она недоступна и для следующего нажатия.
+    /// Once per session, asks the privileged task to grant the current
+    /// user write access. No repeated attempts are made: if the task is
+    /// unavailable, it is unavailable for the next press as well.
     /// </summary>
     private bool GrantAccessOnce(Elevation elevation)
     {

@@ -1,26 +1,26 @@
 using System.Diagnostics;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class Program
 {
     /// <summary>
-    /// Применяет одну аппаратную настройку. Возвращает false, если значение
-    /// аргумента не разобрано; при отказе оборудования бросает исключение.
+    /// Applies a single hardware setting. Returns false if the argument
+    /// value was not parsed; throws an exception when the hardware refuses.
     /// </summary>
     private delegate bool HardwareAction(string? value);
 
     /// <summary>
-    /// Без аргументов приложение работает как значок в трее. С аргументами это
-    /// служебный запуск одной командой:
+    /// Without arguments the application runs as a tray icon. With arguments it is a
+    /// service-mode launch of a single command:
     ///
-    /// - --set-*   запуск с повышением прав через UAC: применяет настройку,
-    ///             регистрирует фоновую задачу и показывает ошибку пользователю;
-    /// - --apply-* тот же набор настроек из фоновой задачи, молча;
-    /// - --export-drivers &lt;архив&gt; и --import-drivers &lt;источник&gt;  перенос
-    ///             драйверов с повышением прав: итог родительский процесс читает из файла;
-    /// - --run-pending-hardware-command  точка входа самой фоновой задачи;
-    /// - --restart-after &lt;pid&gt;  запуск после самообновления: ждём выхода прежней сборки.
+    /// - --set-*   launch elevated through UAC: applies the setting,
+    ///             registers the background task and shows the error to the user;
+    /// - --apply-* the same set of settings from the background task, silently;
+    /// - --export-drivers &lt;archive&gt; and --import-drivers &lt;source&gt;  transfer of
+    ///             drivers with elevation: the parent process reads the outcome from a file;
+    /// - --run-pending-hardware-command  entry point of the background task itself;
+    /// - --restart-after &lt;pid&gt;  launch after a self-update: we wait for the previous build to exit.
     /// </summary>
     [STAThread]
     private static int Main(string[] args)
@@ -51,18 +51,18 @@ internal static class Program
             "--apply-camera-off" => Silent(SetCameraOff, value),
             "--apply-honor-security-sdk" => Silent(SetHonorSecuritySdk, value),
 
-            // Приходит и со значением (через фоновую задачу), и без него,
-            // когда задача ещё не установлена и приложение поднимается через UAC.
-            // Пользователь этот запуск не инициировал, поэтому окно с ошибкой не показываем.
+            // It arrives both with a value (through the background task) and without one,
+            // when the task is not installed yet and the application is raised through UAC.
+            // The user did not initiate this run, so we do not show an error window.
             "--grant-brightness-access" => Logged(AlsoRegister(GrantBrightnessAccess), value,
                 "Could not grant Honor ACPI brightness access"),
 
-            // Тоже приходит без участия человека - по первому нажатию F8.
+            // Also arrives without human involvement - on the first press of F8.
             "--grant-camera-access" => Logged(AlsoRegister(GrantCameraAccess), value,
                 "Could not grant camera switch access"),
 
-            // Дочерний процесс окна драйверов: работает молча, результат
-            // передаёт файлом, поэтому обёртки с MessageBox ему не нужны.
+            // Child process of the drivers window: it works silently and passes
+            // the result in a file, so it does not need the MessageBox wrappers.
             "--export-drivers" => DriverTransferService.Export(value),
             "--import-drivers" => DriverTransferService.Import(value),
 
@@ -71,8 +71,8 @@ internal static class Program
             "--run-pending-hardware-command" => PrivilegedHardware.RunPendingCommand(),
             "--restart-after" => RunTrayAfter(value),
 
-            // Неизвестный ключ раньше поднимал полноценный экземпляр в трее, а при
-            // уже запущенном приложении возвращал 0, то есть выдуманный успех.
+            // An unknown switch used to raise a full-fledged tray instance, and with
+            // the application already running it returned 0, that is an invented success.
             _ => UnknownArgument(args[0])
         };
     }
@@ -84,8 +84,8 @@ internal static class Program
     }
 
     /// <summary>
-    /// Запуск обновлённой сборки: прежний процесс ещё держит mutex
-    /// единственного экземпляра, поэтому сначала дожидаемся его выхода.
+    /// Launch of the updated build: the previous process still holds the single
+    /// instance mutex, so we first wait for it to exit.
     /// </summary>
     private static int RunTrayAfter(string? processIdText)
     {
@@ -96,15 +96,15 @@ internal static class Program
                 using var previous = Process.GetProcessById(processId);
                 if (!previous.WaitForExit(TimeSpan.FromSeconds(30)))
                 {
-                    // Прежний экземпляр держит mutex: новый сейчас молча завершится,
-                    // поэтому код возврата должен быть отличным от успеха.
+                    // The previous instance holds the mutex: the new one would exit silently right now,
+                    // so the return code must differ from success.
                     AppLog.Error($"Previous instance {processId} did not exit before restart");
                     return 1;
                 }
             }
             catch (ArgumentException)
             {
-                // Прежний процесс уже завершился.
+                // The previous process has already exited.
             }
         }
 
@@ -113,7 +113,7 @@ internal static class Program
 
     private static int RunTray()
     {
-        using var mutex = new Mutex(false, "HonorPCHelper.SingleInstance", out var createdNew);
+        using var mutex = new Mutex(false, "HonorMagicBookHelper.SingleInstance", out var createdNew);
         if (!createdNew)
             return 0;
 
@@ -124,8 +124,8 @@ internal static class Program
     }
 
     /// <summary>
-    /// Пользовательский запуск: об ошибке нужно сообщить, иначе UAC-окно
-    /// просто мигнёт и человек не поймёт, почему настройка не применилась.
+    /// User-initiated launch: the error has to be reported, otherwise the UAC window
+    /// would just flash and the person would not understand why the setting did not apply.
     /// </summary>
     private static int Interactive(HardwareAction action, string? value)
     {
@@ -135,12 +135,12 @@ internal static class Program
         }
         catch (Exception exception)
         {
-            MessageBox.Show(exception.Message, "Honor PC Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(exception.Message, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
 
-    /// <summary>Запуск из фоновой задачи: интерфейса нет, результат читается по коду возврата.</summary>
+    /// <summary>Launch from the background task: there is no UI, the result is read from the return code.</summary>
     private static int Silent(HardwareAction action, string? value)
     {
         try
@@ -167,8 +167,8 @@ internal static class Program
     }
 
     /// <summary>
-    /// Добавляет к действию регистрацию фоновой задачи: раз уж процесс
-    /// поднят с правами администратора, следующий раз можно обойтись без UAC.
+    /// Adds background task registration to the action: since the process has been
+    /// raised with administrator rights, next time it can do without UAC.
     /// </summary>
     private static HardwareAction AlsoRegister(HardwareAction action) => value =>
     {
@@ -269,14 +269,14 @@ internal static class Program
         return true;
     }
 
-    // Выдаёт текущему пользователю право вызывать блок данных ACPI-WMI.
+    // Grants the current user the right to call the ACPI-WMI data block.
     private static bool GrantBrightnessAccess(string? _)
     {
         HonorAcpiDirect.GrantAccess();
         return true;
     }
 
-    // Выдаёт текущему пользователю право переключать камеру.
+    // Grants the current user the right to switch the camera.
     private static bool GrantCameraAccess(string? _)
     {
         CameraMuteController.GrantAccess();

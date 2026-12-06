@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class TouchpadHapticsMenu
 {
@@ -27,7 +27,7 @@ internal static class TouchpadHapticsMenu
         catch (Exception exception)
         {
             AppLog.Error("Failed to set touchpad haptics level", exception);
-            MessageBox.Show(exception.Message, "Honor PC Helper",
+            MessageBox.Show(exception.Message, "Honor MagicBook Helper",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

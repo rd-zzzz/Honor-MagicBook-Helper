@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class AppLog
 {
@@ -8,8 +8,8 @@ internal static class AppLog
 
     internal static string FilePath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HonorPCHelper",
-        "HonorPCHelper.log");
+        "HonorMagicBookHelper",
+        "HonorMagicBookHelper.log");
 
     internal static void Info(string message) => Write("INFO", message, null);
 
@@ -29,15 +29,15 @@ internal static class AppLog
                 }
 
                 var file = new FileInfo(FilePath);
-                // Переполненный журнал уезжает в .1: при разборе проблемы
-                // предыдущие записи обычно и есть самые интересные.
-                // Сбой ротации не должен терять текущую запись.
+                // An overflowing log moves to .1: when analysing a problem,
+                // the previous entries are usually the most interesting ones.
+                // A failed rotation must not lose the current entry.
                 if (file.Exists && file.Length > MaxFileSize)
                 {
                     try
                     {
-                        // Три прошлых журнала: одного мало, чтобы увидеть, с чего
-                        // началась повторяющаяся проблема.
+                        // Three past logs: one is too few to see where
+                        // a recurring problem started.
                         var oldest = new FileInfo(FilePath + ".3");
                         if (oldest.Exists)
                             oldest.Delete();
@@ -59,8 +59,8 @@ internal static class AppLog
 
                 var details = exception is null ? string.Empty : $" | {exception}";
                 var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{level}] {message}{details}{Environment.NewLine}";
-                // Тот же журнал пишут ещё привилегированная задача и экземпляр,
-                // поднятый для UAC: FileShare.Read уронил бы вторую запись.
+                // The same log is also written by the privileged task and by the instance
+                // started for UAC: FileShare.Read would make the second write fail.
                 using var stream = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                 using var writer = new StreamWriter(stream);
                 writer.Write(line);

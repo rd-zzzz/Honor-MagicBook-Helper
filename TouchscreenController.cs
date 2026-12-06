@@ -1,58 +1,58 @@
 using System.Runtime.InteropServices;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Выключатель сенсорного экрана.
+/// Touchscreen switch.
 ///
-/// Отдельной команды прошивки для сенсора нет: HONOR PC Manager выключал
-/// само устройство через диспетчер устройств, и после его удаления
-/// переключателя не осталось. Приложение делает то же самое, но выключает
-/// не HID-набор (<c>HID\FTSC1000&amp;COL01</c>), а его родителя - контроллер
+/// There is no dedicated firmware command for the sensor: HONOR PC Manager turned
+/// the device itself off through Device Manager, and after its removal
+/// no switch was left. The application does the same, except it switches off
+/// not the HID collection (<c>HID\FTSC1000&amp;COL01</c>), but its parent - the controller
 /// <c>ACPI\FTSC1000\2</c> (I2C HID).
 ///
-/// Почему не набор: выключение одного набора оставляет родителя и соседние
-/// наборы в дереве, а при включении Windows только помечает узел рабочим.
-/// Драйвер ввода при этом заново не поднимается - диспетчер устройств
-/// показывает «включено», а касания не доходят. Проверено на MagicBook Pro 14:
-/// после такого цикла помогает только перезагрузка. Выключение контроллера
-/// убирает все его наборы целиком (они становятся phantom), а включение
-/// создаёт их заново - касания возвращаются сразу.
+/// Why not the collection: disabling one collection leaves the parent and sibling
+/// collections in the tree, and on enable Windows only marks the node as working.
+/// The input driver is not brought up again in this case - Device Manager
+/// shows "enabled", but touches do not arrive. Verified on MagicBook Pro 14:
+/// after such a cycle only a reboot helps. Disabling the controller
+/// removes all of its collections entirely (they become phantom), and enabling
+/// recreates them - touches come back immediately.
 ///
-/// Состояние хранит сам драйвер в ConfigFlags, поэтому выбор переживает
-/// перезагрузку и повторно применяется не приложением, а системой.
+/// The driver itself stores the state in ConfigFlags, so the choice survives
+/// a reboot and is reapplied not by the application but by the system.
 ///
-/// Обе операции меняют состояние системы, поэтому выполняются только
-/// в привилегированном экземпляре приложения - как и остальные аппаратные
-/// настройки.
+/// Both operations change system state, so they are performed only
+/// in the privileged instance of the application - like the other hardware
+/// settings.
 /// </summary>
 internal static class TouchscreenController
 {
-    // HID\VID_xxxx&UP:000D_U:0004 - так Windows помечает набор сенсорного
-    // экрана в списке аппаратных идентификаторов. В отличие от имени
-    // устройства эта строка не зависит от языка системы.
+    // HID\VID_xxxx&UP:000D_U:0004 - this is how Windows marks the touchscreen
+    // collection in the list of hardware IDs. Unlike the device name,
+    // this string does not depend on the system language.
     private const string TouchscreenHardwareId = "UP:000D_U:0004";
 
-    /// <summary>true - в системе есть сенсорный экран, пункт меню имеет смысл.</summary>
+    /// <summary>true - the system has a touchscreen, so the menu item makes sense.</summary>
     internal static bool IsSupported() => FindControllerId() is not null;
 
     /// <summary>
-    /// true - сенсорный экран работает, false - выключен, null - устройства нет.
+    /// true - the touchscreen works, false - it is disabled, null - there is no device.
     /// </summary>
     internal static bool? IsEnabled()
     {
         var controllerId = FindControllerId();
         if (controllerId is null)
             return null;
-        // Устройство найдено, но открыть его узел не удалось: состояние
-        // неизвестно, и показывать «включён» было бы вымыслом.
+        // The device was found, but its node could not be opened: the state
+        // is unknown, and showing "enabled" would be a fabrication.
         if (!Locate(controllerId, out var deviceInstance))
             return null;
 
         return !IsDisabled(deviceInstance);
     }
 
-    // Выполняется в привилегированном экземпляре приложения.
+    // Executed in the privileged instance of the application.
     internal static void SetOff(bool off)
     {
         var controllerId = FindControllerId()
@@ -79,10 +79,10 @@ internal static class TouchscreenController
         if (off)
             return;
 
-        // Родитель поднялся, но подчинённые наборы перечисляем принудительно:
-        // на части машин Windows создаёт их только по «Обновить конфигурацию
-        // оборудования», и без этого касания не возвращаются. Ошибка здесь
-        // не отменяет включение - узел уже рабочий.
+        // The parent came up, but we re-enumerate the child collections forcibly:
+        // on some machines Windows creates them only via "Scan for hardware
+        // changes", and without that touches do not come back. An error here
+        // does not cancel the enable - the node is already working.
         var reenumerate = NativeMethods.CM_Reenumerate_DevNode(
             deviceInstance, NativeMethods.CmReenumerateSubDevices);
         if (reenumerate != 0)
@@ -94,10 +94,10 @@ internal static class TouchscreenController
     }
 
     /// <summary>
-    /// Идентификатор контроллера (родителя набора). Запоминается: у выключенного
-    /// контроллера дочерние наборы из перечисления пропадают, а включать его всё
-    /// равно нужно по тому же имени. Если устройство заменили, сохранённое имя
-    /// не находится и поиск выполняется заново.
+    /// Controller (parent of the collection) ID. It is remembered: for a disabled
+    /// controller the child collections disappear from enumeration, and it still
+    /// has to be enabled by the same name. If the device was replaced, the saved
+    /// name is not found and the search is performed again.
     /// </summary>
     private static string? FindControllerId()
     {
@@ -109,8 +109,8 @@ internal static class TouchscreenController
         if (collection is null)
             return null;
 
-        // Родителя может не быть (набор висит прямо на корне): тогда работаем
-        // с самим набором - это прежнее поведение, и оно лучше, чем ничего.
+        // There may be no parent (the collection hangs directly off the root): then we
+        // work with the collection itself - previous behavior, still better than nothing.
         var controller = ParentIdOf(collection) ?? collection;
         HardwareSettings.TouchscreenControllerId = controller;
         return controller;
@@ -177,8 +177,8 @@ internal static class TouchscreenController
 
     private static bool IsDisabled(uint deviceInstance)
     {
-        // Выключенное устройство остаётся в дереве, но получает проблему
-        // CM_PROB_DISABLED - по ней и читается состояние для галочки в меню.
+        // A disabled device stays in the tree but gets the
+        // CM_PROB_DISABLED problem - that is how the state for the menu checkmark is read.
         return NativeMethods.CM_Get_DevNode_Status(out var status, out var problem, deviceInstance, 0) == 0
             && (status & NativeMethods.DnHasProblem) != 0
             && problem == NativeMethods.CmProbDisabled;
@@ -198,7 +198,7 @@ internal static class TouchscreenController
                     set, ref info, NativeMethods.SpdrpHardwareId, out _, buffer, size, out _))
                 return [];
 
-            // REG_MULTI_SZ: строки через ноль, список завершается пустой строкой.
+            // REG_MULTI_SZ: strings separated by null, the list ends with an empty string.
             var values = new List<string>();
             var offset = 0;
             while ((offset + 1) * 2 <= size)

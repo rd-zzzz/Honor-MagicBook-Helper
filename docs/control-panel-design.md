@@ -1,4 +1,4 @@
-# Honor PC Helper 控制面板 · 设计稿 v1
+# Honor MagicBook Helper 控制面板 · 设计稿 v1
 
 > 状态：已实现（v2.0.0，2026-12-06）。视觉在评审后按 G-Helper 的扁平化风格调整过一次，差异见 §2 与 §16，其余规则仍然有效。
 > 目标版本：2.0.0
@@ -42,7 +42,7 @@
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ Honor PC Helper                                     ─ □ ✕ │  40px 标题栏（系统）
+│ Honor MagicBook Helper                             ─ □ ✕ │  40px 标题栏（系统）
 ├────────────┬─────────────────────────────────────────────┤
 │  概览       │  电池                                        │  内容区
 │  电池       │  限制充电上限，延长电池循环寿命               │  标题 15pt 粗 / 说明 9pt 灰
@@ -266,7 +266,7 @@
 不重做任何列表逻辑：
 
 - 「打开驱动与 BIOS 更新」按钮 → 调 `ShowDriverManager()`，单例窗口已有，行为与菜单「驱动程序」项完全相同；
-- 若 `ApplicationUpdateWatcher.Available` 非空，按钮上方多一行「Honor PC Helper 2.0.1 可更新」+「立即更新」按钮，点击走 `RequestApplicationUpdate`，与菜单「更新到 …」项并存不冲突；
+- 若 `ApplicationUpdateWatcher.Available` 非空，按钮上方多一行「Honor MagicBook Helper 2.0.1 可更新」+「立即更新」按钮，点击走 `RequestApplicationUpdate`，与菜单「更新到 …」项并存不冲突；
 - 监听 `ApplicationUpdateWatcher.Changed`，窗口开着时更新状态（静态事件，注意在窗口 Dispose 时退订，否则窗口关闭后事件仍持有引用）。
 
 ---
@@ -298,7 +298,7 @@
 |---|---|---|
 | 成功 | 无提示（气泡/勾选变化即反馈） | 行内「已应用」+ 刷新控件态 |
 | 用户取消 UAC | 完全静默 | 行内「已取消（需要管理员权限）」 |
-| 硬件失败 | MessageBox | 行内红字原因 + 「查看日志」链接（指向 `%LOCALAPPDATA%\HonorPCHelper\HonorPCHelper.log`） |
+| 硬件失败 | MessageBox | 行内红字原因 + 「查看日志」链接（指向 `%LOCALAPPDATA%\HonorMagicBookHelper\HonorMagicBookHelper.log`） |
 
 ### 11.3 反馈呈现规格
 
@@ -338,7 +338,7 @@
 
 | 看似风险 | 实际 | 证据 |
 |---|---|---|
-| 双击 exe 起第二个托盘实例，各持一把 `RunLock` | **不成立**。第二次启动在 `RunTray()` 的命名互斥量处 `createdNew == false`，直接 `return 0`，到不了 `HelperApplicationContext` | `Program.cs`：`args.Length == 0` 才进 `RunTray`，互斥量名为 `HonorPCHelper.SingleInstance` |
+| 双击 exe 起第二个托盘实例，各持一把 `RunLock` | **不成立**。第二次启动在 `RunTray()` 的命名互斥量处 `createdNew == false`，直接 `return 0`，到不了 `HelperApplicationContext` | `Program.cs`：`args.Length == 0` 才进 `RunTray`，互斥量名为 `HonorMagicBookHelper.SingleInstance` |
 | 命令行直接调 `--set-*` / `--apply-*` 也算第二个写入者 | **不成立**。这两个分支走 `Interactive` / `Silent`，直接执行 `action(value)`，从不经过 `TryRunTask`，因此不写槽位 | `Program.cs` 的两个包装方法都只是 `action(value)`；`SetHonorServices` 等直接调控制器 |
 
 所以「两把锁共用一键」这个说法在这个代码库里没有对应路径，本轮从风险清单中移除。
@@ -402,7 +402,7 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 
 ### 13.1 Phase 0 验收用例
 
-前置：托盘实例运行中；用脚本直接读写 `HKCU\Software\HonorPCHelper` 模拟外部写入者。
+前置：托盘实例运行中；用脚本直接读写 `HKCU\Software\HonorMagicBookHelper` 模拟外部写入者。
 
 | 用例 | 步骤 | 期望 |
 |---|---|---|

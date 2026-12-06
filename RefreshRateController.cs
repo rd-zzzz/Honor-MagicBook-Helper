@@ -1,29 +1,29 @@
 using System.Runtime.InteropServices;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Частота обновления встроенной панели.
+/// Refresh rate of the built-in panel.
 ///
-/// Панель ZQC-P работает на 3120x2080 и поддерживает только 60 и 120 Гц,
-/// поэтому режим задаётся одной частотой в пределах текущего разрешения.
-/// Смена режима не требует прав администратора: ChangeDisplaySettingsEx
-/// работает от имени обычного пользователя.
+/// The ZQC-P panel runs at 3120x2080 and supports only 60 and 120 Hz,
+/// so the mode is set with a single rate within the current resolution.
+/// Changing the mode does not need administrator rights: ChangeDisplaySettingsEx
+/// runs on behalf of an ordinary user.
 ///
-/// Приложение трогает режим только тогда, когда подключён ровно один экран.
-/// Док-станция с внешним монитором, режим расширенного рабочего стола и
-/// виртуальные дисплеи (беспроводной монитор, IDD) дают несколько устройств
-/// вывода, и какое из них человек считает главным, приложение не знает:
-/// в этом случае частота остаётся такой, какую выбрала система.
+/// The application touches the mode only when exactly one screen is connected.
+/// A dock with an external monitor, extended desktop mode and virtual
+/// displays (wireless monitor, IDD) yield several output devices, and the
+/// application does not know which of them the person considers primary:
+/// in that case the rate stays the one the system has chosen.
 /// </summary>
 internal static class RefreshRateController
 {
-    /// <summary>Текущий режим экрана: устройство вывода, разрешение и частота.</summary>
+    /// <summary>The current screen mode: output device, resolution and rate.</summary>
     internal readonly record struct DisplayMode(string DeviceName, uint Width, uint Height, uint Hertz);
 
     /// <summary>
-    /// Текущий режим, если к системе подключён ровно один экран.
-    /// null - экранов несколько или режим прочитать не удалось.
+    /// The current mode, if exactly one screen is connected to the system.
+    /// null - there are several screens or the mode could not be read.
     /// </summary>
     internal static DisplayMode? Query()
     {
@@ -39,11 +39,11 @@ internal static class RefreshRateController
         return new DisplayMode(device, current.PelsWidth, current.PelsHeight, current.DisplayFrequency);
     }
 
-    /// <summary>Частоты, которые панель поддерживает в текущем разрешении.</summary>
+    /// <summary>The rates the panel supports at the current resolution.</summary>
     internal static IReadOnlyList<uint> AvailableRates(DisplayMode mode)
     {
-        // SortedSet: перечисление режимов отдаёт каждую частоту по нескольку раз,
-        // по одному разу на глубину цвета и способ развёртки.
+        // SortedSet: enumerating the modes returns each rate several times,
+        // once per color depth and scan mode.
         var rates = new SortedSet<uint>();
         for (var index = 0; ; index++)
         {
@@ -63,8 +63,8 @@ internal static class RefreshRateController
     }
 
     /// <summary>
-    /// Ближайшая поддерживаемая частота: выбранные в меню 120 Гц на панели,
-    /// которая умеет только 60, превращаются в 60, а не в отказ от переключения.
+    /// The nearest supported rate: 120 Hz chosen in the menu on a panel
+    /// that only does 60 turns into 60 rather than into a refusal to switch.
     /// </summary>
     internal static uint Nearest(IReadOnlyList<uint> available, uint desired)
     {
@@ -79,9 +79,9 @@ internal static class RefreshRateController
     }
 
     /// <summary>
-    /// Переключает частоту в текущем разрешении и проверяет результат чтением
-    /// режима: драйвер Intel принимает запрос и в редких случаях оставляет
-    /// прежнюю частоту, поэтому успешный код возврата ещё ничего не значит.
+    /// Switches the rate within the current resolution and verifies the result by reading
+    /// the mode: the Intel driver accepts the request and in rare cases keeps
+    /// the previous rate, so a successful return code alone means nothing.
     /// </summary>
     internal static bool TrySet(DisplayMode mode, uint hertz)
     {
@@ -115,9 +115,9 @@ internal static class RefreshRateController
     };
 
     /// <summary>
-    /// Имя устройства вывода единственного экрана. Адаптеры без подключённого
-    /// монитора (виртуальные дисплеи в том числе) пропускаются: у них нет
-    /// режима, который можно было бы переключить.
+    /// The output device name of the single screen. Adapters without a connected
+    /// monitor (virtual displays included) are skipped: they have no
+    /// mode that could be switched.
     /// </summary>
     private static string? SingleDisplayDevice()
     {

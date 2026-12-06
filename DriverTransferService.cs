@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed record DriverTransferResult(
     bool Succeeded,
@@ -12,29 +12,29 @@ internal sealed record DriverTransferResult(
     string? Error);
 
 /// <summary>
-/// Экспорт и импорт сторонних драйверов Windows через pnputil.
+/// Export and import of third-party Windows drivers through pnputil.
 ///
-/// Экспорт выгружает хранилище драйверов целиком во временный каталог и
-/// упаковывает его в один zip: это резервная копия, которая переживает
-/// переустановку системы, даже если каталоги HONOR к тому времени перестанут
-/// отдавать пакеты для модели. Импорт распаковывает такой архив и возвращает
-/// пакеты в хранилище с установкой на устройства.
+/// Export dumps the entire driver store into a temporary directory and
+/// packs it into a single zip: this is a backup that survives
+/// a system reinstall even if the HONOR catalogs stop
+/// serving packages for the model by that time. Import unpacks such an archive and returns
+/// the packages to the store, installing them on devices.
 ///
-/// Обе операции требуют прав администратора, поэтому выполняются не в самом
-/// приложении, а в дочернем процессе, поднятом через UAC. Своих окон дочерний
-/// процесс не показывает: итог он кладёт в файл, который читает родитель.
+/// Both operations require administrator rights, so they run not in the
+/// application itself but in a child process elevated through UAC. The child
+/// process shows no windows of its own: it puts the result into a file that the parent reads.
 /// </summary>
 internal static class DriverTransferService
 {
     internal const string ExportArgument = "--export-drivers";
     internal const string ImportArgument = "--import-drivers";
 
-    // Итог лежит в общем для всех учётных записей каталоге: запрос UAC может
-    // быть подтверждён другим администратором, чей %LocalAppData% приложению
-    // недоступен.
+    // The result lives in a directory shared by all user accounts: the UAC prompt can
+    // be confirmed by another administrator whose %LocalAppData% is not
+    // accessible to the application.
     private static readonly string ResultPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "HonorPCHelper", "driver-transfer.json");
+        "HonorMagicBookHelper", "driver-transfer.json");
 
     private const int RebootRequiredExitCode = 3010;
 
@@ -55,9 +55,9 @@ internal static class DriverTransferService
     {
         var executable = Environment.ProcessPath
             ?? throw new InvalidOperationException(L.T(
-                "Не удалось определить путь к HonorPCHelper.exe.",
-                "Could not determine the path to HonorPCHelper.exe.",
-                "无法确定 HonorPCHelper.exe 的路径。"));
+                "Не удалось определить путь к HonorMagicBookHelper.exe.",
+                "Could not determine the path to HonorMagicBookHelper.exe.",
+                "无法确定 HonorMagicBookHelper.exe 的路径。"));
 
         TryDelete(ResultPath);
         var startInfo = new ProcessStartInfo(executable)
@@ -84,7 +84,7 @@ internal static class DriverTransferService
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
-            // Пользователь отменил запрос UAC — молча выходим.
+            // The user cancelled the UAC prompt — silently exit.
             throw new OperationCanceledException(cancellationToken);
         }
     }
@@ -109,7 +109,7 @@ internal static class DriverTransferService
         }
     }
 
-    /// <summary>Дочерний процесс: выгружает хранилище драйверов в архив.</summary>
+    /// <summary>Child process: dumps the driver store into an archive.</summary>
     internal static int Export(string? archivePath)
     {
         if (string.IsNullOrWhiteSpace(archivePath))
@@ -145,7 +145,7 @@ internal static class DriverTransferService
         }
     }
 
-    /// <summary>Дочерний процесс: возвращает драйверы из архива, папки или одного inf.</summary>
+    /// <summary>Child process: restores drivers from an archive, a folder or a single inf.</summary>
     internal static int Import(string? sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath))
@@ -229,12 +229,12 @@ internal static class DriverTransferService
                 "Не удалось запустить pnputil.",
                 "Could not start pnputil.",
                 "无法启动 pnputil。"));
-        // Оба потока читаются до ожидания выхода: полное хранилище драйверов
-        // даёт вывод больше буфера канала, и процесс встал бы на записи.
+        // Both streams are read before waiting for exit: a full driver store
+        // produces output larger than the pipe buffer, and the process would block on writing.
         var standardOutput = process.StandardOutput.ReadToEndAsync();
         var standardError = process.StandardError.ReadToEndAsync();
-        // pnputil может зависнуть на повреждённом пакете; без предела дочерний
-        // процесс с правами администратора остался бы висеть после закрытия окна.
+        // pnputil can hang on a corrupted package; without a limit the child
+        // process with administrator rights would keep hanging after the window closes.
         if (!process.WaitForExit((int)TimeSpan.FromMinutes(10).TotalMilliseconds))
         {
             try
@@ -252,8 +252,8 @@ internal static class DriverTransferService
         return (process.ExitCode, standardOutput.Result + standardError.Result);
     }
 
-    // Хвост вывода pnputil объясняет отказ лучше, чем код возврата, но целиком
-    // в сообщение не помещается.
+    // The tail of the pnputil output explains the failure better than the exit code, but it does not
+    // fit into the message in full.
     private static string Detail(int exitCode, string output)
     {
         var detail = string.Join(' ', output
@@ -292,7 +292,7 @@ internal static class DriverTransferService
 
     private static string CreateStagingDirectory(string name)
     {
-        var path = Path.Combine(Path.GetTempPath(), "HonorPCHelper", $"{name}-{Guid.NewGuid():N}");
+        var path = Path.Combine(Path.GetTempPath(), "HonorMagicBookHelper", $"{name}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
     }

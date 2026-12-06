@@ -2,7 +2,7 @@ using Microsoft.Win32.SafeHandles;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed record HidDeviceInfo(
     string Path, ushort VendorId, ushort ProductId, ushort UsagePage, ushort Usage,

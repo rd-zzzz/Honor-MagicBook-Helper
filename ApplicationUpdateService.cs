@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed record ApplicationUpdate(
     Version Version,
@@ -21,7 +21,7 @@ internal sealed record ApplicationUpdateCheck(
 
 internal sealed class ApplicationUpdateService
 {
-    /// <summary>Аргумент запуска новой сборки: подождать выхода прежнего процесса.</summary>
+    /// <summary>Startup argument for the new build: wait for the previous process to exit.</summary>
     internal const string RestartArgument = "--restart-after";
 
     private const string BackupSuffix = ".old";
@@ -34,14 +34,14 @@ internal sealed class ApplicationUpdateService
 
     private static string UpdateRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "HonorPCHelper", "AppUpdates");
+        "HonorMagicBookHelper", "AppUpdates");
 
     internal Version CurrentVersion =>
         Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0);
 
     /// <summary>
-    /// Проверяет последний релиз. Null - GitHub ответил не 2xx (502 прокси,
-    /// 403 лимита запросов): проверка ничего не сказала о наличии обновления.
+    /// Checks the latest release. Null - GitHub answered non-2xx (a proxy 502,
+    /// a request-limit 403): the check said nothing about the presence of an update.
     /// </summary>
     internal async Task<ApplicationUpdateCheck?> CheckAsync(CancellationToken cancellationToken = default)
     {
@@ -68,7 +68,7 @@ internal sealed class ApplicationUpdateService
         foreach (var asset in assets.EnumerateArray())
         {
             if (!asset.TryGetProperty("name", out var name)
-                || !string.Equals(name.GetString(), "HonorPCHelper.exe", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(name.GetString(), "HonorMagicBookHelper.exe", StringComparison.OrdinalIgnoreCase)
                 || !asset.TryGetProperty("browser_download_url", out var downloadText)
                 || !Uri.TryCreate(downloadText.GetString(), UriKind.Absolute, out var downloadUrl))
                 continue;
@@ -99,7 +99,7 @@ internal sealed class ApplicationUpdateService
     {
         var updateDirectory = Path.Combine(UpdateRoot, update.Version.ToString());
         Directory.CreateDirectory(updateDirectory);
-        var downloadedPath = Path.Combine(updateDirectory, "HonorPCHelper.exe");
+        var downloadedPath = Path.Combine(updateDirectory, "HonorMagicBookHelper.exe");
 
         using (var response = await Http.GetAsync(update.DownloadUrl,
                    HttpCompletionOption.ResponseHeadersRead, cancellationToken))
@@ -171,10 +171,10 @@ internal sealed class ApplicationUpdateService
     }
 
     /// <summary>
-    /// Загружает все сборки, от которых зависит приложение. Single-file exe
-    /// подгружает их из своего файла лениво, по пути запуска; после замены
-    /// exe по этому пути уже другой файл, и первая же новая сборка - например,
-    /// System.Diagnostics.Process для перезапуска - не загрузится.
+    /// Loads all assemblies the application depends on. A single-file exe
+    /// loads them from its own file lazily, based on the launch path; after the
+    /// exe is replaced, that path already holds a different file, and the very first new assembly - for example,
+    /// System.Diagnostics.Process for the restart - will not load.
     /// </summary>
     private static void PreloadReferencedAssemblies()
     {
@@ -194,18 +194,18 @@ internal sealed class ApplicationUpdateService
                 }
                 catch (Exception exception) when (exception is IOException or BadImageFormatException)
                 {
-                    // Сборки, которых нет в поставке, приложению и не нужны.
+                    // Assemblies missing from the distribution are not needed by the application anyway.
                 }
             }
         }
     }
 
     /// <summary>
-    /// Ставит новую сборку на место текущей. Переименовать работающий exe
-    /// Windows разрешает, поэтому замена идёт прямо из этого процесса: ни
-    /// вспомогательного скрипта, ни ожидания выхода приложения не нужно.
-    /// Права администратора запрашиваются только там, где каталог приложения
-    /// закрыт на запись, - например, если portable-файл лежит в Program Files.
+    /// Puts the new build in place of the current one. Windows allows renaming
+    /// a running exe, so the replacement happens directly from this process: no
+    /// helper script and no waiting for the application to exit is needed.
+    /// Administrator rights are requested only where the application directory
+    /// is closed for writing - for example, if the portable file lives in Program Files.
     /// </summary>
     private async Task ApplyUpdateAsync(string downloadedPath, CancellationToken cancellationToken)
     {
@@ -220,9 +220,9 @@ internal sealed class ApplicationUpdateService
     }
 
     /// <summary>
-    /// Имя для прежней сборки. Обычно достаточно версии, но если файл прошлого
-    /// обновления ещё занят, берём уникальное имя - иначе переименование
-    /// сорвётся и приложение зря попросит права администратора.
+    /// The name for the previous build. The version is usually enough, but if the file from the previous
+    /// update is still in use, we take a unique name - otherwise the rename
+    /// would fail and the application would request administrator rights for nothing.
     /// </summary>
     private string ChooseBackupPath(string targetPath)
     {
@@ -249,14 +249,14 @@ internal sealed class ApplicationUpdateService
     }
 
     /// <summary>
-    /// Возвращает false, если каталог приложения защищён и замена возможна
-    /// только с повышением прав. При сбое копирования прежняя сборка
-    /// возвращается на место, иначе приложение исчезло бы из своего каталога.
+    /// Returns false if the application directory is protected and the replacement is possible
+    /// only with elevated rights. If copying fails, the previous build
+    /// is returned to its place, otherwise the application would disappear from its directory.
     /// </summary>
     private static bool TryReplaceInPlace(string downloadedPath, string targetPath, string backupPath)
     {
-        // Прошлая попытка могла оставить backup без target: без восстановления
-        // File.Move ниже падал бы с FileNotFoundException и снова уходил в UAC.
+        // A previous attempt could leave a backup without a target: without restoring it,
+        // File.Move below would fail with FileNotFoundException and go to UAC again.
         if (!File.Exists(targetPath))
             TryRestore(backupPath, targetPath);
 
@@ -289,9 +289,9 @@ internal sealed class ApplicationUpdateService
         CancellationToken cancellationToken)
     {
         static string PsLiteral(string value) => "'" + value.Replace("'", "''") + "'";
-        // Сначала копия рядом с целевым файлом и только потом замена: если
-        // копирование не удалось (диск полон, антивирус), прежний exe остаётся
-        // на месте. Сбой самого переименования откатывается внутри скрипта.
+        // First a copy next to the target file and only then the replacement: if
+        // the copy fails (disk full, antivirus), the previous exe stays
+        // in place. A failure of the rename itself is rolled back inside the script.
         var tempPath = targetPath + TempSuffix;
         var script = "$ErrorActionPreference='Stop';"
             + "try {"
@@ -324,7 +324,7 @@ internal sealed class ApplicationUpdateService
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
-            // Пользователь закрыл запрос UAC - это отказ, а не ошибка.
+            // The user closed the UAC prompt - that is a refusal, not an error.
             throw new OperationCanceledException(cancellationToken);
         }
 
@@ -336,8 +336,8 @@ internal sealed class ApplicationUpdateService
         await process.WaitForExitAsync(cancellationToken);
         if (process.ExitCode != 0)
         {
-            // Скрипт откатывается сам, но если он всё же оставил приложение без
-            // exe, возвращаем прежнюю сборку - иначе Run указывал бы в пустоту.
+            // The script rolls back on its own, but if it still left the application without
+            // an exe, we restore the previous build - otherwise Run would point at nothing.
             TryRestore(backupPath, targetPath);
             throw new IOException(L.T(
                 "Не удалось заменить файл приложения.",
@@ -347,10 +347,10 @@ internal sealed class ApplicationUpdateService
     }
 
     /// <summary>
-    /// Запускает обновлённую сборку. Прежний процесс ещё держит mutex
-    /// единственного экземпляра, поэтому новая получает его pid и дожидается
-    /// выхода. Запуск идёт из текущего процесса, так что новая копия
-    /// наследует обычные права пользователя, а не права установщика.
+    /// Starts the updated build. The previous process still holds the single-instance
+    /// mutex, so the new one receives its pid and waits for it
+    /// to exit. The launch comes from the current process, so the new copy
+    /// inherits normal user rights rather than installer rights.
     /// </summary>
     private static void StartUpdatedApplication()
     {
@@ -369,7 +369,7 @@ internal sealed class ApplicationUpdateService
                 "无法重新启动程序。"));
     }
 
-    /// <summary>Убирает следы прошлого обновления: прежний exe и скачанные файлы.</summary>
+    /// <summary>Removes traces of a past update: the previous exe and the downloaded files.</summary>
     internal static void RemoveUpdateLeftovers()
     {
         try
@@ -380,8 +380,8 @@ internal sealed class ApplicationUpdateService
                 foreach (var leftover in Directory.EnumerateFiles(
                              directory, $"{Path.GetFileName(targetPath)}.*{BackupSuffix}"))
                     TryDeleteFile(leftover);
-                // Неудачное обновление через UAC могло оставить половину нового exe.
-                // Скрипт теперь убирает её сам - здесь только запасной вариант.
+                // A failed update through UAC could leave half of the new exe behind.
+                // The script now removes it itself - this is only a fallback.
                 TryDeleteFile(targetPath + TempSuffix);
             TryDeleteDirectory(UpdateRoot);
         }
@@ -457,7 +457,7 @@ internal sealed class ApplicationUpdateService
         {
             Timeout = TimeSpan.FromMinutes(10)
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("HonorPCHelper/1.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("HonorMagicBookHelper/1.0");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }

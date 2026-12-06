@@ -1,18 +1,18 @@
 using System.Diagnostics;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed class HelperApplicationContext : ApplicationContext
 {
     private const int SensorRefreshIntervalMilliseconds = 5_000;
-    // Указатель на значке не требует опроса каждые пять секунд: каждый опрос
-    // поднимает привилегированный экземпляр. Десяти секунд хватает.
+    // The pointer over the icon does not need polling every five seconds: each poll
+    // starts a privileged instance. Ten seconds is enough.
     private const int TrayHoverIntervalMilliseconds = 10_000;
-    // Мышь над иконкой трея генерирует поток событий, а сборка подсказки читает
-    // реестр и WMI - поэтому обновление ограничено по частоте.
+    // The mouse over the tray icon generates a stream of events, and building the tooltip reads
+    // the registry and WMI - so the refresh is rate-limited.
     private const int TooltipMinIntervalMilliseconds = 750;
-    // Оболочка сама решает, сколько держать уведомление; значение лишь
-    // подсказывает, что сообщение короткое и задерживать его незачем.
+    // The shell decides itself how long to keep the notification; the value only
+    // hints that the message is short and there is no need to hold it back.
     private const int NotificationTimeoutMilliseconds = 3_000;
 
     private readonly MessageWindow _window;
@@ -33,12 +33,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private bool _tooltipAdded;
     private bool _disposed;
     private int _sensorRefreshInProgress;
-    // Клавиша Fn+P показывает карточку только когда режим применён, поэтому
-    // признак «это было нажатие» переживает переход в поток интерфейса.
+    // The Fn+P key shows the card only when the mode has been applied, so
+    // the "this was a key press" flag survives the transition to the UI thread.
     private int _modeKeyNotificationPending;
-    // Отрицательные значения, чтобы вскоре после загрузки системы, когда
-    // TickCount64 ещё мал, первый опрос датчиков и первое пробуждение экрана
-    // не попадали под свои же интервалы подавления.
+    // Negative values, so that soon after system boot, when
+    // TickCount64 is still small, the first sensor poll and the first display wake
+    // do not fall under their own suppression intervals.
     private long _lastSensorRefresh = -SensorRefreshIntervalMilliseconds;
     private long _suppressBacklightEventsUntil;
     private long _lastResumeRestore = -ResumeDebounceMilliseconds;
@@ -50,14 +50,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private long _lastTooltipUpdate;
     private const int ResumeSettleMilliseconds = 8000;
     private const int ResumeDebounceMilliseconds = 10000;
-    // Смена режима экрана в момент старта или пробуждения попадает на работу
-    // драйвера по восстановлению вывода, поэтому частота проверяется позже.
+    // A display mode change at the moment of startup or wake coincides with the
+    // driver restoring the output, so the refresh rate is checked later.
     private const int StartupRefreshRateDelayMilliseconds = 15_000;
     private const int ResumeRefreshRateDelayMilliseconds = 3_000;
-    // Перечень драйверов (Win32_PnPSignedDriver) - самый тяжёлый запрос WMI
-    // приложения. Сразу после входа в систему он соперничал бы с автозагрузкой,
-    // поэтому собирается с задержкой - или сразу, если окно драйверов
-    // открыли раньше.
+    // The driver inventory (Win32_PnPSignedDriver) is the heaviest WMI query
+    // in the application. Right after sign-in it would compete with autostart,
+    // so it is collected with a delay - or immediately if the driver window
+    // was opened earlier.
     private static readonly TimeSpan DriverInventoryDelay = TimeSpan.FromMinutes(1);
     private readonly Lazy<Task<IReadOnlyList<DriverComponent>>> _driverComponents = new(StartDriverInventory);
 
@@ -85,17 +85,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _refreshRate = new RefreshRateService();
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
-        // Выбор, сделанный до появления отдельного значения в реестре,
-        // переносится до первого опроса датчиков - иначе пороги, потерянные
-        // прошивкой, успеют его перезаписать.
+        // A choice made before a separate registry value appeared
+        // is carried over before the first sensor poll - otherwise the thresholds lost
+        // by the firmware would have time to overwrite it.
         HardwareSettings.SeedPreferredBatteryProtection();
         _trayIcon = TrayIconFactory.Create(
             HardwareSettings.PerformanceModeActive || HardwareSettings.HunterModeActive,
             ApplicationUpdateWatcher.Available is not null);
-        // Подсказка обращается к WMI, поэтому при старте показывается название
-        // приложения, а настоящий текст подставляется первым же обновлением:
-        // значок в трее не должен ждать опроса датчиков.
-        _tooltipCache = "Honor PC Helper";
+        // The tooltip queries WMI, so at startup the application name is shown
+        // and the real text is substituted by the very first update:
+        // the tray icon must not wait for the sensor poll.
+        _tooltipCache = "Honor MagicBook Helper";
         _lastTooltipUpdate = 0;
         _notifyIcon = new NotifyIcon
         {
@@ -139,9 +139,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Всё, что обращается к WMI и HID, поднимается в фоне: перечисление
-    /// HID-устройств и подключение к root\wmi занимают сотни миллисекунд,
-    /// а значок в трее должен появляться сразу после запуска.
+    /// Everything that talks to WMI and HID is brought up in the background: enumerating
+    /// HID devices and connecting to root\wmi take hundreds of milliseconds,
+    /// while the tray icon must appear immediately after launch.
     /// </summary>
     private void StartHardwareServices()
     {
@@ -149,22 +149,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
 
         _touchpadService.Start();
-        // Меню трея спрашивает о наличии тачпада при каждом открытии - пусть
-        // ответ уже лежит в кэше к тому моменту, как пользователь щёлкнет значок.
+        // The tray menu asks whether a touchpad is present every time it opens - let
+        // the answer already be in the cache by the moment the user clicks the icon.
         TouchpadHapticsController.IsSupported();
-        // Уровень вибрации и жесты краёв живут в прошивке тачпада
-        // и сбрасываются при перезагрузке.
+        // The vibration level and edge gestures live in the touchpad firmware
+        // and are reset on reboot.
         TouchpadHapticsController.Reapply();
         TouchpadGesturesController.Reapply();
-        // Индикатор микрофона прошивка не восстанавливает: после перезагрузки
-        // он мог остаться включённым при живом микрофоне.
+        // The firmware does not restore the microphone indicator: after a reboot
+        // it could have stayed on while the microphone was live.
         _micMute.Sync();
 
-        // Проверяем фоновую задачу заранее: иначе первая чувствительная ко
-        // времени команда (пороги при подключении адаптера) узнает о её
-        // отсутствии слишком поздно и молча ничего не сделает. Пересоздать
-        // задачу может только повышение прав - это сделает следующая
-        // интерактивная настройка.
+        // The background task is checked in advance: otherwise the first time-sensitive
+        // command (thresholds when the adapter is connected) would learn about its
+        // absence too late and silently do nothing. Only
+        // elevation can recreate the task - the next
+        // interactive setting will do that.
         if (!PrivilegedHardware.AreTasksAvailable())
             AppLog.Error("Privileged hardware task is unavailable; background hardware changes will be skipped");
 
@@ -182,7 +182,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 HandlePowerModeChanged);
             events.Start();
             _powerModeEvents = events;
-            // Приложение могло закрыться, пока служба поднималась.
+            // The application could have closed while the service was starting up.
             if (_disposed)
             {
                 events.Dispose();
@@ -200,26 +200,26 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         _applicationUpdates.Start();
 
-        // Право записи выключателя камеры выдаётся заранее и в стороне от
-        // остального запуска: секунда на привилегированную задачу иначе
-        // доставалась первому нажатию F8.
+        // Write permission for the camera switch is granted in advance and aside from
+        // the rest of the startup: otherwise the second spent on the privileged task
+        // went to the first F8 press.
         _ = Task.Run(_cameraMute.Prepare);
 
-        // При загрузке система выставляет частоту из прошивки - на батарее это
-        // 120 Гц, даже если человек выбрал 60. Проверка отложена: сразу после
-        // входа в систему драйвер ещё применяет режим и отвечает старыми данными.
+        // On boot the system sets the rate from the firmware - on battery that is
+        // 120 Hz even if the person chose 60. The check is delayed: right after
+        // sign-in the driver is still applying the mode and answers with stale data.
         _ = ApplyRefreshRateAfterStartupAsync();
 
         _ = RefreshSensorsAsync();
 
-        // После аварийного закрытия или обновления с версии, где было
-        // удержание уровня, в EC могли остаться чужие пороги. Сверяем их с
-        // выбранным режимом при каждом запуске, чтобы вернуть рабочий предел.
+        // After a crash or an update from a version with charge
+        // hold, someone else's thresholds could remain in the EC. We compare them with
+        // the selected mode on every launch to restore the working limit.
         _ = _batteryProtection.RestoreAfterResumeAsync();
     }
 
     /// <summary>
-    /// Проверка частоты обновления после старта приложения.
+    /// Refresh rate check after application startup.
     /// </summary>
     private async Task ApplyRefreshRateAfterStartupAsync()
     {
@@ -231,9 +231,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Проверка частоты обновления после включения экрана. Задержка нужна по той
-    /// же причине, что и при старте: сразу после пробуждения режим ещё меняется,
-    /// и прочитанная частота относится к предыдущему состоянию.
+    /// Refresh rate check after the display turns on. The delay is needed for the same
+    /// reason as at startup: right after wake the mode is still changing,
+    /// and the rate read belongs to the previous state.
     /// </summary>
     private async Task ApplyRefreshRateAfterResumeAsync()
     {
@@ -249,8 +249,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (disposing)
         {
             _disposed = true;
-            // Окно закрывается до остановки служб: его обработчики ещё
-            // обращаются к планировщику подсветки и к реестру.
+            // The window is closed before the services stop: its handlers still
+            // access the backlight scheduler and the registry.
             foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>().ToArray())
                 panel.Close();
             _touchpadService.Dispose();
@@ -290,8 +290,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     {
         var menu = new NativePopupMenu();
 
-        // Главный вход в панель: первый пункт до первого разделителя.
-        // Внизу он оказался бы рядом с «Выход».
+        // The main entry to the panel: the first item before the first separator.
+        // At the bottom it would end up next to "Exit".
         menu.AddItem(
             L.T("Открыть панель управления", "Open control panel", "打开控制面板"),
             () => ShowControlPanel(),
@@ -353,9 +353,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 L.T($"Обновить до {version}", $"Update to {version}", $"更新到 {version}"),
                 () => InstallApplicationUpdate(applicationUpdate),
                 tooltip: L.T(
-                    $"Скачать и установить Honor PC Helper {version}. Приложение перезапустится.",
-                    $"Download and install Honor PC Helper {version}. The app will restart.",
-                    $"下载并安装 Honor PC Helper {version}，完成后程序会自动重启。"));
+                    $"Скачать и установить Honor MagicBook Helper {version}. Приложение перезапустится.",
+                    $"Download and install Honor MagicBook Helper {version}. The app will restart.",
+                    $"下载并安装 Honor MagicBook Helper {version}，完成后程序会自动重启。"));
         }
 
         menu.AddItem(
@@ -387,8 +387,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
         if (form is null || form.IsDisposed)
         {
-            // Окно строится заново - это единственный момент, когда смена темы
-            // в системе может быть подхвачена без перезапуска приложения.
+            // The window is built from scratch - this is the only moment when a theme change
+            // in the system can be picked up without restarting the application.
             if (AppTheme.SystemPrefersDark() != AppTheme.IsDark)
                 AppTheme.Refresh();
             form = new ControlPanelForm(
@@ -397,8 +397,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 InstallApplicationUpdate,
                 () => _ = _refreshRate.ApplyAsync("panel"),
                 UpdateTrayIcon,
-                // Смена темы: окно закрывается и строится заново теми же
-                // фабриками, поэтому новые контролы берут уже новые цвета.
+                // Theme change: the window closes and is rebuilt by the same
+                // factories, so the new controls pick up the already-updated colors.
                 index =>
                 {
                     Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.Close();
@@ -440,9 +440,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Обновление из трея идёт через окно драйверов: там уже есть и строка
-    /// приложения, и полоса загрузки, поэтому пункт меню открывает окно и
-    /// сразу запускает установку.
+    /// Updating from the tray goes through the driver window: it already has both the application
+    /// row and the download bar, so the menu item opens the window and
+    /// starts the installation right away.
     /// </summary>
     private void InstallApplicationUpdate(ApplicationUpdate update)
         => ShowDriverManager().RequestApplicationUpdate(update);
@@ -462,9 +462,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Переключатель сенсорного экрана. Устройство выключается в дереве
-    /// устройств, а это меняет состояние системы, поэтому команда уходит
-    /// привилегированному экземпляру - как и остальные аппаратные настройки.
+    /// The touchscreen switch. The device is disabled in the device
+    /// tree, and that changes the system state, so the command goes to
+    /// the privileged instance - like the other hardware settings.
     /// </summary>
     private void ToggleTouchscreen()
     {
@@ -494,7 +494,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     $"Не удалось изменить автозапуск: {exception.Message}",
                     $"Failed to change startup setting: {exception.Message}",
                     $"无法修改开机自启动设置：{exception.Message}"),
-                "Honor PC Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
@@ -508,7 +508,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private async void ApplyPowerModeChange(bool enabled)
     {
-        // async void: исключение отсюда завершило бы процесс.
+        // async void: an exception from here would terminate the process.
         try
         {
             await ApplyPowerModeChangeCoreAsync(enabled);
@@ -523,22 +523,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
     {
         if (_disposed)
         {
-            // Нажатие не должно пережить приложение и всплыть карточкой позже.
+            // The press must not outlive the application and pop up as a card later.
             Interlocked.Exchange(ref _modeKeyNotificationPending, 0);
             return;
         }
 
-        // Карточка нужна только на нажатие клавиши: при пробуждении и отказе
-        // по политике режим меняется сам, и уведомление было бы ложным.
+        // The card is only needed on a key press: on wake and on a policy
+        // refusal the mode changes by itself, and the notification would be false.
         var notify = Interlocked.Exchange(ref _modeKeyNotificationPending, 0) == 1;
 
         if (enabled && !PerformanceModePolicy.CanEnable(out var reason))
         {
-            // Режим включил сам человек клавишами Fn+P, поэтому один запрос UAC
-            // здесь допустим - но не после того, как он уже отказал.
+            // The person enabled the mode themselves with the Fn+P keys, so one UAC request
+            // is acceptable here - but not after they have already declined.
             await DisablePerformanceModeAsync(Elevation.UnlessDeclined);
             ShowError(reason);
-            // Отказ тоже виден: иначе клавиша молча не делает ничего.
+            // The refusal is visible too: otherwise the key silently does nothing.
             ShowNotification(reason);
             return;
         }
@@ -549,8 +549,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             ShowPerformanceModeNotification(enabled);
     }
 
-    // Клавиша Fn+P. Режим включает прошивка, приложение приводит к нему систему
-    // и показывает результат в своей карточке.
+    // The Fn+P key. The firmware enables the mode, the application brings the system
+    // in line with it and shows the result in its card.
     private void HandlePowerModeKey(bool enabled)
     {
         if (_disposed)
@@ -574,8 +574,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     {
         if (_disposed || _uiDispatcher.IsDisposed || _tooltipHandle == IntPtr.Zero)
         {
-            // Флаг нажатия иначе остался бы висеть до следующей смены режима
-            // и дал бы ложную карточку.
+            // Otherwise the press flag would stay pending until the next mode change
+            // and would produce a false card.
             Interlocked.Exchange(ref _modeKeyNotificationPending, 0);
             return;
         }
@@ -592,8 +592,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private bool ShouldIgnoreBacklightEvent()
         => Environment.TickCount64 < Interlocked.Read(ref _suppressBacklightEventsUntil);
 
-    // Вызывается из WndProc (UI-поток) при подключении/отключении HID-устройства.
-    // Дебаунс таймером: система шлёт пачку событий на одно физическое подключение.
+    // Called from WndProc (UI thread) when an HID device is connected/disconnected.
+    // Debounced with a timer: the system sends a burst of events for one physical connection.
     private void OnHidDeviceChange(string devicePath)
     {
         if (_disposed || !TouchpadBrightnessService.IsSupportedDevicePath(devicePath))
@@ -609,10 +609,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed)
             return;
 
-        // Путь устройства, найденный до переподключения, больше не действителен.
+        // The device path found before reconnection is no longer valid.
         TouchpadVendorLink.InvalidateCache();
         _touchpadService.Restart();
-        // Прошивка тачпада забывает свои настройки при переподключении.
+        // The touchpad firmware forgets its settings on reconnection.
         TouchpadHapticsController.Reapply();
         TouchpadGesturesController.Reapply();
     }
@@ -626,9 +626,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Общая часть пробуждения: питание, подсветка, индикаторы и частота экрана.
-    /// Вызывается и по Resume, и по включению экрана; дебаунс общий, поэтому
-    /// одно пробуждение не выполняет восстановление дважды.
+    /// The common part of wake: power, backlight, indicators and display refresh rate.
+    /// Called both on Resume and on display-on; the debounce is shared, so
+    /// one wake does not perform the restore twice.
     /// </summary>
     private void RestoreAfterResume()
     {
@@ -645,10 +645,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _ = _batteryProtection.RestoreAfterResumeAsync();
         TouchpadHapticsController.Reapply();
         TouchpadGesturesController.Reapply();
-        // Индикатор микрофона прошивка после сна не восстанавливает.
+        // The firmware does not restore the microphone indicator after sleep.
         _ = Task.Run(_micMute.Sync);
-        // Драйвер после пробуждения возвращает частоту по умолчанию, поэтому
-        // режим экрана проверяется заново.
+        // After wake the driver returns the default rate, so
+        // the display mode is checked again.
         _ = ApplyRefreshRateAfterResumeAsync();
     }
 
@@ -670,8 +670,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
     }
 
-    // Клавиша F7. Обращение к звуковому движку и к BIOS занимает заметное время,
-    // а поток события WMI держать нельзя: он общий на все события прошивки.
+    // The F7 key. Talking to the audio engine and to the BIOS takes noticeable time,
+    // and the WMI event thread cannot be held: it is shared by all firmware events.
     private void HandleMicMuteKey()
     {
         if (_disposed)
@@ -685,9 +685,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Лампочка на клавише видна только за клавиатурой, а сам звук пропадает
-    /// молча, - поэтому о переключении, как и у камеры, сообщает уведомление
-    /// оболочки.
+    /// The light on the key is visible only from behind the keyboard, and the sound itself disappears
+    /// silently - so, as with the camera, the switch is reported by a shell
+    /// notification.
     /// </summary>
     private void ShowMicrophoneNotification(bool muted)
     {
@@ -697,8 +697,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 : L.T("Микрофон включён", "Microphone is on", "麦克风已开启"));
     }
 
-    // Клавиша F8. Запись в реестр и, при первом нажатии, запуск привилегированной
-    // задачи - поток события WMI на это занимать нельзя.
+    // The F8 key. Writing to the registry and, on the first press, starting the privileged
+    // task - the WMI event thread must not be held for that.
     private void HandleCameraKey()
     {
         if (_disposed)
@@ -712,8 +712,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Состояние камеры нигде не видно - ни лампочки на клавише, ни индикатора
-    /// в системе, - поэтому о переключении сообщает уведомление оболочки.
+    /// The camera state is not visible anywhere - neither a light on the key nor an indicator
+    /// in the system - so the switch is reported by a shell notification.
     /// </summary>
     private void ShowCameraNotification(bool off)
     {
@@ -723,9 +723,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 : L.T("Камера включена", "Camera is on", "摄像头已开启"));
     }
 
-    // Клавиша F3. Панель гасит и включает сама прошивка, и событие несёт уже
-    // готовое состояние - отдельным кодом на выключение и на включение.
-    // Приложению остаётся показать его: ни лампочки, ни индикатора в системе нет.
+    // The F3 key. The firmware turns the panel off and on itself, and the event already carries
+    // the ready state - with separate code for off and for on.
+    // All the application has to do is show it: there is neither a light nor an indicator in the system.
     private void HandleTouchpadChanged(bool disabled)
     {
         if (_disposed)
@@ -738,9 +738,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"));
     }
 
-    // Клавиша Fn+R. Пока был установлен Honor PC Manager, частоту переключал
-    // его OSD; после удаления клавиша молчит, поэтому выбор частоты повторён
-    // здесь: следующая поддерживаемая частота в текущем разрешении, по кругу.
+    // The Fn+R key. While Honor PC Manager was installed, the rate was switched by
+    // its OSD; after its removal the key is silent, so the rate choice is repeated
+    // here: the next supported rate in the current resolution, cyclically.
     private void HandleRefreshRateKey()
     {
         if (_disposed)
@@ -780,8 +780,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         });
     }
 
-    // Клавиша F12. Открывает выделение области экрана - то же, что Win+Shift+S.
-    // Запуск через оболочку может занять время, поэтому не в потоке события WMI.
+    // The F12 key. Opens screen area selection - the same as Win+Shift+S.
+    // Launching through the shell can take time, so it is not done on the WMI event thread.
     private void HandleScreenshotKey()
     {
         if (_disposed)
@@ -800,10 +800,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
         });
     }
 
-    // Уведомление показывает значок в трее, а он живёт в потоке интерфейса.
-    // Сначала пробуется своя карточка: шарик оболочки не заменяет предыдущее
-    // сообщение, а ставит его в очередь, и при частых нажатиях клавиш
-    // микрофона и камеры второе уведомление опаздывало на несколько секунд.
+    // The notification is shown by the tray icon, and it lives on the UI thread.
+    // First our own card is tried: the shell balloon does not replace the previous
+    // message but queues it, and with frequent presses of the microphone
+    // and camera keys the second notification was several seconds late.
     private void ShowNotification(string title)
     {
         if (_disposed || _uiDispatcher.IsDisposed)
@@ -863,8 +863,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Пересобирает подсказку не чаще, чем раз в <see cref="TooltipMinIntervalMilliseconds"/>,
-    /// и обращается к оболочке только когда текст действительно изменился.
+    /// Rebuilds the tooltip no more often than once per <see cref="TooltipMinIntervalMilliseconds"/>,
+    /// and talks to the shell only when the text has actually changed.
     /// </summary>
     private void UpdateTrayTooltip(bool force = false)
     {
@@ -896,15 +896,15 @@ internal sealed class HelperApplicationContext : ApplicationContext
             if (!await PrivilegedHardware.TryReadSensorsTaskAsync() || _disposed || _uiDispatcher.IsDisposed)
                 return;
 
-            // Опрос заодно сверяет режим с прошивкой, поэтому обновляется и значок.
+            // The poll also verifies the mode against the firmware, so the icon is updated as well.
             _uiDispatcher.BeginInvoke(() =>
             {
                 if (_disposed)
                     return;
                 UpdateTrayTooltip(force: true);
                 UpdateTrayIcon();
-                // Окно не запускает свой опрос датчиков: оно использует уже
-                // полученный снимок, поэтому лишнего запроса прав нет.
+                // The window does not start its own sensor poll: it uses the snapshot
+                // already obtained, so there is no extra request for rights.
                 foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>())
                     panel.NotifySensorsRefreshed();
             });
@@ -1014,7 +1014,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private void UpdateTrayIcon()
     {
-        // Отдельного значка у HUNTER нет: это тоже производительный режим.
+        // HUNTER has no separate icon: that is a performance mode as well.
         var icon = TrayIconFactory.Create(
             HardwareSettings.PerformanceModeActive || HardwareSettings.HunterModeActive,
             ApplicationUpdateWatcher.Available is not null);
@@ -1027,8 +1027,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private async void OnSystemPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs eventArgs)
     {
-        // async void: любая ошибка регистрации или обновления значка не должна
-        // доходить до верхнего уровня и ронять процесс.
+        // async void: any icon registration or update error must not
+        // reach the top level and crash the process.
         try
         {
             await OnSystemPowerModeChangedCoreAsync(eventArgs);
@@ -1041,8 +1041,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private async Task OnSystemPowerModeChangedCoreAsync(Microsoft.Win32.PowerModeChangedEventArgs eventArgs)
     {
-        // Уход в сон и отключение зарядки человек с приложением не связывает:
-        // окно UAC здесь недопустимо, режим снимается только через фоновую задачу.
+        // The person does not associate going to sleep and unplugging the charger with the application:
+        // a UAC window is unacceptable here, the mode is removed only through the background task.
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
             await DisablePerformanceModeAsync(Elevation.Never);
@@ -1057,8 +1057,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 await DisablePerformanceModeAsync(Elevation.Never);
             }
 
-            // Отключение и подключение зарядки - единственный повод менять
-            // частоту: в остальное время выбор человека не трогается.
+            // Unplugging and plugging in the charger is the only reason to change
+            // the rate: at other times the person's choice is not touched.
             _ = _refreshRate.ApplyAsync("power");
             return;
         }
@@ -1068,9 +1068,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             HardwareSettings.PowerUnlock = false;
             HardwareSettings.PerformanceModeActive = false;
             HandlePowerModeChanged(false);
-            // Та же восстановительная работа, что и по включению экрана, и с тем
-            // же дебаунсом. Выполняется в потоке интерфейса: часть шагов трогает
-            // устройства и значок, а событие питания приходит из другого потока.
+            // The same restore work as on display-on, and with the same
+            // debounce. It runs on the UI thread: some steps touch
+            // devices and the icon, and the power event arrives from another thread.
             PostRestoreAfterResume();
         }
     }
@@ -1083,13 +1083,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
         catch (InvalidOperationException)
         {
-            // Приложение уже закрывается.
+            // The application is already closing.
         }
     }
 
     /// <summary>
-    /// Вызывается из async void обработчиков, поэтому ошибки не выпускает:
-    /// исключение оттуда завершило бы процесс.
+    /// Called from async void handlers, so it does not let errors out:
+    /// an exception from there would terminate the process.
     /// </summary>
     private async Task DisablePerformanceModeAsync(Elevation elevation)
     {

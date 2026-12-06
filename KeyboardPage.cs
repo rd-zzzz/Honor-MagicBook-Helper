@@ -1,12 +1,12 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Клавиатура: уровень подсветки, таймаут автоотключения и расписание.
+/// Keyboard: backlight level, auto-off timeout and schedule.
 ///
-/// Время расписания задаётся только целыми часами (NumericUpDown 0–23).
-/// Хранятся два целых числа, и планировщик срабатывает на границе часа:
-/// средство выбора с минутами позволяло бы выставить 18:30, которое тихо
-/// сработало бы в 18:00, - ошибка, которую пользователь не увидит.
+/// Schedule times are set in whole hours only (NumericUpDown 0–23).
+/// Two integers are stored, and the scheduler fires on the hour boundary:
+/// a picker with minutes would allow setting 18:30, which would silently
+/// fire at 18:00 - an error the user would not see.
 /// </summary>
 internal sealed class KeyboardPage : ControlPanelPage
 {
@@ -14,8 +14,8 @@ internal sealed class KeyboardPage : ControlPanelPage
     private readonly List<(KeyboardBacklightLevel Level, RadioButton Button)> _levelButtons = [];
     private readonly List<(ushort Seconds, RadioButton Button)> _timeoutButtons = [];
     private readonly List<(KeyboardBacklightLevel Level, RadioButton Button)> _scheduleLevelButtons = [];
-    // Не readonly: блоки расписания строятся отдельными методами после
-    // заголовка. Полю присваивается значение ровно один раз за жизнь страницы.
+    // Not readonly: the schedule blocks are built by separate methods after
+    // the header. The field is assigned a value exactly once in the page's lifetime.
     private CheckBox _scheduleEnabled = null!;
     private NumericUpDown _onHour = null!;
     private NumericUpDown _offHour = null!;
@@ -279,7 +279,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.KeyboardBacklight = level;
-            // Иначе расписание на ближайшей границе перепишет выбор человека.
+            // Otherwise the schedule would overwrite the person's choice at the next boundary.
             _schedule.SetManualOverride();
             SetStatus(_levelStatus, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
             Owner.RefreshOverview();

@@ -1,16 +1,36 @@
-# Honor PC Helper — 荣耀电脑管家（HONOR PC Manager）的轻量级开源替代
-
-> **本仓库是 Honor PC Helper 的独立产品线，版本号从 `v1.0.0` 重新计数**：源自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 的社区构建（该仓库最终发布为 1.15.0），此后由本仓库继续开发，并把原先散落在托盘菜单里的设置逐步整合进可视化控制面板。界面与交互思路参考了 [G-Helper](https://github.com/seerge/g-helper)（华硕平台同类工具），但未沿用它的单窗口平铺布局。构建好的版本见本仓库[最新发布](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)。
+# Honor MagicBook Helper — 荣耀电脑管家的轻量开源替代
 
 [![最新版本](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=%E4%B8%8B%E8%BD%BD)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)
 [![下载量](https://img.shields.io/github/downloads/rd-zzzz/Honor-MagicBook-Helper/total)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases)
 [![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011%20x64-blue)](#系统要求)
 
-**Honor PC Helper** 是荣耀电脑管家（HONOR PC Manager）的轻量开源替代，在 Windows 托盘中直接控制荣耀 MagicBook 硬件：电池充电阈值、键盘背光、性能模式、屏幕刷新率、触控板振动与边缘手势、触摸屏开关、麦克风与摄像头功能键，以及来自荣耀官方目录的驱动更新。它直接调用荣耀 BIOS 的 WMI 接口，因此无需安装或运行荣耀电脑管家，也没有后台服务和遥测。
+**Honor MagicBook Helper** 直接调用荣耀笔记本 BIOS 的 WMI 接口，在托盘和一个可选的控制面板里管理硬件：充电阈值、键盘背光、性能模式、屏幕刷新率、触控板振动与边缘手势、触摸屏开关、麦克风/摄像头功能键，以及荣耀官方目录的驱动更新。**不需要安装或运行荣耀电脑管家**，本身也没有后台服务、没有遥测。
 
-单文件便携版 `.exe`（约 49 MB，自包含）：免安装、无服务、无遥测。唯一的后台网络请求是检查程序自身的新版本（GitHub Releases）：启动 2 分钟后一次，此后每 6 小时一次。只有打开**驱动程序**窗口时才会查询荣耀驱动目录。
+- **免安装**：单文件便携版 `HonorMagicBookHelper.exe`，约 49 MB，自包含，不依赖 .NET 运行时。
+- **没有常驻服务**：只有托盘图标和一个按需打开的窗口；关闭窗口即销毁，不留后台进程。
+- **网络请求降到最低**：唯一的后台联网是检查自身新版本（启动 2 分钟后一次，之后每 6 小时一次）；打开**驱动程序**窗口才会查询荣耀驱动目录。
 
-![荣耀 MagicBook 上的 Honor PC Helper 托盘菜单：充电限制、键盘背光、性能模式与触控板设置](Assets/Screenshot-en.png)
+> **版本线说明**：本仓库是独立的产品线，版本号从 `v1.0.0` 重新计数。硬件控制部分源自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 的社区构建（最终发布到 1.15.0），本仓库在其基础上继续开发，并把原先散落在托盘菜单里的设置逐步整合进可视化控制面板。2.1.0 起产品名从 Honor PC Helper 改为 **Honor MagicBook Helper**。界面与交互思路参考了华硕平台同类工具 [G-Helper](https://github.com/seerge/g-helper)，但未沿用它的单窗口平铺布局，而是保留了自己原有的侧边栏结构。构建好的版本见[最新发布](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)。
+
+![Honor MagicBook Helper 控制面板：电池、键盘、触控板等页面](Assets/Screenshot.png)
+
+## 目录
+
+- [托盘菜单](#托盘菜单)
+- [控制面板](#控制面板)
+- [功能键](#功能键)
+- [系统要求](#系统要求)
+- [安装与运行](#安装与运行)
+- [管理员权限是怎么回事](#管理员权限是怎么回事)
+- [驱动程序](#驱动程序)
+- [应用更新](#应用更新)
+- [数据存放位置](#数据存放位置)
+- [命令行参数](#命令行参数)
+- [疑难解答](#疑难解答)
+- [卸载](#卸载)
+- [从源码构建](#从源码构建)
+- [项目结构](#项目结构)
+- [支持原作者](#支持原作者)
 
 ## 托盘菜单
 
@@ -35,27 +55,25 @@
 
 ## 控制面板
 
-托盘菜单第一项**打开控制面板**打开一个左侧导航的窗口，按页面查看状态和调整设置。菜单仍然保留，日常单项切换还是从菜单最快。
+托盘菜单第一项**打开控制面板**打开一个左侧导航的窗口，按页面查看状态和调整设置：概览、电池、键盘、触控板/触控屏、显示、性能模式、荣耀服务、驱动与更新。菜单仍然保留，日常单项切换还是从菜单最快——面板是给需要一次看多项状态、或不熟悉托盘菜单的场合用的。
 
-- 页面：概览、电池、键盘、触控板 / 触控屏、显示、性能模式、荣耀服务、驱动与更新。
 - 概览的四段状态条可点击跳转，数值与托盘 tooltip 取自同一份归一化状态，不会出现两套说法。
 - 设置结果不再弹窗：成功、取消 UAC、硬件拒绝、命令槽位被占用都显示为分区内的行内状态；硬件失败时附日志路径。
 - 界面为扁平风格（参考 G-Helper），卡片只有 1px 边框、无圆角；窗口不跟随系统深浅色切换，与驱动窗口一致。
 - 窗口关闭即销毁，不驻留后台；打开时也不额外触发传感器读取，复用托盘的轮询。
 
+想了解面板每一页的具体交互规则和可接受的降级状态，见 [`docs/control-panel-design.md`](docs/control-panel-design.md)。
+
 ## 功能键
 
-**F3** 关闭或开启触控板。开关由固件自己完成，事件里已经带着结果状态，本程序只负责提示：按键上没有指示灯，系统中也没有对应开关。
-
-**F7** 静音或取消静音默认录音设备，即 Windows 声音设置中显示的那个静音开关，并让按键上的指示灯与之保持一致。通过音量合成器等其他途径进行的静音同样会反映到指示灯上；启动时与唤醒后也会重新同步。
-
-**F8** 关闭或开启摄像头，并弹出提示卡片显示新状态。设备保持连接，视频通话中也能切换，切换后对方只会看到黑屏。该状态可跨重启保留。首次按下可能会请求一次管理员权限。
-
-**F12** 打开屏幕区域截图，与 Win+Shift+S 相同。Windows 本身无法为这个键指定功能：它发出的是固件事件和一个没有虚拟键码的扫描码。
-
-**Fn+R** 在当前分辨率支持的刷新率之间循环切换。装有荣耀电脑管家时这一步由它的 OSD 完成；本程序按同样的规则切换。
-
-**Fn+P** 切换高性能模式，与托盘菜单中的开关相同，并弹出卡片显示结果。
+| 按键 | 作用 | 备注 |
+| --- | --- | --- |
+| **F3** | 关闭或开启触控板 | 开关由固件自己完成，事件里已经带着结果状态，本程序只负责提示；按键上没有指示灯，系统中也没有对应开关 |
+| **F7** | 静音/取消静音默认录音设备 | 即 Windows 声音设置中的静音开关，并让按键指示灯与之保持一致。通过音量合成器等其他途径静音同样会反映到指示灯上；启动与唤醒后会重新同步 |
+| **F8** | 关闭/开启摄像头 | 弹出提示卡片显示新状态；设备保持连接，视频通话中也能切换，对方只会看到黑屏；状态可跨重启保留；首次按下可能请求一次管理员权限 |
+| **F12** | 打开屏幕区域截图 | 与 Win+Shift+S 相同。Windows 本身无法为这个键指定功能：它发出的是固件事件和一个没有虚拟键码的扫描码 |
+| **Fn+R** | 在当前分辨率支持的刷新率间循环切换 | 装有荣耀电脑管家时这一步由它的 OSD 完成；本程序按同样的规则切换 |
+| **Fn+P** | 切换高性能模式 | 与托盘菜单中的开关相同，并弹出卡片显示结果 |
 
 按键提示显示为屏幕下方一张半透明小卡片：系统气泡不会替换上一条消息，而是排队显示，连续按两次时第二条会晚几秒才出现。背光亮度、振动强度和边缘手势会在唤醒后（包括新式待机）以及触控板重新连接后重新应用。唤醒后还会检查充电限制：若电源控制器丢失了阈值，本程序会把所选上限写回。刷新率同样会在唤醒后复核：驱动会把固件的默认值带回来。
 
@@ -64,7 +82,7 @@
 ## 系统要求
 
 - Windows 10 或 11，x64
-- 提供荣耀 BIOS WMI 接口（`root\WMI` 中的 `OemWMIMethod`）的荣耀笔记本 —— MagicBook 系列均具备
+- 提供荣耀 BIOS WMI 接口（`root\WMI` 中的 `OemWMIMethod`）的荣耀笔记本——MagicBook 系列均具备
 - 无需安装 .NET 运行时：发布版本为自包含程序
 - **无需**安装荣耀电脑管家；若已安装，建议卸载其全部组件（荣耀驱动可保留），避免两边同时接管硬件热键
 
@@ -72,13 +90,13 @@
 
 ## 安装与运行
 
-1. 从[最新发布版本](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)下载 `HonorPCHelper.exe`。
+1. 从[最新发布版本](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)下载 `HonorMagicBookHelper.exe`。
 2. 直接运行即可，无需安装，也无需额外依赖。图标会出现在系统托盘中。
 3. 点击托盘图标即可打开菜单。
 
-### 管理员权限
+## 管理员权限是怎么回事
 
-硬件命令通过名为 **Honor PC Helper Privileged Hardware** 的计划任务执行：它以当前用户的最高权限启动同一个 exe，并执行一条待处理命令。该任务通常在首次修改硬件设置时创建，只需确认一次 UAC。此后所有修改（包括读取传感器）都经由该任务完成，不再需要提权。
+硬件命令通过名为 **Honor MagicBook Helper Privileged Hardware** 的计划任务执行：它以当前用户的最高权限启动同一个 exe，并执行一条待处理命令。该任务通常在首次修改硬件设置时创建，只需确认一次 UAC。此后所有修改（包括读取传感器）都经由该任务完成，不再需要提权。
 
 左边缘的亮度手势还需要对 ACPI-WMI 数据块 `abbc0f5b-8ea1-11d1-a000-c90629100000`（`HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security`）授予一次性权限。首次使用时由上述计划任务为你的账户授权；在此之前，亮度会改用备用方式 `WmiSetBrightness` 调整：每次 3%，但不会显示 Windows 原生 OSD。
 
@@ -93,7 +111,7 @@
 - **不会自动运行安装程序。** 你得到的是一个已校验的文件，是否运行由你决定。
 - **驱动程序的导出与导入。** 列表标题栏中的按钮可将系统中所有第三方驱动程序导出为一个 zip（`pnputil /export-driver`），也可以从该压缩包或单个 `.inf` 文件重新安装（`pnputil /add-driver … /subdirs /install`）。两项操作都在子进程中执行，每次操作通过 UAC 提权一次；导入完成后列表会重新收集，若需要重启会另行提示。
 
-同一窗口还会显示 Honor PC Helper 的版本，并在有新版本时提供更新。
+同一窗口还会显示 Honor MagicBook Helper 的版本，并在有新版本时提供更新。
 
 ## 应用更新
 
@@ -105,18 +123,21 @@
 
 | 内容 | 位置 |
 | --- | --- |
-| 设置与状态缓存 | `HKCU\Software\HonorPCHelper` |
-| 开机自启动项 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorPCHelper` |
+| 设置与状态缓存 | `HKCU\Software\HonorMagicBookHelper` |
+| 开机自启动项 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorMagicBookHelper` |
 | 摄像头状态 | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
-| 日志（1 MB，轮转为 `.1`–`.3`） | `%LocalAppData%\HonorPCHelper\HonorPCHelper.log` |
-| 下载文件（下次启动时删除） | `%LocalAppData%\HonorPCHelper\DriverUpdates`、`…\AppUpdates` |
-| 特权计划任务 | 任务计划程序 → `Honor PC Helper Privileged Hardware` |
+| 日志（1 MB，轮转为 `.1`–`.3`） | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
+| 下载文件（下次启动时删除） | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`、`…\AppUpdates` |
+| 特权计划任务 | 任务计划程序 → `Honor MagicBook Helper Privileged Hardware` |
 
 充电阈值和背光熄灭时间由固件保存，本程序不保存。
 
 ## 命令行参数
 
-不带参数运行时，程序会驻留在系统托盘。
+不带参数运行时，程序会驻留在系统托盘。以下参数主要供脚本化部署或特权任务内部调用使用，日常使用无需关心。
+
+<details>
+<summary>展开查看完整参数列表</summary>
 
 | 参数 | 用途 |
 | --- | --- |
@@ -136,29 +157,71 @@
 
 退出码：`0` 成功，`1` 失败，`2` 参数值无法解析。
 
+</details>
+
 ## 疑难解答
 
-**需要安装荣耀电脑管家（HONOR PC Manager）吗？** 不需要，而且建议把荣耀电脑管家的组件全部卸载（主程序、后台服务、开机自启以及热键/OSD 模块），只保留荣耀驱动。两边同时运行会争抢同一套硬件控制：此前的 F7 麦克风静音快捷键就出现过冲突，可能导致快捷键失灵或指示灯状态不同步。Honor PC Helper 的定位是轻量替代，减少原版电脑管家的常驻资源占用和部分 bug；卸载后，充电限制、键盘背光、性能模式和刷新率等功能仍然可用，只有 HUNTER 模式切换等少数功能需要它。若暂时不想卸载，托盘菜单的**荣耀服务**子菜单可以先停用它的后台服务试试；但这只是权宜之计，服务名称因机型而异，没有效果时仍建议直接卸载。
+<details>
+<summary><b>需要安装荣耀电脑管家（HONOR PC Manager）吗？</b></summary>
+<br>
 
-**菜单中缺少部分项目。** 说明该机型的 BIOS 或触控板不提供这些功能。
+不需要，而且建议把荣耀电脑管家的组件全部卸载（主程序、后台服务、开机自启以及热键/OSD 模块），只保留荣耀驱动。两边同时运行会争抢同一套硬件控制：此前的 F7 麦克风静音快捷键就出现过冲突，可能导致快捷键失灵或指示灯状态不同步。Honor MagicBook Helper 的定位是轻量替代，减少原版电脑管家的常驻资源占用和部分 bug；卸载后，充电限制、键盘背光、性能模式和刷新率等功能仍然可用，只有 HUNTER 模式切换等少数功能需要它。若暂时不想卸载，托盘菜单的**荣耀服务**子菜单可以先停用它的后台服务试试；但这只是权宜之计，服务名称因机型而异，没有效果时仍建议直接卸载。
+</details>
 
-**设置没有生效。** 查看 `%LocalAppData%\HonorPCHelper\HonorPCHelper.log`：每一条被拒绝的 BIOS 命令都会连同错误码一起记录。如果计划任务被删除或 exe 被移动，下一次修改会重新注册它，并弹出一次 UAC 提示。
+<details>
+<summary><b>菜单中缺少部分项目</b></summary>
+<br>
 
-**Fn+P 没有反映在菜单中。** 本程序监听 `OemWMIEvent` 事件；若订阅未能启动，原因会记录在日志中。
+说明该机型的 BIOS 或触控板不提供这些功能。
+</details>
 
-**F7、F8 或 F12 没有反应。** 这些键与 Fn+P 依赖同一个 `OemWMIEvent` 订阅，请先在日志中检查订阅是否正常。MagicBook Pro 14 上的事件代码为 `0x287`（麦克风）、`0x288`（摄像头）与 `0x28E`（截图）；若你的机型发送其他代码，请提交 issue 并附上这些代码。
+<details>
+<summary><b>设置没有生效</b></summary>
+<br>
 
-**F8 弹出了通知，但摄像头仍在拍摄。** 你的机型摄像头不支持通过 `CameraStatus` 的 Device MFT 控制开关。请提交 issue 并附上笔记本型号以及设备管理器中摄像头的设备 ID。
+查看 `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log`：每一条被拒绝的 BIOS 命令都会连同错误码一起记录。如果计划任务被删除或 exe 被移动，下一次修改会重新注册它，并弹出一次 UAC 提示。
+</details>
 
-**左边缘滑动能调亮度，但没有 OSD。** 说明尚未授予 ACPI-WMI 权限：先修改任意一项硬件设置以创建特权任务，然后再次滑动。
+<details>
+<summary><b>Fn+P 没有反映在菜单中</b></summary>
+<br>
 
-**驱动检查没有任何结果。** 本程序忽略系统代理，但防火墙仍可能拦截 `hihonorcloud.com` 与 `honor.com`。
+本程序监听 `OemWMIEvent` 事件；若订阅未能启动，原因会记录在日志中。
+</details>
+
+<details>
+<summary><b>F7、F8 或 F12 没有反应</b></summary>
+<br>
+
+这些键与 Fn+P 依赖同一个 `OemWMIEvent` 订阅，请先在日志中检查订阅是否正常。MagicBook Pro 14 上的事件代码为 `0x287`（麦克风）、`0x288`（摄像头）与 `0x28E`（截图）；若你的机型发送其他代码，请提交 issue 并附上这些代码。
+</details>
+
+<details>
+<summary><b>F8 弹出了通知，但摄像头仍在拍摄</b></summary>
+<br>
+
+你的机型摄像头不支持通过 `CameraStatus` 的 Device MFT 控制开关。请提交 issue 并附上笔记本型号以及设备管理器中摄像头的设备 ID。
+</details>
+
+<details>
+<summary><b>左边缘滑动能调亮度，但没有 OSD</b></summary>
+<br>
+
+说明尚未授予 ACPI-WMI 权限：先修改任意一项硬件设置以创建特权任务，然后再次滑动。
+</details>
+
+<details>
+<summary><b>驱动检查没有任何结果</b></summary>
+<br>
+
+本程序忽略系统代理，但防火墙仍可能拦截 `hihonorcloud.com` 与 `honor.com`。
+</details>
 
 ## 卸载
 
 1. 取消勾选**开机自启动**，然后选择**退出**。
-2. 在管理员命令行中执行：`HonorPCHelper.exe --uninstall-privileged-tasks`。
-3. 删除 `HKCU\Software\HonorPCHelper`、`%LocalAppData%\HonorPCHelper` 以及 exe 文件。
+2. 在管理员命令行中执行：`HonorMagicBookHelper.exe --uninstall-privileged-tasks`。
+3. 删除 `HKCU\Software\HonorMagicBookHelper`、`%LocalAppData%\HonorMagicBookHelper` 以及 exe 文件。
 
 若希望电池恢复充到 100%，请在卸载前将**充电限制**设为**关闭**：阈值保存在电源控制器中，不会随程序一起消失。
 
@@ -170,7 +233,30 @@
 .\build.ps1
 ```
 
-产物是单个自包含、已压缩的 `dist\HonorPCHelper.exe`。
+产物是单个自包含、已压缩的 `dist\HonorMagicBookHelper.exe`。
+
+## 项目结构
+
+仓库是一个扁平的 WinForms 项目，没有按层拆分子目录，但文件名本身就是分层依据：
+
+| 分类 | 代表文件 | 说明 |
+| --- | --- | --- |
+| 硬件接口 | `HonorWmi.cs`、`HonorAcpiDirect.cs`、`HonorAcpiBrightness.cs`、`HidDevice.cs`、`NativeMethods.cs` | 直接与 BIOS WMI / ACPI / HID 打交道的最底层代码 |
+| 提权与命令通道 | `PrivilegedHardware.cs`、`HardwareCommand.cs` | 特权计划任务与命令槽位协议 |
+| 功能控制器 | `BatteryProtectionController.cs`、`KeyboardBacklightController.cs`、`TouchpadHapticsController.cs`、`TouchpadGesturesController.cs`、`TouchscreenController.cs`、`RefreshRateController.cs`、`PowerUnlockController.cs`、`CameraMuteController.cs`、`MicMuteLedController.cs` 等 | 每个硬件功能一个控制器，封装读写逻辑 |
+| 托盘菜单 | `*Menu.cs`（如 `KeyboardBacklightMenu.cs`、`HonorServicesMenu.cs`） | 对应每个功能在托盘菜单中的呈现 |
+| 控制面板 | `ControlPanelForm.cs`、`ControlPanelPage.cs`、`OverviewPage.cs`、`BatteryPage.cs`、`KeyboardPage.cs` 等 `*Page.cs` | v1.1.0 引入的侧边栏窗口及各页面 |
+| 驱动与更新 | `DriverManagerForm.cs`、`DriverUpdateService.cs`、`DriverTransferService.cs`、`ApplicationUpdateService.cs`、`ApplicationUpdateWatcher.cs` | 驱动目录匹配/下载、程序自更新 |
+| 基础设施 | `AppLog.cs`、`AppTheme.cs`、`Localizer.cs`、`StartupManager.cs`、`DeviceStateReader.cs`、`DiagnosticsService.cs` | 日志、主题、多语言、启动项、状态归一化 |
+| 自绘控件 | `FlatCheckBox.cs`、`FlatChoiceButton.cs`、`RangeBar.cs`、`NativePopupMenu.cs`、`NotificationOverlay.cs` | 扁平风格 UI 用到的自绘控件 |
+| 入口 | `Program.cs`、`HelperApplicationContext.cs`、`TrayIconFactory.cs` | 程序启动、托盘生命周期管理 |
+
+两份设计/分析文档值得先读：
+
+- [`docs/control-panel-design.md`](docs/control-panel-design.md) — 控制面板的信息架构、窗口骨架与每页的可接受降级状态，改面板前先看这份。
+- [`docs/g-helper-frontend-analysis.md`](docs/g-helper-frontend-analysis.md) — 对 G-Helper 前端实现的拆解，说明哪些设计思路值得借鉴（能力门控、状态回读、写入事务），哪些不照搬（机型硬编码、整套自绘控件库）。
+
+完整的版本历史见 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)。
 
 ## 支持原作者
 

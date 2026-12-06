@@ -1,8 +1,8 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Подменю трея «Клавиатура»: уровень подсветки, таймаут автоотключения
-/// и ночное расписание. Три группы разделены заголовками-разделителями.
+/// The «Keyboard» tray submenu: backlight level, auto-off timeout
+/// and the night schedule. The three groups are separated by header dividers.
 /// </summary>
 internal static class KeyboardBacklightMenu
 {

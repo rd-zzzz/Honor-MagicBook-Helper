@@ -2,7 +2,7 @@ using Microsoft.Win32.SafeHandles;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static partial class NativeMethods
 {
@@ -87,7 +87,7 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool UnregisterDeviceNotification(IntPtr handle);
 
-    // Подписывает окно на WM_DEVICECHANGE по HID-классу устройств.
+    // Subscribes the window to WM_DEVICECHANGE for the HID device class.
     internal static IntPtr RegisterHidDeviceNotification(IntPtr windowHandle)
     {
         HidD_GetHidGuid(out var hidGuid);
@@ -263,12 +263,12 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
 
-    // --- Сенсорный экран ---
+    // --- Touchscreen ---
     //
-    // Переключатель повторяет диспетчер устройств: SetupAPI перечисляет
-    // HID-устройства, cfgmgr32 выключает и включает найденный узел. Обе
-    // операции меняют состояние системы и требуют прав администратора,
-    // поэтому вызываются только из привилегированного экземпляра.
+    // The switch mirrors Device Manager: SetupAPI enumerates the
+    // HID devices, cfgmgr32 disables and enables the node it found. Both
+    // operations change the system state and require administrator rights,
+    // so they are called only from the privileged instance.
 
     internal static readonly Guid GuidDevClassHid = new("745a17a0-74d3-11d0-b6fe-00a0c90f57da");
 
@@ -277,12 +277,12 @@ internal static partial class NativeMethods
     internal const uint CmProbDisabled = 22;
     internal const uint CmLocateDevNodeNormal = 0;
 
-    /// <summary>MAX_DEVICE_ID_LEN из cfgmgr32.h: буфер под строковое имя узла.</summary>
+    /// <summary>MAX_DEVICE_ID_LEN from cfgmgr32.h: buffer for the node's string device ID.</summary>
     internal const int MaxDeviceIdLength = 200;
 
     /// <summary>
-    /// Перечислить заново всех детей узла. Нужно после включения контроллера:
-    /// без этого дочерние HID-наборы остаются в состоянии «узел есть, ввода нет».
+    /// Re-enumerate all children of the node. Needed after the controller is enabled:
+    /// without it the child HID collections stay in the "node present, no input" state.
     /// </summary>
     internal const uint CmReenumerateSubDevices = 3;
 
@@ -345,12 +345,12 @@ internal static partial class NativeMethods
         SafeFileHandle file, [In] byte[] buffer, uint bytesToWrite,
         out uint bytesWritten, IntPtr overlapped);
 
-    // --- Дисплей ---
+    // --- Display ---
     //
-    // DEVMODEW и DISPLAY_DEVICEW содержат строки фиксированной длины, поэтому
-    // для них нужен DllImport: генератор LibraryImport такие структуры не
-    // поддерживает. CharSet.Unicode вместе с ExactSpelling выбирает W-вариант
-    // функции без угадывания суффикса по имени метода.
+    // DEVMODEW and DISPLAY_DEVICEW contain fixed-length strings, so DllImport
+    // is needed for them: the LibraryImport generator does not
+    // support such structures. CharSet.Unicode together with ExactSpelling selects the W
+    // variant of the function without guessing the suffix from the method name.
 
     internal const uint CdsUpdateRegistry = 0x00000001;
     internal const uint CdsTest = 0x00000002;
@@ -382,9 +382,9 @@ internal static partial class NativeMethods
     }
 
     /// <summary>
-    /// DEVMODEW: 220 байт, из них 64 - имя устройства и 64 - имя формы.
-    /// Поля объединения dmOrientation/dmPosition занимают 16 байт в обоих
-    /// вариантах, поэтому для экрана они описаны как координаты и ориентация.
+    /// DEVMODEW: 220 bytes, of which 64 are the device name and 64 the form name.
+    /// The dmOrientation/dmPosition union fields take 16 bytes in both
+    /// variants, so for a display they are described as coordinates and orientation.
     /// </summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct DevMode
@@ -441,8 +441,8 @@ internal static partial class NativeMethods
         string? deviceName, ref DevMode devMode, IntPtr window, uint flags, IntPtr parameter);
 
     /// <summary>
-    /// Состояние оболочки: QUNS_RUNNING_D3D_FULL_SCREEN и QUNS_PRESENTATION_MODE
-    /// означают полноэкранное приложение, которому смена режима вырвала бы кадр.
+    /// Shell state: QUNS_RUNNING_D3D_FULL_SCREEN and QUNS_PRESENTATION_MODE
+    /// mean a full-screen application from which a mode change would tear a frame.
     /// </summary>
     [DllImport("shell32.dll")]
     internal static extern int SHQueryUserNotificationState(out int state);

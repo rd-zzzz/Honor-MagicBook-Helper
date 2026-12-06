@@ -1,16 +1,16 @@
 using Microsoft.Win32;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Панель управления: боковая навигация слева, страница справа. Меню трея
-/// остаётся быстрым одиночным входом; окно нужно там, где важно видеть
-/// состояние и менять несколько настроек подряд.
+/// Control panel: sidebar navigation on the left, page on the right. The tray
+/// menu stays the quick single-entry route; the window is for when seeing
+/// the state and changing several settings in a row matters.
 ///
-/// Страницы создаются при первом открытии: перечисление HID-устройств и
-/// режимов экрана занимает сотни миллисекунд, и платить за них при каждом
-/// открытии окна незачем. Закрытие окна уничтожает его целиком - повторное
-/// открытие стоит одно чтение реестра, это дешевле, чем держать таймеры.
+/// Pages are created on first open: enumerating HID devices and display
+/// modes takes hundreds of milliseconds, and there is no reason to pay for that
+/// on every window open. Closing the window destroys it entirely - reopening
+/// costs a single registry read, which is cheaper than keeping timers alive.
 /// </summary>
 internal sealed class ControlPanelForm : Form
 {
@@ -47,17 +47,17 @@ internal sealed class ControlPanelForm : Form
         _performanceModeChanged = performanceModeChanged;
         _reopen = reopen;
 
-        Text = "Honor PC Helper";
+        Text = "Honor MagicBook Helper";
         StartPosition = FormStartPosition.CenterScreen;
-        // Масштаб считаем сами: при 216 точках на дюйм (225 %) WinForms
-        // растягивает контейнеры, но не позиции вручную расставленных надписей,
-        // из-за чего обзор наезжал сам на себя. Один явный коэффициент для всех
-        // размеров даёт одинаковый результат при любом масштабе экрана.
+        // We compute the scale ourselves: at 216 dots per inch (225 %) WinForms
+        // stretches containers, but not the positions of hand-placed labels,
+        // which made the overview overlap itself. One explicit factor for all
+        // sizes gives the same result at any screen scale.
         AutoScaleMode = AutoScaleMode.None;
         using (var graphics = CreateGraphics())
             _scale = Math.Max(1F, graphics.DpiX / 96F);
-        // На маленьком экране с высоким масштабом проектные 900×560 в физических
-        // пикселях могут не поместиться: окно не должно открываться за краем.
+        // On a small screen with a high scale, the design size of 900×560 may not
+        // fit in physical pixels: the window must not open past the edge.
         var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
         var width = Math.Min(Scale(900), workingArea.Width - Scale(24));
         var height = Math.Min(Scale(560), workingArea.Height - Scale(24));
@@ -76,15 +76,15 @@ internal sealed class ControlPanelForm : Form
         FormClosed += (_, _) => SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
-        // Первая страница выбирается сразу: обзор не обращается к железу
-        // при построении, поэтому окно открывается без задержки.
+        // The first page is selected right away: the overview does not touch the
+        // hardware while building, so the window opens without delay.
         _navButtons[0].Checked = true;
     }
 
-    /// <summary>Планировщик подсветки нужен странице клавиатуры.</summary>
+    /// <summary>The backlight schedule is needed by the keyboard page.</summary>
     internal BacklightScheduleService BacklightSchedule => _schedule;
 
-    /// <summary>Перевод проектных точек (96 dpi) в физические пиксели экрана.</summary>
+    /// <summary>Converts design points (96 dpi) into physical screen pixels.</summary>
     internal int Scale(int value) => (int)Math.Round(value * _scale);
 
     internal void OpenDriverManager() => _showDriverManager();
@@ -105,7 +105,7 @@ internal sealed class ControlPanelForm : Form
             _pages[0]?.RefreshState();
     }
 
-    /// <summary>Переход на страницу по клику в обзоре; используется и навигацией.</summary>
+    /// <summary>Switches to a page on a click in the overview; the navigation uses it too.</summary>
     internal void SelectPage(int index)
     {
         if (index < 0 || index >= _navButtons.Count)
@@ -118,8 +118,8 @@ internal sealed class ControlPanelForm : Form
     }
 
     /// <summary>
-    /// Вызывается из потока интерфейса после успешного опроса датчиков:
-    /// окно не запускает свой опрос, а использует тот, что уже сделан для трея.
+    /// Called from the UI thread after a successful sensor poll:
+    /// the window does not run its own poll, it uses the one already made for the tray.
     /// </summary>
     internal void NotifySensorsRefreshed()
     {
@@ -172,8 +172,8 @@ internal sealed class ControlPanelForm : Form
         button.FlatAppearance.CheckedBackColor = AppTheme.Surface;
         button.FlatAppearance.MouseOverBackColor = AppTheme.SurfaceHover;
         button.FlatAppearance.MouseDownBackColor = AppTheme.SurfacePressed;
-        // Единственный нарисованный элемент панели: полоска выбора. Остальное -
-        // нативные контролы, чтобы не терять клавиатуру и экранный диктор.
+        // The only hand-drawn element of the panel: the selection bar. Everything else
+        // is native controls, so the keyboard and screen reader are not lost.
         button.Paint += (_, paint) =>
         {
             if (!button.Checked)
@@ -190,8 +190,8 @@ internal sealed class ControlPanelForm : Form
         _navButtons.Add(button);
         _sidebar.Controls.Add(button);
 
-        // Разделитель перед группой «опасных» действий: службы и драйверы
-        // не должны стоять вплотную к повседневным настройкам.
+        // A separator before the group of "dangerous" actions: services and drivers
+        // must not sit right next to everyday settings.
         if (index == 5)
         {
             _sidebar.Controls.Add(new Panel
@@ -231,8 +231,8 @@ internal sealed class ControlPanelForm : Form
             BackColor = AppTheme.Separator
         };
 
-        // Порядок добавления задаёт стыковку: Fill кладётся первым и забирает
-        // остаток после боковых панелей.
+        // The order of addition sets the docking: Fill is added first and takes
+        // the remainder after the side panels.
         Controls.Add(_host);
         Controls.Add(separator);
         Controls.Add(sidebarPanel);
@@ -252,8 +252,8 @@ internal sealed class ControlPanelForm : Form
             }
             catch (Exception exception)
             {
-                // Страница, которая не смогла построиться, не должна ронять
-                // уже открытое окно: сообщаем и оставляем предыдущую.
+                // A page that failed to build must not take down the
+                // already open window: we report it and keep the previous one.
                 AppLog.Error($"Could not build control panel page {_entries[index].Title}", exception);
                 MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 if (_selected >= 0)
@@ -277,8 +277,8 @@ internal sealed class ControlPanelForm : Form
         page.Visible = true;
         page.RefreshState();
 
-        // Обзор всегда показывает актуальные значения: он виден только когда
-        // выбран, но после действия на другой странице должен быть свежим.
+        // The overview always shows current values: it is visible only while
+        // selected, but after an action on another page it must be fresh.
         if (index != 0)
             RefreshOverview();
     }
@@ -294,10 +294,10 @@ internal sealed class ControlPanelForm : Form
     }
 
     /// <summary>
-    /// Каждое возвращение к окну - повод перечитать состояние (Fn+P и штекер
-    /// питания меняют его мимо приложения) и проверить, не сменилась ли тема.
-    /// Смена темы пересобирает окно: контролы помнят цвет с момента создания,
-    /// и перекрашивать их по одному значило бы оставить где-нибудь старый тон.
+    /// Every return to the window is a reason to re-read the state (Fn+P and the
+    /// power plug change it behind the application's back) and to check whether the
+    /// theme has changed. A theme change rebuilds the window: controls remember the
+    /// colour from creation, and recolouring them one by one would leave the old shade somewhere.
     /// </summary>
     private void OnActivated(object? sender, EventArgs eventArgs)
     {
@@ -332,8 +332,8 @@ internal sealed class ControlPanelForm : Form
         {
             BeginInvoke(async () =>
             {
-                // Драйвер применяет режим не сразу: те же две секунды, что
-                // в RefreshRateService, иначе прочитается прежняя частота.
+                // The driver does not apply the mode straight away: the same two seconds as
+                // in RefreshRateService, otherwise the previous refresh rate would be read.
                 await Task.Delay(2000);
                 if (!IsDisposed && _selected >= 0 && _pages[_selected] is DisplayPage)
                     _pages[_selected]!.RefreshState();

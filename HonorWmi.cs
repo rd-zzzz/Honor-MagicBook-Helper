@@ -1,6 +1,6 @@
 using System.Management;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed class HonorWmiCommandException(int errorCode, string message) : InvalidOperationException(message)
 {
@@ -14,13 +14,13 @@ internal sealed class HonorWmiCommandException(int errorCode, string message) : 
 /// </summary>
 internal sealed class HonorWmiSession : IDisposable
 {
-    // Экземпляров OemWMIMethod бывает два (HWMI_0 и HWMI_1), а порядок перечисления
-    // WMI ничем не гарантирован. PC Manager обращается к HWMI_0.
+    // There are sometimes two OemWMIMethod instances (HWMI_0 and HWMI_1), and the WMI
+    // enumeration order is not guaranteed in any way. PC Manager talks to HWMI_0.
     private const string PreferredInstance = "HWMI_0";
 
     private ManagementObject? _instance;
 
-    /// <summary>Выбирает HWMI_0, а если его нет - первый найденный экземпляр.</summary>
+    /// <summary>Selects HWMI_0, and if it is absent - the first instance found.</summary>
     internal static ManagementObject? SelectInstance(IEnumerable<ManagementObject> instances)
     {
         ManagementObject? first = null;
@@ -75,7 +75,7 @@ internal sealed class HonorWmiSession : IDisposable
                 if (output.Length > 0 && output[0] == 0)
                     return output;
 
-                // BIOS ответил отказом - команда дошла, повторять её незачем.
+                // BIOS answered with a refusal - the command got through, there is no point repeating it.
                 var errorCode = output.Length > 0 ? output[0] : 255;
                 lastError = new HonorWmiCommandException(errorCode, L.T(
                     $"BIOS отклонил команду (код {errorCode}).",

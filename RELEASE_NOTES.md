@@ -1,4 +1,21 @@
-## Honor PC Helper 2.0.0
+## Honor MagicBook Helper 2.1.0
+
+Renamed from Honor PC Helper. The window title, dialogs, executable
+(`HonorMagicBookHelper.exe`), namespace, settings key, log directory, single
+instance mutex, autostart entry and privileged task now all carry the new name.
+The hardware layer and every setting behave as before.
+
+There are no installations under the previous name, so no migration code is
+included: settings, the autostart entry and the privileged task start under the
+new name on first launch, and nothing reads the old names any more.
+
+Changed:
+
+- All source comments are in English now, including the hardware layer that
+  came from the upstream project with Russian comments. Code and behaviour were
+  not touched by the translation.
+
+## Honor MagicBook Helper 2.0.0
 
 Numbering jumps to 2.0.0. The counter was restarted at 1.0.0, but the upstream
 history already uses 1.0.0-1.15.0 as tags, so 1.1.0 and everything after it
@@ -49,7 +66,7 @@ Fixed:
 - The drivers window and the panel now take their colours from one palette, so
   two windows open side by side no longer differ in background or card colour.
 
-## Honor PC Helper 1.0.0
+## Honor MagicBook Helper 1.0.0
 
 Version numbering starts over: this repository continues the community build of
 Wintego/Honor-PC-Helper, whose last release was 1.15.0, and counts from 1.0.0
@@ -71,7 +88,7 @@ Fixed:
   looked like "the task did not respond", which sent the caller to an unexplained
   elevation prompt.
 
-## Honor PC Helper 1.15.0
+## Honor MagicBook Helper 1.15.0
 
 Added:
 
@@ -119,7 +136,7 @@ Fixed:
   away on the tested model, so the timeout is expected; autostart is restored
   either way and the action now succeeds. A service that is simply not installed
   no longer counts as a failure for either direction.
-- Settings: if `HKCU\Software\HonorPCHelper` was deleted while the app was
+- Settings: if `HKCU\Software\HonorMagicBookHelper` was deleted while the app was
   running, the cached registry handle stayed marked for deletion. Every sensor
   refresh then failed and the tray tooltip fell back to "?" for the backlight and
   charge limit until the app was restarted. The key is now reopened and the
@@ -134,7 +151,7 @@ Removed:
   1.13.8–1.13.10 is therefore no longer cleaned up beforehand - that value, if it
   is still in the registry, is left where it is.
 
-## Honor PC Helper 1.14.0
+## Honor MagicBook Helper 1.14.0
 
 Removed:
 
@@ -143,7 +160,7 @@ Removed:
 
 Unchanged: the four charge limit modes (Disabled, Home 40–70%, Office 70–90%, Travel 95–100%), the resume restore, and the `--set-battery-thresholds` CLI.
 
-## Honor PC Helper 1.13.10
+## Honor MagicBook Helper 1.13.10
 
 Fixes:
 
@@ -155,7 +172,7 @@ Fixes:
 
 Known limitation: on the MagicBook Pro 14 (BIOS 1.12) used for testing, the firmware still charges above a held level. The app then turns the hold off and restores the mode limit; it no longer re-arms the hold in a loop.
 
-## Honor PC Helper 1.13.9
+## Honor MagicBook Helper 1.13.9
 
 Fixes:
 
@@ -163,7 +180,7 @@ Fixes:
 - Charge limit: a power-source change now re-reads the controller when the hold state did not change, catching thresholds that the firmware silently restored. When the hold state does change (plugging or unplugging the adapter), the app still writes immediately without reading first, preserving the original fast response.
 - Driver downloads: removed an unreachable publisher check that only applied to files outside official HONOR hosts. The download URL and every redirect target must already belong to an official HONOR domain; every `.exe` is now checked only for a valid signature. The Chinese, English and Russian READMEs were updated to match.
 
-## Honor PC Helper 1.13.8
+## Honor MagicBook Helper 1.13.8
 
 Charge limit:
 

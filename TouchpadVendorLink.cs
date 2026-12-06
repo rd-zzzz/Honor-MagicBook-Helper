@@ -2,35 +2,35 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Канал управления прошивкой тачпада Honor (Goodix force pad).
+/// Control channel for the Honor touchpad firmware (Goodix force pad).
 ///
-/// Все настройки уходят обычным output report длиной 9 байт на vendor-коллекцию
+/// All settings go out as an ordinary 9-byte output report to the vendor collection
 /// COL07 (UsagePage 0xFF00, Usage 0x01, In=9 / Out=9):
 ///
-///     0E &lt;подкоманда&gt; &lt;значение&gt; 00 00 00 00 00 00
+///     0E &lt;subcommand&gt; &lt;value&gt; 00 00 00 00 00 00
 ///
-/// где 0x0E - Report ID. Известные подкоманды сняты перехватом WriteFile
-/// в MBAMessageCenter.exe (хост MagicTouchPadPlugin.dll) при переключении
-/// настроек в MagicTouchPadSettingUI.exe:
+/// where 0x0E is the Report ID. The known subcommands were captured by intercepting WriteFile
+/// in MBAMessageCenter.exe (the host of MagicTouchPadPlugin.dll) while changing
+/// settings in MagicTouchPadSettingUI.exe:
 ///
-/// | 0x02 | интенсивность вибрации         | 0 низкая / 1 умеренная / 2 высокая |
-/// | 0x03 | событие жеста края (input)     | 1 / 2 - направление                |
-/// | 0x07 | жест яркости, левый край       | 0 / 1                              |
-/// | 0x08 | жест громкости, правый край    | 0 / 1                              |
-/// | 0x09 | Центр управления, правый край  | 0 / 1                              |
-/// | 0x0A | закрыть/свернуть окно          | 0 / 1                              |
+/// | 0x02 | vibration intensity            | 0 low / 1 medium / 2 high |
+/// | 0x03 | edge gesture event (input)     | 1 / 2 - direction         |
+/// | 0x07 | brightness gesture, left edge  | 0 / 1                     |
+/// | 0x08 | volume gesture, right edge     | 0 / 1                     |
+/// | 0x09 | Control Center, right edge     | 0 / 1                     |
+/// | 0x0A | close/minimize window          | 0 / 1                     |
 ///
-/// PC Manager дублирует состояние в HKCU\SOFTWARE\PCManager\TouchPadSetting,
-/// но реестр там - только хранилище: реально настройку применяет этот репорт.
+/// PC Manager mirrors the state in HKCU\SOFTWARE\PCManager\TouchPadSetting,
+/// but the registry there is only storage: this report is what actually applies the setting.
 /// </summary>
 internal static class TouchpadVendorLink
 {
     internal const byte ReportId = 0x0E;
     internal const byte HapticsCommand = 0x02;
-    /// <summary>Приходит во входящем репорте при свайпе вдоль края, значение - направление.</summary>
+    /// <summary>Arrives in an incoming report when swiping along the edge; the value is the direction.</summary>
     internal const byte GestureEventCommand = 0x03;
     internal const byte EdgeBrightnessCommand = 0x07;
     internal const byte EdgeVolumeCommand = 0x08;
@@ -39,24 +39,24 @@ internal static class TouchpadVendorLink
     private const ushort VendorUsagePage = 0xFF00;
     private const ushort VendorUsage = 0x0001;
 
-    /// <summary>VID/PID тачпадов Honor, с которыми работает vendor-протокол.</summary>
+    /// <summary>VID/PID of the Honor touchpads that the vendor protocol works with.</summary>
     internal static readonly (ushort Vendor, ushort Product)[] SupportedDevices =
     [
         (0x27C6, 0x0F9A),
         (0x35CC, 0x0104)
     ];
 
-    // Перечисление HID-устройств открывает хендл к каждому устройству системы и
-    // стоит десятки миллисекунд, а спрашивают о тачпаде на каждом открытии меню
-    // трея и на каждой записи настройки. Найденное устройство кэшируется до
-    // следующего WM_DEVICECHANGE или до первой неудачной записи.
+    // Enumerating HID devices opens a handle to every device in the system and
+    // costs tens of milliseconds, yet the touchpad is queried on every tray menu
+    // opening and on every setting write. The found device is cached until the
+    // next WM_DEVICECHANGE or the first failed write.
     private static readonly Lock CacheGate = new();
     private static HidDeviceInfo? _cachedDevice;
     private static bool _cacheValid;
 
     internal static bool IsSupported() => FindDevice() is not null;
 
-    /// <summary>Сбрасывает кэш устройства: вызывается при подключении/отключении HID.</summary>
+    /// <summary>Resets the device cache: called when a HID device is connected/disconnected.</summary>
     internal static void InvalidateCache()
     {
         lock (CacheGate)
@@ -67,14 +67,14 @@ internal static class TouchpadVendorLink
     }
 
     /// <summary>
-    /// Пишет подкоманду в прошивку. Бросает исключение, если устройство
-    /// не найдено или репорт не удалось записать.
+    /// Writes a subcommand to the firmware. Throws an exception if the device
+    /// is not found or the report could not be written.
     /// </summary>
     internal static void Send(byte command, byte value)
     {
-        // Первая попытка идёт по кэшированному пути; если устройство успели
-        // переподключить, путь мёртв - кэш сбрасывается и попытка повторяется
-        // с новым перечислением.
+        // The first attempt uses the cached path; if the device was reconnected
+        // in the meantime, the path is dead - the cache is reset and the attempt
+        // is repeated with a fresh enumeration.
         for (var attempt = 0; ; attempt++)
         {
             var device = FindDevice()
@@ -104,8 +104,8 @@ internal static class TouchpadVendorLink
             return false;
         }
 
-        // Длина буфера должна совпадать с OutputReportByteLength устройства,
-        // иначе HID-стек отклоняет запись с ERROR_INVALID_PARAMETER.
+        // The buffer length must match the device's OutputReportByteLength,
+        // otherwise the HID stack rejects the write with ERROR_INVALID_PARAMETER.
         var length = device.OutputReportLength > 0 ? device.OutputReportLength : DefaultReportLength;
         var report = new byte[length];
         report[0] = ReportId;

@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class PowerUnlockMenu
 {
@@ -6,8 +6,8 @@ internal static class PowerUnlockMenu
     {
         if (HardwareSettings.HunterModeActive)
         {
-            // Как включить HUNTER и выйти из него, известно только PC Manager:
-            // команда умного режима поверх HUNTER не проверена.
+            // How to enable HUNTER and exit it is known only to PC Manager:
+            // the smart mode command on top of HUNTER has not been verified.
             menu.AddItem(
                 L.T("Производительный режим: HUNTER", "Performance mode: HUNTER", "高性能模式：HUNTER"),
                 null,
@@ -31,14 +31,14 @@ internal static class PowerUnlockMenu
 
     private static Task ApplyModeAsync(Action modeChanged)
     {
-        // Меню могло пролежать открытым, пока PC Manager включал HUNTER.
+        // The menu may have stayed open while PC Manager was enabling HUNTER.
         if (HardwareSettings.HunterModeActive)
             return Task.CompletedTask;
 
         var target = !HardwareSettings.PerformanceModeActive;
         if (target && !PerformanceModePolicy.CanEnable(out var reason))
         {
-            MessageBox.Show(reason, "Honor PC Helper", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(reason, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return Task.CompletedTask;
         }
 

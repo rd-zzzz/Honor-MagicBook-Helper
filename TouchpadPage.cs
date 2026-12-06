@@ -1,15 +1,15 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Тачпад и сенсорный экран. Вибрация и жесты живут в прошивке тачпада,
-/// сенсорный экран - отдельное устройство в дереве, поэтому блоки показываются
-/// только на машинах, где соответствующее оборудование действительно есть.
+/// Touchpad and touchscreen. Haptics and gestures live in the touchpad firmware,
+/// the touchscreen is a separate device in the tree, which is why the sections are shown
+/// only on machines that actually have the corresponding hardware.
 /// </summary>
 internal sealed class TouchpadPage : ControlPanelPage
 {
     private readonly List<(TouchpadHapticsLevel Level, RadioButton Button)> _hapticsButtons = [];
-    // Блоки строятся методами, поэтому поля не readonly; каждое получает
-    // значение один раз, и только если оборудование поддерживается.
+    // The sections are built by methods, so the fields are not readonly; each one is
+    // assigned once, and only if the hardware is supported.
     private Label _hapticsDefault = null!;
     private Label _hapticsStatus = null!;
     private CheckBox? _brightnessGesture;
@@ -289,7 +289,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                 SetStatus(_gestureStatus,
                     L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
                     AppTheme.Warning);
-            // Возвращаем переключатель к сохранённому значению: прошивка его не приняла.
+            // Return the switch to the saved value: the firmware did not accept it.
             _updating = true;
             if (gesture == TouchpadEdgeGesture.Brightness && _brightnessGesture is not null)
                 _brightnessGesture.Checked = HardwareSettings.GetTouchpadEdgeGesture(gesture) ?? true;

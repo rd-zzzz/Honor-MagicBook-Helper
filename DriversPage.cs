@@ -1,9 +1,9 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Драйверы и обновления: только вход в существующее окно. Никакой список
-/// здесь не дублируется - у окна драйверов своя логика сопоставления моделей,
-/// проверки подписей и загрузки, и второй её экземпляр разошёлся бы с первым.
+/// Drivers and updates: only an entry point into the existing window. No list is
+/// duplicated here - the driver window has its own logic for matching models,
+/// verifying signatures and downloading, and a second copy of it would diverge from the first.
 /// </summary>
 internal sealed class DriversPage : ControlPanelPage
 {
@@ -79,9 +79,9 @@ internal sealed class DriversPage : ControlPanelPage
         if (ApplicationUpdateWatcher.Available is { } update)
         {
             _updateLabel.Text = string.Format(
-                L.T("Доступно обновление Honor PC Helper {0}",
-                    "Honor PC Helper {0} is available",
-                    "Honor PC Helper {0} 可更新"),
+                L.T("Доступно обновление Honor MagicBook Helper {0}",
+                    "Honor MagicBook Helper {0} is available",
+                    "Honor MagicBook Helper {0} 可更新"),
                 update.Version.ToString(3));
             _updateButton.Visible = true;
         }
@@ -106,8 +106,8 @@ internal sealed class DriversPage : ControlPanelPage
 
         try
         {
-            // Событие приходит из фоновой проверки: любое обращение к контролам
-            // обязано вернуться в поток интерфейса.
+            // The event comes from a background check: any access to controls
+            // must return to the UI thread.
             BeginInvoke(RefreshState);
         }
         catch (InvalidOperationException)

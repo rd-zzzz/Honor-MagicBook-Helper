@@ -1,9 +1,9 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
-// Шаг яркости через ACPI-WMI Honor: `06 35 <направление>`.
-// Значение меняет EC/прошивка, поэтому Windows рисует свой штатный OSD - в отличие от
-// WmiMonitorBrightnessMethods.WmiSetBrightness, который OSD не вызывает.
-// Шаг задаёт прошивка (10%), поэтому запасной шаг на этот путь не влияет.
+// Brightness step through Honor ACPI-WMI: `06 35 <direction>`.
+// The EC/firmware changes the value, so Windows draws its own stock OSD - unlike
+// WmiMonitorBrightnessMethods.WmiSetBrightness, which does not raise the OSD.
+// The step is set by the firmware (10%), so the fallback step does not affect this path.
 internal static class HonorAcpiBrightness
 {
     private const byte GroupDisplay = 0x06;
@@ -11,7 +11,7 @@ internal static class HonorAcpiBrightness
     private const byte DirectionUp = 0x00;
     private const byte DirectionDown = 0x01;
 
-    // Возвращает false, если ACPI-путь недоступен - вызывающий откатывается на WMI.
+    // Returns false if the ACPI path is unavailable - the caller falls back to WMI.
     internal static bool TryStep(bool up)
         => HonorAcpiDirect.TryCall(GroupDisplay, CommandBrightness, up ? DirectionUp : DirectionDown);
 }

@@ -1,4 +1,4 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed class BacklightScheduleService : IDisposable
 {
@@ -81,7 +81,7 @@ internal sealed class BacklightScheduleService : IDisposable
         return HardwareSettings.KeyboardBacklight ?? KeyboardBacklightLevel.Off;
     }
 
-    /// <summary>Настройки расписания изменены из меню - запрос UAC здесь уместен.</summary>
+    /// <summary>The schedule settings were changed from the menu - a UAC prompt is appropriate here.</summary>
     internal async Task SettingsChangedAsync()
     {
         _manualOverrideUntil = null;
@@ -98,9 +98,9 @@ internal sealed class BacklightScheduleService : IDisposable
     }
 
     /// <summary>
-    /// Приводит подсветку к расписанию. По таймеру, при запуске и после
-    /// пробуждения это происходит без участия человека, поэтому по умолчанию
-    /// команда идёт только через фоновую задачу, без запроса UAC.
+    /// Brings the backlight in line with the schedule. On the timer, at startup and after
+    /// wake-up this happens without human involvement, so by default
+    /// the command goes only through the background task, without a UAC prompt.
     /// </summary>
     internal async Task ApplyIfNeededAsync(bool force = false, Elevation elevation = Elevation.Never)
     {

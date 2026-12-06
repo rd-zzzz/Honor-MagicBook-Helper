@@ -1,15 +1,15 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Четыре отдельных пункта, а не переключатели с галочкой: отключение и
-/// включение служб HONOR - это самостоятельные команды, у которых нет
-/// значения "сейчас включено/выключено" для галочки (служба может
-/// отсутствовать вовсе, если HONOR PC Manager уже удалён).
+/// Four separate items rather than checkable toggles: disabling and
+/// enabling the HONOR services are commands in their own right, with no
+/// "currently enabled/disabled" value for a checkmark (a service may be
+/// missing altogether if HONOR PC Manager has already been uninstalled).
 ///
-/// Антивирусный SDK (QAXDefender.SDK) вынесен отдельной парой пунктов и не
-/// входит в основное "Отключить службы HONOR": это компонент реальной
-/// защиты, а не просто трея/OSD, отключать его заодно со всем остальным
-/// было бы неожиданным побочным эффектом.
+/// The antivirus SDK (QAXDefender.SDK) gets its own pair of items and is not
+/// part of the main "Disable HONOR services": it is a real protection
+/// component, not just the tray/OSD, and disabling it along with everything else
+/// would be an unexpected side effect.
 /// </summary>
 internal static class HonorServicesMenu
 {

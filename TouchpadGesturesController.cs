@@ -1,34 +1,34 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
-/// <summary>Жест на краю экрана тачпада; значение - подкоманда vendor-репорта.</summary>
+/// <summary>An edge gesture on the touchpad; the value is the subcommand of the vendor report.</summary>
 internal enum TouchpadEdgeGesture : byte
 {
-    /// <summary>Регулировка яркости, левый край. Реестр PC Manager: EdgeGestureAdjusBrightness.</summary>
+    /// <summary>Brightness adjustment, left edge. PC Manager registry: EdgeGestureAdjusBrightness.</summary>
     Brightness = TouchpadVendorLink.EdgeBrightnessCommand,
 
-    /// <summary>Регулировка громкости, правый край. Реестр PC Manager: EdgeGestureAdjusVolume.</summary>
+    /// <summary>Volume adjustment, right edge. PC Manager registry: EdgeGestureAdjusVolume.</summary>
     Volume = TouchpadVendorLink.EdgeVolumeCommand
 }
 
 /// <summary>
-/// Жесты на краях тачпада: вертикальный свайп одним пальцем вдоль левого края
-/// меняет яркость, вдоль правого - громкость. Настройка живёт в прошивке и,
-/// как и вибрация, сбрасывается при переподключении устройства и после сна,
-/// поэтому её нужно переприменять.
+/// Touchpad edge gestures: a one-finger vertical swipe along the left edge
+/// changes brightness, along the right edge - volume. The setting lives in the firmware and,
+/// like haptics, is reset when the device reconnects and after sleep,
+/// so it has to be reapplied.
 ///
-/// Проверено на живом устройстве (Goodix HID\TOPS010, COL07):
+/// Verified on a live device (Goodix HID\TOPS010, COL07):
 ///
-/// - Жест яркости включён (0E 07 01) - прошивка шлёт input-репорты
-///   0E 03 &lt;направление&gt;, которые обрабатывает <see cref="TouchpadBrightnessService"/>.
-///   Сама прошивка яркость не меняет, только сообщает о жесте.
-/// - Жест яркости выключен (0E 07 00) - репортов нет вообще, обработчик молчит.
-///   Дублирования действия не возникает: флаг просто открывает и закрывает
-///   источник события, а решение о смене яркости принимает только наш код.
-/// - Жест громкости (0E 08) работает целиком внутри прошивки: при свайпе вдоль
-///   правого края громкость меняется, но ни на одной доступной из пользовательского
-///   режима коллекции (col02 Consumer Control, col04, col05, col06, col07) при этом
-///   не появляется ни одного input-репорта. Обрабатывать его в HonorPCHelper
-///   не нужно и, судя по всему, невозможно - достаточно включать и выключать флаг.
+/// - Brightness gesture enabled (0E 07 01) - the firmware sends input reports
+///   0E 03 &lt;direction&gt;, which <see cref="TouchpadBrightnessService"/> handles.
+///   The firmware itself does not change brightness, it only reports the gesture.
+/// - Brightness gesture disabled (0E 07 00) - there are no reports at all, the handler stays silent.
+///   No action duplication occurs: the flag merely opens and closes the
+///   event source, and only our code decides whether to change the brightness.
+/// - The volume gesture (0E 08) works entirely inside the firmware: when swiping along
+///   the right edge the volume changes, but on none of the collections available from user
+///   mode (col02 Consumer Control, col04, col05, col06, col07) does any
+///   input report appear. Handling it in HonorMagicBookHelper
+///   is unnecessary and, apparently, impossible - it is enough to enable and disable the flag.
 /// </summary>
 internal static class TouchpadGesturesController
 {
@@ -36,8 +36,8 @@ internal static class TouchpadGesturesController
         [TouchpadEdgeGesture.Brightness, TouchpadEdgeGesture.Volume];
 
     /// <summary>
-    /// Включает или выключает жест в прошивке тачпада. Бросает исключение,
-    /// если устройство не найдено или репорт не удалось записать.
+    /// Enables or disables a gesture in the touchpad firmware. Throws an exception
+    /// if the device is not found or the report could not be written.
     /// </summary>
     internal static void SetEnabled(TouchpadEdgeGesture gesture, bool enabled)
         => TouchpadVendorLink.Send((byte)gesture, enabled ? (byte)1 : (byte)0);
@@ -52,8 +52,8 @@ internal static class TouchpadGesturesController
     }
 
     /// <summary>
-    /// Переприменяет сохранённые состояния жестов. Значения, которых пользователь
-    /// не касался, не трогаем: в прошивке они и так включены по умолчанию.
+    /// Reapplies the saved gesture states. Values that the user has
+    /// not touched are left alone: in the firmware they are enabled by default anyway.
     /// </summary>
     internal static void Reapply()
     {

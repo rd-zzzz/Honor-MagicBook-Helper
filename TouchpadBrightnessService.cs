@@ -1,12 +1,12 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal sealed class TouchpadBrightnessService : IDisposable
 {
     private const byte DirectionUp = 0x01;
     private const byte DirectionDown = 0x02;
     private const int RepeatSuppressMilliseconds = 150;
-    // Шаг запасного пути WmiSetBrightness: мельче прошивочных 10%,
-    // чтобы движение по краю тачпада меняло яркость плавно.
+    // Step of the WmiSetBrightness fallback path: finer than the firmware's 10%,
+    // so that movement along the touchpad edge changes brightness smoothly.
     private const int BrightnessStepPercent = 3;
 
     private readonly Action<string> _reportError;
@@ -21,8 +21,8 @@ internal sealed class TouchpadBrightnessService : IDisposable
         _reportError = reportError;
     }
 
-    // Проверяет по интерфейсному пути устройства (WM_DEVICECHANGE), относится ли оно
-    // к поддерживаемым тачпадам, чтобы не перезапускать читателей на чужие устройства.
+    // Checks by the device interface path (WM_DEVICECHANGE) whether it belongs
+    // to the supported touchpads, so that readers are not restarted for foreign devices.
     internal static bool IsSupportedDevicePath(string devicePath)
         => TouchpadVendorLink.SupportedDevices.Any(device =>
             devicePath.Contains($"vid_{device.Vendor:x4}", StringComparison.OrdinalIgnoreCase));
@@ -40,8 +40,8 @@ internal sealed class TouchpadBrightnessService : IDisposable
         }
     }
 
-    // Пересоздаёт читателей после подключения/отключения устройства
-    // (сон, переустановка драйвера тачпада): старые хендлы к этому моменту мертвы.
+    // Recreates the readers after the device is connected/disconnected
+    // (sleep, touchpad driver reinstall): the old handles are dead by that moment.
     internal void Restart()
     {
         lock (_lifecycleLock)
@@ -106,7 +106,7 @@ internal sealed class TouchpadBrightnessService : IDisposable
             while (!cancellation.IsCancellationRequested)
             {
                 var count = await stream.ReadAsync(buffer, cancellation);
-                // Ноль означает конец потока; без выхода цикл крутился бы вхолостую.
+                // Zero means end of stream; without breaking out the loop would spin idle.
                 if (count == 0)
                     break;
                 if (count >= 3 && buffer[0] == TouchpadVendorLink.ReportId)
@@ -121,8 +121,8 @@ internal sealed class TouchpadBrightnessService : IDisposable
         }
         catch (Exception exception)
         {
-            // Устройство пропало (сон, переустановка драйвера) - читатель завершается,
-            // WM_DEVICECHANGE перезапустит его при появлении устройства.
+            // The device disappeared (sleep, driver reinstall) - the reader terminates,
+            // WM_DEVICECHANGE will restart it when the device shows up.
             AppLog.Error($"Touchpad reader stopped: {exception.Message}");
         }
     }
@@ -144,9 +144,9 @@ internal sealed class TouchpadBrightnessService : IDisposable
             try
             {
                 var up = direction == DirectionUp;
-                // Порядок как у PC Manager: сначала ACPI-WMI Honor - шаг делает прошивка,
-                // Windows сама рисует штатный OSD. Запасной путь - WmiSetBrightness:
-                // яркость меняется, но OSD не будет.
+                // Same order as in PC Manager: Honor ACPI-WMI first - the firmware makes the step,
+                // Windows draws the standard OSD itself. The fallback is WmiSetBrightness:
+                // the brightness changes, but there will be no OSD.
                 if (!HonorAcpiBrightness.TryStep(up))
                     BrightnessController.Change(up ? BrightnessStepPercent : -BrightnessStepPercent);
             }

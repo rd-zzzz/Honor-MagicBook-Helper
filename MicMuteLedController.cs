@@ -1,22 +1,22 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Индикатор на клавише микрофона (F7).
+/// The indicator on the microphone key (F7).
 ///
-/// Прошивка сама его не зажигает: клавиша только шлёт событие OemWMIEvent,
-/// а лампочку выставляет софт отдельной командой. В Linux этим же кодом
-/// управляет huawei-wmi (MICMUTE_LED_SET, метод ACPI \SMLS), где светодиод
-/// зарегистрирован как обычный led_classdev с триггером audio-micmute -
-/// то есть его состоянием тоже распоряжается система, а не оборудование.
-/// Поэтому после удаления Honor PC Manager лампочка остаётся в том положении,
-/// в котором её бросили.
+/// The firmware does not light it by itself: the key only sends an OemWMIEvent,
+/// and software sets the LED with a separate command. In Linux huawei-wmi
+/// controls it with the same code (MICMUTE_LED_SET, ACPI method \SMLS), where the LED
+/// is registered as an ordinary led_classdev with the audio-micmute trigger -
+/// that is, its state is managed by the system as well, not by the hardware.
+/// That is why after Honor PC Manager is removed the LED stays in the position
+/// in which it was left.
 /// </summary>
 internal static class MicMuteLedController
 {
     private const byte GroupPower = 0x04;
     private const byte CommandMicMuteLed = 0x0B;
 
-    /// <summary>Возвращает false, если BIOS недоступен - лампочка тогда просто не меняется.</summary>
+    /// <summary>Returns false if the BIOS is unavailable - the LED then simply does not change.</summary>
     internal static bool TrySet(bool on)
         => HonorAcpiDirect.TryCall(GroupPower, CommandMicMuteLed, on ? (byte)1 : (byte)0);
 }

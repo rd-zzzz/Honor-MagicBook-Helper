@@ -1,28 +1,28 @@
 using System.Management;
 
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 internal static class DiagnosticsService
 {
-    // NotifyIcon.Text не может быть длиннее 127 символов.
+    // NotifyIcon.Text cannot be longer than 127 characters.
     private const int MaxTooltipLength = 127;
 
     private const int PowerCacheMilliseconds = 2000;
 
-    /// <summary>Снимок мощности вместе со временем измерения: читается и пишется целиком.</summary>
+    /// <summary>Power sample together with the measurement time: read and written as a whole.</summary>
     private sealed record PowerSample(double? Watts, long Ticks);
 
     private static PowerSample? _power;
 
-    // Подсказка пересобирается при каждом наведении на иконку, поэтому строки
-    // складываются в буфер, а локализуются только литералы: интерполяция
-    // обоих языковых вариантов сразу удваивала бы аллокации.
+    // The tooltip is rebuilt on every hover over the icon, so the strings
+    // are accumulated in a buffer, and only literals are localized: interpolating
+    // both language variants at once would double the allocations.
     [ThreadStatic] private static System.Text.StringBuilder? _buffer;
 
     internal static string BuildCompactToolTip()
     {
-        // Чтение и нормализация - общие с окном панели управления; здесь
-        // остаётся только упаковка в 127 символов.
+        // Reading and normalization are shared with the control panel window; here
+        // only packing into 127 characters remains.
         var state = DeviceState.Read();
         var mode = state.HunterModeActive
             ? "HUNTER"
@@ -48,8 +48,8 @@ internal static class DiagnosticsService
             };
         var text = _buffer ??= new System.Text.StringBuilder(MaxTooltipLength + 32);
         text.Clear();
-        // Строки разделяются одним \n: подсказка ограничена 127 символами,
-        // и пары \r\n отняли бы у неё ещё пять.
+        // Lines are separated by a single \n: the tooltip is limited to 127 characters,
+        // and the \r\n pairs would take another five away from it.
         text.Append(L.T("Режим: ", "Mode: ", "模式：")).Append(mode);
         text.Append('\n').Append(L.T("Подсветка: ", "Backlight: ", "背光：")).Append(backlight);
         text.Append('\n').Append(L.T("Заряд: ", "Charge limit: ", "充电限制：")).Append(protection);
@@ -57,7 +57,7 @@ internal static class DiagnosticsService
         var power = ReadBatteryPowerWatts();
         if (power.HasValue)
         {
-            // Это скорость заряда/разряда батареи, а не потребление ноутбука.
+            // This is the battery charge/discharge rate, not the laptop's power consumption.
             text.Append('\n').Append(L.T("Батарея: ", "Battery: ", "电池功率："));
             AppendPower(text, power.Value);
         }
@@ -89,9 +89,9 @@ internal static class DiagnosticsService
     }
 
     /// <summary>
-    /// Обороты вентиляторов вместе с целевыми, к которым их ведёт прошивка.
-    /// Если строка с целью не влезает в подсказку, остаются одни фактические:
-    /// обрезка посреди числа показала бы неверные обороты.
+    /// Fan speeds together with the target speeds the firmware drives them to.
+    /// If the string with targets does not fit into the tooltip, only the actual ones
+    /// remain: truncating in the middle of a number would show wrong speeds.
     /// </summary>
     private static void AppendFans(System.Text.StringBuilder text, DeviceState state)
     {
@@ -130,10 +130,10 @@ internal static class DiagnosticsService
     {
         if (Math.Abs(watts) < 0.05)
         {
-            // Ограничитель держит батарею в диапазоне, и ток через неё не идёт.
-            // Голые "0 Вт" читались как неработающий датчик (issue #14). Русский
-            // вариант без "0 Вт": иначе в производительном режиме строка
-            // вентиляторов перестаёт влезать в 127 символов.
+            // The charge limit keeps the battery within a range, and no current flows through it.
+            // A bare "0 W" was read as a broken sensor (issue #14). The Russian
+            // variant is without "0 W": otherwise in performance mode the fan
+            // line stops fitting into 127 characters.
             text.Append(L.T("без тока", "0 W, idle", "0 瓦（未充放电）"));
             return;
         }
@@ -149,8 +149,8 @@ internal static class DiagnosticsService
     // tooltip refreshes during a hover don't re-query WMI each time.
     internal static double? ReadBatteryPowerWatts()
     {
-        // Кэшируется и отсутствие значения: иначе на машине без батареи WMI
-        // опрашивался бы при каждой перерисовке подсказки.
+        // The absence of a value is cached too: otherwise on a machine without a battery WMI
+        // would be queried on every tooltip repaint.
         var cached = Volatile.Read(ref _power);
         if (cached is not null && Environment.TickCount64 - cached.Ticks < PowerCacheMilliseconds)
             return cached.Watts;

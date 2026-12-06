@@ -1,12 +1,12 @@
-namespace HonorPCHelper;
+namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Общая основа страниц панели управления: заголовок, вертикальный поток
-/// разделов и одинаковые элементы (кнопки-переключатели, строка состояния).
+/// Common foundation for the control panel pages: header, vertical flow of
+/// sections and the shared elements (toggle buttons, status line).
 ///
-/// Разделы складываются в FlowLayoutPanel сверху вниз. Ширина каждого раздела
-/// подгоняется под ширину страницы при изменении размера окна; высота растёт
-/// сама, поэтому содержимое может быть длиннее окна без ручных расчётов.
+/// Sections are stacked in a FlowLayoutPanel from top to bottom. Each section's
+/// width is fitted to the page width when the window is resized; the height grows
+/// on its own, so content can be taller than the window without manual calculations.
 /// </summary>
 internal abstract class ControlPanelPage : Panel
 {
@@ -39,14 +39,14 @@ internal abstract class ControlPanelPage : Panel
 
     internal ControlPanelForm Owner { get; }
 
-    /// <summary>Перечитывает состояние, не трогая строки состояния действий.</summary>
+    /// <summary>Re-reads the state without touching the per-action status lines.</summary>
     internal abstract void RefreshState();
 
     protected void BuildHeader(string title, string subtitle)
     {
-        // Заголовок и подзаголовок складываются потоком, а не таблицей:
-        // TableLayoutPanel в режиме AutoSize измеряет строку по PreferredSize
-        // контрола, и Label с фиксированной высотой обрезался бы по одной строке.
+        // The title and subtitle are stacked with a flow layout, not a table:
+        // in AutoSize mode TableLayoutPanel measures a row by the control's
+        // PreferredSize, and a Label with a fixed height would be clipped to one line.
         var header = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown,
@@ -75,14 +75,14 @@ internal abstract class ControlPanelPage : Panel
         => CreateSection(title, description, out _);
 
     /// <summary>
-    /// Карточка раздела. Справа от заголовка может стоять живое значение
-    /// (заряд, частота, температура): в G-Helper это главный признак того,
-    /// что окно показывает состояние, а не только настройки.
+    /// A section card. A live value (charge, frequency, temperature) can stand
+    /// to the right of the title: in G-Helper this is the main sign
+    /// that the window shows state, not only settings.
     /// </summary>
     protected FlowLayoutPanel CreateSection(string title, string? description, out Label status)
     {
-        // Плоская карточка: фон чуть светлее страницы и рамка в один пиксель.
-        // Никаких скруглений и теней - тот же язык, что у G-Helper.
+        // Flat card: a background slightly lighter than the page and a one-pixel border.
+        // No rounded corners and no shadows - the same language as G-Helper.
         var section = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown,
@@ -98,18 +98,18 @@ internal abstract class ControlPanelPage : Panel
             using var pen = new Pen(AppTheme.CardBorder);
             paint.Graphics.DrawRectangle(pen, 0, 0, section.Width - 1, section.Height - 1);
         };
-        // Дети, созданные с фоном страницы, внутри карточки должны сливаться
-        // с её фоном, иначе получаются тёмные прямоугольники вокруг надписей.
+        // Children created with the page background must blend with the card's
+        // background inside the card, otherwise dark rectangles appear around the captions.
         section.ControlAdded += (_, added) =>
         {
             if (added.Control is { } child)
                 MatchCardBackground(child);
         };
 
-        // Заголовок и значение стоят в одной строке: подпись слева, значение
-        // у правого края. Раскладка ручная, а не таблицей: AutoSize-колонка
-        // TableLayoutPanel не пересчитывалась после смены текста значения,
-        // и «弱 · 1 分钟» обрезалось по краю карточки.
+        // The title and the value stand on one line: the caption on the left, the value
+        // at the right edge. The layout is manual, not table-based: the AutoSize column
+        // of TableLayoutPanel did not re-measure after the value text changed,
+        // and "Weak · 1 min" was clipped at the card edge.
         var headerHeight = Math.Max(AppTheme.BoldFont.Height, AppTheme.LegendFont.Height) + Owner.Scale(2);
         var header = new Panel
         {
@@ -168,9 +168,9 @@ internal abstract class ControlPanelPage : Panel
             section.Controls.Add(CreateDescription(description));
         section.SizeChanged += (_, _) => FitChildren(section);
         AddToStack(section);
-        // Ширина раздела известна только после AddToStack: до этого
-        // MaximumSize описания остаётся проектным, и длинный текст вылезал
-        // за правый край одной строкой.
+        // The section width is known only after AddToStack: until then
+        // the description's MaximumSize stays at its design-time value, and long text overflowed
+        // past the right edge on a single line.
         FitChildren(section);
         return section;
     }
@@ -184,8 +184,8 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>
-    /// Строка состояния действия: постоянная высота, чтобы появление текста
-    /// не сдвигало элементы под ней.
+    /// The action status line: a fixed height so that the appearance of text
+    /// does not shift the elements below it.
     /// </summary>
     protected Label CreateStatusLabel()
     {
@@ -205,24 +205,24 @@ internal abstract class ControlPanelPage : Panel
 
     protected static void SetStatus(Label label, string? text, Color? color = null)
     {
-        // Пустая строка состояния не занимает место: в плоских карточках
-        // постоянный пустой отступ в конце выглядел бы дырой. Появление текста
-        // раздвигает карточку вниз, ничего не перекрывая - ниже него пусто.
+        // An empty status line takes no space: in flat cards
+        // a permanent empty gap at the end would look like a hole. The appearance of text
+        // pushes the card down without covering anything - below it is empty.
         label.Text = text ?? string.Empty;
         label.Visible = !string.IsNullOrEmpty(label.Text);
         label.ForeColor = color ?? AppTheme.Muted;
     }
 
-    /// <summary>Высота одной строки текста данным шрифтом плюс небольшой отступ.</summary>
+    /// <summary>The height of one line of text in the given font plus a small margin.</summary>
     protected int LineHeight(Font font) => font.Height + Owner.Scale(4);
 
     protected Label CreateDescription(string text) => new()
     {
         Text = text,
         Font = AppTheme.LegendFont,
-        // Высота считается по фактическому переносу в FitChildren: GDI
-        // измеряет строку с WordBreak, и китайский текст переносится по символам,
-        // а не по пробелам. MaximumSize у Label для этого недостаточно.
+        // The height is computed from the actual wrapping in FitChildren: GDI
+        // measures the line with WordBreak, and Chinese text wraps by characters,
+        // not by spaces. Label's MaximumSize is not enough for this.
         AutoSize = false,
         Height = AppTheme.LegendFont.Height + Owner.Scale(4),
         ForeColor = AppTheme.Muted,
@@ -243,9 +243,9 @@ internal abstract class ControlPanelPage : Panel
     };
 
     /// <summary>
-    /// Кнопка-переключатель: нативный RadioButton, но нарисованный сам -
-    /// выбранное состояние показывает приглушённая рамка и слабый градиент.
-    /// Поведение (Tab, пробел, диктор, недоступность) остаётся системным.
+    /// A toggle button: a native RadioButton, but custom-painted -
+    /// the selected state is shown by a muted border and a faint gradient.
+    /// The behavior (Tab, space, screen reader, disabled state) stays system-provided.
     /// </summary>
     protected RadioButton CreateChoice(string text, int width, int height = 52)
     {
@@ -292,7 +292,7 @@ internal abstract class ControlPanelPage : Panel
         return check;
     }
 
-    /// <summary>Плавная строка-разделитель внутри страницы.</summary>
+    /// <summary>A subtle divider line inside the page.</summary>
     protected Panel CreateRule() => new()
     {
         Height = 1,
@@ -309,10 +309,10 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>
-    /// AutoSize у FlowLayoutPanel сам выбирает ширину по содержимому, поэтому
-    /// одной записи в Width мало: карточка со коротким текстом сжималась бы.
-    /// MinimumSize и MaximumSize с одинаковой шириной фиксируют её, оставляя
-    /// высоту автоматической.
+    /// FlowLayoutPanel's AutoSize chooses the width from the content by itself, so
+    /// writing only Width is not enough: a card with short text would shrink.
+    /// MinimumSize and MaximumSize with the same width pin it, leaving
+    /// the height automatic.
     /// </summary>
     private static void FitStackChild(Control control, int width)
     {
@@ -341,13 +341,13 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>
-    /// Растягивает детей контейнера на его ширину и пересчитывает высоту
-    /// описаний по реальному переносу.
+    /// Stretches the container's children to its width and recomputes the height
+    /// of the descriptions from the actual wrapping.
     /// </summary>
     private void FitChildren(Control container)
     {
-        // Ширина считается без внутреннего отступа карточки: ClientSize его
-        // включает, и дети уезжали в отступ, прижимаясь к самой рамке.
+        // The width is computed without the card's inner padding: ClientSize
+        // includes it, and the children drifted into the padding, pressed against the border.
         var width = container.ClientSize.Width - container.Padding.Horizontal;
         if (width <= 0)
             return;
@@ -367,8 +367,8 @@ internal abstract class ControlPanelPage : Panel
                 continue;
             }
 
-            // Кнопки, флажки и числовые поля имеют собственный размер:
-            // растягивание до ширины карточки сделало бы кликабельной всю строку.
+            // Buttons, check boxes and numeric fields have a size of their own:
+            // stretching them to the card width would make the whole row clickable.
             if (child is ButtonBase or NumericUpDown)
                 continue;
 
@@ -380,7 +380,7 @@ internal abstract class ControlPanelPage : Panel
 
     private static readonly object DescriptionTag = new();
 
-    // ---- Подписи, общие для нескольких страниц -------------------------------
+    // ---- Captions shared by several pages ------------------------------------
 
     protected static string ModeName(BatteryProtectionMode? mode) => mode switch
     {
@@ -409,7 +409,7 @@ internal abstract class ControlPanelPage : Panel
         _ => $"{seconds} " + L.T("секунд", "seconds", "秒")
     };
 
-    /// <summary>Слово о питании: одно и то же в обзоре и на странице батареи.</summary>
+    /// <summary>The power word: the same in the overview and on the battery page.</summary>
     protected static string PowerWord(PowerStatus status)
     {
         if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.Charging))
@@ -422,9 +422,9 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>
-    /// Температура и обороты одной строкой для правого края заголовка.
-    /// null - снимка нет или он устарел: подставлять сюда прошлые значения
-    /// нельзя, окно тогда показывает данные неизвестной давности.
+    /// Temperature and RPM in a single line for the right edge of the header.
+    /// null - there is no snapshot or it is stale: past values must not be
+    /// substituted here, the window would then show data of unknown age.
     /// </summary>
     protected static string? SensorSummary(DeviceState state)
     {
@@ -449,13 +449,13 @@ internal abstract class ControlPanelPage : Panel
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 
-    /// <summary>Пометка вместо значения, когда датчики давно не опрашивались.</summary>
+    /// <summary>The marker shown instead of a value when the sensors have not been polled for a long time.</summary>
     protected static string SensorsStale => L.T(
         "датчики не обновлялись",
         "sensors not refreshed",
         "传感器未刷新");
 
-    /// <summary>Единый текст исхода для строки состояния раздела.</summary>
+    /// <summary>The single outcome text for the section's status line.</summary>
     protected static string DescribeOutcome(HardwareApplyOutcome outcome, string? error) => outcome switch
     {
         HardwareApplyOutcome.Declined => L.T(

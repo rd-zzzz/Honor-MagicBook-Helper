@@ -459,7 +459,7 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 | 长短说明 | 固定 34 高 | 用 `TextRenderer.MeasureText(WordBreak)` 按实际宽度计算行数，中文逐字换行 |
 | 侧边栏宽度 | 208 | 200（俄语最长的「Драйверы и обновления」仍能放下，字体 9pt） |
 
-实现文件：`ControlPanelForm.cs`、`ControlPanelPage.cs`、`OverviewPage.cs`、`BatteryPage.cs`、`KeyboardPage.cs`、`TouchpadPage.cs`、`DisplayPage.cs`、`PerformancePage.cs`、`HonorServicesPage.cs`、`DriversPage.cs`、`FlatCheckBox.cs`、`AppTheme.cs`、`DeviceStateReader.cs`。
+实现文件（2026-12 按功能分目录重组后的路径）：`ControlPanel/ControlPanelForm.cs`、`ControlPanel/ControlPanelPage.cs`、`ControlPanel/OverviewPage.cs`、`Features/Battery/Page.cs`、`Features/Keyboard/KeyboardPage.cs`、`Features/Touchpad/TouchpadPage.cs`、`Features/Display/DisplayPage.cs`、`Features/Performance/PerformancePage.cs`、`Features/HonorServices/ServicesPage.cs`、`Features/Drivers/DriversPage.cs`、`Controls/FlatCheckBox.cs`、`Infrastructure/AppTheme.cs`、`State/DeviceStateReader.cs`。
 
 ---
 

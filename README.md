@@ -237,19 +237,42 @@
 
 ## 项目结构
 
-仓库是一个扁平的 WinForms 项目，没有按层拆分子目录，但文件名本身就是分层依据：
+仓库按功能分目录组织（2026-12 由扁平结构重组而来，详见下方说明）：
+
+```
+App/            程序入口、托盘生命周期
+Hardware/       直接与 BIOS WMI / ACPI / HID / 音频打交道的最底层代码
+Privileged/     特权计划任务与命令槛位协议
+State/          托盘 tooltip 与控制面板共用的归一化硬件状态
+Features/
+  Battery/      充电阈值
+  Keyboard/     背光与背光计划
+  Touchpad/     触控板振动、边缘手势、触控屏
+  Display/      亮度与刷新率
+  Performance/  性能模式、高性能模式解锁
+  HonorServices/ 荣耀后台服务的禁用与恢复
+  MediaKeys/    摄像头与麦克风静音功能键
+  Drivers/      驱动目录匹配、下载与导出导入
+  Updates/      程序自更新
+ControlPanel/   控制面板窗口与概览页
+Controls/       扁平风格自绘控件
+Infrastructure/ 日志、主题、多语言、启动项
+```
 
 | 分类 | 代表文件 | 说明 |
 | --- | --- | --- |
-| 硬件接口 | `HonorWmi.cs`、`HonorAcpiDirect.cs`、`HonorAcpiBrightness.cs`、`HidDevice.cs`、`NativeMethods.cs` | 直接与 BIOS WMI / ACPI / HID 打交道的最底层代码 |
-| 提权与命令通道 | `PrivilegedHardware.cs`、`HardwareCommand.cs` | 特权计划任务与命令槽位协议 |
-| 功能控制器 | `BatteryProtectionController.cs`、`KeyboardBacklightController.cs`、`TouchpadHapticsController.cs`、`TouchpadGesturesController.cs`、`TouchscreenController.cs`、`RefreshRateController.cs`、`PowerUnlockController.cs`、`CameraMuteController.cs`、`MicMuteLedController.cs` 等 | 每个硬件功能一个控制器，封装读写逻辑 |
-| 托盘菜单 | `*Menu.cs`（如 `KeyboardBacklightMenu.cs`、`HonorServicesMenu.cs`） | 对应每个功能在托盘菜单中的呈现 |
-| 控制面板 | `ControlPanelForm.cs`、`ControlPanelPage.cs`、`OverviewPage.cs`、`BatteryPage.cs`、`KeyboardPage.cs` 等 `*Page.cs` | v1.1.0 引入的侧边栏窗口及各页面 |
-| 驱动与更新 | `DriverManagerForm.cs`、`DriverUpdateService.cs`、`DriverTransferService.cs`、`ApplicationUpdateService.cs`、`ApplicationUpdateWatcher.cs` | 驱动目录匹配/下载、程序自更新 |
-| 基础设施 | `AppLog.cs`、`AppTheme.cs`、`Localizer.cs`、`StartupManager.cs`、`DeviceStateReader.cs`、`DiagnosticsService.cs` | 日志、主题、多语言、启动项、状态归一化 |
-| 自绘控件 | `FlatCheckBox.cs`、`FlatChoiceButton.cs`、`RangeBar.cs`、`NativePopupMenu.cs`、`NotificationOverlay.cs` | 扁平风格 UI 用到的自绘控件 |
-| 入口 | `Program.cs`、`HelperApplicationContext.cs`、`TrayIconFactory.cs` | 程序启动、托盘生命周期管理 |
+| `Hardware/` | `HonorWmi.cs`、`HonorAcpiDirect.cs`、`HonorAcpiBrightness.cs`、`HidDevice.cs`、`NativeMethods.cs`、`CoreAudio.cs`、`TouchpadVendorLink.cs` | 直接与 BIOS WMI / ACPI / HID / 音频打交道的最底层代码 |
+| `Privileged/` | `PrivilegedHardware.cs`、`HardwareCommand.cs` | 特权计划任务与命令槛位协议 |
+| `State/` | `DeviceStateReader.cs`、`HardwareSensors.cs`、`HardwareSettings.cs`、`DiagnosticsService.cs` | 托盘 tooltip 与控制面板共用的归一化硬件状态 |
+| `Features/<X>/*Controller.cs`、`*Service.cs` | 如 `Features/Battery/ProtectionController.cs`、`Features/Touchpad/TouchpadHapticsController.cs` | 每个硬件功能一组控制器/服务，封装读写与轮询逻辑 |
+| `Features/<X>/*Menu.cs` | 如 `Features/Battery/ProtectionMenu.cs`、`Features/HonorServices/ServicesMenu.cs` | 对应每个功能在托盘菜单中的呈现 |
+| `Features/<X>/*Page.cs`、`ControlPanel/` | 如 `Features/Battery/Page.cs`、`ControlPanel/ControlPanelForm.cs`、`ControlPanel/OverviewPage.cs` | 控制面板窗口及各功能页面 |
+| `Features/Drivers/`、`Features/Updates/` | `DriverManagerForm.cs`、`DriverUpdateService.cs`、`DriverTransferService.cs`、`ApplicationUpdateService.cs`、`ApplicationUpdateWatcher.cs` | 驱动目录匹配/下载、程序自更新 |
+| `Infrastructure/` | `AppLog.cs`、`AppTheme.cs`、`Localizer.cs`、`StartupManager.cs` | 日志、主题、多语言、启动项 |
+| `Controls/` | `FlatCheckBox.cs`、`FlatChoiceButton.cs`、`RangeBar.cs`、`NativePopupMenu.cs`、`NotificationOverlay.cs` | 扁平风格 UI 用到的自绘控件 |
+| `App/` | `Program.cs`、`HelperApplicationContext.cs`、`TrayIconFactory.cs` | 程序启动、托盘生命周期管理 |
+
+> **命名空间保持单一、不随文件夹变化**：这次重组只移动了物理文件，所有类型仍在根命名空间 `HonorMagicBookHelper` 下，没有改成 `HonorMagicBookHelper.Features.Battery` 之类的分层命名空间。这是刻意的：没有编译器可用来验证"按文件夹改命名空间后，所有跨文件引用的 `using` 是否都补全了"，为了不在没有验证手段的情况下引入编译风险，分层只停留在文件系统层面。少数文件顺手改了名（如 `BatteryProtectionController.cs` → `Features/Battery/ProtectionController.cs`，`HonorServicesMenu.cs` → `Features/HonorServices/ServicesMenu.cs`），因为 C# 编译器不关心文件名是否匹配类型名，这一步零编译风险；类型名本身未改动。重组后请自行跑一次 `dotnet build` 确认。
 
 两份设计/分析文档值得先读：
 

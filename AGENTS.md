@@ -28,7 +28,7 @@ dotnet build
 
 这些是从现有代码里观察到的、而不是我们新发明的规则——新代码应该和它们保持一致：
 
-- **文件即分层**：仓库是扁平结构，不按子目录分层，一个文件对应一个硬件功能或 UI 概念。新增功能时参照 README 的"项目结构"表决定文件放在哪一类命名模式里（`*Controller.cs` 读写硬件、`*Service.cs` 轮询或订阅事件、`*Menu.cs` 托盘菜单呈现、`*Page.cs` 控制面板页面）。
+- **按功能分文件夹，命名空间保持单一**：仓库 2026-12 起按 `App/`、`Hardware/`、`Privileged/`、`State/`、`Features/<功能>/`、`ControlPanel/`、`Controls/`、`Infrastructure/` 分目录（见 README 的"项目结构"）；新增功能时在 `Features/` 下建对应子目录，文件仍按 `*Controller.cs` 读写硬件、`*Service.cs` 轮询或订阅事件、`*Menu.cs` 托盘菜单呈现、`*Page.cs` 控制面板页面的命名模式区分。**所有类型仍在根命名空间 `HonorMagicBookHelper` 下，没有按文件夹拆成子命名空间**——这是因为分层命名空间需要给每个跨文件夹引用补 `using`，而这里没有编译器可用来验证有没有漏改，所以分层只停在文件系统层面，不动命名空间。移动或新增文件时沿用这个约定，不要自己引入 `HonorMagicBookHelper.Features.Xxx` 之类的子命名空间。
 - **可见性默认 `internal sealed`**：这是单体可执行文件，没有对外的公共 API，不要把类型标成 `public` 除非确有跨程序集的理由。
 - **拥抱 C# 新语法**：`switch` 表达式做枚举映射（见 `BatteryProtectionController.Thresholds`/`FromThresholds`），异常类型用主构造函数简写（如 `internal sealed class XxxException(string message) : InvalidOperationException(message);`），file-scoped namespace，`Nullable` 已开启——新代码不要引入可空警告。
 - **注释解释"为什么"，不解释"做什么"**：仓库里大量 XML 文档注释和行内注释记录的是设计取舍和踩过的坑（例如 `AppLog.cs` 里为什么保留三份轮转日志、`PrivilegedHardware.cs` 里超时时间为什么是 15 秒）。新增非显而易见的逻辑时照此风格写注释，描述原因而不是复述代码。

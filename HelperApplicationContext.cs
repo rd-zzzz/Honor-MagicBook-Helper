@@ -163,6 +163,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // он мог остаться включённым при живом микрофоне.
         _micMute.Sync();
 
+        // Проверяем фоновую задачу заранее: иначе первая чувствительная ко
+        // времени команда (пороги при подключении адаптера) узнает о её
+        // отсутствии слишком поздно и молча ничего не сделает. Пересоздать
+        // задачу может только повышение прав - это сделает следующая
+        // интерактивная настройка.
+        if (!PrivilegedHardware.AreTasksAvailable())
+            AppLog.Error("Privileged hardware task is unavailable; background hardware changes will be skipped");
+
         try
         {
             var events = new PowerModeEventService(
@@ -208,10 +216,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _ = RefreshSensorsAsync();
 
         // Удержание уровня работает, только пока приложение запущено: после
-        // аварийного закрытия в EC могли остаться пороги удержания, а при
-        // запуске на зарядке выше предела его нужно включить сразу.
-        if (HardwareSettings.BatteryHoldAboveLimit)
-            _ = _batteryProtection.RestoreAfterResumeAsync();
+        // аварийного закрытия или снятия удержания в EC могли остаться его
+        // пороги. Сверяем их с режимом при каждом запуске, а не только при
+        // включённом пункте: иначе выключенный пункт оставит в EC чужой
+        // верхний порог.
+        _ = _batteryProtection.RestoreAfterResumeAsync();
     }
 
     /// <summary>

@@ -51,6 +51,9 @@ internal sealed class BatteryProtectionService : IDisposable
     private int? _holdEnd;
     private int _outcomeTicks;
     private int _outcomeBad;
+    // Сколько проб подряд не дали телеметрии: неизвестность нельзя считать
+    // подтверждением, что зарядки нет.
+    private int _outcomeUnknown;
     private bool _disposed;
     // -1 - повтор не запрошен; иначе - право, с которым его запросили.
     private int _rerunElevation = -1;
@@ -277,6 +280,15 @@ internal sealed class BatteryProtectionService : IDisposable
                 return;
             }
 
+            // Пока шло чтение, проверка результата могла выключить удержание.
+            // Писать пороги удержания после этого нельзя: они снова его
+            // включат при выключенном пункте.
+            if (hold && !HardwareSettings.BatteryHoldAboveLimit)
+            {
+                hold = false;
+                end = limit;
+            }
+
             // Уже установленное удержание сохраняется, пока заряд не ушёл от него
             // далеко: после пробуждения или перезапуска приложения уровень не
             // нужно считать заново. Сначала берётся то, что помнит сама служба:
@@ -316,6 +328,10 @@ internal sealed class BatteryProtectionService : IDisposable
                     "Could not write the charge thresholds.",
                     "无法写入充电阈值。"),
                 () => NoteApplied(mode, hold ? end : null, written: true));
+            // Пункт могли выключить, пока команда шла: вернуть пороги режима,
+            // иначе в EC останутся пороги удержания при выключенном пункте.
+            if (hold && !HardwareSettings.BatteryHoldAboveLimit)
+                await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(start, limit);
             return;
         }
 
@@ -323,7 +339,20 @@ internal sealed class BatteryProtectionService : IDisposable
             ? await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(mode)
             : await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(start, end);
         if (applied)
+        {
+            if (hold && !HardwareSettings.BatteryHoldAboveLimit)
+            {
+                AppLog.Info("Hold was disabled while its thresholds were being written; restoring mode thresholds");
+                hold = false;
+                end = limit;
+                await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(start, limit);
+            }
             NoteApplied(mode, hold ? end : null, written: true);
+        }
+        else
+        {
+            AppLog.Error($"Charge thresholds {start}–{end} were not applied: the privileged task is unavailable or did not respond");
+        }
     }
 
     /// <summary>
@@ -359,8 +388,10 @@ internal sealed class BatteryProtectionService : IDisposable
         // Опрос датчиков перепишет BatteryProtection тем, что осталось в EC;
         // здесь то же значение, но сразу.
         HardwareSettings.BatteryProtection = mode;
-        _holdEnd = holdEnd;
-        _holdActive = holdEnd.HasValue;
+        // Пункт мог быть выключен, пока команда шла: тогда записанные пороги
+        // удержания уже не должны считаться действующим удержанием.
+        _holdEnd = HardwareSettings.BatteryHoldAboveLimit ? holdEnd : null;
+        _holdActive = _holdEnd.HasValue;
         SetTimer(_holdActive);
         if (written && _holdActive)
             StartOutcomeCheck();
@@ -412,6 +443,7 @@ internal sealed class BatteryProtectionService : IDisposable
                 return;
             Interlocked.Exchange(ref _outcomeTicks, 0);
             Interlocked.Exchange(ref _outcomeBad, 0);
+            Interlocked.Exchange(ref _outcomeUnknown, 0);
             _outcomeTimer = new System.Threading.Timer(OnOutcomeTick, null, OutcomeCheckInterval, OutcomeCheckInterval);
         }
     }
@@ -438,12 +470,23 @@ internal sealed class BatteryProtectionService : IDisposable
 
         if (Interlocked.Increment(ref _outcomeTicks) > OutcomeCheckCount)
         {
+            if (Volatile.Read(ref _outcomeUnknown) > 0)
+                AppLog.Info("Charge hold outcome check finished without usable battery telemetry");
             StopOutcomeCheck();
             return;
         }
 
         var watts = DiagnosticsService.ReadBatteryPowerWatts();
-        TryGetPowerState(out _, out var level);
+        if (!TryGetPowerState(out _, out var level) || watts is null)
+        {
+            // Неизвестность - не подтверждение, что зарядки нет. Пробу
+            // пропускаем, не сбрасывая счётчик подряд идущих отказов.
+            if (Interlocked.Increment(ref _outcomeUnknown) == 1)
+                AppLog.Info("Charge hold outcome cannot be verified: battery telemetry is unavailable");
+            return;
+        }
+        Interlocked.Exchange(ref _outcomeUnknown, 0);
+
         if (watts is not > ChargingWatts || level <= end + 1)
         {
             Interlocked.Exchange(ref _outcomeBad, 0);
@@ -468,20 +511,24 @@ internal sealed class BatteryProtectionService : IDisposable
     {
         AppLog.Error($"Firmware charges above the held level {holdEnd} (level {level}), turning the hold off");
         StopOutcomeCheck();
+        StopHoldTimer();
         HardwareSettings.BatteryHoldAboveLimit = false;
+        // Снимаем состояние сразу, не дожидаясь семафора: проход, который уже
+        // читает EC, не должен снова включить удержание после этой точки.
+        _holdEnd = null;
+        _holdActive = false;
 
+        var restored = false;
         if (await _sync.WaitAsync(TimeSpan.FromSeconds(WaitForSyncSeconds)))
         {
             try
             {
-                StopHoldTimer();
                 if (HardwareSettings.PreferredBatteryProtection is { } mode && mode != BatteryProtectionMode.Disabled)
                 {
                     var (start, end) = BatteryProtectionController.Thresholds(mode);
                     await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(start, end);
                 }
-                _holdEnd = null;
-                _holdActive = false;
+                restored = true;
             }
             catch (Exception exception)
             {
@@ -492,6 +539,18 @@ internal sealed class BatteryProtectionService : IDisposable
                 _sync.Release();
             }
         }
+
+        if (!restored)
+        {
+            // Проход с чтением EC может держать семафор дольше трёх секунд.
+            // Состояние уже снято; пороги режима восстановит сверка ниже.
+            AppLog.Error("Charge thresholds after a failed hold are still pending: the service is busy");
+        }
+
+        // Сверка после снятия: если проход успел записать пороги удержания
+        // уже после выключения пункта, она вернёт пороги режима. Если семафор
+        // занят, EnforceAsync попросит текущий проход повториться.
+        _ = Task.Run(() => EnforceAsync(Elevation.Never, verify: true));
 
         try
         {

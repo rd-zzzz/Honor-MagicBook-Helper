@@ -1,3 +1,15 @@
+## Honor PC Helper 1.13.10
+
+Fixes:
+
+- Charge hold: an outcome check could turn the hold off while another check was still reading the controller. That in-flight check then wrote the hold thresholds again and re-armed the hold, so the switch stayed off while the battery kept charging above the limit. The app now clears the hold state before waiting for the busy check, re-reads the switch after the controller read, and reconciles the thresholds if a write races with the switch being turned off.
+- Charge hold: a silent write that the privileged task does not apply now leaves an error in the log instead of failing without a trace.
+- Charge hold: when battery telemetry is unavailable during the outcome check, the app logs that the result cannot be verified instead of treating it as "not charging".
+- Startup: the privileged task is checked once at startup and an error is logged when background hardware changes will be skipped. Recreating the task still requires the next interactive change, because registering it needs elevation.
+- Startup: the controller thresholds are reconciled on every start, so thresholds left by a crashed or aborted hold are restored even when the switch is off.
+
+Known limitation: on the MagicBook Pro 14 (BIOS 1.12) used for testing, the firmware still charges above a held level. The app then turns the hold off and restores the mode limit; it no longer re-arms the hold in a loop.
+
 ## Honor PC Helper 1.13.9
 
 Fixes:

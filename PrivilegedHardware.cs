@@ -70,6 +70,7 @@ internal static class PrivilegedHardware
     // опрос датчиков. Результат кэшируется и сбрасывается, как только запуск
     // задачи не удался, - тогда следующая попытка проверит регистрацию заново.
     private static volatile bool _tasksVerified;
+    private static bool _taskMismatchReported;
 
     internal static void EnsureRegistered()
     {
@@ -97,6 +98,9 @@ internal static class PrivilegedHardware
             action.Arguments = "--run-pending-hardware-command";
             folder.RegisterTaskDefinition(TaskName, definition, 6, null, null, 3, null);
             _tasksVerified = true;
+            // Задача теперь наша: если её снова перехватит другая сборка,
+            // об этом стоит написать ещё раз.
+            _taskMismatchReported = false;
         }
         finally
         {
@@ -129,6 +133,14 @@ internal static class PrivilegedHardware
                 && File.Exists(executablePath)
                 && string.Equals(Path.GetFullPath(executablePath), Path.GetFullPath(GetExecutablePath()), StringComparison.OrdinalIgnoreCase)
                 && string.Equals(Convert.ToString(action.Arguments)?.Trim(), "--run-pending-hardware-command", StringComparison.Ordinal);
+            if (!_tasksVerified)
+            {
+                // Без этой строки в журнале оставалось только «задача недоступна»,
+                // и причину приходилось искать вручную: чаще всего задача
+                // осталась от другой сборки, потому что её перерегистрировал
+                // последний запуск с повышением прав.
+                ReportTaskMismatch(executablePath);
+            }
             return _tasksVerified;
         }
         catch
@@ -143,6 +155,30 @@ internal static class PrivilegedHardware
             Release(folder);
             Release(service);
         }
+    }
+
+    /// <summary>
+    /// Объясняет в журнале, почему задача считается недоступной. Пишется один
+    /// раз за запуск: проверка вызывается на каждом опросе датчиков, и без
+    /// флага журнал забивался бы одинаковыми строками.
+    /// </summary>
+    private static void ReportTaskMismatch(string? registeredPath)
+    {
+        if (_taskMismatchReported)
+            return;
+        _taskMismatchReported = true;
+
+        var expected = GetExecutablePath();
+        if (string.IsNullOrWhiteSpace(registeredPath))
+            AppLog.Error($"Privileged task '{TaskName}' has no executable path; expected {expected}");
+        else if (!File.Exists(registeredPath))
+            AppLog.Error($"Privileged task '{TaskName}' points to a missing file: {registeredPath}; expected {expected}");
+        else if (!string.Equals(Path.GetFullPath(registeredPath), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase))
+            AppLog.Error(
+                $"Privileged task '{TaskName}' points to another build: {registeredPath}; expected {expected}. " +
+                "Hardware changes will fall back to an elevation prompt until the task is registered from this executable.");
+        else
+            AppLog.Error($"Privileged task '{TaskName}' has unexpected arguments.");
     }
 
     internal static void RemoveRegistered()

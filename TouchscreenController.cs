@@ -6,10 +6,19 @@ namespace HonorPCHelper;
 /// Выключатель сенсорного экрана.
 ///
 /// Отдельной команды прошивки для сенсора нет: HONOR PC Manager выключал
-/// само устройство «HID-совместимый сенсорный экран» через диспетчер
-/// устройств, и после его удаления переключателя не осталось. Приложение
-/// делает то же самое: находит HID-набор с назначением «сенсорный экран»
-/// (usage page 0x0D, usage 0x04) и выключает его узел в дереве устройств.
+/// само устройство через диспетчер устройств, и после его удаления
+/// переключателя не осталось. Приложение делает то же самое, но выключает
+/// не HID-набор (<c>HID\FTSC1000&amp;COL01</c>), а его родителя - контроллер
+/// <c>ACPI\FTSC1000\2</c> (I2C HID).
+///
+/// Почему не набор: выключение одного набора оставляет родителя и соседние
+/// наборы в дереве, а при включении Windows только помечает узел рабочим.
+/// Драйвер ввода при этом заново не поднимается - диспетчер устройств
+/// показывает «включено», а касания не доходят. Проверено на MagicBook Pro 14:
+/// после такого цикла помогает только перезагрузка. Выключение контроллера
+/// убирает все его наборы целиком (они становятся phantom), а включение
+/// создаёт их заново - касания возвращаются сразу.
+///
 /// Состояние хранит сам драйвер в ConfigFlags, поэтому выбор переживает
 /// перезагрузку и повторно применяется не приложением, а системой.
 ///
@@ -25,19 +34,19 @@ internal static class TouchscreenController
     private const string TouchscreenHardwareId = "UP:000D_U:0004";
 
     /// <summary>true - в системе есть сенсорный экран, пункт меню имеет смысл.</summary>
-    internal static bool IsSupported() => FindInstanceId() is not null;
+    internal static bool IsSupported() => FindControllerId() is not null;
 
     /// <summary>
     /// true - сенсорный экран работает, false - выключен, null - устройства нет.
     /// </summary>
     internal static bool? IsEnabled()
     {
-        var instanceId = FindInstanceId();
-        if (instanceId is null)
+        var controllerId = FindControllerId();
+        if (controllerId is null)
             return null;
         // Устройство найдено, но открыть его узел не удалось: состояние
         // неизвестно, и показывать «включён» было бы вымыслом.
-        if (!Locate(instanceId, out var deviceInstance))
+        if (!Locate(controllerId, out var deviceInstance))
             return null;
 
         return !IsDisabled(deviceInstance);
@@ -46,13 +55,13 @@ internal static class TouchscreenController
     // Выполняется в привилегированном экземпляре приложения.
     internal static void SetOff(bool off)
     {
-        var instanceId = FindInstanceId()
+        var controllerId = FindControllerId()
             ?? throw new InvalidOperationException(L.T(
                 "Сенсорный экран не найден.",
                 "No touchscreen was found.",
                 "未找到触摸屏设备。"));
 
-        if (!Locate(instanceId, out var deviceInstance))
+        if (!Locate(controllerId, out var deviceInstance))
             throw new InvalidOperationException(L.T(
                 "Не удалось открыть устройство сенсорного экрана.",
                 "Could not open the touchscreen device.",
@@ -66,25 +75,48 @@ internal static class TouchscreenController
                 $"Не удалось переключить сенсорный экран (код {result}).",
                 $"Could not switch the touchscreen (code {result}).",
                 $"无法切换触摸屏（代码 {result}）。"));
+
+        if (off)
+            return;
+
+        // Родитель поднялся, но подчинённые наборы перечисляем принудительно:
+        // на части машин Windows создаёт их только по «Обновить конфигурацию
+        // оборудования», и без этого касания не возвращаются. Ошибка здесь
+        // не отменяет включение - узел уже рабочий.
+        var reenumerate = NativeMethods.CM_Reenumerate_DevNode(
+            deviceInstance, NativeMethods.CmReenumerateSubDevices);
+        if (reenumerate != 0)
+        {
+            AppLog.Error(
+                $"Touchscreen controller re-enumeration returned {reenumerate}; " +
+                "the device is enabled but input may need a manual hardware rescan");
+        }
     }
 
-    // Идентификатор запоминается: выключенное устройство остаётся в дереве,
-    // но перечисление может его пропустить, а включать его всё равно нужно
-    // по тому же имени. Если устройство заменили, сохранённое имя не
-    // находится и поиск выполняется заново.
-    private static string? FindInstanceId()
+    /// <summary>
+    /// Идентификатор контроллера (родителя набора). Запоминается: у выключенного
+    /// контроллера дочерние наборы из перечисления пропадают, а включать его всё
+    /// равно нужно по тому же имени. Если устройство заменили, сохранённое имя
+    /// не находится и поиск выполняется заново.
+    /// </summary>
+    private static string? FindControllerId()
     {
-        var stored = HardwareSettings.TouchscreenInstanceId;
+        var stored = HardwareSettings.TouchscreenControllerId;
         if (!string.IsNullOrEmpty(stored) && Locate(stored, out _))
             return stored;
 
-        var discovered = DiscoverInstanceId();
-        if (discovered is not null)
-            HardwareSettings.TouchscreenInstanceId = discovered;
-        return discovered;
+        var collection = DiscoverCollectionId();
+        if (collection is null)
+            return null;
+
+        // Родителя может не быть (набор висит прямо на корне): тогда работаем
+        // с самим набором - это прежнее поведение, и оно лучше, чем ничего.
+        var controller = ParentIdOf(collection) ?? collection;
+        HardwareSettings.TouchscreenControllerId = controller;
+        return controller;
     }
 
-    private static string? DiscoverInstanceId()
+    private static string? DiscoverCollectionId()
     {
         var classGuid = NativeMethods.GuidDevClassHid;
         var set = NativeMethods.SetupDiGetClassDevsW(
@@ -120,6 +152,28 @@ internal static class TouchscreenController
 
     private static bool Locate(string instanceId, out uint deviceInstance)
         => NativeMethods.CM_Locate_DevNode(out deviceInstance, instanceId, NativeMethods.CmLocateDevNodeNormal) == 0;
+
+    private static string? ParentIdOf(string instanceId)
+        => Locate(instanceId, out var deviceInstance) ? ParentIdOf(deviceInstance) : null;
+
+    private static string? ParentIdOf(uint deviceInstance)
+    {
+        if (NativeMethods.CM_Get_Parent(out var parent, deviceInstance, 0) != 0)
+            return null;
+
+        var buffer = Marshal.AllocHGlobal(NativeMethods.MaxDeviceIdLength * 2);
+        try
+        {
+            return NativeMethods.CM_Get_Device_ID(
+                parent, buffer, NativeMethods.MaxDeviceIdLength, 0) == 0
+                ? Marshal.PtrToStringUni(buffer)
+                : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
 
     private static bool IsDisabled(uint deviceInstance)
     {

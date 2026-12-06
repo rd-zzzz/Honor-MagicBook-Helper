@@ -28,7 +28,7 @@ internal static class HardwareSettings
     private const string BacklightScheduleLevelValue = "BacklightScheduleLevel";
     private const string TouchpadHapticsValue = "TouchpadHapticsLevel";
     private const string TouchpadEdgeGesturePrefix = "TouchpadEdgeGesture.";
-    private const string TouchscreenInstanceValue = "TouchscreenInstanceId";
+    private const string TouchscreenControllerValue = "TouchscreenControllerId";
     private const string RefreshRateSwitchValue = "RefreshRateSwitch";
     private const string BatteryRefreshRateValue = "BatteryRefreshRate";
     private const string AcRefreshRateValue = "AcRefreshRate";
@@ -284,13 +284,14 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Имя устройства сенсорного экрана. Нужно, чтобы включить его обратно:
-    /// выключенный узел не всегда попадает в перечисление HID-устройств.
+    /// Идентификатор контроллера сенсорного экрана (родительский I2C HID узел,
+    /// например ACPI\FTSC1000\2). Нужен, чтобы включить его обратно: у
+    /// выключенного узла дочерние наборы исчезают из перечисления.
     /// </summary>
-    internal static string? TouchscreenInstanceId
+    internal static string? TouchscreenControllerId
     {
-        get => ReadString(TouchscreenInstanceValue);
-        set => WriteString(TouchscreenInstanceValue, value);
+        get => ReadString(TouchscreenControllerValue);
+        set => WriteString(TouchscreenControllerValue, value);
     }
 
     internal static bool PerformanceModeActive

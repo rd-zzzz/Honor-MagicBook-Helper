@@ -277,6 +277,15 @@ internal static partial class NativeMethods
     internal const uint CmProbDisabled = 22;
     internal const uint CmLocateDevNodeNormal = 0;
 
+    /// <summary>MAX_DEVICE_ID_LEN из cfgmgr32.h: буфер под строковое имя узла.</summary>
+    internal const int MaxDeviceIdLength = 200;
+
+    /// <summary>
+    /// Перечислить заново всех детей узла. Нужно после включения контроллера:
+    /// без этого дочерние HID-наборы остаются в состоянии «узел есть, ввода нет».
+    /// </summary>
+    internal const uint CmReenumerateSubDevices = 3;
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct SpDevInfoData
     {
@@ -315,6 +324,15 @@ internal static partial class NativeMethods
 
     [LibraryImport("cfgmgr32.dll")]
     internal static partial uint CM_Enable_DevNode(uint deviceInstance, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    internal static partial uint CM_Get_Parent(out uint parent, uint deviceInstance, uint flags);
+
+    [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Get_Device_IDW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint CM_Get_Device_ID(uint deviceInstance, IntPtr buffer, uint bufferLength, uint flags);
+
+    [LibraryImport("cfgmgr32.dll")]
+    internal static partial uint CM_Reenumerate_DevNode(uint deviceInstance, uint flags);
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static partial SafeFileHandle CreateFile(

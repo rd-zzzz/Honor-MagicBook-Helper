@@ -1,3 +1,23 @@
+## Honor PC Helper 1.1.1
+
+Fixed:
+
+- The touchscreen switch now turns off the controller (`ACPI\FTSC1000\2`, the
+  I2C HID parent) instead of one of its HID collections
+  (`HID\FTSC1000&COL01`). Disabling a collection did break touch input, but
+  enabling it again only marked that node as working: Windows never
+  re-enumerated the collection, so Device Manager showed the device as enabled
+  while touch stayed dead, and only a reboot or HONOR PC Manager could bring it
+  back. The controller goes away with all of its collections and is rebuilt on
+  enable, followed by an explicit `CM_Reenumerate_DevNode` for machines where
+  Windows does not create the children by itself. The stored device id is now
+  the controller's, under `TouchscreenControllerId`; an older saved collection
+  id is simply ignored and resolved again.
+- The log now says why the privileged task is unavailable, including the path
+  it points at and the path it should point at. Previously a single line meant
+  "hardware changes will fall back to an elevation prompt", which looked like
+  the app doing nothing when that prompt was dismissed.
+
 ## Honor PC Helper 1.1.0
 
 Added:

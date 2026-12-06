@@ -149,9 +149,9 @@ internal sealed class TouchpadPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
-            L.T("Отключает устройство в дереве, как это делает диспетчер устройств.",
-                "Disables the device in the device tree, the same way Device Manager does.",
-                "关闭触摸屏设备，与设备管理器中的操作相同。"));
+            L.T("Отключает контроллер сенсорного экрана - так же, как это делает диспетчер устройств.",
+                "Turns the touchscreen controller off the way Device Manager does.",
+                "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"));
 
         _touchscreen = CreateCheckBox(L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"));
         _touchscreen.CheckedChanged += (_, _) =>

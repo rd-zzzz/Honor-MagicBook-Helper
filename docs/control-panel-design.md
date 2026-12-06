@@ -1,7 +1,7 @@
 # Honor PC Helper 控制面板 · 设计稿 v1
 
-> 状态：已实现（v1.1.0，2026-12-06）。视觉在评审后按 G-Helper 的扁平化风格调整过一次，差异见 §2 与 §16，其余规则仍然有效。
-> 目标版本：1.1.0
+> 状态：已实现（v2.0.0，2026-12-06）。视觉在评审后按 G-Helper 的扁平化风格调整过一次，差异见 §2 与 §16，其余规则仍然有效。
+> 目标版本：2.0.0
 > 适用范围：Windows 10/11，.NET 10 WinForms，便携 exe，无第三方 UI 库
 
 ---
@@ -266,7 +266,7 @@
 不重做任何列表逻辑：
 
 - 「打开驱动与 BIOS 更新」按钮 → 调 `ShowDriverManager()`，单例窗口已有，行为与菜单「驱动程序」项完全相同；
-- 若 `ApplicationUpdateWatcher.Available` 非空，按钮上方多一行「Honor PC Helper 1.1.0 可更新」+「立即更新」按钮，点击走 `RequestApplicationUpdate`，与菜单「更新到 …」项并存不冲突；
+- 若 `ApplicationUpdateWatcher.Available` 非空，按钮上方多一行「Honor PC Helper 2.0.1 可更新」+「立即更新」按钮，点击走 `RequestApplicationUpdate`，与菜单「更新到 …」项并存不冲突；
 - 监听 `ApplicationUpdateWatcher.Changed`，窗口开着时更新状态（静态事件，注意在窗口 Dispose 时退订，否则窗口关闭后事件仍持有引用）。
 
 ---
@@ -487,12 +487,12 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 
 ## 18. 触摸屏开关改为操作父设备
 
-1.1.0 的触摸屏开关操作的是 HID 集合 `HID\FTSC1000&COL01`，实测有两个问题：
+最初的触摸屏开关操作的是 HID 集合 `HID\FTSC1000&COL01`，实测有两个问题：
 
 - 关闭有效，输入确实中断；
 - 重新启用后 `CM_Enable_DevNode` 返回 0、设备管理器显示 OK，但触摸不恢复。原因是 Windows 只把那一个集合节点标记为工作，没有让父设备重新枚举子集合，输入栈没有重建。此时只有重启或荣耀电脑管家能恢复。
 
-1.1.1 改为操作父设备 `ACPI\FTSC1000\2`（I2C HID）。实测对照：
+2.0.0 改为操作父设备 `ACPI\FTSC1000\2`（I2C HID）。实测对照：
 
 | 操作对象 | 关闭后 | 启用后 |
 |---|---|---|

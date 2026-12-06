@@ -1,4 +1,30 @@
-## Honor PC Helper 1.1.1
+## Honor PC Helper 2.0.0
+
+Numbering jumps to 2.0.0. The counter was restarted at 1.0.0, but the upstream
+history already uses 1.0.0-1.15.0 as tags, so 1.1.0 and everything after it
+collided with a release that points at a June build. 2.x is clear of that range.
+
+Added:
+
+- A control panel window with sidebar navigation: overview, battery, keyboard,
+  touchpad/touchscreen, display, performance mode, HONOR services and drivers.
+  It opens from the first tray item; the tray menus stay as the quick entry.
+  Settings show their result inline (applied, UAC cancelled, hardware refusal,
+  busy command slot) instead of dialogs, and hardware failures point at the log.
+  The look is flat with 1px card borders, in the spirit of G-Helper; the
+  per-page rules and accepted degraded states are in
+  `docs/control-panel-design.md`.
+- Cards show live state on the right of their title (charge and power state,
+  backlight level and timeout, current refresh rate, CPU temperature and fan
+  speed), read from the same snapshot the tray tooltip uses. Values the sensors
+  have not refreshed yet say so instead of repeating the last number.
+- The battery page draws the charge range on a 0-100% scale, so "Office 70-90%"
+  is a band you can see rather than a label to decode.
+- HONOR services now report what they did: how many services were stopped and
+  how many processes were ended, stored in a separate registry value so the
+  command protocol and older builds keep working. The panel reads that value
+  back and also re-checks the four services from the unprivileged side, so a
+  stale report cannot pass for a stopped service.
 
 Fixed:
 
@@ -17,27 +43,6 @@ Fixed:
   it points at and the path it should point at. Previously a single line meant
   "hardware changes will fall back to an elevation prompt", which looked like
   the app doing nothing when that prompt was dismissed.
-
-## Honor PC Helper 1.1.0
-
-Added:
-
-- A control panel window with sidebar navigation: overview, battery, keyboard,
-  touchpad/touchscreen, display, performance mode, HONOR services and drivers.
-  It opens from the first tray item; the tray menus stay as the quick entry.
-  Settings show their result inline (applied, UAC cancelled, hardware refusal,
-  busy command slot) instead of dialogs, and hardware failures point at the log.
-  The look is flat with 1px card borders, in the spirit of G-Helper; the
-  per-page rules and accepted degraded states are in
-  `docs/control-panel-design.md`.
-- HONOR services now report what they did: how many services were stopped and
-  how many processes were ended, stored in a separate registry value so the
-  command protocol and older builds keep working. The panel reads that value
-  back and also re-checks the four services from the unprivileged side, so a
-  stale report cannot pass for a stopped service.
-
-Fixed:
-
 - The screen state is read once and shared: the tray tooltip and the panel used
   to derive the backlight level, the charge range and the mode with separate
   rules, which meant two places to fix whenever one of them showed `?`.

@@ -1,7 +1,5 @@
 # Honor PC Helper — 荣耀电脑管家（HONOR PC Manager）的轻量级开源替代
 
-[English](README.en.md) | [Русский](README.ru.md)
-
 > **本仓库是 Honor PC Helper 的独立产品线，版本号从 `v1.0.0` 重新计数**：源自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 的社区构建（该仓库最终发布为 1.15.0），此后由本仓库继续开发，并把原先散落在托盘菜单里的设置逐步整合进可视化控制面板。界面与交互思路参考了 [G-Helper](https://github.com/seerge/g-helper)（华硕平台同类工具），但未沿用它的单窗口平铺布局。构建好的版本见本仓库[最新发布](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)。
 
 [![最新版本](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=%E4%B8%8B%E8%BD%BD)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)

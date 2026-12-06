@@ -80,9 +80,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
             NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
         _backlightSchedule = new BacklightScheduleService();
         _batteryProtection = new BatteryProtectionService();
-        // Отказ удержания приходит из фонового потока; ShowNotification сам
-        // переходит в поток интерфейса.
-        _batteryProtection.HoldFailed += ShowNotification;
         _micMute = new MicMuteService();
         _cameraMute = new CameraMuteService();
         _refreshRate = new RefreshRateService();
@@ -92,6 +89,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // переносится до первого опроса датчиков - иначе пороги, потерянные
         // прошивкой, успеют его перезаписать.
         HardwareSettings.SeedPreferredBatteryProtection();
+        HardwareSettings.RemoveLegacyBatteryHoldSetting();
         _trayIcon = TrayIconFactory.Create(
             HardwareSettings.PerformanceModeActive || HardwareSettings.HunterModeActive,
             ApplicationUpdateWatcher.Available is not null);
@@ -215,11 +213,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         _ = RefreshSensorsAsync();
 
-        // Удержание уровня работает, только пока приложение запущено: после
-        // аварийного закрытия или снятия удержания в EC могли остаться его
-        // пороги. Сверяем их с режимом при каждом запуске, а не только при
-        // включённом пункте: иначе выключенный пункт оставит в EC чужой
-        // верхний порог.
+        // После аварийного закрытия или обновления с версии, где было
+        // удержание уровня, в EC могли остаться чужие пороги. Сверяем их с
+        // выбранным режимом при каждом запуске, чтобы вернуть рабочий предел.
         _ = _batteryProtection.RestoreAfterResumeAsync();
     }
 
@@ -296,7 +292,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             L.T("Ограничение диапазона заряда для продления срока службы батареи.",
                 "Limit the charge range to extend battery lifespan.",
                 "限制充电上限，延长电池寿命。"));
-        BatteryProtectionMenu.Build(batterySub, _batteryProtection);
+        BatteryProtectionMenu.Build(batterySub);
 
         var backlightSub = menu.AddSubMenu(
             L.T("Клавиатура", "Keyboard", "键盘"),
@@ -1001,8 +997,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // Отключение и подключение зарядки - единственный повод менять
             // частоту: в остальное время выбор человека не трогается.
             _ = _refreshRate.ApplyAsync("power");
-            // Удержание уровня зависит от источника питания.
-            _batteryProtection.SchedulePowerCheck();
             return;
         }
 

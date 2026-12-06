@@ -22,30 +22,15 @@ internal sealed class BatteryProtectionController
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
-    /// <summary>
-    /// Режим по порогам, прочитанным из EC; null - пара порогов не наша.
-    /// Верхний порог выше предела режима - удержание текущего уровня
-    /// (см. BatteryProtectionService), режим при этом тот же.
-    /// </summary>
+    /// <summary>Режим по порогам, прочитанным из EC; null - пара порогов не наша.</summary>
     internal static BatteryProtectionMode? FromThresholds(int? start, int? end) => (start, end) switch
     {
         (40, 70) => BatteryProtectionMode.Home,
         (70, 90) => BatteryProtectionMode.Office,
         (95, 100) => BatteryProtectionMode.Travel,
         (0, 100) => BatteryProtectionMode.Disabled,
-        (40, > 70 and <= 100) => BatteryProtectionMode.Home,
-        (70, > 90 and <= 100) => BatteryProtectionMode.Office,
         _ => null
     };
-
-    /// <summary>
-    /// В EC пороги удержания: верхний поднят до текущего уровня, см.
-    /// BatteryProtectionService.
-    /// </summary>
-    internal static bool IsHold(BatteryProtectionMode? mode, int? start, int? end)
-        => mode is { } known
-           && start == Thresholds(known).Start
-           && end > Thresholds(known).End;
 
     internal void SetMode(BatteryProtectionMode mode)
     {

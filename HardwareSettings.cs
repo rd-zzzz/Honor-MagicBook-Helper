@@ -21,7 +21,7 @@ internal static class HardwareSettings
     private const string HunterModeValue = "HunterModeActive";
     private const string BatteryProtectionValue = "BatteryProtectionMode";
     private const string PreferredBatteryProtectionValue = "PreferredBatteryProtectionMode";
-    private const string BatteryHoldAboveLimitValue = "BatteryHoldAboveLimit";
+    private const string LegacyBatteryHoldAboveLimitValue = "BatteryHoldAboveLimit";
     private const string PowerUnlockValue = "PowerUnlockEnabled";
     private const string BacklightScheduleEnabledValue = "BacklightScheduleEnabled";
     private const string BacklightOnHourValue = "BacklightOnHour";
@@ -139,15 +139,16 @@ internal static class HardwareSettings
     }
 
     /// <summary>
-    /// Не разряжать батарею до предела режима: пока питание от сети и заряд
-    /// выше предела, верхний порог ставится на пару процентов ниже текущего
-    /// уровня (см. BatteryProtectionService). По умолчанию выключено: на части
-    /// моделей прошивке хватает самих порогов режима.
+    /// Удаляет значение, оставшееся от версий с удержанием уровня. Иначе
+    /// сборка 1.13.8-1.13.10 после отката снова прочитала бы его как
+    /// включённое и повторила бы прежнее поведение.
     /// </summary>
-    internal static bool BatteryHoldAboveLimit
+    internal static void RemoveLegacyBatteryHoldSetting()
     {
-        get => ReadInt(BatteryHoldAboveLimitValue) is { } value && value != 0;
-        set => WriteInt(BatteryHoldAboveLimitValue, value ? 1 : 0);
+        lock (Gate)
+        {
+            Key().DeleteValue(LegacyBatteryHoldAboveLimitValue, throwOnMissingValue: false);
+        }
     }
 
     /// <summary>

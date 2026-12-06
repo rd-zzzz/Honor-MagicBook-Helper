@@ -1,3 +1,12 @@
+## Honor PC Helper 1.14.0
+
+Removed:
+
+- The "Keep the current level above the limit" switch. On the tested MagicBook Pro 14 (BIOS 1.12) the firmware ignores an upper threshold placed above the mode limit and keeps charging, so the feature could not hold the battery at the requested level; it could only turn itself off after detecting the mismatch. The hold timers, outcome checks and plug/unplug hold re-read path are removed with it.
+- The legacy `BatteryHoldAboveLimit` registry value is deleted on the first start, and the controller thresholds are restored to the selected mode. This prevents a downgrade to 1.13.8–1.13.10 from reading the old value as enabled.
+
+Unchanged: the four charge limit modes (Disabled, Home 40–70%, Office 70–90%, Travel 95–100%), the resume restore, and the `--set-battery-thresholds` CLI.
+
 ## Honor PC Helper 1.13.10
 
 Fixes:

@@ -46,6 +46,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private IntPtr _hidNotification;
     private readonly System.Windows.Forms.Timer _deviceChangeTimer;
     private Point _lastTrayMousePosition;
+    // A double click on the icon produces a second Click event; without this
+    // interval the panel would open and immediately close again.
+    private long _lastTrayLeftClick = -SystemInformation.DoubleClickTime;
     private string _tooltipCache = string.Empty;
     private long _lastTooltipUpdate;
     private const int ResumeSettleMilliseconds = 8000;
@@ -178,6 +181,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 HandleScreenshotKey,
                 HandleTouchpadChanged,
                 HandleRefreshRateKey,
+                HandleControlPanelKey,
                 ShouldIgnoreBacklightEvent,
                 HandlePowerModeChanged);
             events.Start();
@@ -418,6 +422,41 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
         form.Activate();
         return form;
+    }
+
+    /// <summary>
+    /// The tray icon's left button and the F10 key share one switch: a window that is
+    /// already in front is closed, otherwise it is brought forward. Closing a window
+    /// the person cannot see would look like the key did nothing.
+    /// </summary>
+    private void ToggleControlPanel()
+    {
+        if (_disposed)
+            return;
+
+        var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
+        if (form is null || form.IsDisposed)
+        {
+            ShowControlPanel();
+            return;
+        }
+
+        if (form.WindowState == FormWindowState.Minimized)
+        {
+            form.WindowState = FormWindowState.Normal;
+            form.Activate();
+            form.BringToFront();
+            return;
+        }
+
+        if (ReferenceEquals(Form.ActiveForm, form))
+        {
+            form.Close();
+            return;
+        }
+
+        form.Activate();
+        form.BringToFront();
     }
 
     private DriverManagerForm ShowDriverManager()
@@ -663,11 +702,35 @@ internal sealed class HelperApplicationContext : ApplicationContext
             {
                 HardwareSettings.KeyboardBacklight = level;
                 _backlightSchedule.SetManualOverride();
+                ShowBacklightNotification(level);
             });
         }
         catch (InvalidOperationException)
         {
         }
+    }
+
+    /// <summary>
+    /// Fn+Space is handled by the firmware itself; the event only reports the level
+    /// it has already applied. The card repeats the three steps of the cycle.
+    /// </summary>
+    private void ShowBacklightNotification(KeyboardBacklightLevel level)
+    {
+        ShowNotification(level switch
+        {
+            KeyboardBacklightLevel.Off => L.T(
+                "Подсветка клавиатуры: выключена",
+                "Keyboard backlight: off",
+                "键盘背光：关闭"),
+            KeyboardBacklightLevel.Low => L.T(
+                "Подсветка клавиатуры: слабая",
+                "Keyboard backlight: weak",
+                "键盘背光：弱"),
+            _ => L.T(
+                "Подсветка клавиатуры: сильная",
+                "Keyboard backlight: strong",
+                "键盘背光：强")
+        });
     }
 
     // The F7 key. Talking to the audio engine and to the BIOS takes noticeable time,
@@ -778,6 +841,23 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 AppLog.Error("Refresh rate switch by Fn+R failed", exception);
             }
         });
+    }
+
+    // The F10 key. Opening a window is a UI-thread operation, so the WMI event
+    // thread only forwards the request.
+    private void HandleControlPanelKey()
+    {
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+
+        AppLog.Info("Control panel toggled by F10 key");
+        try
+        {
+            _uiDispatcher.BeginInvoke(ToggleControlPanel);
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     // The F12 key. Opens screen area selection - the same as Win+Shift+S.
@@ -923,6 +1003,18 @@ internal sealed class HelperApplicationContext : ApplicationContext
     {
         if (_disposed)
             return;
+
+        if (eventArgs.Button == MouseButtons.Left)
+        {
+            var now = Environment.TickCount64;
+            if (now - Interlocked.Read(ref _lastTrayLeftClick) < SystemInformation.DoubleClickTime)
+                return;
+
+            Interlocked.Exchange(ref _lastTrayLeftClick, now);
+            HideNativeTooltip();
+            ToggleControlPanel();
+            return;
+        }
 
         if (eventArgs.Button == MouseButtons.Right)
         {

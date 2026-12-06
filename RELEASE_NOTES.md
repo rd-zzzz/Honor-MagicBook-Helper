@@ -1,3 +1,25 @@
+## Honor MagicBook Helper 2.2.0
+
+Added:
+
+- Fn+Space now reports the new keyboard backlight level (off, weak, strong)
+  with the same card the microphone and camera keys use. The firmware still
+  performs the cycle; the application only shows the level the event carries.
+- A left click on the tray icon opens the control panel, and another click
+  closes it when the window is in front. The right button still opens the tray
+  menu; a window that is behind another program is brought forward instead of
+  being closed unseen.
+- F10 opens and closes the control panel. With HONOR PC Manager installed this
+  key opened the manager; the firmware reports it as `OemWMIEvent 0x28A`, the
+  same code huawei-wmi maps to `KEY_CONFIG`, so the key is taken over once the
+  manager is gone.
+
+Changed:
+
+- Firmware key events that have no handler are logged once per code
+  (`Unhandled HONOR WMI event 0x…`), so a key that does nothing on a particular
+  model leaves a trace to report.
+
 ## Honor MagicBook Helper 2.1.0
 
 Renamed from Honor PC Helper. The window title, dialogs, executable

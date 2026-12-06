@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Management;
 
 namespace HonorMagicBookHelper;
@@ -28,6 +29,11 @@ internal sealed class PowerModeEventService : IDisposable
     // the fact of the press itself, so the application picks the refresh rate on its own.
     private const uint RefreshRateKeyCode = 0x2A7;
 
+    // F10 opens HONOR PC Manager while it is installed. The firmware reports the
+    // key with the same code huawei-wmi maps to KEY_CONFIG (the Huawei M button
+    // and the HONOR share key), and with the manager removed nothing handles it.
+    private const uint ControlPanelKeyCode = 0x28A;
+
     // The key toggles state, so an extra event would be expensive.
     // On the machine tested, one press produces exactly one event, but with other
     // firmware this is not guaranteed. The threshold is suppressing - the countdown is extended
@@ -46,6 +52,7 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action _onScreenshotKey;
     private readonly Action<bool> _onTouchpadChanged;
     private readonly Action _onRefreshRateKey;
+    private readonly Action _onControlPanelKey;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private ManagementEventWatcher? _watcher;
     private long _lastEventTime = -500;
@@ -57,6 +64,10 @@ internal sealed class PowerModeEventService : IDisposable
     // The touchpad has two codes for one press, so the countdown is shared by the pair.
     private long _lastTouchpadKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastRefreshRateKeyTime = -HotkeyDebounceMilliseconds;
+    private long _lastControlPanelKeyTime = -HotkeyDebounceMilliseconds;
+    // Codes that reach the application without a handler are written to the log once:
+    // this is how a key that does nothing on a particular model can be reported.
+    private readonly ConcurrentDictionary<uint, byte> _reportedUnknownCodes = new();
 
     internal PowerModeEventService(
         Action<bool> onModeChanged,
@@ -66,6 +77,7 @@ internal sealed class PowerModeEventService : IDisposable
         Action onScreenshotKey,
         Action<bool> onTouchpadChanged,
         Action onRefreshRateKey,
+        Action onControlPanelKey,
         Func<bool>? shouldIgnoreBacklightEvent = null,
         Action<bool>? onModeChangedSilent = null)
     {
@@ -77,6 +89,7 @@ internal sealed class PowerModeEventService : IDisposable
         _onScreenshotKey = onScreenshotKey;
         _onTouchpadChanged = onTouchpadChanged;
         _onRefreshRateKey = onRefreshRateKey;
+        _onControlPanelKey = onControlPanelKey;
         _shouldIgnoreBacklightEvent = shouldIgnoreBacklightEvent;
     }
 
@@ -161,6 +174,13 @@ internal sealed class PowerModeEventService : IDisposable
             return;
         }
 
+        if (code == ControlPanelKeyCode)
+        {
+            if (Accept(ref _lastControlPanelKeyTime))
+                _onControlPanelKey();
+            return;
+        }
+
         if (code is 0x2B1 or 0x2B2 or 0x2B3)
         {
             // Right after wake the firmware re-initializes the backlight and emits
@@ -192,7 +212,11 @@ internal sealed class PowerModeEventService : IDisposable
         }
 
         if (code is not (0x2A0 or 0x2A1 or 0x2A6))
+        {
+            if (_reportedUnknownCodes.TryAdd(code, 0))
+                AppLog.Info($"Unhandled HONOR WMI event 0x{code:X}");
             return;
+        }
 
         var now = Environment.TickCount64;
         if (now - Interlocked.Read(ref _lastEventTime) < 500)

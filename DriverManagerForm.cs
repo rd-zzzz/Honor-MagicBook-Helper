@@ -11,13 +11,13 @@ internal sealed class DriverManagerForm : Form
     private sealed record UpdateCheck(DriverCheckResult Drivers, ApplicationUpdateCheck? Application);
     private static readonly Lock UpdateCheckLock = new();
     private static Task<UpdateCheck>? _firstUpdateCheckTask;
-    // Шрифты общие для всех открытий окна: раньше каждая надпись создавала
-    // свой Font, и GDI-объекты копились при каждом открытии списка драйверов.
-    private static readonly Font BaseFont = new("Segoe UI", 9F);
-    private static readonly Font BoldFont = new("Segoe UI", 9F, FontStyle.Bold);
-    private static readonly Font LinkFont = new("Segoe UI", 9F, FontStyle.Underline);
-    private static readonly Font LegendFont = new("Segoe UI", 8.5F);
-    private static readonly Font LegendBoldFont = new("Segoe UI", 8.5F, FontStyle.Bold);
+    // Шрифты общие для всех открытий окна и для панели управления:
+    // новый Font на каждую надпись копил бы GDI-объекты при повторном открытии.
+    private static readonly Font BaseFont = AppTheme.BaseFont;
+    private static readonly Font BoldFont = AppTheme.BoldFont;
+    private static readonly Font LinkFont = AppTheme.LinkFont;
+    private static readonly Font LegendFont = AppTheme.LegendFont;
+    private static readonly Font LegendBoldFont = AppTheme.LegendBoldFont;
     private static readonly TimeSpan InitialListTimeout = TimeSpan.FromSeconds(5);
     private readonly DriverUpdateService _service = new();
     private readonly ApplicationUpdateService _applicationUpdateService = new();
@@ -32,9 +32,9 @@ internal sealed class DriverManagerForm : Form
     private readonly ToolTip _toolTip = new();
     private readonly ProgressBar _progress = new();
     private readonly TextBox _serialNumber = new();
-    private readonly bool _dark = IsDarkTheme();
-    private readonly Color _eco = Color.FromArgb(0, 184, 148);
-    private readonly Color _turbo = Color.FromArgb(255, 45, 45);
+    private readonly bool _dark = AppTheme.IsDark;
+    private readonly Color _eco = AppTheme.Accent;
+    private readonly Color _turbo = AppTheme.Warning;
     private readonly Color _background;
     private readonly Color _foreground;
     private readonly Color _muted;
@@ -53,9 +53,9 @@ internal sealed class DriverManagerForm : Form
     internal DriverManagerForm(Task<IReadOnlyList<DriverComponent>>? initialComponentsTask = null)
     {
         _initialComponentsTask = initialComponentsTask;
-        _background = _dark ? Color.FromArgb(28, 28, 28) : Color.White;
-        _foreground = _dark ? Color.WhiteSmoke : Color.FromArgb(30, 30, 30);
-        _muted = _dark ? Color.FromArgb(135, 135, 135) : Color.Gray;
+        _background = AppTheme.Background;
+        _foreground = AppTheme.Foreground;
+        _muted = AppTheme.Muted;
         Text = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(1050, 700);
@@ -1023,8 +1023,4 @@ internal sealed class DriverManagerForm : Form
         }
         catch { return "—"; }
     }
-
-    private static bool IsDarkTheme() => Convert.ToInt32(Registry.GetValue(
-        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        "AppsUseLightTheme", 1)) == 0;
 }

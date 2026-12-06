@@ -1,0 +1,285 @@
+namespace HonorPCHelper;
+
+/// <summary>
+/// Службы HONOR: две независимые группы разовых действий и постоянная строка
+/// результата. Кнопки, а не флажки: это не состояние «включено», а действие,
+/// и служб может не быть вовсе (PC Manager удалён).
+///
+/// Отключение действительно завершает процессы, а не только меняет настройку,
+/// поэтому предупреждение о поведении стоит в тексте постоянно, а не в
+/// подсказке, которую нужно найти указателем.
+/// </summary>
+internal sealed class HonorServicesPage : ControlPanelPage
+{
+    private readonly Label _coreStatus;
+    private readonly Label _securityStatus;
+    private readonly TableLayoutPanel _resultBox;
+    private readonly Label _resultLine;
+    private readonly Label _resultDetail;
+    private readonly Button _disableCore;
+    private readonly Button _enableCore;
+    private readonly Button _disableSecurity;
+    private readonly Button _enableSecurity;
+    private bool _busy;
+
+    internal HonorServicesPage(ControlPanelForm owner) : base(owner)
+    {
+        BuildHeader(
+            L.T("Службы HONOR", "HONOR services", "荣耀服务"),
+            L.T("Отключение фоновых служб PC Manager, конфликтующих с этим приложением.",
+                "Disabling the background PC Manager services that conflict with this app.",
+                "关闭与本程序冲突的荣耀电脑管家后台服务。"));
+
+        var coreSection = CreateSection(
+            L.T("Фоновые службы", "Background services", "后台服务"),
+            L.T("Останавливает и отключает 4 службы, затем завершает оставшиеся процессы в каталогах установки (трей, центр уведомлений, движки решений). Это настоящее завершение процессов, а не только изменение настроек.",
+                "Stops and disables 4 services, then ends the remaining processes under the installation directories (tray, notification centre, decision engines). This really terminates processes, not just a setting.",
+                "停止并禁用 4 个服务，并结束荣耀安装目录下仍在运行的后台进程（托盘、通知中心、决策引擎等）。这是真实的进程终止，不只是改设置。"));
+
+        var coreButtons = CreateRow();
+        _disableCore = CreateActionButton(L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务"), 200, 34);
+        _disableCore.Click += async (_, _) => await RunAsync(enable: false, security: false);
+        _enableCore = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140, 34);
+        _enableCore.Click += async (_, _) => await RunAsync(enable: true, security: false);
+        coreButtons.Controls.Add(_disableCore);
+        coreButtons.Controls.Add(_enableCore);
+        coreSection.Controls.Add(coreButtons);
+
+        _coreStatus = CreateStatusLabel();
+        coreSection.Controls.Add(_coreStatus);
+
+        coreSection.Controls.Add(new Label
+        {
+            Text = L.T("Результат", "Result", "结果"),
+            Font = AppTheme.BoldFont,
+            ForeColor = AppTheme.Foreground,
+            AutoSize = true,
+            BackColor = AppTheme.Background,
+            Margin = new Padding(0, Owner.Scale(6), 0, Owner.Scale(2))
+        });
+
+        (_resultBox, _resultLine, _resultDetail) = CreateResultBox(owner);
+        coreSection.Controls.Add(_resultBox);
+
+        coreSection.Controls.Add(new Label
+        {
+            Text = L.T(
+                "Защита QiAnXin, улучшение экрана и компоненты драйверов не затрагиваются.",
+                "QiAnXin protection, screen enhancement and driver components are not touched.",
+                "奇安信防护、屏幕增强与驱动组件未受影响。"),
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendFont),
+            Margin = new Padding(0, Owner.Scale(4), 0, 0)
+        });
+
+        var securitySection = CreateSection(
+            L.T("Компонент защиты (отдельно)", "Security component (separate)", "安全防护组件（独立）"),
+            L.T("QiAnXin (QAXDefender.SDK). Отдельная группа, потому что это не интерфейс PC Manager, а реальная защита.",
+                "QiAnXin (QAXDefender.SDK). A separate group because it is real protection, not a PC Manager interface part.",
+                "奇安信实时防护 SDK。与上方服务分开，因为它不是界面组件。"));
+
+        var securityButtons = CreateRow();
+        _disableSecurity = CreateActionButton(L.T("Отключить защиту", "Disable protection", "禁用防护组件"), 180, 34);
+        _disableSecurity.Click += async (_, _) => await RunAsync(enable: false, security: true);
+        _enableSecurity = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140, 34);
+        _enableSecurity.Click += async (_, _) => await RunAsync(enable: true, security: true);
+        securityButtons.Controls.Add(_disableSecurity);
+        securityButtons.Controls.Add(_enableSecurity);
+        securitySection.Controls.Add(securityButtons);
+
+        _securityStatus = CreateStatusLabel();
+        securitySection.Controls.Add(_securityStatus);
+
+        ShowResult();
+    }
+
+    private (TableLayoutPanel Box, Label Line, Label Detail) CreateResultBox(ControlPanelForm owner)
+    {
+        var box = new TableLayoutPanel
+        {
+            ColumnCount = 1,
+            RowCount = 2,
+            Height = AppTheme.BaseFont.Height + AppTheme.LegendFont.Height + owner.Scale(24),
+            BackColor = AppTheme.Surface,
+            Margin = new Padding(0, owner.Scale(6), 0, owner.Scale(2)),
+            Padding = new Padding(owner.Scale(12), owner.Scale(8), owner.Scale(12), owner.Scale(8))
+        };
+        box.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        box.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        box.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var line = new Label
+        {
+            Text = string.Empty,
+            Font = AppTheme.BaseFont,
+            ForeColor = AppTheme.Foreground,
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.TopLeft,
+            Margin = Padding.Empty
+        };
+        var detail = new Label
+        {
+            Text = string.Empty,
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            AutoSize = true,
+            Margin = Padding.Empty
+        };
+        box.Controls.Add(line);
+        box.Controls.Add(detail);
+        return (box, line, detail);
+    }
+
+    internal override void RefreshState()
+    {
+        if (IsDisposed)
+            return;
+
+        ShowResult();
+    }
+
+    private async Task RunAsync(bool enable, bool security)
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        var status = security ? _securityStatus : _coreStatus;
+        SetCoreButtonsEnabled(false);
+        SetSecurityButtonsEnabled(false);
+        SetStatus(status, enable
+            ? L.T("Включаю обратно…", "Re-enabling…", "正在重新启用…")
+            : L.T("Останавливаю службы…", "Stopping services…", "正在停止服务…"));
+
+        var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+            () => security
+                ? PrivilegedHardware.TryRunHonorSecuritySdkTaskAsync(enable)
+                : PrivilegedHardware.TryRunHonorServicesTaskAsync(enable),
+            security ? "--set-honor-security-sdk" : "--set-honor-services",
+            enable.ToString());
+
+        _busy = false;
+        if (IsDisposed)
+            return;
+
+        SetCoreButtonsEnabled(true);
+        SetSecurityButtonsEnabled(true);
+
+        if (outcome == HardwareApplyOutcome.Applied)
+            SetStatus(status, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+        else
+            SetStatus(status, DescribeOutcome(outcome, error),
+                outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+
+        ShowResult();
+    }
+
+    private void SetCoreButtonsEnabled(bool enabled)
+    {
+        _disableCore.Enabled = enabled;
+        _enableCore.Enabled = enabled;
+    }
+
+    private void SetSecurityButtonsEnabled(bool enabled)
+    {
+        _disableSecurity.Enabled = enabled;
+        _enableSecurity.Enabled = enabled;
+    }
+
+    /// <summary>
+    /// Результат берётся из отдельного значения реестра, которое пишет
+    /// привилегированный экземпляр: формат результата команды не расширялся,
+    /// поэтому старые сборки читают его как раньше.
+    /// </summary>
+    private void ShowResult()
+    {
+        if (!HonorServicesController.HonorServiceActionResult.TryParse(
+                HardwareSettings.HonorServiceActionResult, out var result))
+        {
+            _resultLine.Text = L.T(
+                "Действий ещё не было.",
+                "No action has been run yet.",
+                "尚未执行过操作。");
+            _resultDetail.Text = string.Empty;
+            return;
+        }
+
+        var time = result.Timestamp.ToString("HH:mm:ss");
+        var target = result.Target == "security"
+            ? L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护组件")
+            : L.T("Службы HONOR", "HONOR services", "荣耀后台服务");
+
+        string line;
+        if (result.Target == "security")
+        {
+            line = result.Enabled
+                ? $"{time}  {target}: " + L.T($"включено ({result.Services})", $"re-enabled ({result.Services})", $"已重新启用（{result.Services} 项）")
+                : $"{time}  {target}: " + L.T($"отключено ({result.Services})", $"disabled ({result.Services})", $"已禁用（{result.Services} 项）");
+        }
+        else if (result.Enabled)
+        {
+            line = string.Format(
+                L.T("{0}  службы HONOR включены обратно: {1}",
+                    "{0}  HONOR services re-enabled: {1}",
+                    "{0}  已重新启用 {1} 个荣耀服务"),
+                time, result.Services);
+        }
+        else
+        {
+            line = string.Format(
+                L.T("{0}  остановлено служб: {1}, завершено процессов: {2}",
+                    "{0}  services stopped: {1}, processes ended: {2}",
+                    "{0}  已停用 {1} 个服务，结束 {2} 个进程"),
+                time, result.Services, result.ProcessesStopped);
+        }
+
+        if (result.ProcessesRemaining > 0)
+        {
+            line += " · " + string.Format(
+                L.T("осталось процессов: {0}", "still running: {0}", "仍有 {0} 个进程未结束"),
+                result.ProcessesRemaining);
+        }
+
+        _resultLine.Text = line;
+        _resultLine.ForeColor = result.Error is null && result.ProcessesRemaining == 0
+            ? AppTheme.Foreground
+            : AppTheme.Warning;
+
+        if (!string.IsNullOrWhiteSpace(result.Error))
+        {
+            _resultDetail.Text = result.Error;
+            _resultDetail.ForeColor = AppTheme.Warning;
+            return;
+        }
+
+        _resultDetail.ForeColor = AppTheme.Muted;
+        _resultDetail.Text = VerifyCoreServices(result.Target == "core");
+    }
+
+    /// <summary>
+    /// Повторная проверка без прав администратора: Status и Start служб
+    /// читаются и из обычного процесса, поэтому «действительно остановлены
+    /// и отключены» подтверждается фактом, а не только отчётом задачи.
+    /// </summary>
+    private static string VerifyCoreServices(bool core)
+    {
+        if (!core)
+            return string.Empty;
+
+        var states = HonorServicesController.QueryCoreServices();
+        var installed = states.Count(state => state.Installed);
+        if (installed == 0)
+            return L.T("PC Manager не установлен: служб нет.", "PC Manager is not installed: no services.", "电脑管家未安装，无服务可停用。");
+
+        var running = states.Count(state => state.Installed && state.Running);
+        var autostart = states.Count(state => state.Installed && !state.AutostartDisabled);
+        return string.Format(
+            L.T("Проверка: установлено {0}, работает {1}, автозапуск активен {2}.",
+                "Check: {0} installed, {1} running, {2} still starting automatically.",
+                "复核：已安装 {0} 个，运行中 {1} 个，自启动仍启用 {2} 个。"),
+            installed, running, autostart);
+    }
+}

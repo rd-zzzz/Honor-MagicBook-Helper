@@ -21,33 +21,24 @@ internal static class DiagnosticsService
 
     internal static string BuildCompactToolTip()
     {
-        var state = HardwareSettings.ReadTooltipState();
-        var hasHardwareState = HardwareSensorSnapshot.TryParse(
-            state.SensorSnapshot, out var hardwareState) && hardwareState.IsFresh;
+        // Чтение и нормализация - общие с окном панели управления; здесь
+        // остаётся только упаковка в 127 символов.
+        var state = DeviceState.Read();
         var mode = state.HunterModeActive
             ? "HUNTER"
             : state.PerformanceModeActive
                 ? L.T("производительный", "performance", "高性能")
                 : L.T("умный", "smart", "智能");
-        var backlightLevel = hasHardwareState
-            ? hardwareState.KeyboardBacklightMode switch
-            {
-                0x02 => KeyboardBacklightLevel.Off,
-                0x03 => KeyboardBacklightLevel.Low,
-                0x04 => KeyboardBacklightLevel.High,
-                _ => state.KeyboardBacklight
-            }
-            : state.KeyboardBacklight;
-        var backlight = backlightLevel switch
+        var backlight = state.Backlight switch
         {
             KeyboardBacklightLevel.Off => L.T("выкл.", "off", "关"),
             KeyboardBacklightLevel.Low => L.T("слабая", "weak", "弱"),
             KeyboardBacklightLevel.High => L.T("сильная", "strong", "强"),
             _ => "?"
         };
-        var protection = hasHardwareState && hardwareState.ChargeStart.HasValue && hardwareState.ChargeEnd.HasValue
-            ? $"{hardwareState.ChargeStart}–{hardwareState.ChargeEnd}%"
-            : state.BatteryProtection switch
+        var protection = state.HasHardwareState && state.ChargeStart.HasValue && state.ChargeEnd.HasValue
+            ? $"{state.ChargeStart}–{state.ChargeEnd}%"
+            : state.BatteryMode switch
             {
                 BatteryProtectionMode.Home => "40–70%",
                 BatteryProtectionMode.Office => "70–90%",
@@ -71,17 +62,17 @@ internal static class DiagnosticsService
             AppendPower(text, power.Value);
         }
 
-        if (hasHardwareState)
+        if (state.HasHardwareState)
         {
-            if (hardwareState.CpuTemperature.HasValue || hardwareState.BatteryTemperature.HasValue)
+            if (state.CpuTemperature.HasValue || state.BatteryTemperature.HasValue)
             {
                 text.Append('\n').Append("CPU: ");
-                AppendTemperature(text, hardwareState.CpuTemperature);
+                AppendTemperature(text, state.CpuTemperature);
                 text.Append(L.T("; батарея: ", "; battery: ", "；电池："));
-                AppendTemperature(text, hardwareState.BatteryTemperature);
+                AppendTemperature(text, state.BatteryTemperature);
             }
-            if (hardwareState.Fan1Rpm.HasValue || hardwareState.Fan2Rpm.HasValue)
-                AppendFans(text, hardwareState);
+            if (state.Fan1Rpm.HasValue || state.Fan2Rpm.HasValue)
+                AppendFans(text, state);
         }
 
         if (text.Length > MaxTooltipLength)
@@ -102,19 +93,16 @@ internal static class DiagnosticsService
     /// Если строка с целью не влезает в подсказку, остаются одни фактические:
     /// обрезка посреди числа показала бы неверные обороты.
     /// </summary>
-    private static void AppendFans(System.Text.StringBuilder text, HardwareSensorSnapshot state)
+    private static void AppendFans(System.Text.StringBuilder text, DeviceState state)
     {
         var start = text.Length;
         text.Append('\n').Append(L.T("Вент.: ", "Fans: ", "风扇："));
         var valuesStart = text.Length;
-        // MagicBook Pro 14 цель не сообщает: байты под неё нулевые и при вращении.
-        var target1 = state.Fan1TargetRpm is > 0 ? state.Fan1TargetRpm : null;
-        var target2 = state.Fan2TargetRpm is > 0 ? state.Fan2TargetRpm : null;
-        if (target1.HasValue || target2.HasValue)
+        if (state.Fan1TargetRpm.HasValue || state.Fan2TargetRpm.HasValue)
         {
-            AppendFan(text, state.Fan1Rpm, target1);
+            AppendFan(text, state.Fan1Rpm, state.Fan1TargetRpm);
             text.Append(" / ");
-            AppendFan(text, state.Fan2Rpm, target2);
+            AppendFan(text, state.Fan2Rpm, state.Fan2TargetRpm);
             if (text.Length <= MaxTooltipLength)
                 return;
             text.Length = valuesStart;

@@ -20,6 +20,61 @@ namespace HonorPCHelper;
 /// </summary>
 internal static class HonorServicesController
 {
+    /// <summary>
+    /// Итог последнего действия со службами. Хранится отдельным значением
+    /// реестра, чтобы не расширять формат результата команды, который читают
+    /// и прежние сборки приложения.
+    /// </summary>
+    internal readonly record struct HonorServiceActionResult(
+        DateTime Timestamp,
+        string Target,
+        bool Enabled,
+        int Services,
+        int ProcessesStopped,
+        int ProcessesRemaining,
+        string? Error)
+    {
+        internal string Serialize() => string.Join('|',
+            Timestamp.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            Target,
+            Enabled ? 1 : 0,
+            Services,
+            ProcessesStopped,
+            ProcessesRemaining,
+            Sanitize(Error));
+
+        /// <summary>
+        /// Старые записи могут не иметь части полей (например, счётчика
+        /// процессов) - отсутствующие читаются как «неизвестно», не как ошибка.
+        /// </summary>
+        internal static bool TryParse(string? value, out HonorServiceActionResult result)
+        {
+            result = default;
+            var parts = value?.Split('|');
+            if (parts is not { Length: >= 6 }
+                || !DateTime.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var timestamp)
+                || !int.TryParse(parts[3], out var services)
+                || !int.TryParse(parts[4], out var processesStopped))
+                return false;
+
+            result = new HonorServiceActionResult(
+                timestamp, parts[1], parts[2] == "1", services,
+                processesStopped,
+                parts.Length > 5 && int.TryParse(parts[5], out var remaining) ? remaining : -1,
+                parts.Length > 6 && parts[6].Length > 0 ? parts[6] : null);
+            return true;
+        }
+
+        private static string Sanitize(string? text)
+            => text is null ? string.Empty : text.Replace('|', '/').ReplaceLineEndings(" ");
+    }
+
+    /// <summary>Сводка по одной службе для проверки результата без прав администратора.</summary>
+    internal readonly record struct HonorServiceState(string Name, bool Installed, bool Running, bool AutostartDisabled);
+
+    private readonly record struct ActionOutcome(bool Ok, int Services, int ProcessesStopped, int ProcessesRemaining);
+
     // Порядок важен при отключении: MBAMainService держит дочерний
     // MBAProcessWatcher, который перезапускает убитые дочерние процессы
     // (трей, центр уведомлений, антивирус и т.д.) - его нужно остановить
@@ -139,39 +194,113 @@ internal static class HonorServicesController
 
     internal static bool SetEnabled(bool enabled)
     {
-        if (enabled)
-            return EnableAll(CoreServiceNames);
-
-        // Останавливать процессы нужно в любом случае: службы могут уже быть
-        // выключены с прошлого раза, а их потомки - всё ещё висеть в памяти.
-        var servicesStopped = DisableAll(CoreServiceNames);
-        var processesStopped = StopLeftoverProcesses();
-        return servicesStopped && processesStopped;
+        try
+        {
+            var outcome = enabled ? EnableAll(CoreServiceNames) : DisableAll(CoreServiceNames);
+            Record("core", enabled, outcome);
+            return outcome.Ok;
+        }
+        catch (Exception exception)
+        {
+            Record("core", enabled, new ActionOutcome(false, 0, 0, -1), exception.Message);
+            throw;
+        }
     }
 
     /// <summary>
     /// Отдельный переключатель для антивирусного SDK: отключается только
     /// явным вызовом, не входит в <see cref="SetEnabled"/>.
     /// </summary>
-    internal static bool SetSecuritySdkEnabled(bool enabled) => enabled
-        ? EnableAll([SecuritySdkServiceName])
-        : DisableAll([SecuritySdkServiceName]);
+    internal static bool SetSecuritySdkEnabled(bool enabled)
+    {
+        try
+        {
+            var outcome = enabled
+                ? EnableAll([SecuritySdkServiceName])
+                : DisableAll([SecuritySdkServiceName]);
+            Record("security", enabled, outcome);
+            return outcome.Ok;
+        }
+        catch (Exception exception)
+        {
+            Record("security", enabled, new ActionOutcome(false, 0, 0, -1), exception.Message);
+            throw;
+        }
+    }
 
-    private static bool DisableAll(string[] names)
+    /// <summary>
+    /// Состояние четырёх основных служб для проверки результата из окна:
+    /// Status и Start читаются без прав администратора, поэтому окно может
+    /// подтвердить «действительно остановлены и отключены» само, не полагаясь
+    /// на отчёт привилегированного экземпляра.
+    /// </summary>
+    internal static IReadOnlyList<HonorServiceState> QueryCoreServices()
+    {
+        var states = new List<HonorServiceState>(CoreServiceNames.Length);
+        foreach (var name in CoreServiceNames)
+            states.Add(QueryService(name));
+        return states;
+    }
+
+    private static HonorServiceState QueryService(string name)
+    {
+        var installed = false;
+        var running = false;
+        try
+        {
+            using var service = new System.ServiceProcess.ServiceController(name);
+            installed = true;
+            running = service.Status is System.ServiceProcess.ServiceControllerStatus.Running
+                or System.ServiceProcess.ServiceControllerStatus.StartPending;
+        }
+        catch (Exception)
+        {
+            // Службы нет или SCM недоступен: ниже попробуем ветку реестра.
+        }
+
+        var disabled = false;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Services\" + name);
+            if (key?.GetValue("Start") is int start)
+            {
+                installed = true;
+                disabled = start == 4;
+            }
+        }
+        catch (Exception)
+        {
+        }
+
+        return new HonorServiceState(name, installed, running, disabled);
+    }
+
+    private static void Record(string target, bool enabled, ActionOutcome outcome, string? error = null)
+        => HardwareSettings.HonorServiceActionResult = new HonorServiceActionResult(
+            DateTime.Now, target, enabled, outcome.Services,
+            outcome.ProcessesStopped, outcome.ProcessesRemaining, error).Serialize();
+
+    private static ActionOutcome DisableAll(string[] names)
     {
         var ok = true;
+        var handled = 0;
         foreach (var name in names)
         {
             // Останов и отключение автозапуска - раздельные попытки: если
             // служба не успела остановиться вовремя, отключение автозапуска
             // всё равно должно пройти, иначе после сбоя останова служба
             // продолжит подниматься при каждой загрузке.
-            if (!TryStopService(name))
-                ok = false;
-            if (!TryDisableAutostart(name))
+            var stopped = TryStopService(name);
+            var disabled = TryDisableAutostart(name);
+            if (stopped && disabled)
+                handled++;
+            if (!stopped || !disabled)
                 ok = false;
         }
-        return ok;
+
+        var (processesOk, killed, remaining) = StopLeftoverProcesses();
+        return new ActionOutcome(ok && processesOk, handled, killed, remaining);
     }
 
     /// <summary>
@@ -184,10 +313,10 @@ internal static class HonorServicesController
     /// секунды, но исчезал сам чуть позже - поспешный отказ показал бы
     /// "не удалось отключить" при фактически достигнутой цели.
     /// </summary>
-    private static bool StopLeftoverProcesses()
+    private static (bool Ok, int Killed, int Remaining) StopLeftoverProcesses()
     {
         // Сторож поднимает убитых соседей, поэтому уходит первым.
-        KillProcesses(WatcherProcessName);
+        var killed = KillProcesses(WatcherProcessName);
         Thread.Sleep(300);
 
         var roots = InstallRoots();
@@ -196,12 +325,12 @@ internal static class HonorServicesController
             // Без корней перечислять нечего: лучше честный отказ, чем отчёт
             // об успехе при работающем трее PC Manager.
             AppLog.Error("Could not determine the HONOR installation directories");
-            return false;
+            return (false, killed, -1);
         }
         AppLog.Info($"HONOR installation directories: {string.Join("; ", roots)}");
 
         for (var pass = 0; pass < 2; pass++)
-            KillUnderRoots(roots);
+            killed += KillUnderRoots(roots);
 
         var remaining = new List<string>();
         foreach (var (process, path) in ProcessesUnderRoots(roots))
@@ -212,7 +341,7 @@ internal static class HonorServicesController
 
         foreach (var name in remaining)
             AppLog.Error($"HONOR process {name} is still running after the kill attempts");
-        return remaining.Count == 0;
+        return (remaining.Count == 0, killed, remaining.Count);
     }
 
     /// <summary>
@@ -273,16 +402,21 @@ internal static class HonorServicesController
         return string.Equals(System.IO.Path.GetFileName(path), "HonorPCHelper.exe", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void KillUnderRoots(List<string> roots)
+    private static int KillUnderRoots(List<string> roots)
     {
+        var killed = 0;
         foreach (var (process, path) in ProcessesUnderRoots(roots))
         {
             using (process)
-                Kill(process, process.ProcessName, path);
+            {
+                if (Kill(process, process.ProcessName, path))
+                    killed++;
+            }
         }
+        return killed;
     }
 
-    private static void KillProcesses(string name)
+    private static int KillProcesses(string name)
     {
         Process[] processes;
         try
@@ -292,17 +426,22 @@ internal static class HonorServicesController
         catch (Exception exception)
         {
             AppLog.Error($"Could not enumerate HONOR process {name}", exception);
-            return;
+            return 0;
         }
 
+        var killed = 0;
         foreach (var process in processes)
         {
             using (process)
-                Kill(process, name);
+            {
+                if (Kill(process, name))
+                    killed++;
+            }
         }
+        return killed;
     }
 
-    private static void Kill(Process process, string name, string? path = null)
+    private static bool Kill(Process process, string name, string? path = null)
     {
         var location = path is null ? string.Empty : $" {path}";
         try
@@ -315,6 +454,7 @@ internal static class HonorServicesController
                 // Не приговор: решение принимает StopLeftoverProcesses по
                 // состоянию после второго прохода.
                 AppLog.Info($"HONOR process {name} ({processId}) is still terminating{location}");
+            return true;
         }
         catch (Exception exception)
         {
@@ -322,23 +462,27 @@ internal static class HonorServicesController
             // ошибка, но проверить это уже нечем: HasExited на уже закрытом
             // объекте тоже бросает.
             AppLog.Error($"Could not stop HONOR process {name}", exception);
+            return false;
         }
     }
 
-    private static bool EnableAll(string[] names)
+    private static ActionOutcome EnableAll(string[] names)
     {
         var ok = true;
+        var handled = 0;
         foreach (var name in names)
         {
-            if (!TryRestoreAutostart(name))
+            // Автозапуск восстанавливается до старта: GuardService на
+            // проверенной машине поднимается и сразу завершается, и ожидание
+            // Running для него всегда истекает, но отказом это не считается.
+            var restored = TryRestoreAutostart(name);
+            var started = TryStartService(name);
+            if (restored && started)
+                handled++;
+            if (!restored || !started)
                 ok = false;
         }
-        foreach (var name in names)
-        {
-            if (!TryStartService(name))
-                ok = false;
-        }
-        return ok;
+        return new ActionOutcome(ok, handled, 0, 0);
     }
 
     private static bool TryStopService(string name)

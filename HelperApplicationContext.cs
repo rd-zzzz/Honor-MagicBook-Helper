@@ -249,6 +249,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (disposing)
         {
             _disposed = true;
+            // Окно закрывается до остановки служб: его обработчики ещё
+            // обращаются к планировщику подсветки и к реестру.
+            foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>().ToArray())
+                panel.Close();
             _touchpadService.Dispose();
             _powerModeEvents?.Dispose();
             _backlightSchedule.Dispose();
@@ -285,6 +289,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private NativePopupMenu CreateMenu()
     {
         var menu = new NativePopupMenu();
+
+        // Главный вход в панель: первый пункт до первого разделителя.
+        // Внизу он оказался бы рядом с «Выход».
+        menu.AddItem(
+            L.T("Открыть панель управления", "Open control panel", "打开控制面板"),
+            () => ShowControlPanel(),
+            tooltip: L.T(
+                "Состояние и настройки в одном окне.",
+                "State and settings in one window.",
+                "在一个窗口里查看状态和调整设置。"));
+        menu.AddSeparator();
 
         var batterySub = menu.AddSubMenu(
             L.T("Ограничение заряда", "Charge limit", "充电限制"),
@@ -365,6 +380,30 @@ internal sealed class HelperApplicationContext : ApplicationContext
         menu.AddItem(L.T("Выход", "Exit", "退出"), ExitThread);
 
         return menu;
+    }
+
+    private ControlPanelForm ShowControlPanel()
+    {
+        var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
+        if (form is null || form.IsDisposed)
+        {
+            form = new ControlPanelForm(
+                _backlightSchedule,
+                ShowDriverManager,
+                InstallApplicationUpdate,
+                () => _ = _refreshRate.ApplyAsync("panel"),
+                UpdateTrayIcon);
+            form.Show();
+        }
+        else
+        {
+            if (form.WindowState == FormWindowState.Minimized)
+                form.WindowState = FormWindowState.Normal;
+            form.Activate();
+            form.BringToFront();
+        }
+        form.Activate();
+        return form;
     }
 
     private DriverManagerForm ShowDriverManager()
@@ -850,6 +889,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     return;
                 UpdateTrayTooltip(force: true);
                 UpdateTrayIcon();
+                // Окно не запускает свой опрос датчиков: оно использует уже
+                // полученный снимок, поэтому лишнего запроса прав нет.
+                foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>())
+                    panel.NotifySensorsRefreshed();
             });
         }
         catch (Exception exception)

@@ -1,3 +1,29 @@
+## Honor PC Helper 1.1.0
+
+Added:
+
+- A control panel window with sidebar navigation: overview, battery, keyboard,
+  touchpad/touchscreen, display, performance mode, HONOR services and drivers.
+  It opens from the first tray item; the tray menus stay as the quick entry.
+  Settings show their result inline (applied, UAC cancelled, hardware refusal,
+  busy command slot) instead of dialogs, and hardware failures point at the log.
+  The look is flat with 1px card borders, in the spirit of G-Helper; the
+  per-page rules and accepted degraded states are in
+  `docs/control-panel-design.md`.
+- HONOR services now report what they did: how many services were stopped and
+  how many processes were ended, stored in a separate registry value so the
+  command protocol and older builds keep working. The panel reads that value
+  back and also re-checks the four services from the unprivileged side, so a
+  stale report cannot pass for a stopped service.
+
+Fixed:
+
+- The screen state is read once and shared: the tray tooltip and the panel used
+  to derive the backlight level, the charge range and the mode with separate
+  rules, which meant two places to fix whenever one of them showed `?`.
+- The drivers window and the panel now take their colours from one palette, so
+  two windows open side by side no longer differ in background or card colour.
+
 ## Honor PC Helper 1.0.0
 
 Version numbering starts over: this repository continues the community build of
@@ -13,16 +39,12 @@ Changed:
 - The README states where the code comes from: the hardware layer is
   Wintego/Honor-PC-Helper's, and the interface ideas are inspired by G-Helper.
 
-In development:
+Fixed:
 
-- A control panel window with sidebar navigation, replacing the flat tray menus
-  for anything that benefits from seeing state. Its specification, including
-  the per-page rules and the accepted degraded states, is in
-  `docs/control-panel-design.md`.
-- Fixed on the way: the pending-command slot is no longer overwritten. An
-  outside writer's command used to be lost to the next sensor refresh, and a
-  command replaced mid-flight looked like "the task did not respond", which sent
-  the caller to an unexplained elevation prompt.
+- The pending-command slot is no longer overwritten. An outside writer's command
+  used to be lost to the next sensor refresh, and a command replaced mid-flight
+  looked like "the task did not respond", which sent the caller to an unexplained
+  elevation prompt.
 
 ## Honor PC Helper 1.15.0
 

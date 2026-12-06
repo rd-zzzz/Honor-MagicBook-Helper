@@ -18,6 +18,7 @@ One portable `.exe` (~49 MB, self-contained): no installer, no service, no telem
 
 | Menu item | Options | Effect |
 | --- | --- | --- |
+| **Open control panel** | — | Opens the visual control panel: overview, battery, keyboard, touchpad/touchscreen, display, performance mode, HONOR services, drivers & updates |
 | **Charge limit** | Disabled (0–100%), Home 40–70%, Office 70–90%, Travel 95–100% | Writes both thresholds into the EC. They survive reboot and stay in effect while the app is not running |
 | **Keyboard → Backlight** | Off, Weak, Strong | Sets the backlight level. Changes made from the keyboard are reflected in the menu |
 | **Keyboard → Timeout** | Never, 15 s, 30 s, 1 min (default), 5 min | Idle timeout after which the firmware turns the backlight off |
@@ -34,6 +35,16 @@ One portable `.exe` (~49 MB, self-contained): no installer, no service, no telem
 | **Start with Windows** | On/off checkbox | Adds or removes an `HKCU\…\Run` entry |
 
 Hovering the tray icon shows the live state: mode, backlight level, charge range, charge/discharge power in watts, CPU and battery temperature, both fan speeds (with the target speed, where the firmware reports one). The mode is read back from the firmware too, so a change made in PC Manager shows up. Sensors are polled at most once every 10 seconds and only while the pointer is on the icon.
+
+## Control panel
+
+**Open control panel**, the first tray item, opens a window with sidebar navigation. The menus stay as the quick single-setting entry.
+
+- Pages: overview, battery, keyboard, touchpad/touchscreen, display, performance mode, HONOR services, drivers & updates.
+- The four overview strips are clickable and use the same normalised state as the tray tooltip, so the two cannot disagree.
+- Results are shown inline instead of in dialogs: applied, UAC cancelled, hardware refusal and a busy command slot all land in the section's status line; failures point at the log.
+- Flat visuals (inspired by G-Helper): 1px card borders, no rounded corners, no shadows. The window does not follow a live theme switch, same as the drivers window.
+- Closing destroys the window; it does not add sensor polling of its own, but reuses the tray's.
 
 ## Function keys
 
@@ -166,7 +177,7 @@ The result is a single self-contained, compressed `dist\HonorPCHelper.exe`.
 
 ## Supporting the original author
 
-The hardware layer (WMI/ACPI calls, EC writes, driver matching, the privileged task channel) is almost entirely the work of [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) and its author. This repository continues from that community build; its additions are the notification card, the Fn+R / F3 / Fn+P hints, disabling HONOR services along with their leftover processes, and the control panel currently in development. The interface and interaction ideas are inspired by [G-Helper](https://github.com/seerge/g-helper); neither its code nor its layout was copied. If it let you remove HONOR PC Manager, you can support upstream development on Ko-fi. This repository does not accept donations.
+The hardware layer (WMI/ACPI calls, EC writes, driver matching, the privileged task channel) is almost entirely the work of [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) and its author. This repository continues from that community build; its additions are the notification card, the Fn+R / F3 / Fn+P hints, disabling HONOR services along with their leftover processes, and the visual control panel. The interface and interaction ideas are inspired by [G-Helper](https://github.com/seerge/g-helper); neither its code nor its layout was copied. If it let you remove HONOR PC Manager, you can support upstream development on Ko-fi. This repository does not accept donations.
 
 [![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 

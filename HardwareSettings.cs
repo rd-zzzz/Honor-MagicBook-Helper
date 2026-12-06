@@ -37,6 +37,7 @@ internal static class HardwareSettings
     private const uint DefaultAcRefreshRate = 120;
     private const string PendingHardwareCommandValue = "PendingHardwareCommand";
     private const string HardwareCommandResultValue = "HardwareCommandResult";
+    private const string HonorServiceActionResultValue = "HonorServiceActionResult";
     private const string SensorSnapshotValue = "SensorSnapshot";
 
     // Обращения идут из UI-потока, фоновых задач и обработчика событий WMI,
@@ -130,6 +131,17 @@ internal static class HardwareSettings
     {
         get => ReadString(HardwareCommandResultValue);
         set => WriteString(HardwareCommandResultValue, value);
+    }
+
+    /// <summary>
+    /// Итог последнего действия со службами HONOR: время, цель, число служб
+    /// и процессов. Отдельное значение, а не поле результата команды: формат
+    /// последнего читают и старые сборки, которые о новом поле не знают.
+    /// </summary>
+    internal static string? HonorServiceActionResult
+    {
+        get => ReadString(HonorServiceActionResultValue);
+        set => WriteString(HonorServiceActionResultValue, value);
     }
 
     internal static bool BacklightScheduleEnabled

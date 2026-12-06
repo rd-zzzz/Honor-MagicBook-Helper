@@ -12,6 +12,7 @@ internal sealed class DisplayPage : ControlPanelPage
 {
     private readonly CheckBox _switch;
     private readonly CheckBox _skipFullScreen;
+    private readonly Label _titleStatus;
     private readonly Label _modeLabel;
     private readonly Label _notice;
     // Создаётся в конце построения раздела, а обработчики выше на неё ссылаются.
@@ -34,7 +35,10 @@ internal sealed class DisplayPage : ControlPanelPage
             ? RefreshRateController.AvailableRates(current)
             : [];
 
-        var section = CreateSection(L.T("Автоматическое переключение", "Automatic switching", "自动切换刷新率"));
+        var section = CreateSection(
+            L.T("Автоматическое переключение", "Automatic switching", "自动切换刷新率"),
+            null,
+            out _titleStatus);
 
         _notice = new Label
         {
@@ -217,6 +221,7 @@ internal sealed class DisplayPage : ControlPanelPage
         var mode = RefreshRateController.Query();
         if (mode is { } display)
         {
+            _titleStatus.Text = $"{display.Hertz} Hz";
             _modeLabel.Text = string.Format(
                 L.T("Встроенный экран {0}×{1}, сейчас {2} Гц",
                     "Internal display {0}×{1}, currently {2} Hz",
@@ -225,6 +230,7 @@ internal sealed class DisplayPage : ControlPanelPage
         }
         else
         {
+            _titleStatus.Text = L.T("экран не найден", "no display", "未找到内置屏幕");
             _modeLabel.Text = string.Empty;
         }
 

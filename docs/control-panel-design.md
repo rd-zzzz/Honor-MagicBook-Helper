@@ -460,3 +460,25 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 | 侧边栏宽度 | 208 | 200（俄语最长的「Драйверы и обновления」仍能放下，字体 9pt） |
 
 实现文件：`ControlPanelForm.cs`、`ControlPanelPage.cs`、`OverviewPage.cs`、`BatteryPage.cs`、`KeyboardPage.cs`、`TouchpadPage.cs`、`DisplayPage.cs`、`PerformancePage.cs`、`HonorServicesPage.cs`、`DriversPage.cs`、`FlatCheckBox.cs`、`AppTheme.cs`、`DeviceStateReader.cs`。
+
+---
+
+## 17. 第二轮：借鉴 G-Helper 的页面构件
+
+依据 `docs/g-helper-frontend-analysis.md` 的 §9，只取与现有功能对应的部分，没有引入风扇控制、滑杆、机型硬编码或整套自绘控件。
+
+| 借鉴项 | 实现 | 不采用的理由（其他项） |
+|---|---|---|
+| 标题行右侧放实时状态 | `CreateSection(title, description, out Label status)`；电池「90% · 充电中」、键盘「弱 · 1 分钟」、显示「120 Hz」、性能「CPU 52 °C · 风扇 2800 转/分」 | 不搬它的 79 处机型硬编码与 `R*` 整套控件 |
+| 激活态 = 语义边框 + 轻微渐变 | 新增 `FlatChoiceButton`：继承 `RadioButton`，只重写绘制；选中为 `SelectedBorder` + 顶部 26α 渐变，仍保留 Tab／空格／读屏／禁用态 | 不做整块强调色填充 |
+| 能力不支持时隐藏整块 | 已是现状（触控屏按 `IsSupported()` 在构造期决定） | — |
+| 概览条整段可点击 | 补 hover／按下底色，整段热区 | — |
+| 区间可视化 | 新增 `RangeBar`：0–100 轨道上画出 40–70 这类区间与两端百分比 | 不改造成滑杆：阈值是区间型，滑杆表达不了 |
+
+本轮同时修掉的两个布局问题：
+
+1. `FitChildren` 用 `ClientSize` 计算宽度，把卡片的内边距也算进去了，所有子控件都贴着右边框；改为减去 `Padding.Horizontal`。
+2. 标题行的状态原先放在 `TableLayoutPanel` 的 AutoSize 列里，文本变化后列宽不重算，「弱 · 1 分钟」被卡片边缘裁掉；改为 `Panel` + 手动定位，超出时省略号截断。
+3. 电池四个按钮宽度由 148 收到 140，内边距修正后 4×148 会换行成 3+1。
+
+主题跟随：`AppTheme` 由常量字段改为 `Refresh()` 可重读的 `Palette`；窗口在 `Activated` 时发现系统主题变了就整体重建（关闭 → 重新构造），因为控件保存的是创建时的颜色，逐个改色更容易漏。驱动窗口读取同一份调色板，下次打开即为新主题，但已打开的实例不跟随。

@@ -21,6 +21,7 @@ internal sealed class ControlPanelForm : Form
     private readonly Action<ApplicationUpdate> _installApplicationUpdate;
     private readonly Action _applyRefreshRate;
     private readonly Action _performanceModeChanged;
+    private readonly Action<int> _reopen;
 
     private readonly Panel _host = new();
     private readonly FlowLayoutPanel _sidebar = new();
@@ -28,6 +29,7 @@ internal sealed class ControlPanelForm : Form
     private readonly List<RadioButton> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
     private int _selected = -1;
+    private bool _reopenPending;
     private readonly float _scale;
 
     internal ControlPanelForm(
@@ -35,13 +37,15 @@ internal sealed class ControlPanelForm : Form
         Func<DriverManagerForm> showDriverManager,
         Action<ApplicationUpdate> installApplicationUpdate,
         Action applyRefreshRate,
-        Action performanceModeChanged)
+        Action performanceModeChanged,
+        Action<int> reopen)
     {
         _schedule = schedule;
         _showDriverManager = showDriverManager;
         _installApplicationUpdate = installApplicationUpdate;
         _applyRefreshRate = applyRefreshRate;
         _performanceModeChanged = performanceModeChanged;
+        _reopen = reopen;
 
         Text = "Honor PC Helper";
         StartPosition = FormStartPosition.CenterScreen;
@@ -68,7 +72,7 @@ internal sealed class ControlPanelForm : Form
         BuildLayout();
 
         Shown += (_, _) => RefreshCurrentAndOverview();
-        Activated += (_, _) => RefreshCurrentAndOverview();
+        Activated += OnActivated;
         FormClosed += (_, _) => SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
@@ -287,6 +291,36 @@ internal sealed class ControlPanelForm : Form
         _pages[_selected]?.RefreshState();
         if (_selected != 0)
             RefreshOverview();
+    }
+
+    /// <summary>
+    /// Каждое возвращение к окну - повод перечитать состояние (Fn+P и штекер
+    /// питания меняют его мимо приложения) и проверить, не сменилась ли тема.
+    /// Смена темы пересобирает окно: контролы помнят цвет с момента создания,
+    /// и перекрашивать их по одному значило бы оставить где-нибудь старый тон.
+    /// </summary>
+    private void OnActivated(object? sender, EventArgs eventArgs)
+    {
+        RefreshCurrentAndOverview();
+        if (_reopenPending || AppTheme.SystemPrefersDark() == AppTheme.IsDark)
+            return;
+
+        _reopenPending = true;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (IsDisposed)
+                    return;
+                var index = Math.Max(0, _selected);
+                AppTheme.Refresh();
+                _reopen(index);
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            _reopenPending = false;
+        }
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs eventArgs)

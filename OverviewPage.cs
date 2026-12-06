@@ -125,6 +125,20 @@ internal sealed class OverviewPage : ControlPanelPage
         cell.Resize += (_, _) =>
             subLabel.Width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - Owner.Scale(24));
 
+        // Полоса целиком - одна кнопка: подсветка при наведении и нажатии
+        // показывает это до клика. Раньше курсор был единственной подсказкой.
+        var normal = AppTheme.Background;
+        var hovered = AppTheme.Surface;
+        var pressed = AppTheme.SurfacePressed;
+        void Tint(Color color)
+        {
+            cell.BackColor = color;
+            captionLabel.BackColor = color;
+            valueLabel.BackColor = color;
+            subLabel.BackColor = color;
+        }
+        Tint(normal);
+
         if (column > 0)
         {
             // Разделитель рисуется, а не занимает колонку: четыре равные
@@ -140,6 +154,14 @@ internal sealed class OverviewPage : ControlPanelPage
         {
             target.Cursor = Cursors.Hand;
             target.Click += (_, _) => navigate();
+            target.MouseEnter += (_, _) => Tint(hovered);
+            target.MouseLeave += (_, _) => Tint(normal);
+            target.MouseDown += (_, eventArgs) =>
+            {
+                if (eventArgs.Button == MouseButtons.Left)
+                    Tint(pressed);
+            };
+            target.MouseUp += (_, _) => Tint(hovered);
         }
 
         strip.Controls.Add(cell, column, 0);
@@ -195,16 +217,5 @@ internal sealed class OverviewPage : ControlPanelPage
                 ? L.T("Fn+P выключает", "Fn+P turns it off", "Fn+P 可关闭")
                 : L.T("Fn+P включает", "Fn+P turns it on", "Fn+P 可开启");
         }
-    }
-
-    private static string PowerWord(PowerStatus status)
-    {
-        if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.Charging))
-            return L.T("заряжается", "charging", "充电中");
-        if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery))
-            return L.T("нет батареи", "no battery", "无电池");
-        return status.PowerLineStatus == PowerLineStatus.Online
-            ? L.T("от сети", "on AC power", "已接通电源")
-            : L.T("разряд", "on battery", "放电");
     }
 }

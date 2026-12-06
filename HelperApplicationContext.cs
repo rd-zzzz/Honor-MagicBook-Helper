@@ -382,18 +382,31 @@ internal sealed class HelperApplicationContext : ApplicationContext
         return menu;
     }
 
-    private ControlPanelForm ShowControlPanel()
+    private ControlPanelForm ShowControlPanel(int pageIndex = 0)
     {
         var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
         if (form is null || form.IsDisposed)
         {
+            // Окно строится заново - это единственный момент, когда смена темы
+            // в системе может быть подхвачена без перезапуска приложения.
+            if (AppTheme.SystemPrefersDark() != AppTheme.IsDark)
+                AppTheme.Refresh();
             form = new ControlPanelForm(
                 _backlightSchedule,
                 ShowDriverManager,
                 InstallApplicationUpdate,
                 () => _ = _refreshRate.ApplyAsync("panel"),
-                UpdateTrayIcon);
+                UpdateTrayIcon,
+                // Смена темы: окно закрывается и строится заново теми же
+                // фабриками, поэтому новые контролы берут уже новые цвета.
+                index =>
+                {
+                    Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.Close();
+                    AppTheme.Refresh();
+                    ShowControlPanel(index);
+                });
             form.Show();
+            form.SelectPage(pageIndex);
         }
         else
         {
@@ -401,6 +414,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 form.WindowState = FormWindowState.Normal;
             form.Activate();
             form.BringToFront();
+            form.SelectPage(pageIndex);
         }
         form.Activate();
         return form;

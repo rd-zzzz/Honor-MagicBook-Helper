@@ -20,6 +20,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     private NumericUpDown _onHour = null!;
     private NumericUpDown _offHour = null!;
     private Label _scheduleHint = null!;
+    private Label _backlightTitleStatus = null!;
     private Label _levelStatus = null!;
     private Label _timeoutStatus = null!;
     private Label _scheduleStatus = null!;
@@ -43,7 +44,8 @@ internal sealed class KeyboardPage : ControlPanelPage
 
     private void BuildLevelSection()
     {
-        var section = CreateSection(L.T("Подсветка", "Backlight", "背光"));
+        var section = CreateSection(
+            L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus);
         var row = CreateRow();
         foreach (var (level, ru, en, zh) in new[]
                  {
@@ -224,6 +226,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         var timeout = HardwareSettings.KeyboardBacklightTimeout;
         foreach (var (seconds, button) in _timeoutButtons)
             button.Checked = seconds == timeout;
+        _backlightTitleStatus.Text = $"{BacklightName(state.Backlight)} · {TimeoutName(timeout)}";
 
         var scheduleEnabled = HardwareSettings.BacklightScheduleEnabled;
         _scheduleEnabled.Checked = scheduleEnabled;

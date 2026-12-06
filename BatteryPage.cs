@@ -24,6 +24,8 @@ internal sealed class BatteryPage : ControlPanelPage
     ];
 
     private readonly List<(BatteryProtectionMode Mode, RadioButton Button)> _buttons = [];
+    private readonly Label _titleStatus;
+    private readonly RangeBar _rangeBar;
     private readonly Label _conclusion;
     private readonly Label _status;
     private bool _updating;
@@ -37,12 +39,15 @@ internal sealed class BatteryPage : ControlPanelPage
                 "Limiting the charge range extends battery lifespan.",
                 "限制充电上限，延长电池循环寿命。"));
 
-        var section = CreateSection(L.T("Диапазон заряда", "Charge range", "充电范围"));
+        var section = CreateSection(
+            L.T("Диапазон заряда", "Charge range", "充电范围"), null, out _titleStatus);
 
         var row = CreateRow();
         foreach (var (mode, ru, en, zh, ruSub, enSub, zhSub) in Modes)
         {
-            var button = CreateChoice($"{L.T(ru, en, zh)}\n{L.T(ruSub, enSub, zhSub)}", 148, 54);
+            // 140 - чтобы четыре кнопки оставались в одной строке при ширине
+            // окна по умолчанию: 4 × (140 + 8) укладывается в карточку 900 точек.
+            var button = CreateChoice($"{L.T(ru, en, zh)}\n{L.T(ruSub, enSub, zhSub)}", 140, 54);
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -52,6 +57,14 @@ internal sealed class BatteryPage : ControlPanelPage
             row.Controls.Add(button);
         }
         section.Controls.Add(row);
+
+        // Шкала показывает тот же диапазон, что и подписи кнопок: «40–70 %»
+        // словами и «40–70 %» на оси - два разных представления одного факта.
+        _rangeBar = new RangeBar
+        {
+            Margin = new Padding(0, Owner.Scale(4), 0, Owner.Scale(2))
+        };
+        section.Controls.Add(_rangeBar);
 
         _conclusion = new Label
         {
@@ -88,8 +101,15 @@ internal sealed class BatteryPage : ControlPanelPage
             button.Checked = state.BatteryMode == mode;
         _updating = false;
 
+        var power = SystemInformation.PowerStatus;
+        var percent = power.BatteryLifePercent >= 0
+            ? $"{Math.Round(power.BatteryLifePercent * 100)}%"
+            : "—";
+        _titleStatus.Text = $"{percent} · {PowerWord(power)}";
+
         if (state.BatteryMode is null)
         {
+            _rangeBar.Visible = false;
             _conclusion.Text = L.T(
                 "Текущий режим не прочитан.",
                 "The current mode could not be read.",
@@ -97,16 +117,14 @@ internal sealed class BatteryPage : ControlPanelPage
             return;
         }
 
-        var power = SystemInformation.PowerStatus;
-        var percent = power.BatteryLifePercent >= 0
-            ? $"{Math.Round(power.BatteryLifePercent * 100)}%"
-            : "—";
-
         var range = state.ChargeStart.HasValue && state.ChargeEnd.HasValue
             ? (Start: state.ChargeStart.Value, End: state.ChargeEnd.Value, Nominal: false)
             : DeviceState.NominalRange(state.BatteryMode) is { } nominal
                 ? (Start: nominal.Start, End: nominal.End, Nominal: true)
                 : (Start: 0, End: 100, Nominal: true);
+
+        _rangeBar.Visible = true;
+        _rangeBar.SetRange(range.Start, range.End);
 
         var text = string.Format(
             L.T("Сейчас: {0} · заряд до {1}% · батарея {2}",

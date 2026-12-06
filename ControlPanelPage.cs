@@ -72,6 +72,14 @@ internal abstract class ControlPanelPage : Panel
     }
 
     protected FlowLayoutPanel CreateSection(string title, string? description = null)
+        => CreateSection(title, description, out _);
+
+    /// <summary>
+    /// Карточка раздела. Справа от заголовка может стоять живое значение
+    /// (заряд, частота, температура): в G-Helper это главный признак того,
+    /// что окно показывает состояние, а не только настройки.
+    /// </summary>
+    protected FlowLayoutPanel CreateSection(string title, string? description, out Label status)
     {
         // Плоская карточка: фон чуть светлее страницы и рамка в один пиксель.
         // Никаких скруглений и теней - тот же язык, что у G-Helper.
@@ -97,14 +105,65 @@ internal abstract class ControlPanelPage : Panel
             if (added.Control is { } child)
                 MatchCardBackground(child);
         };
-        section.Controls.Add(new Label
+
+        // Заголовок и значение стоят в одной строке: подпись слева, значение
+        // у правого края. Раскладка ручная, а не таблицей: AutoSize-колонка
+        // TableLayoutPanel не пересчитывалась после смены текста значения,
+        // и «弱 · 1 分钟» обрезалось по краю карточки.
+        var headerHeight = Math.Max(AppTheme.BoldFont.Height, AppTheme.LegendFont.Height) + Owner.Scale(2);
+        var header = new Panel
+        {
+            AutoSize = false,
+            Height = headerHeight,
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(2))
+        };
+
+        var titleLabel = new Label
         {
             Text = title,
             Font = AppTheme.BoldFont,
             AutoSize = true,
             ForeColor = AppTheme.Foreground,
-            Margin = new Padding(0, 0, 0, Owner.Scale(2))
-        });
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        };
+        header.Controls.Add(titleLabel);
+
+        var statusLabel = new Label
+        {
+            Text = string.Empty,
+            Font = AppTheme.LegendFont,
+            AutoSize = false,
+            Height = AppTheme.LegendFont.Height,
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            TextAlign = ContentAlignment.MiddleRight,
+            AutoEllipsis = true,
+            Margin = Padding.Empty
+        };
+        header.Controls.Add(statusLabel);
+        status = statusLabel;
+
+        void LayoutHeader()
+        {
+            var gap = Owner.Scale(12);
+            titleLabel.Location = new Point(0, Math.Max(0, (header.Height - titleLabel.Height) / 2));
+            var available = Math.Max(Owner.Scale(40), header.Width - titleLabel.Right - gap);
+            var preferred = TextRenderer.MeasureText(statusLabel.Text, statusLabel.Font).Width;
+            var width = Math.Min(preferred, available);
+            statusLabel.SetBounds(
+                header.Width - width,
+                Math.Max(0, (header.Height - statusLabel.Height) / 2),
+                width,
+                statusLabel.Height);
+        }
+
+        header.Resize += (_, _) => LayoutHeader();
+        statusLabel.TextChanged += (_, _) => LayoutHeader();
+        LayoutHeader();
+
+        section.Controls.Add(header);
         if (description is not null)
             section.Controls.Add(CreateDescription(description));
         section.SizeChanged += (_, _) => FitChildren(section);
@@ -169,7 +228,7 @@ internal abstract class ControlPanelPage : Panel
         ForeColor = AppTheme.Muted,
         BackColor = AppTheme.Background,
         Tag = DescriptionTag,
-        Margin = new Padding(0, 0, 0, Owner.Scale(2))
+        Margin = new Padding(0, 0, 0, Owner.Scale(6))
     };
 
     protected static FlowLayoutPanel CreateRow() => new()
@@ -184,42 +243,20 @@ internal abstract class ControlPanelPage : Panel
     };
 
     /// <summary>
-    /// Кнопка-переключатель на нативном RadioButton: сохраняет Tab-порядок,
-    /// пробел, экранный диктор и состояние «недоступно» бесплатно.
+    /// Кнопка-переключатель: нативный RadioButton, но нарисованный сам -
+    /// выбранное состояние показывает приглушённая рамка и слабый градиент.
+    /// Поведение (Tab, пробел, диктор, недоступность) остаётся системным.
     /// </summary>
     protected RadioButton CreateChoice(string text, int width, int height = 52)
     {
-        var button = new RadioButton
+        var button = new FlatChoiceButton
         {
-            Appearance = Appearance.Button,
-            FlatStyle = FlatStyle.Flat,
-            TextAlign = ContentAlignment.MiddleCenter,
             AutoSize = false,
             Size = new Size(Owner.Scale(width), Owner.Scale(height)),
             Text = text,
-            ForeColor = AppTheme.Foreground,
-            BackColor = AppTheme.Card,
-            UseVisualStyleBackColor = false,
-            Font = AppTheme.BaseFont,
-            Margin = new Padding(0, 0, Owner.Scale(8), 0),
-            Cursor = Cursors.Hand
+            Margin = new Padding(0, 0, Owner.Scale(8), 0)
         };
-        button.FlatAppearance.BorderSize = 1;
-        button.FlatAppearance.BorderColor = AppTheme.Separator;
-        button.FlatAppearance.CheckedBackColor = AppTheme.Surface;
-        button.FlatAppearance.MouseOverBackColor = AppTheme.SurfaceHover;
-        button.FlatAppearance.MouseDownBackColor = AppTheme.SurfacePressed;
-        button.CheckedChanged += (_, _) => StyleChoice(button);
-        StyleChoice(button);
         return button;
-    }
-
-    private static void StyleChoice(RadioButton button)
-    {
-        // Выбранное состояние - не яркая заливка, а чуть более светлый фон
-        // и приглушённая рамка: так строка не выглядит кнопкой из 90-х.
-        button.FlatAppearance.BorderColor = button.Checked ? AppTheme.SelectedBorder : AppTheme.Separator;
-        button.BackColor = button.Checked ? AppTheme.Surface : AppTheme.Card;
     }
 
     protected Button CreateActionButton(string text, int width = 180, int height = 34)
@@ -309,7 +346,9 @@ internal abstract class ControlPanelPage : Panel
     /// </summary>
     private void FitChildren(Control container)
     {
-        var width = container.ClientSize.Width;
+        // Ширина считается без внутреннего отступа карточки: ClientSize его
+        // включает, и дети уезжали в отступ, прижимаясь к самой рамке.
+        var width = container.ClientSize.Width - container.Padding.Horizontal;
         if (width <= 0)
             return;
 
@@ -369,6 +408,52 @@ internal abstract class ControlPanelPage : Panel
         300 => L.T("5 минут", "5 minutes", "5 分钟"),
         _ => $"{seconds} " + L.T("секунд", "seconds", "秒")
     };
+
+    /// <summary>Слово о питании: одно и то же в обзоре и на странице батареи.</summary>
+    protected static string PowerWord(PowerStatus status)
+    {
+        if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.Charging))
+            return L.T("заряжается", "charging", "充电中");
+        if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery))
+            return L.T("нет батареи", "no battery", "无电池");
+        return status.PowerLineStatus == PowerLineStatus.Online
+            ? L.T("от сети", "on AC power", "已接通电源")
+            : L.T("разряд", "on battery", "放电");
+    }
+
+    /// <summary>
+    /// Температура и обороты одной строкой для правого края заголовка.
+    /// null - снимка нет или он устарел: подставлять сюда прошлые значения
+    /// нельзя, окно тогда показывает данные неизвестной давности.
+    /// </summary>
+    protected static string? SensorSummary(DeviceState state)
+    {
+        if (!state.HasHardwareState)
+            return null;
+
+        var parts = new List<string>(2);
+        if (state.CpuTemperature is { } cpu)
+            parts.Add($"CPU {cpu} °C");
+        if (state.Fan1Rpm is { } first && state.Fan2Rpm is { } second)
+        {
+            parts.Add(L.T("вентиляторы ", "fans ", "风扇 ")
+                + $"{first}/{second}"
+                + L.T(" об/мин", " RPM", " 转/分"));
+        }
+        else if ((state.Fan1Rpm ?? state.Fan2Rpm) is { } fan)
+        {
+            parts.Add(L.T("вентилятор ", "fan ", "风扇 ")
+                + fan.ToString()
+                + L.T(" об/мин", " RPM", " 转/分"));
+        }
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// <summary>Пометка вместо значения, когда датчики давно не опрашивались.</summary>
+    protected static string SensorsStale => L.T(
+        "датчики не обновлялись",
+        "sensors not refreshed",
+        "传感器未刷新");
 
     /// <summary>Единый текст исхода для строки состояния раздела.</summary>
     protected static string DescribeOutcome(HardwareApplyOutcome outcome, string? error) => outcome switch

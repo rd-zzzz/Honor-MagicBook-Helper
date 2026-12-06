@@ -2,10 +2,10 @@
 
 [English](README.en.md) | [中文](README.md)
 
-> **Это общественная сборка** (ветка `community-build`): к официальной `dev` добавлены карточки уведомлений, подсказки Fn+R / F3 / Fn+P и выключатель сенсорного экрана. Готовая сборка — в [последнем релизе](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest); официальное приложение — в [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper).
+> **Это самостоятельная ветка развития Honor PC Helper; нумерация версий начата заново с `v1.0.0`**: проект вырос из общественной сборки [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) (её последний релиз - 1.15.0) и продолжается здесь: настройки, которые жили в меню трея, постепенно переезжают в визуальную панель управления. Идеи интерфейса и взаимодействия заимствованы у [G-Helper](https://github.com/seerge/g-helper), аналогичной программы для ноутбуков ASUS, но его однооконный плоский макет не повторяется. Готовые сборки - в [последнем релизе](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest).
 
-[![Последний релиз](https://img.shields.io/github/v/release/rd-zzzz/Honor-PC-Helper?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C)](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)
-[![Загрузки](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)
+[![Последний релиз](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)
+[![Загрузки](https://img.shields.io/github/downloads/rd-zzzz/Honor-MagicBook-Helper/total)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases)
 [![Платформа](https://img.shields.io/badge/%D0%BF%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-Windows%2010%20%7C%2011%20x64-blue)](#требования)
 
 **Honor PC Helper** — лёгкая открытая альтернатива HONOR PC Manager. Программа управляет железом ноутбука HONOR MagicBook из трея Windows: ограничение заряда батареи, подсветка клавиатуры, режим производительности, частота обновления экрана, виброотклик и краевые жесты тачпада, выключатель сенсорного экрана, функциональные клавиши микрофона и камеры, обновление драйверов из каталогов HONOR. Работает напрямую через WMI-интерфейс BIOS HONOR, поэтому HONOR PC Manager не нужно ни устанавливать, ни держать запущенным.
@@ -63,7 +63,7 @@
 
 ## Установка и запуск
 
-1. Скачайте `HonorPCHelper.exe` из [последнего релиза](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest).
+1. Скачайте `HonorPCHelper.exe` из [последнего релиза](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest).
 2. Запустите — установка и зависимости не нужны. Значок появится в системном трее.
 3. Нажмите на значок, чтобы открыть меню.
 
@@ -165,7 +165,7 @@
 
 ## Поддержка автора оригинала
 
-Эта общественная сборка основана на [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); почти весь код написан автором оригинала. Если программа позволила вам удалить HONOR PC Manager, поддержать развитие исходного проекта можно на Ko-fi. Эта ветка содержит лишь небольшие локальные изменения и донаты не принимает.
+Аппаратная часть (вызовы WMI/ACPI, запись в EC, подбор драйверов, канал привилегированных задач) почти целиком создана автором [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper). Этот репозиторий продолжает ту общественную сборку; его добавления - карточки уведомлений, подсказки Fn+R / F3 / Fn+P, отключение служб HONOR вместе с их оставшимися процессами и панель управления, которая сейчас в разработке. Идеи интерфейса и взаимодействия заимствованы у [G-Helper](https://github.com/seerge/g-helper); ни его код, ни его макет не копировались. Если программа позволила вам удалить HONOR PC Manager, поддержать развитие исходного проекта можно на Ko-fi. Этот репозиторий донаты не принимает.
 
 [![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 

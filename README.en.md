@@ -2,10 +2,10 @@
 
 [Русский](README.ru.md) | [中文](README.md)
 
-> **This is a community build** (branch `community-build`): it adds the notification card, Fn+R / F3 / Fn+P hints and a touchscreen switch on top of the official `dev`. The built exe is on the [latest release](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest) page; the official app lives in [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper).
+> **This repository is a standalone product line for Honor PC Helper, with the version counter restarted at `v1.0.0`**: it grew out of the community build of [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) (whose last release was 1.15.0) and continues from there, gradually moving the settings that live in the tray menu into a visual control panel. The interface and interaction ideas are inspired by [G-Helper](https://github.com/seerge/g-helper), a similar tool for ASUS laptops, but do not follow its single-window flat layout. Built binaries are on the [latest release](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest) page.
 
-[![Latest release](https://img.shields.io/github/v/release/rd-zzzz/Honor-PC-Helper?label=download)](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)
+[![Latest release](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=download)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/rd-zzzz/Honor-MagicBook-Helper/total)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-blue)](#requirements)
 
 **Honor PC Helper** is a lightweight, open-source alternative to HONOR PC Manager. It controls HONOR MagicBook hardware from the Windows tray: battery charge limit, keyboard backlight, performance mode, display refresh rate, touchpad haptics and edge gestures, the touchscreen switch, the microphone and camera function keys, and driver updates from HONOR's catalogs. It drives the HONOR BIOS WMI interface directly, so HONOR PC Manager does not have to be installed or running.
@@ -64,7 +64,7 @@ Developed and verified on a HONOR MagicBook Pro 14 2026 (`ZQC-P`, BIOS 1.10, Win
 
 ## Install and run
 
-1. Download `HonorPCHelper.exe` from the [latest release](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest).
+1. Download `HonorPCHelper.exe` from the [latest release](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest).
 2. Run it — no installation, no dependencies. The icon appears in the system tray.
 3. Left-click or right-click the icon to open the menu.
 
@@ -166,7 +166,7 @@ The result is a single self-contained, compressed `dist\HonorPCHelper.exe`.
 
 ## Supporting the original author
 
-This community build is based on [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); nearly all of the code is the original author's. If it let you remove HONOR PC Manager, you can support upstream development on Ko-fi. This fork only carries a few local changes and does not accept donations.
+The hardware layer (WMI/ACPI calls, EC writes, driver matching, the privileged task channel) is almost entirely the work of [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) and its author. This repository continues from that community build; its additions are the notification card, the Fn+R / F3 / Fn+P hints, disabling HONOR services along with their leftover processes, and the control panel currently in development. The interface and interaction ideas are inspired by [G-Helper](https://github.com/seerge/g-helper); neither its code nor its layout was copied. If it let you remove HONOR PC Manager, you can support upstream development on Ko-fi. This repository does not accept donations.
 
 [![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 

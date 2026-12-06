@@ -28,7 +28,7 @@ internal sealed class ApplicationUpdateService
     private const string TempSuffix = ".new";
 
     private static readonly Uri LatestReleaseApi =
-        new("https://api.github.com/repos/rd-zzzz/honor-pc-helper/releases/latest");
+        new("https://api.github.com/repos/rd-zzzz/Honor-MagicBook-Helper/releases/latest");
 
     private static readonly HttpClient Http = CreateHttpClient();
 
@@ -76,7 +76,7 @@ internal sealed class ApplicationUpdateService
             var pageText = root.TryGetProperty("html_url", out var page) ? page.GetString() : null;
             var releasePage = Uri.TryCreate(pageText, UriKind.Absolute, out var pageUrl)
                 ? pageUrl
-                : new Uri("https://github.com/rd-zzzz/honor-pc-helper/releases/latest");
+                : new Uri("https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest");
             var size = asset.TryGetProperty("size", out var sizeElement) && sizeElement.TryGetInt64(out var value)
                 ? value
                 : 0;

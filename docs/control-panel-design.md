@@ -1,7 +1,7 @@
 # Honor PC Helper 控制面板 · 设计稿 v1
 
 > 状态：待评审（未写任何代码）
-> 目标版本：1.16.0
+> 目标版本：1.0.0
 > 适用范围：Windows 10/11，.NET 10 WinForms，便携 exe，无第三方 UI 库
 
 ---
@@ -265,7 +265,7 @@
 不重做任何列表逻辑：
 
 - 「打开驱动与 BIOS 更新」按钮 → 调 `ShowDriverManager()`，单例窗口已有，行为与菜单「驱动程序」项完全相同；
-- 若 `ApplicationUpdateWatcher.Available` 非空，按钮上方多一行「Honor PC Helper 1.16.0 可更新」+「立即更新」按钮，点击走 `RequestApplicationUpdate`，与菜单「更新到 …」项并存不冲突；
+- 若 `ApplicationUpdateWatcher.Available` 非空，按钮上方多一行「Honor PC Helper 1.1.0 可更新」+「立即更新」按钮，点击走 `RequestApplicationUpdate`，与菜单「更新到 …」项并存不冲突；
 - 监听 `ApplicationUpdateWatcher.Changed`，窗口开着时更新状态（静态事件，注意在窗口 Dispose 时退订，否则窗口关闭后事件仍持有引用）。
 
 ---

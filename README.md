@@ -2,10 +2,10 @@
 
 [English](README.en.md) | [Русский](README.ru.md)
 
-> **这是社区构建分支**（`community-build`）：在官方 `dev` 基础上加入通知卡片、Fn+R / F3 / Fn+P 提示和触摸屏开关。构建好的版本见本仓库[最新发布](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)；官方版本在 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)。
+> **本仓库是 Honor PC Helper 的独立产品线，版本号从 `v1.0.0` 重新计数**：源自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 的社区构建（该仓库最终发布为 1.15.0），此后由本仓库继续开发，并把原先散落在托盘菜单里的设置逐步整合进可视化控制面板。界面与交互思路参考了 [G-Helper](https://github.com/seerge/g-helper)（华硕平台同类工具），但未沿用它的单窗口平铺布局。构建好的版本见本仓库[最新发布](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)。
 
-[![最新版本](https://img.shields.io/github/v/release/rd-zzzz/Honor-PC-Helper?label=%E4%B8%8B%E8%BD%BD)](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)
-[![下载量](https://img.shields.io/github/downloads/rd-zzzz/Honor-PC-Helper/total)](https://github.com/rd-zzzz/Honor-PC-Helper/releases)
+[![最新版本](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=%E4%B8%8B%E8%BD%BD)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)
+[![下载量](https://img.shields.io/github/downloads/rd-zzzz/Honor-MagicBook-Helper/total)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases)
 [![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011%20x64-blue)](#系统要求)
 
 **Honor PC Helper** 是荣耀电脑管家（HONOR PC Manager）的轻量开源替代，在 Windows 托盘中直接控制荣耀 MagicBook 硬件：电池充电阈值、键盘背光、性能模式、屏幕刷新率、触控板振动与边缘手势、触摸屏开关、麦克风与摄像头功能键，以及来自荣耀官方目录的驱动更新。它直接调用荣耀 BIOS 的 WMI 接口，因此无需安装或运行荣耀电脑管家，也没有后台服务和遥测。
@@ -63,7 +63,7 @@
 
 ## 安装与运行
 
-1. 从[最新发布版本](https://github.com/rd-zzzz/Honor-PC-Helper/releases/latest)下载 `HonorPCHelper.exe`。
+1. 从[最新发布版本](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)下载 `HonorPCHelper.exe`。
 2. 直接运行即可，无需安装，也无需额外依赖。图标会出现在系统托盘中。
 3. 点击托盘图标即可打开菜单。
 
@@ -165,7 +165,7 @@
 
 ## 支持原作者
 
-这个社区构建基于 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，绝大部分代码由原作者完成。如果它让你能卸掉荣耀电脑管家，欢迎通过 Ko-fi 支持上游开发；本分支只做少量本地改动，不接受捐赠。
+硬件控制部分（WMI/ACPI 调用、EC 写入、驱动匹配、后台任务通道）几乎全部来自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，原作者为 Wintego。本仓库在其社区构建的基础上继续维护，主要增量是通知卡片、Fn+R / F3 / Fn+P 提示、荣耀服务的停用与残留进程清理，以及正在开发的可视化控制面板；界面与交互思路参考了 [G-Helper](https://github.com/seerge/g-helper)，没有复制其代码或布局。如果它让你能卸掉荣耀电脑管家，欢迎通过 Ko-fi 支持上游开发；本仓库不接受捐赠。
 
 [![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 

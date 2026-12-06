@@ -1,3 +1,29 @@
+## Honor PC Helper 1.0.0
+
+Version numbering starts over: this repository continues the community build of
+Wintego/Honor-PC-Helper, whose last release was 1.15.0, and counts from 1.0.0
+from here on. Nothing in the existing feature set is removed by the restart;
+the release notes below this section stay as the history of that earlier line.
+
+Changed:
+
+- Application updates are now checked against this repository's releases
+  instead of the previous one, so a build downloaded from here keeps updating
+  from here.
+- The README states where the code comes from: the hardware layer is
+  Wintego/Honor-PC-Helper's, and the interface ideas are inspired by G-Helper.
+
+In development:
+
+- A control panel window with sidebar navigation, replacing the flat tray menus
+  for anything that benefits from seeing state. Its specification, including
+  the per-page rules and the accepted degraded states, is in
+  `docs/control-panel-design.md`.
+- Fixed on the way: the pending-command slot is no longer overwritten. An
+  outside writer's command used to be lost to the next sensor refresh, and a
+  command replaced mid-flight looked like "the task did not respond", which sent
+  the caller to an unexplained elevation prompt.
+
 ## Honor PC Helper 1.15.0
 
 Added:

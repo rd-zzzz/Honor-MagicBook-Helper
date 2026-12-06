@@ -37,13 +37,25 @@ internal sealed class PrivilegedCommandException(string message) : InvalidOperat
 /// </summary>
 internal sealed class ElevationHandledException : Exception;
 
+/// <summary>
+/// Слот команды занят чужой командой или был подменён во время ожидания.
+/// Действие из меню сообщает об этом человеку сразу, вместо того чтобы
+/// молча ждать тайм-аут и уходить за UAC.
+/// </summary>
+internal sealed class HardwareCommandBusyException(string message) : InvalidOperationException(message);
+
 internal static class PrivilegedHardware
 {
     private const string TaskName = "Honor PC Helper Privileged Hardware";
     private const char CommandSeparator = '\u001F';
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
-    private const int PickupTimeoutMilliseconds = 10_000;
+    // Задача запускается планировщиком, а не сразу: на этой машине первый
+    // запуск после замены exe и запуск сразу после выхода из сна занимали
+    // около десяти секунд. Десятисекундного ожидания не хватало - команда
+    // помечалась как непринятая, и вызывающий уходил за UAC, хотя задача
+    // её всё-таки брала.
+    private const int PickupTimeoutMilliseconds = 15_000;
     // Задача ограничена минутой; самая долгая команда - отключение
     // ограничения заряда с секундной паузой - укладывается с запасом.
     private const int ResultTimeoutMilliseconds = 30_000;
@@ -354,12 +366,14 @@ internal static class PrivilegedHardware
     /// экземпляр команду выполнил, а оборудование её отклонило, бросает
     /// <see cref="PrivilegedCommandException"/>: повторять её через UAC незачем.
     ///
-    /// Известное ограничение: PendingHardwareCommand - одно значение в реестре,
-    /// а не очередь. RunLock здесь гарантирует, что внутри этого процесса команды
-    /// не перезатирают друг друга. Но если что-то снаружи (внешний скрипт,
-    /// отдельный процесс) напишет в PendingHardwareCommand напрямую, минуя этот
-    /// замок, оно может быть молча перезатёрто следующей обычной командой изнутри
-    /// приложения (например, фоновым обновлением сенсоров) - без какой-либо ошибки.
+    /// Слот PendingHardwareCommand - одно значение в реестре, а не очередь,
+    /// поэтому своя команда никогда не пишется поверх чужой: перед записью
+    /// слот проверяется на пустоту, после записи значение перечитывается,
+    /// а признаком получения считается не "слот опустел", а "слот больше
+    /// не содержит нашу команду". Занятый или подменённый слот даёт
+    /// <see cref="HardwareCommandBusyException"/> для действия из меню; фоновые
+    /// шаги (сенсоры, восстановление после пробуждения) пропускаются молча -
+    /// их данные обновятся сами.
     /// </summary>
     private static bool TryRunTask(Elevation elevation, string argument, string value)
     {
@@ -369,6 +383,10 @@ internal static class PrivilegedHardware
                 return CanElevate(elevation) && RunElevatedAndInstall(argument, value);
 
             var requestId = Guid.NewGuid().ToString("N");
+            var command = string.Join(CommandSeparator, requestId, argument, value);
+            if (!TryReserveSlot(command, elevation))
+                return false;
+
             dynamic? service = null;
             dynamic? folder = null;
             dynamic? task = null;
@@ -379,16 +397,16 @@ internal static class PrivilegedHardware
                 folder = service.GetFolder("\\");
                 task = folder.GetTask(TaskName);
                 HardwareSettings.HardwareCommandResult = null;
-                HardwareSettings.PendingHardwareCommand = string.Join(CommandSeparator, requestId, argument, value);
                 runningTask = task.Run(null);
 
-                if (!WaitFor(() => HardwareSettings.PendingHardwareCommand is null, PickupTimeoutMilliseconds))
-                {
-                    // Задача не ответила: возможно, она указывает на прежний путь
-                    // приложения. Следующая команда проверит регистрацию заново.
-                    _tasksVerified = false;
+                if (!WaitForPickup(command, elevation))
                     return false;
-                }
+            }
+            catch (HardwareCommandBusyException)
+            {
+                // Слот подменили во время ожидания: это не отказ задачи,
+                // и уходить за UAC отсюда нельзя.
+                throw;
             }
             catch (ElevationHandledException)
             {
@@ -404,15 +422,124 @@ internal static class PrivilegedHardware
             }
             finally
             {
-                HardwareSettings.PendingHardwareCommand = null;
+                ReleasePendingCommand(requestId);
                 Release(runningTask);
                 Release(task);
                 Release(folder);
                 Release(service);
             }
 
-            return WaitForResult(requestId, argument);
+            return WaitForResult(requestId, argument, elevation);
         }
+    }
+
+    /// <summary>
+    /// Занимает слот, только если он пуст. Чужую команду не трогаем: она либо
+    /// ещё не забрана задачей, либо записана снаружи. Сразу после записи
+    /// значение перечитывается - окно между проверкой и записью невелико,
+    /// но не нулевое.
+    ///
+    /// Восстановление после пробуждения (Elevation.Never) повторяет попытку:
+    /// пропущенный шаг там означает, что настройка осталась несверенной до
+    /// следующего события питания, а свежие данные сенсоров, наоборот, придут
+    /// сами, поэтому сенсоры слот уступают сразу.
+    /// </summary>
+    private static bool TryReserveSlot(string command, Elevation elevation)
+    {
+        var attempts = elevation == Elevation.Never ? 3 : 1;
+        for (var attempt = 1; ; attempt++)
+        {
+            var occupant = HardwareSettings.PendingHardwareCommand;
+            if (string.IsNullOrEmpty(occupant))
+            {
+                HardwareSettings.PendingHardwareCommand = command;
+                var written = HardwareSettings.PendingHardwareCommand;
+                if (string.Equals(written, command, StringComparison.Ordinal))
+                    return true;
+                occupant = written;
+            }
+
+            if (attempt >= attempts)
+            {
+                ReportConflict(occupant, elevation);
+                return false;
+            }
+
+            Thread.Sleep(700);
+        }
+    }
+
+    /// <summary>
+    /// Ждёт, пока команда перестанет быть нашей. Опустевший слот означает, что
+    /// её забрали; слот с другой командой - что её подменили, и это отдельный
+    /// исход, а не "задача не ответила".
+    /// </summary>
+    private static bool WaitForPickup(string command, Elevation elevation)
+    {
+        string? occupant = null;
+        var picked = WaitFor(() =>
+        {
+            var current = HardwareSettings.PendingHardwareCommand;
+            if (string.IsNullOrEmpty(current))
+                return true;
+            if (string.Equals(current, command, StringComparison.Ordinal))
+                return false;
+            occupant = current;
+            return true;
+        }, PickupTimeoutMilliseconds);
+
+        if (!picked)
+        {
+            // Слот мог опустеть в последний момент, когда ожидание уже
+            // закончилось: задача способна начать работу на границе интервала.
+            // Проверяем ещё раз, прежде чем объявлять, что команду не взяли.
+            if (string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
+                return true;
+
+            // Задача не ответила: возможно, она указывает на прежний путь
+            // приложения. Следующая команда проверит регистрацию заново.
+            _tasksVerified = false;
+            AppLog.Error("Privileged hardware task did not pick up the command in time");
+            return false;
+        }
+
+        if (occupant is null)
+            return true;
+
+        ReportConflict(occupant, elevation);
+        return false;
+    }
+
+    /// <summary>
+    /// Снимает команду, только если в слоте всё ещё наша. Безусловная очистка
+    /// удалила бы команду, которую уже записал кто-то другой.
+    /// </summary>
+    private static void ReleasePendingCommand(string requestId)
+    {
+        var current = HardwareSettings.PendingHardwareCommand;
+        if (current is not null && !current.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
+            return;
+        HardwareSettings.PendingHardwareCommand = null;
+    }
+
+    /// <summary>
+    /// Слот занят чужой командой. Действие, которое человек только что запустил,
+    /// обязано сказать об этом: иначе вызывающий решит, что задача не ответила,
+    /// и уйдёт за UAC. Фоновые шаги просто пропускают цикл.
+    /// </summary>
+    private static void ReportConflict(string? occupant, Elevation elevation)
+    {
+        var parts = occupant?.Split(CommandSeparator);
+        var argument = parts is { Length: >= 2 } ? parts[1] : "unknown";
+        AppLog.Info($"Pending hardware command slot is busy with {argument}; step skipped");
+
+        if (elevation != Elevation.Interactive)
+            return;
+
+        throw new HardwareCommandBusyException(L.T(
+            "Другая настройка ещё применяется. Подождите пару секунд и повторите.",
+            "Another setting is still being applied. Wait a moment and try again.",
+            "另一项设置正在应用，请稍候再试。"));
     }
 
     private static bool CanElevate(Elevation elevation) => elevation switch
@@ -423,7 +550,7 @@ internal static class PrivilegedHardware
     };
 
     /// <summary>Итог команды, которую привилегированный экземпляр уже забрал.</summary>
-    private static bool WaitForResult(string requestId, string argument)
+    private static bool WaitForResult(string requestId, string argument, Elevation elevation)
     {
         string[]? result = null;
         if (!WaitFor(() =>
@@ -434,6 +561,13 @@ internal static class PrivilegedHardware
             || result is null)
         {
             AppLog.Error($"Privileged hardware command {argument} returned no result");
+            // Пока задача выполняла команду, слот мог занять кто-то другой.
+            // Это другой исход, чем "задача не ответила", и уходить за UAC
+            // в этом случае не нужно.
+            var occupant = HardwareSettings.PendingHardwareCommand;
+            if (!string.IsNullOrEmpty(occupant)
+                && !occupant.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
+                ReportConflict(occupant, elevation);
             return false;
         }
 

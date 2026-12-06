@@ -30,6 +30,14 @@ internal static class HardwareCommand
             if (await tryPrivilegedTask() || await RunElevatedAsync(argument, value, startFailedMessage))
                 onApplied();
         }
+        catch (HardwareCommandBusyException exception)
+        {
+            // Не отказ оборудования и не отказ от прав: команда просто не
+            // попала в единственный слот, потому что там уже другая. Человек
+            // нажал кнопку - ему нужно об этом сказать, но не как об ошибке.
+            MessageBox.Show(exception.Message, "Honor PC Helper",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
             // Пользователь отменил запрос UAC - молча выходим.

@@ -48,7 +48,7 @@ internal sealed class BatteryProtectionService : IDisposable
                     }
                     else
                     {
-                        AppLog.Error($"Charge thresholds {expected.Start}–{expected.End} were not applied: the privileged task is unavailable or did not respond");
+                        AppLog.Error($"Charge thresholds {expected.Start}–{expected.End} were not restored after resume; the next power event will retry");
                     }
                 }
                 catch (Exception exception)

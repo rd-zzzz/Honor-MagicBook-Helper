@@ -49,9 +49,13 @@ internal static class HonorServicesController
         "MBAProcessWatcher",
         "PCManagerTray",
         "ControlCenterTrayUI",
+        "PCManager",
         "MessageCenterUI",
         "MBAMessageCenter",
         "MBAAntiVirus",
+        "HNAccountUI",
+        "AdvancedService",
+        "ManagerUpdate",
         "HnPerformanceCenter",
         "HnPerfPowerNexus",
         "HnRSMService",
@@ -102,30 +106,41 @@ internal static class HonorServicesController
     /// <summary>
     /// Добивает то, что осталось после остановки служб. Второй проход нужен
     /// из-за сторожа: он мог успеть поднять соседа между двумя проходами.
+    ///
+    /// Итог считается по последнему состоянию, а не по каждой попытке: на
+    /// тестовой машине HnRSMService не успевал закрыться за отведённые три
+    /// секунды, но исчезал сам чуть позже - поспешный отказ показал бы
+    /// "не удалось отключить" при фактически достигнутой цели.
     /// </summary>
     private static bool StopLeftoverProcesses()
     {
-        var ok = true;
         foreach (var name in LeftoverProcesses)
         {
-            if (!KillProcesses(name))
-                ok = false;
+            if (CountProcesses(name) == 0)
+                continue;
+            KillProcesses(name);
             // Даём сторожу проявиться, прежде чем проверять остальных.
             if (name == WatcherProcessName)
                 Thread.Sleep(300);
         }
 
+        var remaining = new List<string>();
         foreach (var name in LeftoverProcesses)
         {
-            if (CountProcesses(name) > 0 && !KillProcesses(name))
-                ok = false;
+            if (CountProcesses(name) == 0)
+                continue;
+            KillProcesses(name);
+            if (CountProcesses(name) > 0)
+                remaining.Add(name);
         }
-        return ok;
+
+        foreach (var name in remaining)
+            AppLog.Error($"HONOR process {name} is still running after the kill attempts");
+        return remaining.Count == 0;
     }
 
-    private static bool KillProcesses(string name)
+    private static void KillProcesses(string name)
     {
-        var ok = true;
         Process[] processes;
         try
         {
@@ -134,7 +149,7 @@ internal static class HonorServicesController
         catch (Exception exception)
         {
             AppLog.Error($"Could not enumerate HONOR process {name}", exception);
-            return false;
+            return;
         }
 
         foreach (var process in processes)
@@ -146,14 +161,11 @@ internal static class HonorServicesController
                     var processId = process.Id;
                     process.Kill();
                     if (process.WaitForExit(3000))
-                    {
                         AppLog.Info($"HONOR process stopped: {name} ({processId})");
-                        continue;
-                    }
-                    // Процесс ещё жив: считать отключение выполненным нельзя,
-                    // иначе меню покажет успех при работающем трее PC Manager.
-                    AppLog.Error($"HONOR process {name} ({processId}) did not exit after kill");
-                    ok = false;
+                    else
+                        // Не приговор: решение принимает StopLeftoverProcesses
+                        // по состоянию после второго прохода.
+                        AppLog.Info($"HONOR process {name} ({processId}) is still terminating");
                 }
                 catch (Exception exception)
                 {
@@ -161,18 +173,19 @@ internal static class HonorServicesController
                     // это не ошибка, но проверить это уже нечем: HasExited на
                     // уже закрытом объекте тоже бросает.
                     AppLog.Error($"Could not stop HONOR process {name}", exception);
-                    ok = false;
                 }
             }
         }
-        return ok;
     }
 
     private static int CountProcesses(string name)
     {
         try
         {
-            return Process.GetProcessesByName(name).Length;
+            var processes = Process.GetProcessesByName(name);
+            foreach (var process in processes)
+                process.Dispose();
+            return processes.Length;
         }
         catch
         {
@@ -210,6 +223,13 @@ internal static class HonorServicesController
             AppLog.Info($"HONOR service stopped: {name}");
             return true;
         }
+        catch (Exception exception) when (IsServiceMissing(exception))
+        {
+            // Службы нет - останавливать нечего, цель уже достигнута. Это не
+            // ошибка: на других моделях и версиях PC Manager набор служб иной.
+            AppLog.Info($"HONOR service {name} is not installed; nothing to stop");
+            return true;
+        }
         catch (Exception exception)
         {
             // Службы может не быть (другая модель, другая версия PC Manager,
@@ -233,12 +253,30 @@ internal static class HonorServicesController
             AppLog.Info($"HONOR service started: {name}");
             return true;
         }
+        catch (System.ServiceProcess.TimeoutException)
+        {
+            // Автозапуск уже восстановлен, и служба поднимется сама. GuardService
+            // на проверенной машине стартует и сразу завершается, поэтому
+            // ожидание Running всегда истекает - отказом это не считается.
+            AppLog.Info($"HONOR service {name} did not reach Running in time; autostart is restored");
+            return true;
+        }
+        catch (Exception exception) when (IsServiceMissing(exception))
+        {
+            AppLog.Info($"HONOR service {name} is not installed; nothing to start");
+            return true;
+        }
         catch (Exception exception)
         {
             AppLog.Error($"Could not start HONOR service {name}", exception);
             return false;
         }
     }
+
+    /// <summary>ERROR_SERVICE_DOES_NOT_EXIST (1060): службы нет на этой машине.</summary>
+    private static bool IsServiceMissing(Exception exception)
+        => exception is System.ComponentModel.Win32Exception { NativeErrorCode: 1060 }
+            || exception.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 1060 };
 
     private static bool TryDisableAutostart(string name)
     {
@@ -247,7 +285,11 @@ internal static class HonorServicesController
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                 @"SYSTEM\CurrentControlSet\Services\" + name, writable: true);
             if (key is null)
-                return false;
+            {
+                // Нет ветки службы - нет и автозапуска, который нужно гасить.
+                AppLog.Info($"HONOR service {name} is not installed; nothing to disable");
+                return true;
+            }
             // 4 = Disabled.
             key.SetValue("Start", 4, Microsoft.Win32.RegistryValueKind.DWord);
             return true;
@@ -266,7 +308,10 @@ internal static class HonorServicesController
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                 @"SYSTEM\CurrentControlSet\Services\" + name, writable: true);
             if (key is null)
-                return false;
+            {
+                AppLog.Info($"HONOR service {name} is not installed; nothing to restore");
+                return true;
+            }
             // 2 = Automatic. Проверено на реальной установке: у всех служб
             // из CoreServiceNames и у QAXDefender.SDK исходное значение
             // именно 2, так что восстановление его записывает - не

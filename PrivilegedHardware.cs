@@ -319,11 +319,11 @@ internal static class PrivilegedHardware
                 TouchscreenController.SetOff(touchscreenOff);
                 return true;
             case "--apply-honor-services" when bool.TryParse(value, out var honorServicesEnabled):
-                HonorServicesController.SetEnabled(honorServicesEnabled);
-                return true;
+                // Итог важен: если хоть один процесс PC Manager пережил попытку,
+                // меню не должно показывать "отключено".
+                return HonorServicesController.SetEnabled(honorServicesEnabled);
             case "--apply-honor-security-sdk" when bool.TryParse(value, out var securitySdkEnabled):
-                HonorServicesController.SetSecuritySdkEnabled(securitySdkEnabled);
-                return true;
+                return HonorServicesController.SetSecuritySdkEnabled(securitySdkEnabled);
             case "--grant-brightness-access":
                 HonorAcpiDirect.GrantAccess();
                 return true;

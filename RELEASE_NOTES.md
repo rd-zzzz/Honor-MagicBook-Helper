@@ -21,14 +21,23 @@ Added:
   services, by exact process name. A test on the same machine showed that
   stopping MBAMainService leaves 13 HONOR processes running - PCManagerTray,
   ControlCenterTrayUI, the performance arbiter and others - because they are not
-  part of the service's job object. MBAProcessWatcher is killed first, since it
-  relaunches its siblings. OSD_Daemon needs no handling: it does exit together
-  with osdservice. HnDisplayEngine.exe (HnLcdEnhancement) is deliberately left
-  alone: it is unrelated to the tray and OSD, has no service, and would simply be
+  part of the service's job object; PC Manager then keeps spawning more
+  (PCManager, HNAccountUI) from the children that were killed. MBAProcessWatcher
+  is killed first, since it relaunches its siblings. The result is counted from
+  the state after a second pass, not from each individual kill: HnRSMService
+  needs longer than three seconds to close and must not turn a reached goal into
+  a reported failure. OSD_Daemon needs no handling: it does exit together with
+  osdservice. HnDisplayEngine.exe (HnLcdEnhancement) is deliberately left alone:
+  it is unrelated to the tray and OSD, has no service, and would simply be
   restarted.
 
 Fixed:
 
+- "Re-enable HONOR services" reported failure when GuardService did not reach
+  the Running state within ten seconds. That service starts and stops again right
+  away on the tested model, so the timeout is expected; autostart is restored
+  either way and the action now succeeds. A service that is simply not installed
+  no longer counts as a failure for either direction.
 - Settings: if `HKCU\Software\HonorPCHelper` was deleted while the app was
   running, the cached registry handle stayed marked for deletion. Every sensor
   refresh then failed and the tray tooltip fell back to "?" for the backlight and

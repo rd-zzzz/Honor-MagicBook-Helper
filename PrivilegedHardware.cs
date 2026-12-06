@@ -182,6 +182,9 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunTouchscreenTaskAsync(bool off)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-touchscreen-off", off.ToString()));
 
+    internal static Task<bool> TryRunHonorServicesTaskAsync(bool enabled)
+        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-services", enabled.ToString()));
+
     internal static Task<bool> TryReadSensorsTaskAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.UnlessDeclined));
 
@@ -311,6 +314,9 @@ internal static class PrivilegedHardware
                 return true;
             case "--apply-touchscreen-off" when bool.TryParse(value, out var touchscreenOff):
                 TouchscreenController.SetOff(touchscreenOff);
+                return true;
+            case "--apply-honor-services" when bool.TryParse(value, out var honorServicesEnabled):
+                HonorServicesController.SetEnabled(honorServicesEnabled);
                 return true;
             case "--grant-brightness-access":
                 HonorAcpiDirect.GrantAccess();

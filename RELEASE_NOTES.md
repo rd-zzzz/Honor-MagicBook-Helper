@@ -1,3 +1,15 @@
+## Honor PC Helper 1.15.0
+
+Added:
+
+- A "HONOR services" submenu with two one-shot actions: "Disable HONOR services"
+  stops and disables autostart for the OSDServer, MBAMainService and HnUpdateService
+  services (the ones that conflict with this app's own tray/OSD features), and
+  "Re-enable HONOR services" restores them. Each action asks for elevation once,
+  like the other hardware commands; the app itself keeps running unprivileged.
+  Uninstalling HONOR PC Manager the normal way remains the more reliable option
+  if disabling the services does not fully stop it.
+
 ## Honor PC Helper 1.14.0
 
 Removed:

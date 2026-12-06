@@ -352,6 +352,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 "Check and install drivers and firmware from HONOR.",
                 "检查并安装荣耀驱动程序和固件。"));
         menu.AddSeparator();
+        var honorServicesSub = menu.AddSubMenu(
+            L.T("Службы HONOR", "HONOR services", "荣耀服务"),
+            L.T("Отключение фоновых служб HONOR PC Manager, конфликтующих с этим приложением.",
+                "Disabling the background HONOR PC Manager services that conflict with this app.",
+                "关闭与本程序冲突的荣耀电脑管家后台服务。"));
+        HonorServicesMenu.Build(honorServicesSub);
+        menu.AddSeparator();
         menu.AddItem(
             L.T("Запускать вместе с Windows", "Start with Windows", "开机自启动"),
             ToggleStartup,

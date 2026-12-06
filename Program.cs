@@ -38,6 +38,7 @@ internal static class Program
             "--set-keyboard-backlight-timeout" => Interactive(AlsoRegister(SetKeyboardBacklightTimeout), value),
             "--set-camera-off" => Interactive(AlsoRegister(SetCameraOff), value),
             "--set-touchscreen-off" => Interactive(AlsoRegister(SetTouchscreenOff), value),
+            "--set-honor-services" => Interactive(AlsoRegister(SetHonorServices), value),
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
             "--apply-battery-mode" => Silent(SetBatteryMode, value),
@@ -45,6 +46,7 @@ internal static class Program
             "--apply-power-unlock" => Silent(SetPowerUnlock, value),
             "--apply-keyboard-backlight" => Silent(SetKeyboardBacklight, value),
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
+            "--apply-honor-services" => Silent(SetHonorServices, value),
             "--apply-camera-off" => Silent(SetCameraOff, value),
 
             // Приходит и со значением (через фоновую задачу), и без него,
@@ -235,6 +237,15 @@ internal static class Program
             return false;
 
         TouchscreenController.SetOff(off);
+        return true;
+    }
+
+    private static bool SetHonorServices(string? value)
+    {
+        if (!bool.TryParse(value, out var enabled))
+            return false;
+
+        HonorServicesController.SetEnabled(enabled);
         return true;
     }
 

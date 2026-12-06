@@ -80,6 +80,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
         _backlightSchedule = new BacklightScheduleService();
         _batteryProtection = new BatteryProtectionService();
+        // Отказ удержания приходит из фонового потока; ShowNotification сам
+        // переходит в поток интерфейса.
+        _batteryProtection.HoldFailed += ShowNotification;
         _micMute = new MicMuteService();
         _cameraMute = new CameraMuteService();
         _refreshRate = new RefreshRateService();

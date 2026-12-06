@@ -46,9 +46,9 @@ internal static class BatteryProtectionMenu
             async () => await ToggleHoldAsync(service),
             @checked: HardwareSettings.BatteryHoldAboveLimit,
             tooltip: L.T(
-                "Когда заряд выше предела режима, прошивка разряжает батарею до предела и только потом переходит на адаптер. С этим пунктом при питании от сети верхний порог временно поднимается до текущего уровня: батарея не заряжается и не разряжается. Пороги режима возвращаются, когда заряд опустится до предела, адаптер отключат или приложение закроют.",
-                "With the level above the limit, the firmware drains the battery down to the limit before switching to the adapter. While the adapter is connected, this raises the upper threshold to the current level, so the battery neither charges nor drains. The normal thresholds return once the level reaches the limit, the adapter is unplugged or the app closes.",
-                "电量高于上限时，固件会把电池放电到上限才转用电源。开启后，接通电源期间上限临时改为当前电量，电池既不充电也不放电；电量降到上限以下、拔掉电源或程序退出时恢复原阈值。"));
+                "Когда заряд выше предела режима, прошивка разряжает батарею до предела и только потом переходит на адаптер. С этим пунктом при питании от сети верхний порог ставится на 2 % ниже текущего уровня: прошивка разряжает батарею только до него и держит. Пороги режима возвращаются, когда заряд опустится до предела, адаптер отключат или приложение закроют. Если прошивка всё же заряжает батарею, пункт выключается сам.",
+                "With the level above the limit, the firmware drains the battery down to the limit before switching to the adapter. While the adapter is connected, this sets the upper threshold 2% below the current level, so the battery drains only that far and then stays there. The normal thresholds return once the level reaches the limit, the adapter is unplugged or the app closes. If the firmware keeps charging anyway, the switch turns itself off.",
+                "电量高于上限时，固件会把电池放电到上限才转用电源。开启后，接通电源且电量高于上限时，上限临时改为当前电量减 2%，电池放电到该水平后保持不变；电量降到上限以下、拔掉电源或程序退出时恢复原阈值。若固件仍在充电，开关会自动关闭。"));
     }
 
     private static async Task ToggleHoldAsync(BatteryProtectionService service)

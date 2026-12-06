@@ -161,8 +161,9 @@ internal static class DiagnosticsService
     // Charge/discharge power in watts: positive while charging, negative while
     // discharging. Read from the standard root\wmi BatteryStatus class, which is
     // available without administrator rights, and cached briefly so repeated
-    // tooltip refreshes during a hover don't re-query WMI each time.
-    private static double? ReadBatteryPowerWatts()
+    // tooltip refreshes during a hover don't re-query WMI each time. The charge
+    // hold uses the same reading to check the result of a threshold write.
+    internal static double? ReadBatteryPowerWatts()
     {
         // Кэшируется и отсутствие значения: иначе на машине без батареи WMI
         // опрашивался бы при каждой перерисовке подсказки.

@@ -13,10 +13,12 @@ namespace HonorPCHelper;
 ///
 /// Вторая работа службы - удержание уровня (пункт «Не разряжать до предела»).
 /// На части моделей прошивка, найдя заряд выше верхнего порога, разряжает
-/// батарею до него и только тогда переходит на адаптер; на самом пороге она
-/// уровень держит. Поэтому при питании от сети и заряде выше предела верхний
-/// порог поднимается до текущего уровня: батарея не заряжается и не
-/// разряжается. Как только заряд опускается до предела или адаптер
+/// батарею до него и только тогда переходит на адаптер. Поэтому при питании
+/// от сети и заряде выше предела верхний порог ставится на HoldGap процентов
+/// ниже текущего уровня: прошивка разряжает батарею только до него.
+/// Порог нельзя ставить равным текущему заряду: MagicBook Pro 14 (BIOS 1.12)
+/// после такой записи заряжает батарею до конца, поэтому результат каждой
+/// записи проверяется. Как только заряд опускается до предела или адаптер
 /// отключают, пороги режима возвращаются.
 /// </summary>
 internal sealed class BatteryProtectionService : IDisposable
@@ -29,19 +31,40 @@ internal sealed class BatteryProtectionService : IDisposable
     private const int WaitForSyncSeconds = 3;
     // Удерживаемый уровень опускается только от саморазряда: чаще незачем.
     private static readonly TimeSpan HoldCheckInterval = TimeSpan.FromMinutes(5);
+    // Насколько ниже текущего заряда ставится верхний порог удержания.
+    internal const int HoldGap = 2;
+    // Проверка результата записи: число проб и сколько проб подряд с зарядкой
+    // выше удерживаемого уровня считаются отказом прошивки.
+    private const int OutcomeCheckCount = 6;
+    private const int OutcomeBadLimit = 2;
+    private const double ChargingWatts = 1.0;
 
     private readonly SemaphoreSlim _sync = new(1, 1);
     // Запускается и останавливается из прохода по фону, и из меню, и при выходе.
     private readonly object _timerGate = new();
     private System.Threading.Timer? _holdTimer;
+    private System.Threading.Timer? _outcomeTimer;
     // Пороги удержания сейчас в EC. Между пробуждениями их меняет только
     // эта служба, поэтому без внешнего повода пороги можно не перечитывать.
     private volatile bool _holdActive;
+    // Верхний порог удержания или null, когда удержания нет.
+    private int? _holdEnd;
+    private int _outcomeTicks;
+    private int _outcomeBad;
     private bool _disposed;
     // -1 - повтор не запрошен; иначе - право, с которым его запросили.
     private int _rerunElevation = -1;
     private int _powerVersion;
     private int _powerCheckRunning;
+
+    /// <summary>Период проверки результата записи удержания.</summary>
+    internal TimeSpan OutcomeCheckInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Прошивка заряжает батарею выше удерживаемого уровня: приложение сняло
+    /// удержание и выключило пункт. Аргумент - текст для человека.
+    /// </summary>
+    internal event Action<string>? HoldFailed;
 
     internal async Task RestoreAfterResumeAsync()
     {
@@ -155,16 +178,22 @@ internal sealed class BatteryProtectionService : IDisposable
 
     /// <summary>
     /// Пороги, которые сейчас должны быть в EC: пороги режима, а при питании
-    /// от сети и заряде выше предела - с верхним порогом, поднятым до текущего
-    /// уровня. null - режиму пороги не нужны (Disabled пишется своей командой).
+    /// от сети и заряде выше предела - с верхним порогом удержания. null -
+    /// режиму пороги не нужны (Disabled пишется своей командой).
     /// </summary>
     internal (int Start, int End)? Target(BatteryProtectionMode mode)
     {
         if (mode == BatteryProtectionMode.Disabled)
             return null;
 
-        var (start, end) = BatteryProtectionController.Thresholds(mode);
-        return (start, NeedsHold(end) ? Level() : end);
+        var (start, limit) = BatteryProtectionController.Thresholds(mode);
+        if (!CanHold(limit, out var level))
+            return (start, limit);
+
+        // Уже установленное удержание не пересчитывается: иначе повторный выбор
+        // того же режима опускал бы порог ещё на HoldGap.
+        var end = _holdActive && _holdEnd is { } held && level <= held + HoldGap + 1 ? held : level - HoldGap;
+        return (start, end);
     }
 
     /// <summary>Вызывается после успешной записи режима из меню.</summary>
@@ -176,9 +205,7 @@ internal sealed class BatteryProtectionService : IDisposable
         HardwareSettings.PreferredBatteryProtection = mode;
 
         var (_, limit) = BatteryProtectionController.Thresholds(mode);
-        var hold = target is { End: var end } && end > limit;
-        _holdActive = hold;
-        SetTimer(hold);
+        NoteApplied(mode, target is { End: var end } && end > limit ? end : null, written: true);
     }
 
     // Отдельно от SetHoldTimer: остановка нужна и тогда, когда удержания нет.
@@ -197,8 +224,9 @@ internal sealed class BatteryProtectionService : IDisposable
 
         var (start, limit) = BatteryProtectionController.Thresholds(mode);
         var wholeMode = mode == BatteryProtectionMode.Disabled;
-        var hold = !wholeMode && NeedsHold(limit);
-        var target = (Start: start, End: hold ? Level() : limit);
+        var level = 0;
+        var hold = !wholeMode && CanHold(limit, out level);
+        var end = hold ? level - HoldGap : limit;
 
         if (!verify && hold == _holdActive)
         {
@@ -224,53 +252,75 @@ internal sealed class BatteryProtectionService : IDisposable
                 return;
             }
 
-            if (current == ((int?, int?))target)
+            // Уже установленное удержание сохраняется, пока заряд не ушёл от него
+            // далеко: после пробуждения или перезапуска приложения уровень не
+            // нужно считать заново. Сначала берётся то, что помнит сама служба:
+            // прошивка могла потерять пороги, и их не стоит опускать ещё ниже.
+            // Порог выше нового удержания не даёт - его заменяет вычисленный.
+            if (hold)
             {
-                NoteApplied(mode, hold);
+                if (_holdActive && _holdEnd is { } held && level <= held + HoldGap + 1)
+                    end = held;
+                else if (current is (int currentStart, int currentEnd)
+                    && currentStart == start
+                    && currentEnd > limit
+                    && level <= currentEnd + HoldGap + 1)
+                    end = currentEnd;
+            }
+
+            if (current == ((int?, int?))(start, end))
+            {
+                NoteApplied(mode, hold ? end : null, written: false);
                 return;
             }
 
             var from = current.Start is { } fromStart && current.End is { } fromEnd ? $"{fromStart}–{fromEnd}" : "?";
-            AppLog.Info($"Charge thresholds {from} in EC differ from {start}–{target.End}, writing");
+            AppLog.Info($"Charge thresholds {from} in EC differ from {start}–{end}, writing");
         }
         // Без проверки EC не перечитывается: служба уже знает, что пороги
         // разошлись, а каждая секунда чтения - это секунда разряда батареи
         // после подключения адаптера.
         else
         {
-            AppLog.Info($"Charge thresholds -> {start}–{target.End} ({(hold ? "hold" : mode.ToString())})");
+            AppLog.Info($"Charge thresholds -> {start}–{end} ({(hold ? "hold" : mode.ToString())})");
         }
 
         if (elevation == Elevation.Interactive)
         {
             Func<Task<bool>> run = wholeMode
                 ? () => PrivilegedHardware.TryRunBatteryTaskAsync(mode)
-                : () => PrivilegedHardware.TryRunBatteryThresholdsAsync(target.Start, target.End);
+                : () => PrivilegedHardware.TryRunBatteryThresholdsAsync(start, end);
             await HardwareCommand.ApplyAsync(
                 run,
                 wholeMode ? "--set-battery-mode" : "--set-battery-thresholds",
-                wholeMode ? mode.ToString() : $"{target.Start},{target.End}",
+                wholeMode ? mode.ToString() : $"{start},{end}",
                 L.T("Не удалось записать пороги заряда.",
                     "Could not write the charge thresholds.",
                     "无法写入充电阈值。"),
-                () => NoteApplied(mode, hold));
+                () => NoteApplied(mode, hold ? end : null, written: true));
             return;
         }
 
         var applied = wholeMode
             ? await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(mode)
-            : await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(target.Start, target.End);
+            : await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(start, end);
         if (applied)
-            NoteApplied(mode, hold);
+            NoteApplied(mode, hold ? end : null, written: true);
     }
 
-    private static bool NeedsHold(int limit)
-        => HardwareSettings.BatteryHoldAboveLimit
-           && TryGetPowerState(out var onAc, out var level)
-           && onAc && level > limit;
-
-    // Вызывается только после NeedsHold, то есть когда уровень известен.
-    private static int Level() => TryGetPowerState(out _, out var level) ? level : 0;
+    /// <summary>
+    /// Удержание возможно, когда пункт включён, питание от сети и заряд выше
+    /// предела больше чем на HoldGap: иначе новый порог не поднялся бы над
+    /// пределом режима.
+    /// </summary>
+    private static bool CanHold(int limit, out int level)
+    {
+        level = 0;
+        return HardwareSettings.BatteryHoldAboveLimit
+               && TryGetPowerState(out var onAc, out level)
+               && onAc
+               && level - HoldGap > limit;
+    }
 
     /// <summary>
     /// Источник питания и заряд в целых процентах. WinForms отдаёт заряд долей
@@ -286,13 +336,16 @@ internal sealed class BatteryProtectionService : IDisposable
         return known;
     }
 
-    private void NoteApplied(BatteryProtectionMode mode, bool hold)
+    private void NoteApplied(BatteryProtectionMode mode, int? holdEnd, bool written)
     {
         // Опрос датчиков перепишет BatteryProtection тем, что осталось в EC;
         // здесь то же значение, но сразу.
         HardwareSettings.BatteryProtection = mode;
-        _holdActive = hold;
-        SetTimer(hold);
+        _holdEnd = holdEnd;
+        _holdActive = holdEnd.HasValue;
+        SetTimer(_holdActive);
+        if (written && _holdActive)
+            StartOutcomeCheck();
     }
 
     private void SetHoldTimer(bool hold)
@@ -321,7 +374,118 @@ internal sealed class BatteryProtectionService : IDisposable
         if (_disposed)
             return;
 
-        await EnforceAsync(Elevation.Never);
+        // Периодическая проверка перечитывает EC: прошивка могла вернуть пороги
+        // к режиму или к 0-100 % без события пробуждения, и без чтения служба
+        // об этом не узнает.
+        await EnforceAsync(Elevation.Never, verify: true);
+    }
+
+    /// <summary>
+    /// Проверка результата записи удержания. Выше удерживаемого уровня батарея
+    /// при исправной прошивке только разряжается; зарядка там означает, что
+    /// порог не подействовал.
+    /// </summary>
+    private void StartOutcomeCheck()
+    {
+        lock (_timerGate)
+        {
+            _outcomeTimer?.Dispose();
+            if (_disposed)
+                return;
+            Interlocked.Exchange(ref _outcomeTicks, 0);
+            Interlocked.Exchange(ref _outcomeBad, 0);
+            _outcomeTimer = new System.Threading.Timer(OnOutcomeTick, null, OutcomeCheckInterval, OutcomeCheckInterval);
+        }
+    }
+
+    private void StopOutcomeCheck()
+    {
+        lock (_timerGate)
+        {
+            _outcomeTimer?.Dispose();
+            _outcomeTimer = null;
+        }
+    }
+
+    private void OnOutcomeTick(object? state) => _ = Task.Run(OutcomeCheckAsync);
+
+    private async Task OutcomeCheckAsync()
+    {
+        var holdEnd = _holdEnd;
+        if (_disposed || !_holdActive || holdEnd is not { } end)
+        {
+            StopOutcomeCheck();
+            return;
+        }
+
+        if (Interlocked.Increment(ref _outcomeTicks) > OutcomeCheckCount)
+        {
+            StopOutcomeCheck();
+            return;
+        }
+
+        var watts = DiagnosticsService.ReadBatteryPowerWatts();
+        TryGetPowerState(out _, out var level);
+        if (watts is not > ChargingWatts || level <= end + 1)
+        {
+            Interlocked.Exchange(ref _outcomeBad, 0);
+            return;
+        }
+
+        // Показания заряда в Windows и в прошивке расходятся на процент: одна
+        // проба с зарядкой чуть выше порога может быть подзарядкой до самого
+        // порога, поэтому отказ подтверждается двумя пробами подряд.
+        if (Interlocked.Increment(ref _outcomeBad) < OutcomeBadLimit)
+            return;
+
+        await AbortHoldAsync(end, level);
+    }
+
+    /// <summary>
+    /// Прошивка заряжает батарею выше удерживаемого уровня: пункт на этой
+    /// модели не работает. Пороги режима возвращаются, а пункт выключается,
+    /// чтобы следующее подключение адаптера не повторило зарядку.
+    /// </summary>
+    private async Task AbortHoldAsync(int holdEnd, int level)
+    {
+        AppLog.Error($"Firmware charges above the held level {holdEnd} (level {level}), turning the hold off");
+        StopOutcomeCheck();
+        HardwareSettings.BatteryHoldAboveLimit = false;
+
+        if (await _sync.WaitAsync(TimeSpan.FromSeconds(WaitForSyncSeconds)))
+        {
+            try
+            {
+                StopHoldTimer();
+                if (HardwareSettings.PreferredBatteryProtection is { } mode && mode != BatteryProtectionMode.Disabled)
+                {
+                    var (start, end) = BatteryProtectionController.Thresholds(mode);
+                    await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(start, end);
+                }
+                _holdEnd = null;
+                _holdActive = false;
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not restore charge thresholds after a failed hold", exception);
+            }
+            finally
+            {
+                _sync.Release();
+            }
+        }
+
+        try
+        {
+            HoldFailed?.Invoke(L.T(
+                "Удержание заряда выключено: прошивка продолжает заряжать батарею",
+                "Charge hold turned off: the firmware keeps charging the battery",
+                "已关闭“高于上限时不放电”：固件仍在给电池充电"));
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Charge hold failure notice failed", exception);
+        }
     }
 
     private async Task PowerCheckLoopAsync()
@@ -365,6 +529,7 @@ internal sealed class BatteryProtectionService : IDisposable
     {
         _disposed = true;
         StopHoldTimer();
+        StopOutcomeCheck();
 
         // Удержание не должно пережить приложение: без него пороги не вернутся
         // к режиму после отключения адаптера, и следующее подключение зарядило
@@ -388,6 +553,7 @@ internal sealed class BatteryProtectionService : IDisposable
             {
                 var (start, end) = BatteryProtectionController.Thresholds(mode);
                 await PrivilegedHardware.TryRunBatteryThresholdsSilentlyAsync(start, end);
+                _holdEnd = null;
                 _holdActive = false;
             }
         }

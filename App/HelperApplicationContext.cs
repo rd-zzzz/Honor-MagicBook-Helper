@@ -303,6 +303,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 "Состояние и настройки в одном окне.",
                 "State and settings in one window.",
                 "在一个窗口里查看状态和调整设置。"));
+        menu.AddItem(
+            L.T("Панель поверх окон", "Panel above other windows", "面板置顶"),
+            ToggleControlPanelTopMost,
+            @checked: HardwareSettings.ControlPanelTopMost,
+            tooltip: L.T(
+                "Панель остаётся поверх остальных окон и при следующем открытии.",
+                "The panel stays above other windows, also when it is opened next time.",
+                "面板保持在所有窗口之上，下次打开时仍然生效。"));
         menu.AddSeparator();
 
         var batterySub = menu.AddSubMenu(
@@ -425,6 +433,20 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
+    /// The tray entry and the switch in the panel's status bar are two views of one
+    /// value stored in the registry; the panel applies it immediately when it is open.
+    /// </summary>
+    private void ToggleControlPanelTopMost()
+    {
+        var value = !HardwareSettings.ControlPanelTopMost;
+        var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
+        if (form is { IsDisposed: false })
+            form.SetTopMost(value);
+        else
+            HardwareSettings.ControlPanelTopMost = value;
+    }
+
+    /// <summary>
     /// The tray icon's left button and the F10 key share one switch: a window that is
     /// already in front is closed, otherwise it is brought forward. Closing a window
     /// the person cannot see would look like the key did nothing.
@@ -461,16 +483,28 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private DriverManagerForm ShowDriverManager()
     {
+        // The panel can be above all windows; a normal window cannot come above it
+        // even when activated, and the driver window would open underneath. It
+        // follows the panel for its own lifetime instead of becoming its child:
+        // a driver download must survive closing the panel.
+        var abovePanel = Application.OpenForms
+            .OfType<ControlPanelForm>()
+            .Any(panel => panel is { Visible: true, TopMost: true });
+
         var form = Application.OpenForms.OfType<DriverManagerForm>().FirstOrDefault();
         if (form is null || form.IsDisposed)
         {
-            form = new DriverManagerForm(_driverComponents.Value);
+            form = new DriverManagerForm(_driverComponents.Value)
+            {
+                TopMost = abovePanel
+            };
             form.Show();
             form.Activate();
             form.BringToFront();
         }
         else
         {
+            form.TopMost = abovePanel;
             form.WindowState = FormWindowState.Normal;
             form.Activate();
             form.BringToFront();

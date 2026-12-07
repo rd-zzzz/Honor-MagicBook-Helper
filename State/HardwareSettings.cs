@@ -40,6 +40,7 @@ internal static class HardwareSettings
     private const string HonorServiceActionResultValue = "HonorServiceActionResult";
     private const string SensorSnapshotValue = "SensorSnapshot";
     private const string ControlPanelBoundsValue = "ControlPanelBounds";
+    private const string ControlPanelTopMostValue = "ControlPanelTopMost";
 
     // Access comes from the UI thread, background tasks and the WMI event handler,
     // so access to the shared key is serialized.
@@ -130,6 +131,17 @@ internal static class HardwareSettings
     {
         get => ReadString(ControlPanelBoundsValue);
         set => WriteString(ControlPanelBoundsValue, value);
+    }
+
+    /// <summary>
+    /// Keep the panel above other windows. On by default: the panel is summoned
+    /// with F10 or a click on the icon while something else is on screen, and a
+    /// window that immediately hides behind the work in progress is useless.
+    /// </summary>
+    internal static bool ControlPanelTopMost
+    {
+        get => ReadInt(ControlPanelTopMostValue) is not { } value || value != 0;
+        set => WriteInt(ControlPanelTopMostValue, value ? 1 : 0);
     }
 
     internal static string? PendingHardwareCommand

@@ -29,6 +29,7 @@ internal sealed class ControlPanelForm : Form
     private readonly List<RadioButton> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Button _footerUpdate = new();
+    private readonly FlatCheckBox _topMostToggle = new();
     private int _selected = -1;
     private bool _reopenPending;
     private readonly float _scale;
@@ -63,6 +64,15 @@ internal sealed class ControlPanelForm : Form
         var height = Math.Min(Scale(560), workingArea.Height - Scale(24));
         MinimumSize = new Size(Math.Min(Scale(760), width), Math.Min(Scale(480), height));
         ShowIcon = false;
+        // The panel is summoned with one key and closed with the same key, like a
+        // popup: a minimized or maximized state would have no way back. The system
+        // menu entries are disabled by these flags as well, not just the buttons.
+        MaximizeBox = false;
+        MinimizeBox = false;
+        // A window that opens over the work in progress must not hide behind it at
+        // once. The choice is remembered: it is switched from the tray menu or the
+        // status bar, and the next open should keep it.
+        TopMost = HardwareSettings.ControlPanelTopMost;
         Font = AppTheme.BaseFont;
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.Foreground;
@@ -309,14 +319,17 @@ internal sealed class ControlPanelForm : Form
             BackColor = AppTheme.Background
         };
 
+        // The version label used to keep a fixed 240 points from the 900-point design,
+        // which now competes with the new switch for the width of a narrowed window.
+        var versionText = $"Honor MagicBook Helper {Application.ProductVersion.Split('+')[0]}";
         var version = new Label
         {
             Dock = DockStyle.Left,
-            Width = Scale(240),
+            Width = TextRenderer.MeasureText(versionText, AppTheme.LegendFont).Width + Scale(8),
             TextAlign = ContentAlignment.MiddleLeft,
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
-            Text = $"Honor MagicBook Helper {Application.ProductVersion.Split('+')[0]}",
+            Text = versionText,
             Margin = Padding.Empty
         };
 
@@ -361,12 +374,45 @@ internal sealed class ControlPanelForm : Form
             Margin = Padding.Empty
         };
 
+        // The panel is a popup, and whether it stays above other windows is a
+        // property of the popup: putting the switch next to the version keeps it
+        // findable without a separate settings page.
+        var topMostText = L.T("Поверх окон", "Always on top", "窗口置顶");
+        _topMostToggle.Text = topMostText;
+        _topMostToggle.Font = AppTheme.LegendFont;
+        _topMostToggle.BackColor = AppTheme.Background;
+        _topMostToggle.Dock = DockStyle.Right;
+        _topMostToggle.Width = TextRenderer.MeasureText(topMostText, AppTheme.LegendFont).Width + Scale(34);
+        _topMostToggle.Margin = Padding.Empty;
+        _topMostToggle.Checked = TopMost;
+        _topMostToggle.CheckedChanged += (_, _) => SetTopMost(_topMostToggle.Checked);
+
         footer.Controls.Add(version);
         footer.Controls.Add(hint);
+        // Added before the update link, so that the docking order puts the link
+        // at the very right edge and the switch just left of it.
+        footer.Controls.Add(_topMostToggle);
         footer.Controls.Add(_footerUpdate);
         footer.Controls.Add(separator);
         UpdateFooter();
         return footer;
+    }
+
+    /// <summary>
+    /// Switches the panel above other windows and remembers the choice. Called by
+    /// the status bar toggle and by the tray menu item, so the two cannot disagree.
+    /// </summary>
+    internal void SetTopMost(bool value)
+    {
+        if (IsDisposed)
+            return;
+
+        TopMost = value;
+        HardwareSettings.ControlPanelTopMost = value;
+        if (_topMostToggle.Checked != value)
+            _topMostToggle.Checked = value;
+        if (value)
+            BringToFront();
     }
 
     private void UpdateFooter()

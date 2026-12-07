@@ -1,3 +1,23 @@
+## Honor MagicBook Helper 2.6.0
+
+Added:
+
+- The control panel can stay above all other windows. It is on by default: the panel
+  is opened with F10 or a click on the icon while something else is on screen, and a
+  window that hides behind that work is useless. The switch is in the status bar of
+  the panel and in the tray menu; both read and write the same value, and the choice
+  is remembered.
+
+Changed:
+
+- The panel window has no minimize and maximize buttons any more, only close: it is
+  summoned and dismissed with one key, so a minimized or maximized state had no way
+  back. The same entries in the window's system menu are disabled.
+- The version label in the status bar takes only the width of its text instead of a
+  fixed 240 points, leaving room for the always-on-top switch on a narrow window.
+- The driver window follows the panel and opens above it when the panel is on top;
+  it does not become a child of the panel, so a driver download survives closing it.
+
 ## Honor MagicBook Helper 2.5.0
 
 Changed:

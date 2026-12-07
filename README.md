@@ -12,7 +12,7 @@
 - **没有常驻服务**：只有托盘图标和一个按需打开的窗口；关闭窗口即销毁，不留后台进程。
 - **网络请求降到最低**：唯一的后台联网是检查自身新版本（启动 2 分钟后一次，之后每 6 小时一次）；打开**驱动程序**窗口才会查询荣耀驱动目录。
 
-![Honor MagicBook Helper 控制面板：电池、键盘、触控板等页面](Assets/Screenshot.png)
+![Honor MagicBook Helper 控制面板：触控板 / 触控屏页](Assets/Screenshot.png)
 
 ## 目录
 

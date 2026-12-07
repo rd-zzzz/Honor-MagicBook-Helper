@@ -45,16 +45,16 @@ internal sealed class KeyboardPage : ControlPanelPage
     private void BuildLevelSection(FlowLayoutPanel card)
     {
         AddSectionHeader(card,
-            L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus, Glyphs.Brightness);
+            L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus, PanelIcon.Backlight);
         var choices = new List<RadioButton>();
-        foreach (var (level, ru, en, zh) in new[]
+        foreach (var (level, icon, ru, en, zh) in new[]
                  {
-                     (KeyboardBacklightLevel.Off, "Выключена", "Off", "关闭"),
-                     (KeyboardBacklightLevel.Low, "Слабая", "Weak", "弱"),
-                     (KeyboardBacklightLevel.High, "Сильная", "Strong", "强")
+                     (KeyboardBacklightLevel.Off, PanelIcon.BacklightOff, "Выключена", "Off", "关闭"),
+                     (KeyboardBacklightLevel.Low, PanelIcon.BacklightLow, "Слабая", "Weak", "弱"),
+                     (KeyboardBacklightLevel.High, PanelIcon.BacklightHigh, "Сильная", "Strong", "强")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), TintFor(level));
+            var button = CreateChoice(L.T(ru, en, zh), TintFor(level), null, icon);
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -76,7 +76,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             L.T("Сколько простоя прошивка ждёт перед тем, как погасить подсветку.",
                 "How long the firmware waits before turning the backlight off.",
                 "空闲多久后由固件熄灭背光。"),
-            out _, Glyphs.Clock);
+            out _, PanelIcon.Clock);
         var choices = new List<RadioButton>();
         foreach (var seconds in new ushort[] { 0, 15, 30, 60, 300 })
         {
@@ -103,9 +103,10 @@ internal sealed class KeyboardPage : ControlPanelPage
             L.T("Включает и выключает подсветку в целые часы. Ручной выбор уровня приостанавливает расписание до ближайшей границы; интервал может пересекать полночь.",
                 "Turns the backlight on and off on the hour. A manual level choice pauses the schedule until the next boundary; the interval may cross midnight.",
                 "在整点自动开启和关闭背光；手动更改亮度会让计划暂停到下一个时间点。区间可以跨越午夜。"),
-            out _, Glyphs.Calendar);
+            out _, PanelIcon.Calendar);
 
-        _scheduleEnabled = CreateSwitch(L.T("Включить расписание", "Enable schedule", "启用定时排程"));
+        _scheduleEnabled = CreateSwitch(
+            L.T("Включить расписание", "Enable schedule", "启用定时排程"), PanelIcon.Calendar);
         _scheduleEnabled.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -119,9 +120,11 @@ internal sealed class KeyboardPage : ControlPanelPage
         var times = CreateRow();
         _onHour = CreateHourInput();
         _offHour = CreateHourInput();
+        times.Controls.Add(CreateTimeIcon(PanelIcon.Sun));
         times.Controls.Add(CreateInlineLabel(L.T("Включать в", "Turn on at", "开启时间")));
         times.Controls.Add(_onHour);
         times.Controls.Add(CreateSpacer(28));
+        times.Controls.Add(CreateTimeIcon(PanelIcon.Moon));
         times.Controls.Add(CreateInlineLabel(L.T("Выключать в", "Turn off at", "关闭时间")));
         times.Controls.Add(_offHour);
         card.Controls.Add(times);
@@ -142,13 +145,13 @@ internal sealed class KeyboardPage : ControlPanelPage
         };
 
         var levelChoices = new List<RadioButton>();
-        foreach (var (level, ru, en, zh) in new[]
+        foreach (var (level, icon, ru, en, zh) in new[]
                  {
-                     (KeyboardBacklightLevel.Low, "Слабая", "Weak", "弱"),
-                     (KeyboardBacklightLevel.High, "Сильная", "Strong", "强")
+                     (KeyboardBacklightLevel.Low, PanelIcon.BacklightLow, "Слабая", "Weak", "弱"),
+                     (KeyboardBacklightLevel.High, PanelIcon.BacklightHigh, "Сильная", "Strong", "强")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh));
+            var button = CreateChoice(L.T(ru, en, zh), null, null, icon);
             button.CheckedChanged += (_, _) =>
             {
                 if (_updating || !button.Checked)
@@ -206,6 +209,18 @@ internal sealed class KeyboardPage : ControlPanelPage
         Width = Owner.Scale(width),
         Height = Owner.Scale(10),
         Margin = Padding.Empty
+    };
+
+    /// <summary>
+    /// The icon in front of a time caption: it says which end of the interval the hour
+    /// belongs to, which two identical steppers cannot.
+    /// </summary>
+    private PanelIconView CreateTimeIcon(PanelIcon icon) => new(icon)
+    {
+        Size = new Size(Owner.Scale(16), Owner.Scale(16)),
+        ForeColor = AppTheme.Muted,
+        BackColor = AppTheme.Card,
+        Margin = new Padding(0, Math.Max(0, (Owner.Scale(28) - Owner.Scale(16)) / 2), Owner.Scale(6), 0)
     };
 
     internal override void RefreshState()

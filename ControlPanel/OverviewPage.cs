@@ -21,6 +21,8 @@ internal sealed class OverviewPage : ControlPanelPage
     private readonly Label _performanceValue;
     private readonly Label _performanceSub;
     private readonly int _captionTop;
+    private readonly int _captionHeight;
+    private readonly int _iconSize;
     private readonly int _valueTop;
     private readonly int _subTop;
     private readonly int _subHeight;
@@ -32,8 +34,12 @@ internal sealed class OverviewPage : ControlPanelPage
         // Row heights are computed from the actual fonts: at 225 % the caption
         // takes 36 points, and the hard-coded design value of 92 points would cut everything off.
         var legend = AppTheme.LegendFont.Height;
+        _iconSize = Owner.Scale(16);
+        // The icon shares the caption line and is taller than the caption text, so the
+        // line is as high as the icon: otherwise the icon would reach into the value below.
+        _captionHeight = Math.Max(legend, _iconSize);
         _captionTop = Owner.Scale(6);
-        _valueTop = _captionTop + legend + Owner.Scale(2);
+        _valueTop = _captionTop + _captionHeight + Owner.Scale(2);
         _subTop = _valueTop + AppTheme.ValueFont.Height + Owner.Scale(2);
         _subHeight = legend * 2 + Owner.Scale(4);
 
@@ -65,13 +71,13 @@ internal sealed class OverviewPage : ControlPanelPage
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         (_batteryValue, _batterySub) = AddSegment(strip, 0,
-            L.T("Батарея", "Battery", "电池"), Glyphs.Battery, () => Owner.SelectPage(BatteryPageIndex));
+            L.T("Батарея", "Battery", "电池"), PanelIcon.Battery, () => Owner.SelectPage(BatteryPageIndex));
         (_backlightValue, _backlightSub) = AddSegment(strip, 1,
-            L.T("Подсветка", "Backlight", "键盘背光"), Glyphs.Brightness, () => Owner.SelectPage(KeyboardPageIndex));
+            L.T("Подсветка", "Backlight", "键盘背光"), PanelIcon.Backlight, () => Owner.SelectPage(KeyboardPageIndex));
         (_displayValue, _displaySub) = AddSegment(strip, 2,
-            L.T("Частота обновления", "Refresh rate", "刷新率"), Glyphs.Display, () => Owner.SelectPage(DisplayPageIndex));
+            L.T("Частота обновления", "Refresh rate", "刷新率"), PanelIcon.Display, () => Owner.SelectPage(DisplayPageIndex));
         (_performanceValue, _performanceSub) = AddSegment(strip, 3,
-            L.T("Режим", "Mode", "性能模式"), Glyphs.Bolt, () => Owner.SelectPage(PerformancePageIndex));
+            L.T("Режим", "Mode", "性能模式"), PanelIcon.Bolt, () => Owner.SelectPage(PerformancePageIndex));
 
         card.Controls.Add(strip);
         FitChildren(card);
@@ -80,12 +86,11 @@ internal sealed class OverviewPage : ControlPanelPage
     }
 
     private (Label Value, Label Sub) AddSegment(
-        TableLayoutPanel strip, int column, string caption, char glyph, Action navigate)
+        TableLayoutPanel strip, int column, string caption, PanelIcon icon, Action navigate)
     {
         // Manual layout instead of a nested table: three rows with known
         // heights are easier to keep in a fixed strip, while a table
         // in AutoSize mode would clip the main value.
-        var legend = AppTheme.LegendFont.Height;
         var left = Owner.Scale(14);
         var cell = new Panel
         {
@@ -99,22 +104,17 @@ internal sealed class OverviewPage : ControlPanelPage
 
         // The icon shares the caption line: the value below keeps the full width of the strip.
         var captionLeft = left;
-        if (AppTheme.IconFont is { } iconFont)
+        var iconView = new PanelIconView(icon)
         {
-            var iconLabel = new Label
-            {
-                Text = glyph.ToString(),
-                Font = iconFont,
-                ForeColor = AppTheme.Muted,
-                AutoSize = false,
-                Size = new Size(Owner.Scale(18), legend),
-                Location = new Point(left, _captionTop),
-                TextAlign = ContentAlignment.MiddleLeft
-            };
-            cell.Controls.Add(iconLabel);
-            parts.Add(iconLabel);
-            captionLeft += Owner.Scale(24);
-        }
+            Size = new Size(_iconSize, _iconSize),
+            Location = new Point(left, _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2)),
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        };
+        cell.Controls.Add(iconView);
+        parts.Add(iconView);
+        captionLeft += _iconSize + Owner.Scale(6);
 
         var captionLabel = new Label
         {
@@ -145,22 +145,16 @@ internal sealed class OverviewPage : ControlPanelPage
 
         // The chevron is the only sign that the whole strip is a button, and it costs
         // nothing until the pointer is over it.
-        Label? chevron = null;
-        if (AppTheme.IconFont is { } chevronFont)
+        var chevron = new PanelIconView(PanelIcon.Chevron)
         {
-            chevron = new Label
-            {
-                Text = Glyphs.ChevronRight.ToString(),
-                Font = chevronFont,
-                ForeColor = AppTheme.Muted,
-                AutoSize = false,
-                Size = new Size(Owner.Scale(16), legend),
-                TextAlign = ContentAlignment.MiddleRight,
-                Visible = false
-            };
-            cell.Controls.Add(chevron);
-            parts.Add(chevron);
-        }
+            Size = new Size(_iconSize, _iconSize),
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty,
+            Visible = false
+        };
+        cell.Controls.Add(chevron);
+        parts.Add(chevron);
 
         cell.Controls.Add(captionLabel);
         cell.Controls.Add(valueLabel);
@@ -171,9 +165,11 @@ internal sealed class OverviewPage : ControlPanelPage
         cell.Resize += (_, _) =>
         {
             subLabel.Width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - left - Owner.Scale(10));
-            chevron?.SetBounds(
-                Math.Max(left, cell.ClientSize.Width - Owner.Scale(18)), _captionTop,
-                Owner.Scale(16), legend);
+            chevron.SetBounds(
+                Math.Max(left, cell.ClientSize.Width - _iconSize - Owner.Scale(10)),
+                _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2),
+                _iconSize,
+                _iconSize);
         };
 
         // The whole strip is one button: highlighting on hover and press
@@ -185,8 +181,7 @@ internal sealed class OverviewPage : ControlPanelPage
         {
             foreach (var part in parts)
                 part.BackColor = color;
-            if (chevron is not null)
-                chevron.Visible = color != normal;
+            chevron.Visible = color != normal;
         }
         Tint(normal);
 

@@ -67,8 +67,8 @@ internal abstract class ControlPanelPage : Panel
         AddToStack(header);
     }
 
-    protected FlowLayoutPanel CreateSection(string title, string? description = null, char glyph = '\0')
-        => CreateSection(title, description, out _, glyph);
+    protected FlowLayoutPanel CreateSection(string title, string? description = null, PanelIcon? icon = null)
+        => CreateSection(title, description, out _, icon);
 
     /// <summary>
     /// A card without a title row, for content that explains itself - the overview strips.
@@ -117,14 +117,14 @@ internal abstract class ControlPanelPage : Panel
     /// to the right of the title: in G-Helper this is the main sign
     /// that the window shows state, not only settings.
     ///
-    /// <paramref name="glyph"/> is a code point from <see cref="Glyphs"/>; it is
-    /// skipped when the icon font is not installed.
+    /// <paramref name="icon"/> is drawn in front of the title; it is a vector, so it does
+    /// not depend on an icon font being installed.
     /// </summary>
-    protected FlowLayoutPanel CreateSection(string title, string? description, out Label status, char glyph = '\0')
+    protected FlowLayoutPanel CreateSection(string title, string? description, out Label status, PanelIcon? icon = null)
     {
         var section = CreateCardContainer();
         AddToStack(section);
-        AddSectionHeader(section, title, description, out status, glyph);
+        AddSectionHeader(section, title, description, out status, icon);
         // The section width is known only after AddToStack: until then
         // the description's MaximumSize stays at its design-time value, and long text overflowed
         // past the right edge on a single line.
@@ -138,7 +138,7 @@ internal abstract class ControlPanelPage : Panel
     /// border, a padding and a second title row cost more height than the grouping is worth.
     /// </summary>
     protected void AddSectionHeader(
-        FlowLayoutPanel card, string title, string? description, out Label status, char glyph = '\0')
+        FlowLayoutPanel card, string title, string? description, out Label status, PanelIcon? icon = null)
     {
         // The title and the value stand on one line: the caption on the left, the value
         // at the right edge. The layout is manual, not table-based: the AutoSize column
@@ -153,22 +153,18 @@ internal abstract class ControlPanelPage : Panel
             Margin = new Padding(0, 0, 0, Owner.Scale(4))
         };
 
-        Label? iconLabel = null;
-        if (glyph != '\0' && AppTheme.IconFont is { } iconFont)
+        PanelIconView? iconView = null;
+        if (icon is { } headerIcon)
         {
-            iconLabel = new Label
+            iconView = new PanelIconView(headerIcon)
             {
-                Text = glyph.ToString(),
-                Font = iconFont,
                 AutoSize = false,
-                Width = Owner.Scale(20),
-                Height = headerHeight,
-                TextAlign = ContentAlignment.MiddleLeft,
+                Size = new Size(Owner.Scale(16), Owner.Scale(16)),
                 ForeColor = AppTheme.Muted,
                 BackColor = AppTheme.Card,
                 Margin = Padding.Empty
             };
-            header.Controls.Add(iconLabel);
+            header.Controls.Add(iconView);
         }
 
         var titleLabel = new Label
@@ -203,10 +199,10 @@ internal abstract class ControlPanelPage : Panel
         {
             var gap = Owner.Scale(12);
             var left = 0;
-            if (iconLabel is not null)
+            if (iconView is not null)
             {
-                iconLabel.SetBounds(0, 0, iconLabel.Width, header.Height);
-                left = iconLabel.Width + Owner.Scale(6);
+                iconView.SetBounds(0, Math.Max(0, (header.Height - iconView.Height) / 2), iconView.Width, iconView.Height);
+                left = iconView.Width + Owner.Scale(6);
             }
 
             titleLabel.Location = new Point(left, Math.Max(0, (header.Height - titleLabel.Height) / 2));
@@ -329,7 +325,7 @@ internal abstract class ControlPanelPage : Panel
     /// The behavior (Tab, space, screen reader, disabled state) stays system-provided.
     /// The size comes from the group it is added to: see <see cref="CreateChoiceGroup"/>.
     /// </summary>
-    protected RadioButton CreateChoice(string text, Color? tint = null, string? subText = null)
+    protected RadioButton CreateChoice(string text, Color? tint = null, string? subText = null, PanelIcon? icon = null)
     {
         var button = new FlatChoiceButton
         {
@@ -338,6 +334,7 @@ internal abstract class ControlPanelPage : Panel
             Text = text,
             SubText = subText,
             TintColor = tint,
+            Icon = icon,
             Margin = Padding.Empty
         };
         return button;
@@ -382,10 +379,12 @@ internal abstract class ControlPanelPage : Panel
 
     /// <summary>
     /// The same group behind a caption, for rows that belong to a scale: the caption keeps a
-    /// fixed column so that several rows line up, the options share the rest.
+    /// fixed column so that several rows line up, the options share the rest. The optional
+    /// icon stands in front of the caption, which is what tells two such rows apart when
+    /// their captions are both a single word.
     /// </summary>
     protected TableLayoutPanel CreateLabeledChoiceGroup(
-        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = 96, int height = 36)
+        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = 96, int height = 36, PanelIcon? icon = null)
     {
         var row = new TableLayoutPanel
         {
@@ -400,7 +399,16 @@ internal abstract class ControlPanelPage : Panel
         row.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Owner.Scale(labelWidth)));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        row.Controls.Add(new Label
+
+        var iconSize = Owner.Scale(16);
+        var captionHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty,
+            Padding = new Padding(icon is null ? 0 : iconSize + Owner.Scale(6), 0, 0, 0)
+        };
+        captionHost.Controls.Add(new Label
         {
             Text = caption,
             Font = AppTheme.BaseFont,
@@ -409,7 +417,17 @@ internal abstract class ControlPanelPage : Panel
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             Margin = Padding.Empty
-        }, 0, 0);
+        });
+        if (icon is { } captionIcon)
+            captionHost.Controls.Add(new PanelIconView(captionIcon)
+            {
+                Size = new Size(iconSize, iconSize),
+                Location = new Point(0, Math.Max(0, (Owner.Scale(height) - iconSize) / 2)),
+                ForeColor = AppTheme.Muted,
+                BackColor = AppTheme.Card,
+                Margin = Padding.Empty
+            });
+        row.Controls.Add(captionHost, 0, 0);
 
         var group = CreateChoiceGroup(buttons, height, maxButtonWidth: 120);
         group.Dock = DockStyle.Fill;
@@ -418,7 +436,8 @@ internal abstract class ControlPanelPage : Panel
         return row;
     }
 
-    protected Button CreateActionButton(string text, int width = 180, int height = 36, Color? tint = null)
+    protected Button CreateActionButton(
+        string text, int width = 180, int height = 36, Color? tint = null, PanelIcon? icon = null)
     {
         var button = new FlatActionButton
         {
@@ -426,35 +445,42 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = false,
             Size = new Size(Owner.Scale(width), Owner.Scale(height)),
             TintColor = tint,
+            Icon = icon,
             Margin = new Padding(0, 0, Owner.Scale(8), 0)
         };
         return button;
     }
 
-    /// <summary>An on/off setting: a switch rather than a check box, see <see cref="FlatSwitch"/>.</summary>
-    protected CheckBox CreateSwitch(string text)
+    /// <summary>
+    /// An on/off setting: a switch rather than a check box, see <see cref="FlatSwitch"/>.
+    /// The row spans the card, so the track ends at the right edge; the width set here is
+    /// only what the label needs before the first layout pass.
+    /// </summary>
+    protected CheckBox CreateSwitch(string text, PanelIcon? icon = null)
     {
         var control = new FlatSwitch
         {
             Text = text,
+            Icon = icon,
             AutoSize = false,
-            Width = TextRenderer.MeasureText(text, AppTheme.BaseFont).Width + Owner.Scale(48),
             Height = Math.Max(LineHeight(AppTheme.BaseFont), Owner.Scale(24)),
             Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(2))
         };
+        control.Width = control.GetPreferredSize(Size.Empty).Width;
         return control;
     }
 
-    protected CheckBox CreateCheckBox(string text)
+    protected CheckBox CreateCheckBox(string text, PanelIcon? icon = null)
     {
         var check = new FlatCheckBox
         {
             Text = text,
+            Icon = icon,
             AutoSize = false,
-            Width = TextRenderer.MeasureText(text, AppTheme.BaseFont).Width + Owner.Scale(30),
             Height = LineHeight(AppTheme.BaseFont),
             Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(2))
         };
+        check.Width = check.GetPreferredSize(Size.Empty).Width;
         return check;
     }
 
@@ -535,7 +561,9 @@ internal abstract class ControlPanelPage : Panel
 
             // Buttons, check boxes and numeric fields have a size of their own:
             // stretching them to the card width would make the whole row clickable.
-            if (child is ButtonBase or NumericUpDown)
+            // FlatSwitch is the exception among the check boxes: its row spans the card
+            // so that the track can sit at the right edge.
+            if (child is not FlatSwitch && child is ButtonBase or NumericUpDown)
                 continue;
 
             var widthTarget = Math.Max(Owner.Scale(80), width - child.Margin.Horizontal);

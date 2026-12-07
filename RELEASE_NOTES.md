@@ -1,3 +1,30 @@
+## Honor MagicBook Helper 2.8.0
+
+Changed:
+
+- Every icon of the control panel is drawn by the application as a vector instead of being
+  taken from the Segoe MDL2 Assets font. The panel therefore looks the same on a machine
+  where that font is missing, and an icon can now say what a setting is: the keyboard
+  backlight has its own keyboard with rays, the haptic strength a contact point with
+  waves, the touchscreen a finger on a display, the edge gestures two arrows along the
+  edges of a touchpad. The overview is four status tiles instead of a house, the drivers
+  page a chip instead of a parcel.
+- Switch rows read left to right as icon, name, switch: the row spans the card and the
+  track sits at its right edge, so a column of switches lines up instead of starting
+  wherever each label ends. The icon takes the accent colour while the switch is on.
+- Every option of a choice group carries an icon in front of its label, and the icon
+  follows the group: muted while the option is available, the group's own colour while it
+  is the selected one. The icon and the text are centred as one block.
+- Check boxes, action buttons, labelled rows, the time captions of the backlight schedule
+  and the always-on-top switch of the status bar have icons too. The five backlight
+  timeouts deliberately have none: they are one scale, and five identical clocks would
+  say nothing.
+- The icons of the navigation rail are 20 points, everything inline is 16. Both are drawn
+  from the same 16-unit grid with a stroke that scales with the icon.
+
+Unchanged: the tray menu, the driver window and the notification card still use the icon
+font.
+
 ## Honor MagicBook Helper 2.7.0
 
 Changed:

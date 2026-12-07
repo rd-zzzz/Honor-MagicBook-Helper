@@ -1,3 +1,5 @@
+using System.ComponentModel;
+
 namespace HonorMagicBookHelper;
 
 /// <summary>
@@ -21,20 +23,43 @@ internal sealed class FlatCheckBox : CheckBox
         Cursor = Cursors.Hand;
     }
 
-    private int BoxSize => Math.Max(12, (int)Math.Round(DeviceDpi / 96F * 13));
+    /// <summary>
+    /// Icon in front of the box, so that a checkbox row names the thing it toggles the same
+    /// way a switch row does. It takes the accent colour while the box is ticked, which is
+    /// the only state a checkbox has to show.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal PanelIcon? Icon { get; set; }
+
+    private int Scale(int value) => Math.Max(1, (int)Math.Round(value * DeviceDpi / 96F));
+
+    private int BoxSize => Scale(13);
+    private int IconSize => Scale(16);
+    private int Gap => Scale(8);
+    private int ContentLeft => Icon is null ? 0 : IconSize + Gap;
 
     public override Size GetPreferredSize(Size proposedSize)
         => new(
-            TextRenderer.MeasureText(Text, Font).Width + BoxSize + 8,
+            ContentLeft + TextRenderer.MeasureText(Text, Font).Width + BoxSize + Gap,
             Math.Max(Font.Height + 4, BoxSize + 4));
 
     protected override void OnPaint(PaintEventArgs paint)
     {
         paint.Graphics.Clear(BackColor);
 
+        if (Icon is { } icon)
+        {
+            var iconColor = !Enabled ? AppTheme.Muted : Checked ? AppTheme.Accent : AppTheme.Muted;
+            PanelIcons.Draw(
+                paint.Graphics,
+                icon,
+                new Rectangle(0, (Height - IconSize) / 2, IconSize, IconSize),
+                iconColor);
+        }
+
         var box = BoxSize;
         var top = (Height - box) / 2;
-        var boxRect = new Rectangle(0, top, box, box);
+        var boxRect = new Rectangle(ContentLeft, top, box, box);
 
         var border = Enabled ? AppTheme.Separator : AppTheme.Separator;
         using (var borderPen = new Pen(border))
@@ -58,7 +83,8 @@ internal sealed class FlatCheckBox : CheckBox
             ]);
         }
 
-        var textRect = new Rectangle(box + 8, 0, Math.Max(0, Width - box - 8), Height);
+        var textLeft = ContentLeft + box + Gap;
+        var textRect = new Rectangle(textLeft, 0, Math.Max(0, Width - textLeft), Height);
         TextRenderer.DrawText(
             paint.Graphics,
             Text,
@@ -69,7 +95,7 @@ internal sealed class FlatCheckBox : CheckBox
 
         if (Focused)
         {
-            var focusRect = new Rectangle(box + 7, 1, Math.Max(0, Width - box - 9), Height - 3);
+            var focusRect = new Rectangle(textLeft - 1, 1, Math.Max(0, Width - textLeft - 1), Height - 3);
             ControlPaint.DrawFocusRectangle(paint.Graphics, focusRect, ForeColor, BackColor);
         }
     }

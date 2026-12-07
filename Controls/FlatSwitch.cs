@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 
 namespace HonorMagicBookHelper;
@@ -6,6 +7,10 @@ namespace HonorMagicBookHelper;
 /// An on/off switch. The settings it replaces were check boxes, and a square with a tick
 /// reads as "one more option to tick" rather than "this feature is on" - with five of them
 /// on four pages the window looked like a form instead of a control panel.
+///
+/// The row is laid out as icon, name, switch: the name is read from the left like every
+/// other row of a card, and the state is read from the right, so a column of switches
+/// lines up instead of starting wherever each label happens to end.
 ///
 /// It stays a real CheckBox: Checked, CheckedChanged, Tab, space and the screen reader
 /// behave exactly as before, so no page logic changes - only the drawing is replaced.
@@ -27,14 +32,24 @@ internal sealed class FlatSwitch : CheckBox
         Cursor = Cursors.Hand;
     }
 
+    /// <summary>
+    /// Icon in front of the name. It takes the accent colour while the switch is on, so
+    /// the row can be read at a glance without looking for the track.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal PanelIcon? Icon { get; set; }
+
     private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     private int TrackWidth => Scale(34);
     private int TrackHeight => Scale(18);
     private int KnobSize => Scale(12);
+    private int IconSize => Scale(16);
+    private int Gap => Scale(8);
+    private int ContentLeft => Icon is null ? 0 : IconSize + Gap;
 
     public override Size GetPreferredSize(Size proposedSize) => new(
-        TextRenderer.MeasureText(Text, Font).Width + TrackWidth + Scale(12),
+        ContentLeft + TextRenderer.MeasureText(Text, Font).Width + Gap + TrackWidth,
         Math.Max(Font.Height + Scale(6), TrackHeight + Scale(4)));
 
     protected override void OnMouseEnter(EventArgs eventArgs)
@@ -70,7 +85,7 @@ internal sealed class FlatSwitch : CheckBox
         graphics.Clear(BackColor);
 
         var top = Math.Max(0, (Height - TrackHeight) / 2);
-        var track = new Rectangle(0, top, TrackWidth, TrackHeight);
+        var track = new Rectangle(Math.Max(0, Width - TrackWidth), top, TrackWidth, TrackHeight);
 
         // A disabled switch keeps the neutral track: an accent track on something that
         // cannot be clicked reads as "on and available".
@@ -91,20 +106,27 @@ internal sealed class FlatSwitch : CheckBox
         using (var knob = new SolidBrush(Enabled ? Color.White : AppTheme.Muted))
             graphics.FillEllipse(knob, knobLeft, top + inset, KnobSize, KnobSize);
 
-        var textLeft = TrackWidth + Scale(10);
+        if (Icon is { } icon)
+        {
+            var iconColor = !Enabled ? AppTheme.Muted : Checked ? AppTheme.Accent : AppTheme.Muted;
+            PanelIcons.Draw(
+                graphics,
+                icon,
+                new Rectangle(0, (Height - IconSize) / 2, IconSize, IconSize),
+                iconColor);
+        }
+
+        var textLeft = ContentLeft;
         TextRenderer.DrawText(
             graphics,
             Text,
             Font,
-            new Rectangle(textLeft, 0, Math.Max(0, Width - textLeft), Height),
+            new Rectangle(textLeft, 0, Math.Max(0, track.Left - Gap - textLeft), Height),
             Enabled ? ForeColor : AppTheme.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis
                 | TextFormatFlags.NoPrefix);
 
         if (Focused && ShowFocusCues)
-        {
-            var focus = new Rectangle(0, top, TrackWidth, TrackHeight);
-            ControlPaint.DrawFocusRectangle(graphics, focus, ForeColor, BackColor);
-        }
+            ControlPaint.DrawFocusRectangle(graphics, track, ForeColor, BackColor);
     }
 }

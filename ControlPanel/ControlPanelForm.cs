@@ -238,19 +238,19 @@ internal sealed class ControlPanelForm : Form
     private void AddNavigation()
     {
         AddGroupSeparator();
-        AddNav("Обзор", "Overview", "概览", Glyphs.Home, () => new OverviewPage(this));
-        AddNav("Батарея", "Battery", "电池", Glyphs.Battery, () => new BatteryPage(this));
-        AddNav("Клавиатура", "Keyboard", "键盘", Glyphs.Keyboard, () => new KeyboardPage(this));
+        AddNav("Обзор", "Overview", "概览", PanelIcon.Overview, () => new OverviewPage(this));
+        AddNav("Батарея", "Battery", "电池", PanelIcon.Battery, () => new BatteryPage(this));
+        AddNav("Клавиатура", "Keyboard", "键盘", PanelIcon.Keyboard, () => new KeyboardPage(this));
         AddNav("Тачпад и экран", "Touchpad & screen", "触控板 / 触控屏",
-            Glyphs.Laptop, () => new TouchpadPage(this));
-        AddNav("Дисплей", "Display", "显示", Glyphs.Display, () => new DisplayPage(this));
+            PanelIcon.Touchpad, () => new TouchpadPage(this));
+        AddNav("Дисплей", "Display", "显示", PanelIcon.Display, () => new DisplayPage(this));
         AddNav("Производительность", "Performance", "性能模式",
-            Glyphs.Bolt, () => new PerformancePage(this));
+            PanelIcon.Bolt, () => new PerformancePage(this));
         AddGroupSeparator();
-        AddNav("Службы HONOR", "HONOR services", "荣耀服务", Glyphs.Gears,
+        AddNav("Службы HONOR", "HONOR services", "荣耀服务", PanelIcon.Gear,
             () => new HonorServicesPage(this));
         AddNav("Драйверы и обновления", "Drivers & updates", "驱动与更新",
-            Glyphs.Package, () => new DriversPage(this));
+            PanelIcon.Chip, () => new DriversPage(this));
     }
 
     /// <summary>
@@ -269,13 +269,13 @@ internal sealed class ControlPanelForm : Form
         });
     }
 
-    private void AddNav(string russian, string english, string chinese, char glyph, Func<ControlPanelPage> factory)
+    private void AddNav(string russian, string english, string chinese, PanelIcon icon, Func<ControlPanelPage> factory)
     {
         var index = _entries.Count;
         _entries.Add(new NavEntry(L.T(russian, english, chinese), factory));
         _pages.Add(null);
 
-        var button = new NavItem(_entries[index].Title, glyph, iconOnly: true)
+        var button = new NavItem(_entries[index].Title, icon, iconOnly: true)
         {
             Size = new Size(Scale(44), Scale(36)),
             Margin = new Padding(0, Scale(1), 0, Scale(1))
@@ -390,9 +390,10 @@ internal sealed class ControlPanelForm : Form
         var topMostText = L.T("Поверх окон", "Always on top", "窗口置顶");
         _topMostToggle.Text = topMostText;
         _topMostToggle.Font = AppTheme.LegendFont;
+        _topMostToggle.Icon = PanelIcon.PinTop;
         _topMostToggle.BackColor = AppTheme.Background;
         _topMostToggle.Dock = DockStyle.Right;
-        _topMostToggle.Width = TextRenderer.MeasureText(topMostText, AppTheme.LegendFont).Width + Scale(34);
+        _topMostToggle.Width = _topMostToggle.GetPreferredSize(Size.Empty).Width;
         _topMostToggle.Margin = Padding.Empty;
         _topMostToggle.Checked = TopMost;
         _topMostToggle.CheckedChanged += (_, _) => SetTopMost(_topMostToggle.Checked);

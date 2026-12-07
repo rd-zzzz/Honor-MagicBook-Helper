@@ -82,17 +82,17 @@ internal sealed class TouchpadPage : ControlPanelPage
         AddSectionHeader(card,
             L.T("Сила виброотклика", "Haptic strength", "振动强度"),
             null,
-            out _, Glyphs.Sliders);
+            out _, PanelIcon.Haptics);
 
         var choices = new List<RadioButton>();
-        foreach (var (level, ru, en, zh) in new[]
+        foreach (var (level, icon, ru, en, zh) in new[]
                  {
-                     (TouchpadHapticsLevel.Low, "Низкая", "Low", "低"),
-                     (TouchpadHapticsLevel.Medium, "Средняя", "Medium", "中"),
-                     (TouchpadHapticsLevel.High, "Высокая", "High", "高")
+                     (TouchpadHapticsLevel.Low, PanelIcon.HapticsLow, "Низкая", "Low", "低"),
+                     (TouchpadHapticsLevel.Medium, PanelIcon.HapticsMedium, "Средняя", "Medium", "中"),
+                     (TouchpadHapticsLevel.High, PanelIcon.HapticsHigh, "Высокая", "High", "高")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), TintFor(level));
+            var button = CreateChoice(L.T(ru, en, zh), TintFor(level), null, icon);
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -125,15 +125,17 @@ internal sealed class TouchpadPage : ControlPanelPage
             L.T("Вертикальное движение одним пальцем вдоль края тачпада.",
                 "A one-finger vertical swipe along the touchpad edge.",
                 "单指沿触控板边缘垂直滑动。"),
-            out _);
+            out _, PanelIcon.Edge);
 
         (_brightnessGesture, _brightnessGestureNote) = AddGesture(
             card,
             L.T("Левый край: яркость", "Left edge: brightness", "左侧边缘：亮度"),
+            PanelIcon.Sun,
             TouchpadEdgeGesture.Brightness);
         (_volumeGesture, _volumeGestureNote) = AddGesture(
             card,
             L.T("Правый край: громкость", "Right edge: volume", "右侧边缘：音量"),
+            PanelIcon.Speaker,
             TouchpadEdgeGesture.Volume);
 
         _gestureStatus = CreateStatusLabel();
@@ -141,9 +143,9 @@ internal sealed class TouchpadPage : ControlPanelPage
     }
 
     private (CheckBox CheckBox, Label Note) AddGesture(
-        FlowLayoutPanel card, string text, TouchpadEdgeGesture gesture)
+        FlowLayoutPanel card, string text, PanelIcon icon, TouchpadEdgeGesture gesture)
     {
-        var check = CreateSwitch(text);
+        var check = CreateSwitch(text, icon);
         check.CheckedChanged += (_, _) =>
         {
             if (!_updating)
@@ -171,9 +173,10 @@ internal sealed class TouchpadPage : ControlPanelPage
             L.T("Отключает контроллер сенсорного экрана - так же, как это делает диспетчер устройств.",
                 "Turns the touchscreen controller off the way Device Manager does.",
                 "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"),
-            out _, Glyphs.Laptop);
+            out _, PanelIcon.Touchscreen);
 
-        _touchscreen = CreateSwitch(L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"));
+        _touchscreen = CreateSwitch(
+            L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"), PanelIcon.Touchscreen);
         _touchscreen.CheckedChanged += (_, _) =>
         {
             if (!_updating)

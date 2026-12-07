@@ -20,11 +20,12 @@ internal sealed class DriversPage : ControlPanelPage
             L.T("Список собирается в фоне при запуске: окно открывается уже заполненным.",
                 "The list is collected in the background at startup: the window opens already filled.",
                 "程序启动时会在后台收集设备清单，打开窗口时列表通常已经填好。"),
-            Glyphs.Package);
+            PanelIcon.Chip);
 
         var buttons = CreateRow();
         var open = CreateActionButton(
-            L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新"), 220);
+            L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新"),
+            220, icon: PanelIcon.Open);
         open.Click += (_, _) => Owner.OpenDriverManager();
         buttons.Controls.Add(open);
         section.Controls.Add(buttons);
@@ -52,7 +53,7 @@ internal sealed class DriversPage : ControlPanelPage
         section.Controls.Add(_updateLabel);
 
         _updateButton = CreateActionButton(
-            L.T("Обновить сейчас", "Update now", "立即更新"), 150);
+            L.T("Обновить сейчас", "Update now", "立即更新"), 150, icon: PanelIcon.Download);
         _updateButton.Visible = false;
         _updateButton.Click += (_, _) =>
         {

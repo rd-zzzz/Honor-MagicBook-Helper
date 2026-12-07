@@ -7,18 +7,18 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class BatteryPage : ControlPanelPage
 {
-    private static readonly (BatteryProtectionMode Mode, string Ru, string En, string Zh, string RuSub, string EnSub, string ZhSub)[] Modes =
+    private static readonly (BatteryProtectionMode Mode, PanelIcon Icon, string Ru, string En, string Zh, string RuSub, string EnSub, string ZhSub)[] Modes =
     [
-        (BatteryProtectionMode.Disabled,
+        (BatteryProtectionMode.Disabled, PanelIcon.BatteryFull,
             "Отключено", "Off", "关闭",
             "до 100 %", "up to 100%", "充满至 100%"),
-        (BatteryProtectionMode.Home,
+        (BatteryProtectionMode.Home, PanelIcon.Home,
             "Дом", "Home", "居家",
             "40–70 %", "40–70%", "40–70%"),
-        (BatteryProtectionMode.Office,
+        (BatteryProtectionMode.Office, PanelIcon.Briefcase,
             "Офис", "Office", "办公",
             "70–90 %", "70–90%", "70–90%"),
-        (BatteryProtectionMode.Travel,
+        (BatteryProtectionMode.Travel, PanelIcon.Suitcase,
             "Путешествия", "Travel", "出行",
             "95–100 %", "95–100%", "95–100%")
     ];
@@ -40,12 +40,12 @@ internal sealed class BatteryPage : ControlPanelPage
             L.T("Ограничение диапазона заряда продлевает срок службы батареи.",
                 "Limiting the charge range extends battery lifespan.",
                 "限制充电上限，延长电池循环寿命。"),
-            out _titleStatus, Glyphs.Battery);
+            out _titleStatus, PanelIcon.Range);
 
         var choices = new List<RadioButton>();
-        foreach (var (mode, ru, en, zh, ruSub, enSub, zhSub) in Modes)
+        foreach (var (mode, icon, ru, en, zh, ruSub, enSub, zhSub) in Modes)
         {
-            var button = CreateChoice(L.T(ru, en, zh), TintFor(mode), L.T(ruSub, enSub, zhSub));
+            var button = CreateChoice(L.T(ru, en, zh), TintFor(mode), L.T(ruSub, enSub, zhSub), icon);
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)

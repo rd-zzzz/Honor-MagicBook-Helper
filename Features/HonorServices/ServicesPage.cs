@@ -31,14 +31,16 @@ internal sealed class HonorServicesPage : ControlPanelPage
             L.T("Останавливает и отключает 4 службы, затем завершает оставшиеся процессы в каталогах установки (трей, центр уведомлений, движки решений). Это настоящее завершение процессов, а не только изменение настроек.",
                 "Stops and disables 4 services, then ends the remaining processes under the installation directories (tray, notification centre, decision engines). This really terminates processes, not just a setting.",
                 "停止并禁用 4 个服务，并结束荣耀安装目录下仍在运行的后台进程（托盘、通知中心、决策引擎等）。这是真实的进程终止，不只是改设置。"),
-            Glyphs.Gears);
+            PanelIcon.Gear);
 
         var coreButtons = CreateRow();
         // The border carries the warning: these buttons really terminate processes.
         _disableCore = CreateActionButton(
-            L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务"), 200, tint: AppTheme.Warning);
+            L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务"),
+            200, tint: AppTheme.Warning, icon: PanelIcon.Power);
         _disableCore.Click += async (_, _) => await RunAsync(enable: false, security: false);
-        _enableCore = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140);
+        _enableCore = CreateActionButton(
+            L.T("Включить обратно", "Re-enable", "重新启用"), 140, icon: PanelIcon.Restore);
         _enableCore.Click += async (_, _) => await RunAsync(enable: true, security: false);
         coreButtons.Controls.Add(_disableCore);
         coreButtons.Controls.Add(_enableCore);
@@ -78,13 +80,15 @@ internal sealed class HonorServicesPage : ControlPanelPage
             L.T("QiAnXin (QAXDefender.SDK). Отдельная группа, потому что это не интерфейс PC Manager, а реальная защита.",
                 "QiAnXin (QAXDefender.SDK). A separate group because it is real protection, not a PC Manager interface part.",
                 "奇安信实时防护 SDK。与上方服务分开，因为它不是界面组件。"),
-            Glyphs.Shield);
+            PanelIcon.Shield);
 
         var securityButtons = CreateRow();
         _disableSecurity = CreateActionButton(
-            L.T("Отключить защиту", "Disable protection", "禁用防护组件"), 180, tint: AppTheme.Warning);
+            L.T("Отключить защиту", "Disable protection", "禁用防护组件"),
+            180, tint: AppTheme.Warning, icon: PanelIcon.Power);
         _disableSecurity.Click += async (_, _) => await RunAsync(enable: false, security: true);
-        _enableSecurity = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140);
+        _enableSecurity = CreateActionButton(
+            L.T("Включить обратно", "Re-enable", "重新启用"), 140, icon: PanelIcon.Restore);
         _enableSecurity.Click += async (_, _) => await RunAsync(enable: true, security: true);
         securityButtons.Controls.Add(_disableSecurity);
         securityButtons.Controls.Add(_enableSecurity);

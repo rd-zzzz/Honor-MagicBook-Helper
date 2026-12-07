@@ -52,6 +52,14 @@ internal sealed class FlatActionButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal char? Glyph { get; set; }
 
+    /// <summary>
+    /// A vector icon of the control panel: centred in a square button, or placed in front
+    /// of the label with the pair centred as one block. <see cref="Glyph"/> is kept for the
+    /// driver window, which still draws the icon font.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal PanelIcon? Icon { get; set; }
+
     private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
@@ -119,24 +127,73 @@ internal sealed class FlatActionButton : Button
                     graphics.DrawPath(pen, path);
         }
 
-        TextRenderer.DrawText(
-            graphics,
-            Text,
-            Font,
-            new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3),
-            Enabled ? ForeColor : AppTheme.Muted,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
-                | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-
-        if (Glyph is { } glyph && AppTheme.IconFont is { } iconFont && string.IsNullOrEmpty(Text))
+        var contentColor = Enabled ? ForeColor : AppTheme.Muted;
+        // The icon of an action is quiet unless the action needs attention: then it takes
+        // the tint of the border, so the two cannot be read apart.
+        var iconColor = !Enabled ? AppTheme.Muted : TintColor ?? AppTheme.Muted;
+        if (string.IsNullOrEmpty(Text))
+        {
+            // Square icon button: the icon is centred in the box.
+            if (Icon is { } squareIcon)
+            {
+                var size = Math.Max(1, Math.Min(bounds.Width, bounds.Height) - Scale(4));
+                PanelIcons.Draw(
+                    graphics,
+                    squareIcon,
+                    new Rectangle(
+                        bounds.X + (bounds.Width - size) / 2,
+                        bounds.Y + (bounds.Height - size) / 2,
+                        size,
+                        size),
+                    iconColor);
+            }
+            else if (Glyph is { } glyph && AppTheme.IconFont is { } iconFont)
+            {
+                TextRenderer.DrawText(
+                    graphics,
+                    glyph.ToString(),
+                    iconFont,
+                    new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3),
+                    contentColor,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+        }
+        else if (Icon is { } icon)
+        {
+            // Icon and label are centred as one block, so the button keeps its balance.
+            var iconSize = Scale(16);
+            var gap = Scale(8);
+            var textSize = TextRenderer.MeasureText(Text, Font, new Size(int.MaxValue, 0), TextFormatFlags.NoPrefix);
+            var total = iconSize + gap + textSize.Width;
+            var left = total > bounds.Width ? bounds.X + Scale(2) : bounds.X + (bounds.Width - total) / 2;
+            PanelIcons.Draw(
+                graphics,
+                icon,
+                new Rectangle(left, bounds.Y + (bounds.Height - iconSize) / 2, iconSize, iconSize),
+                iconColor);
+            TextRenderer.DrawText(
+                graphics,
+                Text,
+                Font,
+                new Rectangle(
+                    left + iconSize + gap,
+                    bounds.Y + 2,
+                    Math.Max(0, bounds.Right - left - iconSize - gap - 2),
+                    bounds.Height - 3),
+                contentColor,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
+                    | TextFormatFlags.NoPrefix);
+        }
+        else
         {
             TextRenderer.DrawText(
                 graphics,
-                glyph.ToString(),
-                iconFont,
+                Text,
+                Font,
                 new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3),
-                Enabled ? ForeColor : AppTheme.Muted,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                contentColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                    | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
 
         if (Focused && ShowFocusCues)

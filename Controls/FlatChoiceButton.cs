@@ -50,6 +50,14 @@ internal sealed class FlatChoiceButton : RadioButton
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal string? SubText { get; set; }
 
+    /// <summary>
+    /// Icon in front of the text. It follows the group: muted while the option is merely
+    /// available, the group's own colour while it is the selected one, so that a row of
+    /// options shows which one is live without reading the border.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal PanelIcon? Icon { get; set; }
+
     private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
@@ -131,42 +139,71 @@ internal sealed class FlatChoiceButton : RadioButton
 
         var textBounds = new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3);
         var textColor = Enabled ? ForeColor : AppTheme.Muted;
+
+        // The icon and the text are centred as one block, so an option with an icon stays
+        // as balanced as one without. Past the width of the button the icon pins to the
+        // left edge and the text wraps in what is left.
+        var iconSize = Icon is null ? 0 : Scale(16);
+        var iconGap = iconSize == 0 ? 0 : Scale(6);
+        var available = Math.Max(0, textBounds.Width - iconSize - iconGap);
+        var titleSize = TextRenderer.MeasureText(
+            Text, Font, new Size(available, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        var subSize = string.IsNullOrEmpty(SubText)
+            ? Size.Empty
+            : TextRenderer.MeasureText(
+                SubText, AppTheme.LegendFont, new Size(available, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        var contentWidth = iconSize + iconGap + Math.Max(titleSize.Width, subSize.Width);
+        var fits = contentWidth <= textBounds.Width;
+        var left = fits ? textBounds.X + (textBounds.Width - contentWidth) / 2 : textBounds.X;
+        var textLeft = left + iconSize + iconGap;
+        // Without an icon the text keeps the plain centring it had before this round.
+        var centered = fits && iconSize == 0;
+        var alignment = centered ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left;
+        var textArea = centered
+            ? textBounds
+            : new Rectangle(textLeft, textBounds.Y, Math.Max(0, textBounds.Right - textLeft), textBounds.Height);
+
+        if (Icon is { } icon)
+        {
+            var iconColor = !Enabled ? AppTheme.Muted : Checked ? accent : AppTheme.Muted;
+            PanelIcons.Draw(
+                graphics,
+                icon,
+                new Rectangle(left, textBounds.Y + (textBounds.Height - iconSize) / 2, iconSize, iconSize),
+                iconColor);
+        }
+
         if (string.IsNullOrEmpty(SubText))
         {
             TextRenderer.DrawText(
                 graphics,
                 Text,
                 Font,
-                textBounds,
+                textArea,
                 textColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
-                    | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                alignment | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         }
         else
         {
             // Two stacked lines, each measured on its own so that the block stays centred
             // whatever the wrapping does.
             var gap = Scale(2);
-            var titleSize = TextRenderer.MeasureText(
-                Text, Font, new Size(textBounds.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            var subSize = TextRenderer.MeasureText(
-                SubText, AppTheme.LegendFont, new Size(textBounds.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            var top = textBounds.Y + Math.Max(0, (textBounds.Height - titleSize.Height - gap - subSize.Height) / 2);
+            var top = textArea.Y + Math.Max(0, (textArea.Height - titleSize.Height - gap - subSize.Height) / 2);
 
             TextRenderer.DrawText(
                 graphics,
                 Text,
                 Font,
-                new Rectangle(textBounds.X, top, textBounds.Width, titleSize.Height),
+                new Rectangle(textArea.X, top, textArea.Width, titleSize.Height),
                 textColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                alignment | TextFormatFlags.NoPrefix);
             TextRenderer.DrawText(
                 graphics,
                 SubText,
                 AppTheme.LegendFont,
-                new Rectangle(textBounds.X, top + titleSize.Height + gap, textBounds.Width, subSize.Height),
+                new Rectangle(textArea.X, top + titleSize.Height + gap, textArea.Width, subSize.Height),
                 AppTheme.Muted,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                alignment | TextFormatFlags.NoPrefix);
         }
 
         if (Focused && ShowFocusCues)

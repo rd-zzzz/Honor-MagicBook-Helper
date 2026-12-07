@@ -24,9 +24,9 @@ internal sealed class PerformancePage : ControlPanelPage
                 "Available only on AC power with at least 20% charge. The mode raises the processor power limit and is louder.",
                 "仅在接通电源且电量不低于 20% 时可用；提升处理器功耗上限，风扇也更响。"),
             out _titleStatus,
-            Glyphs.Bolt);
+            PanelIcon.Bolt);
 
-        _switch = CreateSwitch(L.T("Включить", "Enable", "开启"));
+        _switch = CreateSwitch(L.T("Включить", "Enable", "开启"), PanelIcon.Bolt);
         _switch.CheckedChanged += (_, _) =>
         {
             if (!_updating)

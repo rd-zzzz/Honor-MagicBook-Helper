@@ -35,7 +35,7 @@ internal sealed class DisplayPage : ControlPanelPage
             L.T("Автоматическое переключение", "Automatic switching", "自动切换刷新率"),
             null,
             out _titleStatus,
-            Glyphs.Display);
+            PanelIcon.RefreshRate);
 
         _notice = new Label
         {
@@ -48,7 +48,7 @@ internal sealed class DisplayPage : ControlPanelPage
         };
         section.Controls.Add(_notice);
 
-        _switch = CreateSwitch(L.T("Включить", "Enable", "启用"));
+        _switch = CreateSwitch(L.T("Включить", "Enable", "启用"), PanelIcon.RefreshRate);
         _switch.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -71,11 +71,11 @@ internal sealed class DisplayPage : ControlPanelPage
         section.Controls.Add(_modeLabel);
 
         section.Controls.Add(CreateRateRow(
-            L.T("От батареи", "On battery", "使用电池"), rates, _batteryRates,
+            L.T("От батареи", "On battery", "使用电池"), PanelIcon.Battery, rates, _batteryRates,
             rate => HardwareSettings.BatteryRefreshRate = rate));
 
         section.Controls.Add(CreateRateRow(
-            L.T("От сети", "On AC power", "接通电源"), rates, _acRates,
+            L.T("От сети", "On AC power", "接通电源"), PanelIcon.Plug, rates, _acRates,
             rate => HardwareSettings.AcRefreshRate = rate));
 
         _savedUnavailable = new Label
@@ -90,7 +90,8 @@ internal sealed class DisplayPage : ControlPanelPage
         section.Controls.Add(_savedUnavailable);
 
         _skipFullScreen = CreateCheckBox(
-            L.T("Не менять в полноэкранном режиме", "Skip in full screen", "全屏时跳过"));
+            L.T("Не менять в полноэкранном режиме", "Skip in full screen", "全屏时跳过"),
+            PanelIcon.Fullscreen);
         _skipFullScreen.CheckedChanged += (_, _) =>
         {
             if (!_updating)
@@ -108,7 +109,8 @@ internal sealed class DisplayPage : ControlPanelPage
             ForeColor = AppTheme.Muted,
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont),
-            Margin = new Padding(Owner.Scale(18), 0, 0, Owner.Scale(6))
+            // Indented to the label of the check box above it: icon, gap, box, gap.
+            Margin = new Padding(Owner.Scale(45), 0, 0, Owner.Scale(6))
         });
 
         _status = CreateStatusLabel();
@@ -119,14 +121,18 @@ internal sealed class DisplayPage : ControlPanelPage
     }
 
     private TableLayoutPanel CreateRateRow(
-        string caption, IReadOnlyList<uint> rates,
+        string caption, PanelIcon icon, IReadOnlyList<uint> rates,
         List<(uint Rate, RadioButton Button)> target, Action<uint> save)
     {
         var choices = new List<RadioButton>();
+        var slowest = rates.Count > 0 ? rates.Min() : 0;
         foreach (var rate in rates)
         {
             var value = rate;
-            var button = CreateChoice($"{value} Hz");
+            // One chevron for the lowest rate and two for everything above it: the row is
+            // a scale, and the arrows say which end of it an option sits on.
+            var button = CreateChoice(
+                $"{value} Hz", null, null, value == slowest ? PanelIcon.SpeedSlow : PanelIcon.SpeedFast);
             button.CheckedChanged += (_, _) =>
             {
                 if (_updating || !button.Checked)
@@ -139,7 +145,7 @@ internal sealed class DisplayPage : ControlPanelPage
             choices.Add(button);
         }
 
-        return CreateLabeledChoiceGroup(caption, choices);
+        return CreateLabeledChoiceGroup(caption, choices, icon: icon);
     }
 
     private void ApplyAvailability(RefreshRateController.DisplayMode? mode, IReadOnlyList<uint> rates)

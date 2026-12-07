@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Drawing.Drawing2D;
 
 namespace HonorMagicBookHelper;
@@ -7,9 +8,14 @@ namespace HonorMagicBookHelper;
 /// screen reader, the "disabled" state), but paints itself.
 ///
 /// There is one important difference from the system button: the selected state is
-/// a muted border plus a very faint gradient at the top, not a solid accent
-/// fill. That way "high performance" reads as a glowing strip rather than a
-/// blue rectangle from another era.
+/// a border plus a very faint gradient at the top, not a solid accent fill. That
+/// way "high performance" reads as a glowing strip rather than a blue rectangle
+/// from another era.
+///
+/// <see cref="TintColor"/> gives a group its own border colour - the battery modes
+/// and the backlight levels are different kinds of setting, and one accent for all
+/// of them makes the window look like a single long form. The fill never changes:
+/// a tinted fill would turn the row into a set of coloured blocks.
 /// </summary>
 internal sealed class FlatChoiceButton : RadioButton
 {
@@ -31,6 +37,12 @@ internal sealed class FlatChoiceButton : RadioButton
         Font = AppTheme.BaseFont;
         Cursor = Cursors.Hand;
     }
+
+    /// <summary>Border colour while selected; the shared accent when null.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Color? TintColor { get; set; }
+
+    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
     {
@@ -79,23 +91,35 @@ internal sealed class FlatChoiceButton : RadioButton
     protected override void OnPaint(PaintEventArgs paint)
     {
         var graphics = paint.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
+        var radius = Scale(3);
         var background = BackgroundColor();
-        var border = BorderColor();
+        var accent = TintColor ?? AppTheme.Accent;
 
         graphics.Clear(background);
-        if (_hovered || _pressed || Checked)
+        using (var path = FlatPaint.RoundedRect(bounds, radius))
         {
-            using var gradient = new LinearGradientBrush(
-                bounds,
-                Color.FromArgb(Checked && Enabled ? 26 : 12, AppTheme.Accent),
-                Color.FromArgb(0, AppTheme.Accent),
-                LinearGradientMode.Vertical);
-            graphics.FillRectangle(gradient, bounds);
-        }
+            if (_hovered || _pressed || Checked)
+            {
+                using var gradient = new LinearGradientBrush(
+                    bounds,
+                    Color.FromArgb(Checked && Enabled ? 26 : 12, accent),
+                    Color.FromArgb(0, accent),
+                    LinearGradientMode.Vertical);
+                graphics.FillPath(gradient, path);
+            }
 
-        using (var pen = new Pen(border))
-            graphics.DrawRectangle(pen, bounds);
+            var border = Enabled && Checked ? TintColor ?? AppTheme.SelectedBorder : AppTheme.Separator;
+            // A disabled control keeps a flat hairline: a lit top edge on something
+            // that cannot be clicked reads as enabled.
+            if (Enabled)
+                FlatPaint.DrawGradientBorder(graphics, bounds, radius, border, Checked ? 0.15F : 0.08F);
+            else
+                using (var pen = new Pen(border))
+                    graphics.DrawPath(pen, path);
+        }
 
         TextRenderer.DrawText(
             graphics,
@@ -108,7 +132,8 @@ internal sealed class FlatChoiceButton : RadioButton
 
         if (Focused && ShowFocusCues)
         {
-            var focus = new Rectangle(3, 3, Math.Max(0, Width - 7), Math.Max(0, Height - 7));
+            var inset = Scale(3);
+            var focus = new Rectangle(inset, inset, Math.Max(0, Width - inset * 2 - 1), Math.Max(0, Height - inset * 2 - 1));
             ControlPaint.DrawFocusRectangle(graphics, focus, ForeColor, background);
         }
     }
@@ -118,12 +143,9 @@ internal sealed class FlatChoiceButton : RadioButton
         if (!Enabled)
             return AppTheme.Card;
         if (Checked)
-            return _pressed ? AppTheme.SurfacePressed : AppTheme.Surface;
+            return _pressed ? AppTheme.Pressed(AppTheme.Surface) : AppTheme.Surface;
         if (_pressed)
-            return AppTheme.SurfacePressed;
-        return _hovered ? AppTheme.SurfaceHover : AppTheme.Card;
+            return AppTheme.Pressed(AppTheme.Card);
+        return _hovered ? AppTheme.Hover(AppTheme.Card) : AppTheme.Card;
     }
-
-    private Color BorderColor()
-        => Enabled && Checked ? AppTheme.SelectedBorder : AppTheme.Separator;
 }

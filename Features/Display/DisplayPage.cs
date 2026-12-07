@@ -38,7 +38,8 @@ internal sealed class DisplayPage : ControlPanelPage
         var section = CreateSection(
             L.T("Автоматическое переключение", "Automatic switching", "自动切换刷新率"),
             null,
-            out _titleStatus);
+            out _titleStatus,
+            Glyphs.Display);
 
         _notice = new Label
         {
@@ -57,7 +58,7 @@ internal sealed class DisplayPage : ControlPanelPage
             if (_updating)
                 return;
             HardwareSettings.RefreshRateSwitch = _switch.Checked;
-            SetStatus(_status, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+            SetApplied(_status);
             Owner.ApplyRefreshRateSetting();
         };
         section.Controls.Add(_switch);
@@ -150,7 +151,7 @@ internal sealed class DisplayPage : ControlPanelPage
                 if (_updating || !button.Checked)
                     return;
                 save(value);
-                SetStatus(_status, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+                SetApplied(_status);
                 Owner.ApplyRefreshRateSetting();
             };
             target.Add((value, button));

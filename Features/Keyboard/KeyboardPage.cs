@@ -45,7 +45,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     private void BuildLevelSection()
     {
         var section = CreateSection(
-            L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus);
+            L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus, Glyphs.Brightness);
         var row = CreateRow();
         foreach (var (level, ru, en, zh) in new[]
                  {
@@ -54,7 +54,7 @@ internal sealed class KeyboardPage : ControlPanelPage
                      (KeyboardBacklightLevel.High, "Сильная", "Strong", "强")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), 96, 40);
+            var button = CreateChoice(L.T(ru, en, zh), 96, 40, TintFor(level));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -75,7 +75,8 @@ internal sealed class KeyboardPage : ControlPanelPage
             L.T("Отключать через", "Turn off after", "熄灭时间"),
             L.T("Сколько простоя прошивка ждёт перед тем, как погасить подсветку.",
                 "How long the firmware waits before turning the backlight off.",
-                "空闲多久后由固件熄灭背光。"));
+                "空闲多久后由固件熄灭背光。"),
+            Glyphs.Clock);
         var row = CreateRow();
         foreach (var seconds in new ushort[] { 0, 15, 30, 60, 300 })
         {
@@ -101,7 +102,8 @@ internal sealed class KeyboardPage : ControlPanelPage
             L.T("Расписание", "Schedule", "定时排程"),
             L.T("Включает и выключает подсветку в целые часы. Ручной выбор уровня приостанавливает расписание до ближайшей границы.",
                 "Turns the backlight on and off on the hour. A manual level choice pauses the schedule until the next boundary.",
-                "在整点自动开启和关闭背光；手动更改亮度会让计划暂停到下一个时间点。"));
+                "在整点自动开启和关闭背光；手动更改亮度会让计划暂停到下一个时间点。"),
+            Glyphs.Calendar);
 
         _scheduleEnabled = CreateCheckBox(L.T("Включить расписание", "Enable schedule", "启用定时排程"));
         _scheduleEnabled.CheckedChanged += (_, _) =>
@@ -181,6 +183,17 @@ internal sealed class KeyboardPage : ControlPanelPage
     }
 
     private const string TimeSuffix = ":00";
+
+    /// <summary>
+    /// Border colour of the selected level: grey when the backlight is off, and a
+    /// brighter tone the stronger it is. The fill stays neutral in every case.
+    /// </summary>
+    private static Color? TintFor(KeyboardBacklightLevel level) => level switch
+    {
+        KeyboardBacklightLevel.Off => AppTheme.Muted,
+        KeyboardBacklightLevel.Low => AppTheme.Info,
+        _ => AppTheme.Accent
+    };
 
     private NumericUpDown CreateHourInput() => new()
     {
@@ -266,7 +279,7 @@ internal sealed class KeyboardPage : ControlPanelPage
 
         var previous = HardwareSettings.KeyboardBacklight;
         _busy = true;
-        SetStatus(_levelStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetBusy(_levelStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
             () => PrivilegedHardware.TryRunBacklightTaskAsync(level),
             "--set-keyboard-backlight",
@@ -281,7 +294,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             HardwareSettings.KeyboardBacklight = level;
             // Otherwise the schedule would overwrite the person's choice at the next boundary.
             _schedule.SetManualOverride();
-            SetStatus(_levelStatus, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+            SetApplied(_levelStatus);
             Owner.RefreshOverview();
             RefreshState();
             return;
@@ -302,7 +315,7 @@ internal sealed class KeyboardPage : ControlPanelPage
 
         var previous = HardwareSettings.KeyboardBacklightTimeout;
         _busy = true;
-        SetStatus(_timeoutStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetBusy(_timeoutStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
             () => PrivilegedHardware.TryRunBacklightTimeoutTaskAsync(seconds),
             "--set-keyboard-backlight-timeout",
@@ -315,7 +328,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.KeyboardBacklightTimeout = seconds;
-            SetStatus(_timeoutStatus, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+            SetApplied(_timeoutStatus);
             Owner.RefreshOverview();
             return;
         }
@@ -334,12 +347,12 @@ internal sealed class KeyboardPage : ControlPanelPage
             return;
 
         _busy = true;
-        SetStatus(_scheduleStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetBusy(_scheduleStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         try
         {
             await _schedule.SettingsChangedAsync();
             if (!IsDisposed)
-                SetStatus(_scheduleStatus, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+                SetApplied(_scheduleStatus);
         }
         catch (HardwareCommandBusyException exception)
         {

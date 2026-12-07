@@ -100,7 +100,7 @@ internal sealed class OverviewPage : ControlPanelPage
             AutoSize = true,
             Location = new Point(Owner.Scale(14), _captionTop)
         };
-        var valueLabel = new Label
+        var valueLabel = new FadingLabel
         {
             Text = "—",
             Font = AppTheme.ValueFont,
@@ -108,7 +108,7 @@ internal sealed class OverviewPage : ControlPanelPage
             AutoSize = true,
             Location = new Point(Owner.Scale(14), _valueTop)
         };
-        var subLabel = new Label
+        var subLabel = new FadingLabel
         {
             Text = string.Empty,
             Font = AppTheme.LegendFont,
@@ -129,7 +129,7 @@ internal sealed class OverviewPage : ControlPanelPage
         // shows this before the click. Previously the cursor was the only hint.
         var normal = AppTheme.Background;
         var hovered = AppTheme.Surface;
-        var pressed = AppTheme.SurfacePressed;
+        var pressed = AppTheme.Pressed(AppTheme.Surface);
         void Tint(Color color)
         {
             cell.BackColor = color;

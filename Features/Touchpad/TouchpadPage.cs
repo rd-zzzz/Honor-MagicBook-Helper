@@ -58,13 +58,22 @@ internal sealed class TouchpadPage : ControlPanelPage
         RefreshState();
     }
 
+    /// <summary>Border colour of the selected strength: warmer the stronger it is.</summary>
+    private static Color? TintFor(TouchpadHapticsLevel level) => level switch
+    {
+        TouchpadHapticsLevel.Low => AppTheme.Info,
+        TouchpadHapticsLevel.Medium => AppTheme.Accent,
+        _ => AppTheme.Caution
+    };
+
     private void BuildHapticsSection()
     {
         var section = CreateSection(
             L.T("Сила виброотклика", "Haptic strength", "振动强度"),
             L.T("Насколько сильно тачпад отвечает на нажатие.",
                 "How strongly the touchpad responds to a press.",
-                "压感触控板的振动反馈强度。"));
+                "压感触控板的振动反馈强度。"),
+            Glyphs.Sliders);
 
         var row = CreateRow();
         foreach (var (level, ru, en, zh) in new[]
@@ -74,7 +83,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                      (TouchpadHapticsLevel.High, "Высокая", "High", "高")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), 90, 40);
+            var button = CreateChoice(L.T(ru, en, zh), 90, 40, TintFor(level));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -151,7 +160,8 @@ internal sealed class TouchpadPage : ControlPanelPage
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
             L.T("Отключает контроллер сенсорного экрана - так же, как это делает диспетчер устройств.",
                 "Turns the touchscreen controller off the way Device Manager does.",
-                "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"));
+                "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"),
+            Glyphs.Laptop);
 
         _touchscreen = CreateCheckBox(L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"));
         _touchscreen.CheckedChanged += (_, _) =>
@@ -236,14 +246,14 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         var previous = HardwareSettings.TouchpadHaptics;
         _busy = true;
-        SetStatus(_hapticsStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetBusy(_hapticsStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         try
         {
             await Task.Run(() => TouchpadHapticsController.SetLevel(level));
             if (IsDisposed)
                 return;
             HardwareSettings.TouchpadHaptics = level;
-            SetStatus(_hapticsStatus, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+            SetApplied(_hapticsStatus);
             RefreshState();
         }
         catch (Exception exception)
@@ -271,14 +281,14 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         _busy = true;
         if (_gestureStatus is not null)
-            SetStatus(_gestureStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+            SetBusy(_gestureStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         try
         {
             await Task.Run(() => TouchpadGesturesController.Apply(gesture, enabled));
             if (IsDisposed)
                 return;
             if (_gestureStatus is not null)
-                SetStatus(_gestureStatus, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+                SetApplied(_gestureStatus);
             RefreshState();
         }
         catch (Exception exception)
@@ -310,7 +320,7 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         _busy = true;
         if (_touchscreenStatus is not null)
-            SetStatus(_touchscreenStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+            SetBusy(_touchscreenStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
             () => PrivilegedHardware.TryRunTouchscreenTaskAsync(off),
             "--set-touchscreen-off",
@@ -323,7 +333,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied)
         {
             if (_touchscreenStatus is not null)
-                SetStatus(_touchscreenStatus, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+                SetApplied(_touchscreenStatus);
             RefreshState();
             return;
         }

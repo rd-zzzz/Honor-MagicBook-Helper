@@ -23,7 +23,8 @@ internal sealed class DriversPage : ControlPanelPage
             L.T("BIOS и драйверы", "BIOS and drivers", "BIOS 与驱动"),
             L.T("Список собирается в фоне при запуске: окно открывается уже заполненным.",
                 "The list is collected in the background at startup: the window opens already filled.",
-                "程序启动时会在后台收集设备清单，打开窗口时列表通常已经填好。"));
+                "程序启动时会在后台收集设备清单，打开窗口时列表通常已经填好。"),
+            Glyphs.Package);
 
         var buttons = CreateRow();
         var open = CreateActionButton(

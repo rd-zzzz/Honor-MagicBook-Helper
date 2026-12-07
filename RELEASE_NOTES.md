@@ -1,3 +1,29 @@
+## Honor MagicBook Helper 2.3.0
+
+Added:
+
+- Icons in the sidebar and in the section titles, drawn with the Segoe MDL2
+  Assets font that ships with Windows 10 and 11. Nothing is embedded, so a
+  machine without that font shows no icons instead of empty boxes.
+- The title bar and the scroll bars follow the system theme: a dark panel no
+  longer sits inside a light frame. The driver window does the same.
+- The control panel remembers its position and size, closes with Escape, and
+  carries a status bar with the version and an update button when one is
+  available.
+- Sidebar groups ("Everyday", "System") replace the bare separator line.
+- A command that is still running shows a spinner in its status line. "Applied"
+  fades out after two and a half seconds; a failure stays until the next attempt.
+- Values that a sensor poll replaces on its own - the overview strips and the
+  status at the right of a section title - fade in instead of jumping.
+
+Changed:
+
+- A selected choice has a rounded border that is lighter along its top edge, and
+  the groups that are a scale (charge limit, backlight level, haptic strength)
+  give each option its own border colour. The fill stays neutral in every case.
+- Hover and pressed shades are derived from the surface colour instead of a
+  second hand-tuned pair per theme.
+
 ## Honor MagicBook Helper 2.2.0
 
 Added:

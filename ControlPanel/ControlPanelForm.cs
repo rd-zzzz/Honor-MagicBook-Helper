@@ -28,6 +28,7 @@ internal sealed class ControlPanelForm : Form
     private readonly List<NavEntry> _entries = [];
     private readonly List<RadioButton> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
+    private readonly Button _footerUpdate = new();
     private int _selected = -1;
     private bool _reopenPending;
     private readonly float _scale;
@@ -48,7 +49,6 @@ internal sealed class ControlPanelForm : Form
         _reopen = reopen;
 
         Text = "Honor MagicBook Helper";
-        StartPosition = FormStartPosition.CenterScreen;
         // We compute the scale ourselves: at 216 dots per inch (225 %) WinForms
         // stretches containers, but not the positions of hand-placed labels,
         // which made the overview overlap itself. One explicit factor for all
@@ -62,23 +62,92 @@ internal sealed class ControlPanelForm : Form
         var width = Math.Min(Scale(900), workingArea.Width - Scale(24));
         var height = Math.Min(Scale(560), workingArea.Height - Scale(24));
         MinimumSize = new Size(Math.Min(Scale(760), width), Math.Min(Scale(480), height));
-        Size = new Size(width, height);
         ShowIcon = false;
         Font = AppTheme.BaseFont;
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.Foreground;
+        // Escape closes the window from anywhere: it is opened and closed with one
+        // key (F10) or one click, so closing it should not need the pointer either.
+        KeyPreview = true;
+        KeyDown += (_, eventArgs) =>
+        {
+            if (eventArgs.KeyCode != Keys.Escape)
+                return;
+
+            eventArgs.Handled = true;
+            Close();
+        };
+
+        if (RestoreSavedBounds() is { } restored)
+        {
+            StartPosition = FormStartPosition.Manual;
+            Location = restored.Location;
+            Size = restored.Size;
+        }
+        else
+        {
+            StartPosition = FormStartPosition.CenterScreen;
+            Size = new Size(width, height);
+        }
 
         AddNavigation();
         BuildLayout();
+        WindowChrome.Apply(this);
 
         Shown += (_, _) => RefreshCurrentAndOverview();
         Activated += OnActivated;
-        FormClosed += (_, _) => SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        FormClosing += (_, _) => SaveBounds();
+        FormClosed += (_, _) =>
+        {
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
+        };
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
 
         // The first page is selected right away: the overview does not touch the
         // hardware while building, so the window opens without delay.
         _navButtons[0].Checked = true;
+    }
+
+    /// <summary>
+    /// The bounds saved by the previous session, or null when there are none or
+    /// they no longer make sense - a monitor that has since been unplugged would
+    /// open the window off screen, which looks like the application failed to start.
+    /// </summary>
+    private static Rectangle? RestoreSavedBounds()
+    {
+        var stored = HardwareSettings.ControlPanelBounds;
+        if (string.IsNullOrWhiteSpace(stored))
+            return null;
+
+        var parts = stored.Split(',');
+        if (parts.Length != 4
+            || !int.TryParse(parts[0], out var left)
+            || !int.TryParse(parts[1], out var top)
+            || !int.TryParse(parts[2], out var width)
+            || !int.TryParse(parts[3], out var height)
+            || width <= 0
+            || height <= 0)
+        {
+            return null;
+        }
+
+        var bounds = new Rectangle(left, top, width, height);
+        return Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(bounds))
+            ? bounds
+            : null;
+    }
+
+    private void SaveBounds()
+    {
+        // A maximized or minimized window would restore into the wrong state, and
+        // the normal bounds are still the ones worth remembering.
+        if (WindowState != FormWindowState.Normal)
+            return;
+
+        HardwareSettings.ControlPanelBounds = FormattableString.Invariant(
+            $"{Left},{Top},{Width},{Height}");
     }
 
     /// <summary>The backlight schedule is needed by the keyboard page.</summary>
@@ -133,53 +202,52 @@ internal sealed class ControlPanelForm : Form
 
     private void AddNavigation()
     {
-        AddNav("Обзор", "Overview", "概览", () => new OverviewPage(this));
-        AddNav("Батарея", "Battery", "电池", () => new BatteryPage(this));
-        AddNav("Клавиатура", "Keyboard", "键盘", () => new KeyboardPage(this));
+        AddGroup(L.T("Повседневные", "Everyday", "日常"));
+        AddNav("Обзор", "Overview", "概览", Glyphs.Home, () => new OverviewPage(this));
+        AddNav("Батарея", "Battery", "电池", Glyphs.Battery, () => new BatteryPage(this));
+        AddNav("Клавиатура", "Keyboard", "键盘", Glyphs.Keyboard, () => new KeyboardPage(this));
         AddNav("Тачпад и экран", "Touchpad & screen", "触控板 / 触控屏",
-            () => new TouchpadPage(this));
-        AddNav("Дисплей", "Display", "显示", () => new DisplayPage(this));
+            Glyphs.Laptop, () => new TouchpadPage(this));
+        AddNav("Дисплей", "Display", "显示", Glyphs.Display, () => new DisplayPage(this));
         AddNav("Производительность", "Performance", "性能模式",
-            () => new PerformancePage(this));
-        AddNav("Службы HONOR", "HONOR services", "荣耀服务", () => new HonorServicesPage(this));
+            Glyphs.Bolt, () => new PerformancePage(this));
+        AddGroup(L.T("Система", "System", "系统"));
+        AddNav("Службы HONOR", "HONOR services", "荣耀服务", Glyphs.Gears,
+            () => new HonorServicesPage(this));
         AddNav("Драйверы и обновления", "Drivers & updates", "驱动与更新",
-            () => new DriversPage(this));
+            Glyphs.Package, () => new DriversPage(this));
     }
 
-    private void AddNav(string russian, string english, string chinese, Func<ControlPanelPage> factory)
+    /// <summary>
+    /// Caption above a group of pages. It replaces the bare separator line that
+    /// used to divide the "dangerous" pages: a line says only "these are different",
+    /// a caption says what the group is, and the order inside it stays readable.
+    /// </summary>
+    private void AddGroup(string title)
+    {
+        _sidebar.Controls.Add(new Label
+        {
+            Text = title,
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            AutoSize = false,
+            Width = Scale(182),
+            Height = AppTheme.LegendFont.Height + Scale(4),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(Scale(12), Scale(10), 0, Scale(2))
+        });
+    }
+
+    private void AddNav(string russian, string english, string chinese, char glyph, Func<ControlPanelPage> factory)
     {
         var index = _entries.Count;
         _entries.Add(new NavEntry(L.T(russian, english, chinese), factory));
         _pages.Add(null);
 
-        var button = new RadioButton
+        var button = new NavItem(_entries[index].Title, glyph)
         {
-            Appearance = Appearance.Button,
-            FlatStyle = FlatStyle.Flat,
-            Text = _entries[index].Title,
-            TextAlign = ContentAlignment.MiddleLeft,
-            AutoSize = false,
             Size = new Size(Scale(182), Scale(36)),
-            Padding = new Padding(Scale(12), 0, 0, 0),
-            Margin = new Padding(0, Scale(1), 0, Scale(1)),
-            Font = AppTheme.BaseFont,
-            ForeColor = AppTheme.Foreground,
-            BackColor = AppTheme.Background,
-            UseVisualStyleBackColor = false,
-            Cursor = Cursors.Hand
-        };
-        button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.CheckedBackColor = AppTheme.Surface;
-        button.FlatAppearance.MouseOverBackColor = AppTheme.SurfaceHover;
-        button.FlatAppearance.MouseDownBackColor = AppTheme.SurfacePressed;
-        // The only hand-drawn element of the panel: the selection bar. Everything else
-        // is native controls, so the keyboard and screen reader are not lost.
-        button.Paint += (_, paint) =>
-        {
-            if (!button.Checked)
-                return;
-            using var brush = new SolidBrush(AppTheme.Accent);
-            paint.Graphics.FillRectangle(brush, 0, 0, Scale(3), button.Height);
+            Margin = new Padding(0, Scale(1), 0, Scale(1))
         };
         button.CheckedChanged += (_, _) =>
         {
@@ -189,19 +257,6 @@ internal sealed class ControlPanelForm : Form
 
         _navButtons.Add(button);
         _sidebar.Controls.Add(button);
-
-        // A separator before the group of "dangerous" actions: services and drivers
-        // must not sit right next to everyday settings.
-        if (index == 5)
-        {
-            _sidebar.Controls.Add(new Panel
-            {
-                Height = 1,
-                Width = Scale(164),
-                BackColor = AppTheme.Separator,
-                Margin = new Padding(Scale(10), Scale(12), Scale(8), Scale(12))
-            });
-        }
     }
 
     private void BuildLayout()
@@ -213,7 +268,7 @@ internal sealed class ControlPanelForm : Form
         _sidebar.FlowDirection = FlowDirection.TopDown;
         _sidebar.WrapContents = false;
         _sidebar.AutoScroll = false;
-        _sidebar.Padding = new Padding(Scale(8), Scale(10), Scale(8), Scale(8));
+        _sidebar.Padding = new Padding(Scale(8), Scale(4), Scale(8), Scale(8));
         _sidebar.BackColor = AppTheme.Background;
 
         var sidebarPanel = new Panel
@@ -232,10 +287,102 @@ internal sealed class ControlPanelForm : Form
         };
 
         // The order of addition sets the docking: Fill is added first and takes
-        // the remainder after the side panels.
+        // the remainder after the side panels, the footer last so that it spans
+        // the whole width below both of them.
         Controls.Add(_host);
         Controls.Add(separator);
         Controls.Add(sidebarPanel);
+        Controls.Add(BuildFooter());
+    }
+
+    /// <summary>
+    /// A status bar with the version and, when there is one, the available update.
+    /// The same update is offered on the drivers page; here it is visible without
+    /// going there, which is where a person looks when the tray icon shows a dot.
+    /// </summary>
+    private Panel BuildFooter()
+    {
+        var footer = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = Scale(30),
+            BackColor = AppTheme.Background
+        };
+
+        var version = new Label
+        {
+            Dock = DockStyle.Left,
+            Width = Scale(240),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            Text = $"Honor MagicBook Helper {Application.ProductVersion.Split('+')[0]}",
+            Margin = Padding.Empty
+        };
+
+        _footerUpdate.FlatStyle = FlatStyle.Flat;
+        _footerUpdate.FlatAppearance.BorderSize = 0;
+        _footerUpdate.FlatAppearance.MouseOverBackColor = AppTheme.Hover(AppTheme.Background);
+        _footerUpdate.FlatAppearance.MouseDownBackColor = AppTheme.Pressed(AppTheme.Background);
+        _footerUpdate.Dock = DockStyle.Right;
+        _footerUpdate.Width = Scale(200);
+        _footerUpdate.Font = AppTheme.LegendFont;
+        _footerUpdate.ForeColor = AppTheme.Accent;
+        _footerUpdate.BackColor = AppTheme.Background;
+        _footerUpdate.UseVisualStyleBackColor = false;
+        _footerUpdate.Cursor = Cursors.Hand;
+        _footerUpdate.Visible = false;
+        _footerUpdate.Click += (_, _) =>
+        {
+            if (ApplicationUpdateWatcher.Available is { } update)
+                _installApplicationUpdate(update);
+        };
+
+        var separator = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 1,
+            BackColor = AppTheme.Separator
+        };
+
+        footer.Controls.Add(version);
+        footer.Controls.Add(_footerUpdate);
+        footer.Controls.Add(separator);
+        UpdateFooter();
+        return footer;
+    }
+
+    private void UpdateFooter()
+    {
+        if (IsDisposed)
+            return;
+
+        if (ApplicationUpdateWatcher.Available is { } update)
+        {
+            _footerUpdate.Text = string.Format(
+                L.T("Обновить до {0}", "Update to {0}", "更新到 {0}"),
+                update.Version.ToString(3));
+            _footerUpdate.Visible = true;
+        }
+        else
+        {
+            _footerUpdate.Visible = false;
+        }
+    }
+
+    private void OnApplicationUpdateChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+
+        try
+        {
+            // The check runs on a background thread.
+            BeginInvoke(UpdateFooter);
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     private void ShowPage(int index)
@@ -275,6 +422,9 @@ internal sealed class ControlPanelForm : Form
         foreach (Control control in _host.Controls)
             control.Visible = false;
         page.Visible = true;
+        // The page scrolls on its own, so its scroll bars are themed separately
+        // from the form's frame.
+        WindowChrome.ApplyScrollBars(page);
         page.RefreshState();
 
         // The overview always shows current values: it is visible only while

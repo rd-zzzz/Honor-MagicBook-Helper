@@ -66,6 +66,9 @@ internal sealed class DriverManagerForm : Form
         Font = BaseFont;
         BackColor = _background;
         ForeColor = _foreground;
+        // The control panel themes its frame the same way; the two windows stand
+        // side by side, so a light title bar on one of them would show.
+        WindowChrome.Apply(this);
 
         var biosTitle = CreateTitle("BIOS", true);
         var biosPanel = CreatePanel(_biosTable);

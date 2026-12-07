@@ -40,14 +40,14 @@ internal sealed class BatteryPage : ControlPanelPage
                 "限制充电上限，延长电池循环寿命。"));
 
         var section = CreateSection(
-            L.T("Диапазон заряда", "Charge range", "充电范围"), null, out _titleStatus);
+            L.T("Диапазон заряда", "Charge range", "充电范围"), null, out _titleStatus, Glyphs.Battery);
 
         var row = CreateRow();
         foreach (var (mode, ru, en, zh, ruSub, enSub, zhSub) in Modes)
         {
             // 140 - so that four buttons stay on one line at the default
             // window width: 4 × (140 + 8) fits into the 900-pixel card.
-            var button = CreateChoice($"{L.T(ru, en, zh)}\n{L.T(ruSub, enSub, zhSub)}", 140, 54);
+            var button = CreateChoice($"{L.T(ru, en, zh)}\n{L.T(ruSub, enSub, zhSub)}", 140, 54, TintFor(mode));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -89,6 +89,19 @@ internal sealed class BatteryPage : ControlPanelPage
 
         RefreshState();
     }
+
+    /// <summary>
+    /// Border colour of the selected mode. Grey for "off", then a warmer tone the
+    /// closer the range is to a full charge: the four modes are one scale, and a
+    /// single accent for all of them hides that. Only the border is tinted.
+    /// </summary>
+    private static Color? TintFor(BatteryProtectionMode mode) => mode switch
+    {
+        BatteryProtectionMode.Disabled => AppTheme.Muted,
+        BatteryProtectionMode.Home => AppTheme.Accent,
+        BatteryProtectionMode.Office => AppTheme.Info,
+        _ => AppTheme.Caution
+    };
 
     internal override void RefreshState()
     {
@@ -143,7 +156,7 @@ internal sealed class BatteryPage : ControlPanelPage
 
         var previous = HardwareSettings.BatteryProtection;
         _busy = true;
-        SetStatus(_status, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetBusy(_status, L.T("Применяется…", "Applying…", "正在应用…"));
         SetButtonsEnabled(false);
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
             () => PrivilegedHardware.TryRunBatteryTaskAsync(mode),
@@ -158,7 +171,7 @@ internal sealed class BatteryPage : ControlPanelPage
             // The person's choice is needed after wake-up: polling the sensors will overwrite
             // BatteryProtection with what is left in the EC.
             HardwareSettings.PreferredBatteryProtection = mode;
-            SetStatus(_status, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+            SetApplied(_status);
             Owner.RefreshOverview();
             RefreshState();
             return;

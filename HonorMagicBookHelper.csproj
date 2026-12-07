@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>2.2.0</Version>
+    <Version>2.3.0</Version>
     <AssemblyName>HonorMagicBookHelper</AssemblyName>
     <RootNamespace>HonorMagicBookHelper</RootNamespace>
     <ApplicationIcon>Assets\HonorMagicBookHelper.ico</ApplicationIcon>
@@ -19,6 +19,15 @@
          dependencies would only make the portable file larger. -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <!-- g-helper-main/ is a local, reference-only checkout of the G-Helper
+       source (GPL-3.0, not ours to ship) kept for design comparison. The SDK
+       would otherwise glob its *.cs files into this build and collide with
+       our own App/Program.cs. -->
+  <ItemGroup>
+    <Compile Remove="g-helper-main\**\*.cs" />
+    <Compile Remove="g-helper-main\**\*.Designer.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="System.Management" Version="10.0.0" />

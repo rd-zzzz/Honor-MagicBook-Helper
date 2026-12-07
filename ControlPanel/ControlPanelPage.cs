@@ -71,15 +71,18 @@ internal abstract class ControlPanelPage : Panel
         FitChildren(header);
     }
 
-    protected FlowLayoutPanel CreateSection(string title, string? description = null)
-        => CreateSection(title, description, out _);
+    protected FlowLayoutPanel CreateSection(string title, string? description = null, char glyph = '\0')
+        => CreateSection(title, description, out _, glyph);
 
     /// <summary>
     /// A section card. A live value (charge, frequency, temperature) can stand
     /// to the right of the title: in G-Helper this is the main sign
     /// that the window shows state, not only settings.
+    ///
+    /// <paramref name="glyph"/> is a code point from <see cref="Glyphs"/>; it is
+    /// skipped when the icon font is not installed.
     /// </summary>
-    protected FlowLayoutPanel CreateSection(string title, string? description, out Label status)
+    protected FlowLayoutPanel CreateSection(string title, string? description, out Label status, char glyph = '\0')
     {
         // Flat card: a background slightly lighter than the page and a one-pixel border.
         // No rounded corners and no shadows - the same language as G-Helper.
@@ -119,6 +122,24 @@ internal abstract class ControlPanelPage : Panel
             Margin = new Padding(0, 0, 0, Owner.Scale(2))
         };
 
+        Label? iconLabel = null;
+        if (glyph != '\0' && AppTheme.IconFont is { } iconFont)
+        {
+            iconLabel = new Label
+            {
+                Text = glyph.ToString(),
+                Font = iconFont,
+                AutoSize = false,
+                Width = Owner.Scale(20),
+                Height = headerHeight,
+                TextAlign = ContentAlignment.MiddleLeft,
+                ForeColor = AppTheme.Muted,
+                BackColor = AppTheme.Card,
+                Margin = Padding.Empty
+            };
+            header.Controls.Add(iconLabel);
+        }
+
         var titleLabel = new Label
         {
             Text = title,
@@ -130,7 +151,9 @@ internal abstract class ControlPanelPage : Panel
         };
         header.Controls.Add(titleLabel);
 
-        var statusLabel = new Label
+        // The value fades in when it changes: it is refreshed by a sensor poll the
+        // person did not ask for, and a hard swap is easy to miss.
+        var statusLabel = new FadingLabel
         {
             Text = string.Empty,
             Font = AppTheme.LegendFont,
@@ -148,7 +171,14 @@ internal abstract class ControlPanelPage : Panel
         void LayoutHeader()
         {
             var gap = Owner.Scale(12);
-            titleLabel.Location = new Point(0, Math.Max(0, (header.Height - titleLabel.Height) / 2));
+            var left = 0;
+            if (iconLabel is not null)
+            {
+                iconLabel.SetBounds(0, 0, iconLabel.Width, header.Height);
+                left = iconLabel.Width + Owner.Scale(6);
+            }
+
+            titleLabel.Location = new Point(left, Math.Max(0, (header.Height - titleLabel.Height) / 2));
             var available = Math.Max(Owner.Scale(40), header.Width - titleLabel.Right - gap);
             var preferred = TextRenderer.MeasureText(statusLabel.Text, statusLabel.Font).Width;
             var width = Math.Min(preferred, available);
@@ -187,30 +217,56 @@ internal abstract class ControlPanelPage : Panel
     /// The action status line: a fixed height so that the appearance of text
     /// does not shift the elements below it.
     /// </summary>
-    protected Label CreateStatusLabel()
+    protected Label CreateStatusLabel() => new StatusLine
     {
-        var label = new Label
-        {
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Font = AppTheme.LegendFont,
-            AutoEllipsis = true,
-            Visible = false,
-            Margin = new Padding(0, Owner.Scale(1), 0, 0)
-        };
-        return label;
-    }
+        AutoSize = false,
+        Height = LineHeight(AppTheme.LegendFont),
+        ForeColor = AppTheme.Muted,
+        BackColor = AppTheme.Background,
+        Font = AppTheme.LegendFont,
+        Visible = false,
+        Margin = new Padding(0, Owner.Scale(1), 0, 0)
+    };
 
     protected static void SetStatus(Label label, string? text, Color? color = null)
     {
+        if (label is StatusLine line)
+        {
+            line.Show(text, color);
+            return;
+        }
+
         // An empty status line takes no space: in flat cards
         // a permanent empty gap at the end would look like a hole. The appearance of text
         // pushes the card down without covering anything - below it is empty.
         label.Text = text ?? string.Empty;
         label.Visible = !string.IsNullOrEmpty(label.Text);
         label.ForeColor = color ?? AppTheme.Muted;
+    }
+
+    /// <summary>
+    /// A command is on its way: the privileged task may need several seconds to
+    /// start, so the line says that something is still happening.
+    /// </summary>
+    protected static void SetBusy(Label label, string text)
+    {
+        if (label is StatusLine line)
+            line.ShowBusy(text);
+        else
+            SetStatus(label, text);
+    }
+
+    /// <summary>
+    /// The one outcome that may disappear on its own: it has been read by the time
+    /// the controls refresh, and a permanent "Applied" under every section is noise.
+    /// </summary>
+    protected static void SetApplied(Label label)
+    {
+        var text = L.T("Применено", "Applied", "已应用");
+        if (label is StatusLine line)
+            line.ShowTransient(text, AppTheme.Accent);
+        else
+            SetStatus(label, text, AppTheme.Accent);
     }
 
     /// <summary>The height of one line of text in the given font plus a small margin.</summary>
@@ -247,13 +303,14 @@ internal abstract class ControlPanelPage : Panel
     /// the selected state is shown by a muted border and a faint gradient.
     /// The behavior (Tab, space, screen reader, disabled state) stays system-provided.
     /// </summary>
-    protected RadioButton CreateChoice(string text, int width, int height = 52)
+    protected RadioButton CreateChoice(string text, int width, int height = 52, Color? tint = null)
     {
         var button = new FlatChoiceButton
         {
             AutoSize = false,
             Size = new Size(Owner.Scale(width), Owner.Scale(height)),
             Text = text,
+            TintColor = tint,
             Margin = new Padding(0, 0, Owner.Scale(8), 0)
         };
         return button;
@@ -274,8 +331,8 @@ internal abstract class ControlPanelPage : Panel
             Margin = new Padding(0, 0, Owner.Scale(8), 0)
         };
         button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = AppTheme.SurfaceHover;
-        button.FlatAppearance.MouseDownBackColor = AppTheme.SurfacePressed;
+        button.FlatAppearance.MouseOverBackColor = AppTheme.Hover(AppTheme.Surface);
+        button.FlatAppearance.MouseDownBackColor = AppTheme.Pressed(AppTheme.Surface);
         return button;
     }
 

@@ -1,0 +1,135 @@
+using System.Drawing.Drawing2D;
+
+namespace HonorMagicBookHelper;
+
+/// <summary>
+/// One entry of the sidebar. It stays a real RadioButton so that the arrow keys,
+/// Tab and the screen reader keep working, and only the drawing is replaced:
+/// an icon, a title and - for the selected entry - a rounded accent bar on the left.
+///
+/// The bar is rounded rather than a plain rectangle because it is the only saturated
+/// element of the sidebar; a hard 3px block next to 1px hairlines looks like a
+/// rendering artefact at 125 % and above.
+/// </summary>
+internal sealed class NavItem : RadioButton
+{
+    private readonly char _glyph;
+    private bool _hovered;
+    private bool _pressed;
+
+    internal NavItem(string text, char glyph)
+    {
+        _glyph = glyph;
+        SetStyle(
+            ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,
+            true);
+        Appearance = Appearance.Button;
+        FlatStyle = FlatStyle.Flat;
+        UseVisualStyleBackColor = false;
+        AutoSize = false;
+        Text = text;
+        Font = AppTheme.BaseFont;
+        BackColor = AppTheme.Background;
+        ForeColor = AppTheme.Foreground;
+        Cursor = Cursors.Hand;
+    }
+
+    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
+
+    protected override void OnMouseEnter(EventArgs eventArgs)
+    {
+        _hovered = true;
+        Invalidate();
+        base.OnMouseEnter(eventArgs);
+    }
+
+    protected override void OnMouseLeave(EventArgs eventArgs)
+    {
+        _hovered = false;
+        _pressed = false;
+        Invalidate();
+        base.OnMouseLeave(eventArgs);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs eventArgs)
+    {
+        if (eventArgs.Button == MouseButtons.Left)
+        {
+            _pressed = true;
+            Invalidate();
+        }
+        base.OnMouseDown(eventArgs);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs eventArgs)
+    {
+        _pressed = false;
+        Invalidate();
+        base.OnMouseUp(eventArgs);
+    }
+
+    protected override void OnCheckedChanged(EventArgs eventArgs)
+    {
+        Invalidate();
+        base.OnCheckedChanged(eventArgs);
+    }
+
+    protected override void OnEnabledChanged(EventArgs eventArgs)
+    {
+        Invalidate();
+        base.OnEnabledChanged(eventArgs);
+    }
+
+    protected override void OnPaint(PaintEventArgs paint)
+    {
+        var graphics = paint.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+        var background = Checked
+            ? _pressed ? AppTheme.Pressed(AppTheme.Surface) : AppTheme.Surface
+            : _pressed ? AppTheme.Pressed(AppTheme.Background)
+            : _hovered ? AppTheme.Hover(AppTheme.Background)
+            : AppTheme.Background;
+        graphics.Clear(background);
+
+        if (Checked)
+        {
+            var width = Math.Max(2, Scale(3));
+            var inset = Scale(7);
+            var bar = new Rectangle(0, inset, width, Math.Max(width, Height - inset * 2));
+            using var brush = new SolidBrush(AppTheme.Accent);
+            using var path = FlatPaint.RoundedRect(bar, width / 2);
+            graphics.FillPath(brush, path);
+        }
+
+        var left = Scale(12);
+        var foreground = Enabled ? ForeColor : AppTheme.Muted;
+        if (AppTheme.IconFont is { } iconFont)
+        {
+            var iconWidth = Scale(20);
+            TextRenderer.DrawText(
+                graphics,
+                _glyph.ToString(),
+                iconFont,
+                new Rectangle(left, 0, iconWidth, Height),
+                Checked ? foreground : AppTheme.Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            left += iconWidth + Scale(6);
+        }
+
+        TextRenderer.DrawText(
+            graphics,
+            Text,
+            Font,
+            new Rectangle(left, 0, Math.Max(0, Width - left - Scale(8)), Height),
+            foreground,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        if (Focused && ShowFocusCues)
+        {
+            var focus = new Rectangle(Scale(4), Scale(3), Math.Max(0, Width - Scale(8)), Math.Max(0, Height - Scale(6)));
+            ControlPaint.DrawFocusRectangle(graphics, focus, foreground, background);
+        }
+    }
+}

@@ -23,6 +23,16 @@ internal static class AppTheme
     internal static readonly Font TitleFont = new("Segoe UI", 13F, FontStyle.Bold);
     internal static readonly Font ValueFont = new("Segoe UI", 10.5F, FontStyle.Bold);
 
+    /// <summary>
+    /// Font of the icons in the sidebar and in the section titles. Null when the
+    /// family is not installed: the controls then draw no icon at all, because a
+    /// fallback font renders the code points as empty boxes.
+    /// </summary>
+    internal static readonly Font? IconFont = FontFamily.Families
+        .Any(family => family.Name == "Segoe MDL2 Assets")
+        ? new Font("Segoe MDL2 Assets", 10F)
+        : null;
+
     /// <summary>A single value set: the dark and light themes differ only in it.</summary>
     internal readonly record struct Palette(
         bool Dark,
@@ -32,12 +42,12 @@ internal static class AppTheme
         Color Card,
         Color CardBorder,
         Color Surface,
-        Color SurfaceHover,
-        Color SurfacePressed,
         Color Separator,
         Color SelectedBorder,
         Color Accent,
-        Color Warning);
+        Color Warning,
+        Color Info,
+        Color Caution);
 
     private static Palette _palette = Create(SystemPrefersDark());
 
@@ -52,8 +62,6 @@ internal static class AppTheme
 
     /// <summary>Background of buttons and selected sidebar items.</summary>
     internal static Color Surface => _palette.Surface;
-    internal static Color SurfaceHover => _palette.SurfaceHover;
-    internal static Color SurfacePressed => _palette.SurfacePressed;
 
     /// <summary>Separators and unselected borders.</summary>
     internal static Color Separator => _palette.Separator;
@@ -66,6 +74,39 @@ internal static class AppTheme
 
     /// <summary>Only for warnings about weakened protection.</summary>
     internal static Color Warning => _palette.Warning;
+
+    /// <summary>
+    /// Two more semantic colours for the border of a selected choice, next to
+    /// <see cref="Accent"/> and <see cref="Muted"/>. A row of four options drawn
+    /// with one accent looks like a single long form; the border is the only place
+    /// they are used, so a group can be told apart without filling the buttons.
+    /// </summary>
+    internal static Color Info => _palette.Info;
+
+    internal static Color Caution => _palette.Caution;
+
+    /// <summary>
+    /// Hover and pressed shades derived from the surface itself instead of a second
+    /// hand-tuned colour per theme: a fixed pair of palette entries has to be
+    /// adjusted twice for every new surface, and the two themes drifted apart.
+    /// The direction follows the luminance of the surface - lighter on dark
+    /// surfaces, darker on light ones - which is how the system shades its own
+    /// controls.
+    /// </summary>
+    internal static Color Hover(Color surface) => Shift(surface, 0.04F);
+
+    internal static Color Pressed(Color surface) => Shift(surface, 0.08F);
+
+    private static Color Shift(Color from, float amount)
+    {
+        var luminance = (from.R * 30 + from.G * 59 + from.B * 11) / 100;
+        var target = luminance > 128 ? Color.Black : Color.White;
+        return Color.FromArgb(
+            from.A,
+            (int)(from.R + (target.R - from.R) * amount),
+            (int)(from.G + (target.G - from.G) * amount),
+            (int)(from.B + (target.B - from.B) * amount));
+    }
 
     /// <summary>What is selected in the system - regardless of the colors we draw with.</summary>
     internal static bool SystemPrefersDark() => Convert.ToInt32(Registry.GetValue(
@@ -87,12 +128,12 @@ internal static class AppTheme
             Color.FromArgb(38, 38, 38),
             Color.FromArgb(52, 52, 52),
             Color.FromArgb(48, 48, 48),
-            Color.FromArgb(58, 58, 58),
-            Color.FromArgb(68, 68, 68),
             Color.FromArgb(52, 52, 52),
             Color.FromArgb(74, 122, 110),
             Color.FromArgb(86, 190, 160),
-            Color.FromArgb(232, 92, 92))
+            Color.FromArgb(232, 92, 92),
+            Color.FromArgb(86, 156, 214),
+            Color.FromArgb(222, 160, 60))
         : new Palette(
             false,
             Color.FromArgb(243, 243, 243),
@@ -101,10 +142,10 @@ internal static class AppTheme
             Color.White,
             Color.FromArgb(224, 224, 224),
             Color.FromArgb(232, 232, 232),
-            Color.FromArgb(222, 222, 222),
-            Color.FromArgb(208, 208, 208),
             Color.FromArgb(224, 224, 224),
             Color.FromArgb(176, 214, 203),
             Color.FromArgb(0, 140, 110),
-            Color.FromArgb(180, 40, 40));
+            Color.FromArgb(180, 40, 40),
+            Color.FromArgb(0, 110, 190),
+            Color.FromArgb(176, 110, 0));
 }

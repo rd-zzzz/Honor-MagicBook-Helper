@@ -39,6 +39,7 @@ internal static class HardwareSettings
     private const string HardwareCommandResultValue = "HardwareCommandResult";
     private const string HonorServiceActionResultValue = "HonorServiceActionResult";
     private const string SensorSnapshotValue = "SensorSnapshot";
+    private const string ControlPanelBoundsValue = "ControlPanelBounds";
 
     // Access comes from the UI thread, background tasks and the WMI event handler,
     // so access to the shared key is serialized.
@@ -118,6 +119,17 @@ internal static class HardwareSettings
     {
         get => ReadString(SensorSnapshotValue);
         set => WriteString(SensorSnapshotValue, value);
+    }
+
+    /// <summary>
+    /// Position and size of the control panel as "X,Y,W,H". Stored as one string
+    /// rather than four values: they are only ever read and written together, and a
+    /// half-written set would open the window in a mixed state.
+    /// </summary>
+    internal static string? ControlPanelBounds
+    {
+        get => ReadString(ControlPanelBoundsValue);
+        set => WriteString(ControlPanelBoundsValue, value);
     }
 
     internal static string? PendingHardwareCommand

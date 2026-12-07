@@ -27,7 +27,8 @@ internal sealed class PerformancePage : ControlPanelPage
             L.T("Доступно только от сети и при заряде не ниже 20 %.",
                 "Available only on AC power with at least 20% charge.",
                 "仅在接通电源且电量不低于 20% 时可用。"),
-            out _titleStatus);
+            out _titleStatus,
+            Glyphs.Bolt);
 
         _switch = CreateCheckBox(L.T("Включить", "Enable", "开启"));
         _switch.CheckedChanged += (_, _) =>
@@ -100,7 +101,7 @@ internal sealed class PerformancePage : ControlPanelPage
         }
 
         _busy = true;
-        SetStatus(_status, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetBusy(_status, L.T("Применяется…", "Applying…", "正在应用…"));
         _switch.Enabled = false;
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
             () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(enabled),
@@ -114,7 +115,7 @@ internal sealed class PerformancePage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.PerformanceModeActive = enabled;
-            SetStatus(_status, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+            SetApplied(_status);
             Owner.NotifyPerformanceModeChanged();
             RefreshState();
             return;

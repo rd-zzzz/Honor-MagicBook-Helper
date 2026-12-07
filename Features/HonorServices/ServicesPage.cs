@@ -34,7 +34,8 @@ internal sealed class HonorServicesPage : ControlPanelPage
             L.T("Фоновые службы", "Background services", "后台服务"),
             L.T("Останавливает и отключает 4 службы, затем завершает оставшиеся процессы в каталогах установки (трей, центр уведомлений, движки решений). Это настоящее завершение процессов, а не только изменение настроек.",
                 "Stops and disables 4 services, then ends the remaining processes under the installation directories (tray, notification centre, decision engines). This really terminates processes, not just a setting.",
-                "停止并禁用 4 个服务，并结束荣耀安装目录下仍在运行的后台进程（托盘、通知中心、决策引擎等）。这是真实的进程终止，不只是改设置。"));
+                "停止并禁用 4 个服务，并结束荣耀安装目录下仍在运行的后台进程（托盘、通知中心、决策引擎等）。这是真实的进程终止，不只是改设置。"),
+            Glyphs.Gears);
 
         var coreButtons = CreateRow();
         _disableCore = CreateActionButton(L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务"), 200, 34);
@@ -78,7 +79,8 @@ internal sealed class HonorServicesPage : ControlPanelPage
             L.T("Компонент защиты (отдельно)", "Security component (separate)", "安全防护组件（独立）"),
             L.T("QiAnXin (QAXDefender.SDK). Отдельная группа, потому что это не интерфейс PC Manager, а реальная защита.",
                 "QiAnXin (QAXDefender.SDK). A separate group because it is real protection, not a PC Manager interface part.",
-                "奇安信实时防护 SDK。与上方服务分开，因为它不是界面组件。"));
+                "奇安信实时防护 SDK。与上方服务分开，因为它不是界面组件。"),
+            Glyphs.Shield);
 
         var securityButtons = CreateRow();
         _disableSecurity = CreateActionButton(L.T("Отключить защиту", "Disable protection", "禁用防护组件"), 180, 34);
@@ -150,7 +152,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
         var status = security ? _securityStatus : _coreStatus;
         SetCoreButtonsEnabled(false);
         SetSecurityButtonsEnabled(false);
-        SetStatus(status, enable
+        SetBusy(status, enable
             ? L.T("Включаю обратно…", "Re-enabling…", "正在重新启用…")
             : L.T("Останавливаю службы…", "Stopping services…", "正在停止服务…"));
 
@@ -169,7 +171,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
         SetSecurityButtonsEnabled(true);
 
         if (outcome == HardwareApplyOutcome.Applied)
-            SetStatus(status, L.T("Применено", "Applied", "已应用"), AppTheme.Accent);
+            SetApplied(status);
         else
             SetStatus(status, DescribeOutcome(outcome, error),
                 outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);

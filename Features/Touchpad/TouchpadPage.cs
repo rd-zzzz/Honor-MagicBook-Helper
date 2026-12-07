@@ -25,23 +25,32 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     internal TouchpadPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板 / 触控屏"),
-            L.T("Виброотклик, жесты на краях тачпада и выключатель сенсорного экрана.",
-                "Haptic feedback, touchpad edge gestures and the touchscreen switch.",
-                "调整振动强度、边缘手势，以及触摸屏开关。"));
+        BuildHeader(L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板 / 触控屏"));
 
         var hasTouchpad = TouchpadHapticsController.IsSupported();
+        // One card, several groups: the page has up to three settings blocks and the
+        // popup is short, so each extra card would cost a border, a padding and a title row.
+        var groups = new List<Action<FlowLayoutPanel>>();
         if (hasTouchpad)
         {
-            BuildHapticsSection();
-            BuildGestureSection();
+            groups.Add(BuildHapticsSection);
+            groups.Add(BuildGestureSection);
         }
 
         if (TouchscreenController.IsSupported())
-            BuildTouchscreenSection();
+            groups.Add(BuildTouchscreenSection);
 
-        if (!hasTouchpad && _touchscreen is null)
+        if (groups.Count > 0)
+        {
+            var card = CreateCard();
+            for (var index = 0; index < groups.Count; index++)
+            {
+                if (index > 0)
+                    card.Controls.Add(CreateRule());
+                groups[index](card);
+            }
+        }
+        else
         {
             AddToStack(new Label
             {
@@ -66,14 +75,14 @@ internal sealed class TouchpadPage : ControlPanelPage
         _ => AppTheme.Caution
     };
 
-    private void BuildHapticsSection()
+    private void BuildHapticsSection(FlowLayoutPanel card)
     {
-        var section = CreateSection(
+        // No description: "the strength of the vibration feedback" under a group called
+        // "Haptic strength" said the same thing twice and cost a line of the short popup.
+        AddSectionHeader(card,
             L.T("Сила виброотклика", "Haptic strength", "振动强度"),
-            L.T("Насколько сильно тачпад отвечает на нажатие.",
-                "How strongly the touchpad responds to a press.",
-                "压感触控板的振动反馈强度。"),
-            Glyphs.Sliders);
+            null,
+            out _, Glyphs.Sliders);
 
         var choices = new List<RadioButton>();
         foreach (var (level, ru, en, zh) in new[]
@@ -92,7 +101,7 @@ internal sealed class TouchpadPage : ControlPanelPage
             _hapticsButtons.Add((level, button));
             choices.Add(button);
         }
-        section.Controls.Add(CreateChoiceGroup(choices));
+        card.Controls.Add(CreateChoiceGroup(choices));
 
         _hapticsDefault = new Label
         {
@@ -103,35 +112,36 @@ internal sealed class TouchpadPage : ControlPanelPage
             BackColor = AppTheme.Background,
             Margin = new Padding(0, 0, 0, 0)
         };
-        section.Controls.Add(_hapticsDefault);
+        card.Controls.Add(_hapticsDefault);
 
         _hapticsStatus = CreateStatusLabel();
-        section.Controls.Add(_hapticsStatus);
+        card.Controls.Add(_hapticsStatus);
     }
 
-    private void BuildGestureSection()
+    private void BuildGestureSection(FlowLayoutPanel card)
     {
-        var section = CreateSection(
+        AddSectionHeader(card,
             L.T("Жесты на краях", "Edge gestures", "边缘手势"),
             L.T("Вертикальное движение одним пальцем вдоль края тачпада.",
                 "A one-finger vertical swipe along the touchpad edge.",
-                "单指沿触控板边缘垂直滑动。"));
+                "单指沿触控板边缘垂直滑动。"),
+            out _);
 
         (_brightnessGesture, _brightnessGestureNote) = AddGesture(
-            section,
+            card,
             L.T("Левый край: яркость", "Left edge: brightness", "左侧边缘：亮度"),
             TouchpadEdgeGesture.Brightness);
         (_volumeGesture, _volumeGestureNote) = AddGesture(
-            section,
+            card,
             L.T("Правый край: громкость", "Right edge: volume", "右侧边缘：音量"),
             TouchpadEdgeGesture.Volume);
 
         _gestureStatus = CreateStatusLabel();
-        section.Controls.Add(_gestureStatus);
+        card.Controls.Add(_gestureStatus);
     }
 
     private (CheckBox CheckBox, Label Note) AddGesture(
-        FlowLayoutPanel section, string text, TouchpadEdgeGesture gesture)
+        FlowLayoutPanel card, string text, TouchpadEdgeGesture gesture)
     {
         var check = CreateSwitch(text);
         check.CheckedChanged += (_, _) =>
@@ -139,7 +149,7 @@ internal sealed class TouchpadPage : ControlPanelPage
             if (!_updating)
                 _ = ApplyGestureAsync(gesture, check.Checked);
         };
-        section.Controls.Add(check);
+        card.Controls.Add(check);
 
         var note = new Label
         {
@@ -150,18 +160,18 @@ internal sealed class TouchpadPage : ControlPanelPage
             BackColor = AppTheme.Background,
             Margin = new Padding(0, 0, 0, Owner.Scale(4))
         };
-        section.Controls.Add(note);
+        card.Controls.Add(note);
         return (check, note);
     }
 
-    private void BuildTouchscreenSection()
+    private void BuildTouchscreenSection(FlowLayoutPanel card)
     {
-        var section = CreateSection(
+        AddSectionHeader(card,
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
             L.T("Отключает контроллер сенсорного экрана - так же, как это делает диспетчер устройств.",
                 "Turns the touchscreen controller off the way Device Manager does.",
                 "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"),
-            Glyphs.Laptop);
+            out _, Glyphs.Laptop);
 
         _touchscreen = CreateSwitch(L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"));
         _touchscreen.CheckedChanged += (_, _) =>
@@ -169,7 +179,7 @@ internal sealed class TouchpadPage : ControlPanelPage
             if (!_updating)
                 _ = ApplyTouchscreenAsync(!_touchscreen.Checked);
         };
-        section.Controls.Add(_touchscreen);
+        card.Controls.Add(_touchscreen);
 
         _touchscreenNote = new Label
         {
@@ -180,10 +190,10 @@ internal sealed class TouchpadPage : ControlPanelPage
             BackColor = AppTheme.Background,
             Margin = new Padding(0, 0, 0, 0)
         };
-        section.Controls.Add(_touchscreenNote);
+        card.Controls.Add(_touchscreenNote);
 
         _touchscreenStatus = CreateStatusLabel();
-        section.Controls.Add(_touchscreenStatus);
+        card.Controls.Add(_touchscreenStatus);
     }
 
     internal override void RefreshState()

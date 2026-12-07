@@ -24,11 +24,7 @@ internal sealed class DisplayPage : ControlPanelPage
 
     internal DisplayPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Дисплей", "Display", "显示"),
-            L.T("Частота обновления встроенного экрана при работе от батареи и от сети.",
-                "Refresh rate of the internal display on battery and on AC power.",
-                "设置电池供电和接通电源时的屏幕刷新率。"));
+        BuildHeader(L.T("Дисплей", "Display", "显示"));
 
         var mode = RefreshRateController.Query();
         var rates = mode is { } current

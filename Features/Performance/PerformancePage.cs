@@ -16,17 +16,13 @@ internal sealed class PerformancePage : ControlPanelPage
 
     internal PerformancePage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Режим производительности", "Performance mode", "性能模式"),
-            L.T("Производительный режим повышает мощность процессора и сильнее шумит.",
-                "Performance mode raises the processor power limit and is louder.",
-                "高性能模式提升处理器功耗上限，风扇噪音也更大。"));
+        BuildHeader(L.T("Режим производительности", "Performance mode", "性能模式"));
 
         var section = CreateSection(
             L.T("Высокая производительность", "High performance", "高性能模式"),
-            L.T("Доступно только от сети и при заряде не ниже 20 %.",
-                "Available only on AC power with at least 20% charge.",
-                "仅在接通电源且电量不低于 20% 时可用。"),
+            L.T("Доступно только от сети и при заряде не ниже 20 %. Режим поднимает лимит мощности процессора и шумит сильнее.",
+                "Available only on AC power with at least 20% charge. The mode raises the processor power limit and is louder.",
+                "仅在接通电源且电量不低于 20% 时可用；提升处理器功耗上限，风扇也更响。"),
             out _titleStatus,
             Glyphs.Bolt);
 

@@ -27,11 +27,7 @@ internal sealed class OverviewPage : ControlPanelPage
 
     internal OverviewPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Обзор", "Overview", "概览"),
-            L.T("Состояние одним взглядом. Нажмите на любую полосу, чтобы открыть настройку.",
-                "State at a glance. Click any strip to open its settings.",
-                "一眼看清当前状态；点击任意一段进入对应设置。"));
+        BuildHeader(L.T("Обзор", "Overview", "概览"));
 
         // Row heights are computed from the actual fonts: at 225 % the caption
         // takes 36 points, and the hard-coded design value of 92 points would cut everything off.
@@ -42,6 +38,20 @@ internal sealed class OverviewPage : ControlPanelPage
         _subHeight = legend * 2 + Owner.Scale(4);
 
         var card = CreateCard();
+        // The hint moved out of the page header: the title alone is enough there,
+        // and a line right above the strips points at the interaction itself.
+        card.Controls.Add(new Label
+        {
+            Text = L.T("Нажмите на любую полосу, чтобы открыть настройку.",
+                "Click any strip to open its settings.",
+                "点击任意一段进入对应的设置。"),
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = AppTheme.LegendFont.Height,
+            Margin = new Padding(0, 0, 0, Owner.Scale(6))
+        });
         var strip = new TableLayoutPanel
         {
             ColumnCount = 4,

@@ -19,7 +19,6 @@ internal sealed class KeyboardPage : ControlPanelPage
     private CheckBox _scheduleEnabled = null!;
     private HourStepper _onHour = null!;
     private HourStepper _offHour = null!;
-    private Label _scheduleHint = null!;
     private Label _backlightTitleStatus = null!;
     private Label _levelStatus = null!;
     private Label _timeoutStatus = null!;
@@ -31,20 +30,21 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         _schedule = owner.BacklightSchedule;
 
-        BuildHeader(
-            L.T("Клавиатура", "Keyboard", "键盘"),
-            L.T("Подсветка, время до отключения и ночное расписание.",
-                "Backlight, idle timeout and a night schedule.",
-                "调整背光亮度、熄灭时间和定时计划。"));
+        BuildHeader(L.T("Клавиатура", "Keyboard", "键盘"));
 
-        BuildLevelSection();
-        BuildTimeoutSection();
-        BuildScheduleSection();
+        // One card with three groups instead of three cards: the page is the tallest
+        // of the panel, and every extra card costs a border, a padding and a title row.
+        var card = CreateCard();
+        BuildLevelSection(card);
+        card.Controls.Add(CreateRule());
+        BuildTimeoutSection(card);
+        card.Controls.Add(CreateRule());
+        BuildScheduleSection(card);
     }
 
-    private void BuildLevelSection()
+    private void BuildLevelSection(FlowLayoutPanel card)
     {
-        var section = CreateSection(
+        AddSectionHeader(card,
             L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus, Glyphs.Brightness);
         var choices = new List<RadioButton>();
         foreach (var (level, ru, en, zh) in new[]
@@ -63,20 +63,20 @@ internal sealed class KeyboardPage : ControlPanelPage
             _levelButtons.Add((level, button));
             choices.Add(button);
         }
-        section.Controls.Add(CreateChoiceGroup(choices));
+        card.Controls.Add(CreateChoiceGroup(choices));
 
         _levelStatus = CreateStatusLabel();
-        section.Controls.Add(_levelStatus);
+        card.Controls.Add(_levelStatus);
     }
 
-    private void BuildTimeoutSection()
+    private void BuildTimeoutSection(FlowLayoutPanel card)
     {
-        var section = CreateSection(
+        AddSectionHeader(card,
             L.T("Отключать через", "Turn off after", "熄灭时间"),
             L.T("Сколько простоя прошивка ждёт перед тем, как погасить подсветку.",
                 "How long the firmware waits before turning the backlight off.",
                 "空闲多久后由固件熄灭背光。"),
-            Glyphs.Clock);
+            out _, Glyphs.Clock);
         var choices = new List<RadioButton>();
         foreach (var seconds in new ushort[] { 0, 15, 30, 60, 300 })
         {
@@ -90,20 +90,20 @@ internal sealed class KeyboardPage : ControlPanelPage
             _timeoutButtons.Add((value, button));
             choices.Add(button);
         }
-        section.Controls.Add(CreateChoiceGroup(choices));
+        card.Controls.Add(CreateChoiceGroup(choices));
 
         _timeoutStatus = CreateStatusLabel();
-        section.Controls.Add(_timeoutStatus);
+        card.Controls.Add(_timeoutStatus);
     }
 
-    private void BuildScheduleSection()
+    private void BuildScheduleSection(FlowLayoutPanel card)
     {
-        var section = CreateSection(
+        AddSectionHeader(card,
             L.T("Расписание", "Schedule", "定时排程"),
-            L.T("Включает и выключает подсветку в целые часы. Ручной выбор уровня приостанавливает расписание до ближайшей границы.",
-                "Turns the backlight on and off on the hour. A manual level choice pauses the schedule until the next boundary.",
-                "在整点自动开启和关闭背光；手动更改亮度会让计划暂停到下一个时间点。"),
-            Glyphs.Calendar);
+            L.T("Включает и выключает подсветку в целые часы. Ручной выбор уровня приостанавливает расписание до ближайшей границы; интервал может пересекать полночь.",
+                "Turns the backlight on and off on the hour. A manual level choice pauses the schedule until the next boundary; the interval may cross midnight.",
+                "在整点自动开启和关闭背光；手动更改亮度会让计划暂停到下一个时间点。区间可以跨越午夜。"),
+            out _, Glyphs.Calendar);
 
         _scheduleEnabled = CreateSwitch(L.T("Включить расписание", "Enable schedule", "启用定时排程"));
         _scheduleEnabled.CheckedChanged += (_, _) =>
@@ -114,7 +114,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             SetScheduleEditingEnabled(_scheduleEnabled.Checked);
             _ = ApplyScheduleAsync();
         };
-        section.Controls.Add(_scheduleEnabled);
+        card.Controls.Add(_scheduleEnabled);
 
         var times = CreateRow();
         _onHour = CreateHourInput();
@@ -124,14 +124,13 @@ internal sealed class KeyboardPage : ControlPanelPage
         times.Controls.Add(CreateSpacer(28));
         times.Controls.Add(CreateInlineLabel(L.T("Выключать в", "Turn off at", "关闭时间")));
         times.Controls.Add(_offHour);
-        section.Controls.Add(times);
+        card.Controls.Add(times);
 
         _onHour.ValueChanged += (_, _) =>
         {
             if (_updating)
                 return;
             HardwareSettings.BacklightOnHour = _onHour.Value;
-            UpdateScheduleHint();
             _ = ApplyScheduleAsync();
         };
         _offHour.ValueChanged += (_, _) =>
@@ -139,7 +138,6 @@ internal sealed class KeyboardPage : ControlPanelPage
             if (_updating)
                 return;
             HardwareSettings.BacklightOffHour = _offHour.Value;
-            UpdateScheduleHint();
             _ = ApplyScheduleAsync();
         };
 
@@ -161,22 +159,11 @@ internal sealed class KeyboardPage : ControlPanelPage
             _scheduleLevelButtons.Add((level, button));
             levelChoices.Add(button);
         }
-        section.Controls.Add(CreateLabeledChoiceGroup(
+        card.Controls.Add(CreateLabeledChoiceGroup(
             L.T("Уровень", "Level", "排程档位"), levelChoices));
 
-        _scheduleHint = new Label
-        {
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, Owner.Scale(2), 0, 0)
-        };
-        section.Controls.Add(_scheduleHint);
-
         _scheduleStatus = CreateStatusLabel();
-        section.Controls.Add(_scheduleStatus);
+        card.Controls.Add(_scheduleStatus);
     }
 
     /// <summary>
@@ -244,7 +231,6 @@ internal sealed class KeyboardPage : ControlPanelPage
         foreach (var (level, button) in _scheduleLevelButtons)
             button.Checked = HardwareSettings.BacklightScheduleLevel == level;
         SetScheduleEditingEnabled(scheduleEnabled);
-        UpdateScheduleHint();
 
         _updating = false;
     }
@@ -255,17 +241,6 @@ internal sealed class KeyboardPage : ControlPanelPage
         _offHour.Enabled = enabled;
         foreach (var (_, button) in _scheduleLevelButtons)
             button.Enabled = enabled;
-    }
-
-    private void UpdateScheduleHint()
-    {
-        _scheduleHint.Text = string.Format(
-            L.T(
-                "{0:00}:00 включает, {1:00}:00 выключает. Интервал может пересекать полночь.",
-                "{0:00}:00 turns on, {1:00}:00 turns off. The interval may cross midnight.",
-                "{0:00}:00 开灯、{1:00}:00 关灯；跨零点时区间自动跨越午夜。"),
-            HardwareSettings.BacklightOnHour,
-            HardwareSettings.BacklightOffHour);
     }
 
     private async Task ApplyLevelAsync(KeyboardBacklightLevel level)

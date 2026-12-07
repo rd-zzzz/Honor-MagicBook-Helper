@@ -13,11 +13,7 @@ internal sealed class DriversPage : ControlPanelPage
 
     internal DriversPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Драйверы и обновления", "Drivers & updates", "驱动与更新"),
-            L.T("BIOS, драйверы с сервера HONOR и обновление самого приложения.",
-                "BIOS, drivers from HONOR and updates of the app itself.",
-                "BIOS、荣耀官方驱动，以及本程序自身的更新。"));
+        BuildHeader(L.T("Драйверы и обновления", "Drivers & updates", "驱动与更新"));
 
         var section = CreateSection(
             L.T("BIOS и драйверы", "BIOS and drivers", "BIOS 与驱动"),

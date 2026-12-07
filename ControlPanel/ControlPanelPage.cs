@@ -20,7 +20,7 @@ internal abstract class ControlPanelPage : Panel
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.Foreground;
         Font = AppTheme.BaseFont;
-        Padding = new Padding(Owner.Scale(28), Owner.Scale(24), Owner.Scale(28), Owner.Scale(24));
+        Padding = new Padding(Owner.Scale(16), Owner.Scale(10), Owner.Scale(16), Owner.Scale(10));
 
         _stack = new FlowLayoutPanel
         {
@@ -42,20 +42,18 @@ internal abstract class ControlPanelPage : Panel
     /// <summary>Re-reads the state without touching the per-action status lines.</summary>
     internal abstract void RefreshState();
 
-    protected void BuildHeader(string title, string subtitle)
+    /// <summary>
+    /// The page title. A subtitle used to sit under it restating what the cards below
+    /// already say; in the popup that line cost more height than it explained, so the
+    /// sentence moved into the card it belongs to or was dropped.
+    /// </summary>
+    protected void BuildHeader(string title)
     {
-        // The title and subtitle are stacked with a flow layout, not a table:
-        // in AutoSize mode TableLayoutPanel measures a row by the control's
-        // PreferredSize, and a Label with a fixed height would be clipped to one line.
-        var header = new FlowLayoutPanel
+        var header = new Panel
         {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Height = AppTheme.TitleFont.Height + Owner.Scale(2),
             BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(20)),
-            Padding = Padding.Empty
+            Margin = new Padding(0, 0, 0, Owner.Scale(12))
         };
         header.Controls.Add(new Label
         {
@@ -63,12 +61,10 @@ internal abstract class ControlPanelPage : Panel
             Font = AppTheme.TitleFont,
             AutoSize = true,
             ForeColor = AppTheme.Foreground,
-            Margin = new Padding(0, 0, 0, Owner.Scale(4))
+            Location = Point.Empty,
+            Margin = Padding.Empty
         });
-        header.Controls.Add(CreateDescription(subtitle));
-        header.SizeChanged += (_, _) => FitChildren(header);
         AddToStack(header);
-        FitChildren(header);
     }
 
     protected FlowLayoutPanel CreateSection(string title, string? description = null, char glyph = '\0')
@@ -97,8 +93,8 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(12)),
-            Padding = new Padding(Owner.Scale(16), Owner.Scale(14), Owner.Scale(16), Owner.Scale(14))
+            Margin = new Padding(0, 0, 0, Owner.Scale(8)),
+            Padding = new Padding(Owner.Scale(12), Owner.Scale(8), Owner.Scale(12), Owner.Scale(8))
         };
         card.Paint += (_, paint) =>
         {
@@ -127,7 +123,23 @@ internal abstract class ControlPanelPage : Panel
     protected FlowLayoutPanel CreateSection(string title, string? description, out Label status, char glyph = '\0')
     {
         var section = CreateCardContainer();
+        AddToStack(section);
+        AddSectionHeader(section, title, description, out status, glyph);
+        // The section width is known only after AddToStack: until then
+        // the description's MaximumSize stays at its design-time value, and long text overflowed
+        // past the right edge on a single line.
+        FitChildren(section);
+        return section;
+    }
 
+    /// <summary>
+    /// Appends a titled group to a card that already exists. Pages with several groups
+    /// of settings keep them in one card, separated by a rule: in a window this small a
+    /// border, a padding and a second title row cost more height than the grouping is worth.
+    /// </summary>
+    protected void AddSectionHeader(
+        FlowLayoutPanel card, string title, string? description, out Label status, char glyph = '\0')
+    {
         // The title and the value stand on one line: the caption on the left, the value
         // at the right edge. The layout is manual, not table-based: the AutoSize column
         // of TableLayoutPanel did not re-measure after the value text changed,
@@ -138,7 +150,7 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = false,
             Height = headerHeight,
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(10))
+            Margin = new Padding(0, 0, 0, Owner.Scale(4))
         };
 
         Label? iconLabel = null;
@@ -212,15 +224,10 @@ internal abstract class ControlPanelPage : Panel
         statusLabel.TextChanged += (_, _) => LayoutHeader();
         LayoutHeader();
 
-        section.Controls.Add(header);
+        card.Controls.Add(header);
         if (description is not null)
-            section.Controls.Add(CreateDescription(description));
-        AddToStack(section);
-        // The section width is known only after AddToStack: until then
-        // the description's MaximumSize stays at its design-time value, and long text overflowed
-        // past the right edge on a single line.
-        FitChildren(section);
-        return section;
+            card.Controls.Add(CreateDescription(description));
+        FitChildren(card);
     }
 
     private static void MatchCardBackground(Control control)
@@ -302,7 +309,7 @@ internal abstract class ControlPanelPage : Panel
         ForeColor = AppTheme.Muted,
         BackColor = AppTheme.Background,
         Tag = DescriptionTag,
-        Margin = new Padding(0, 0, 0, Owner.Scale(8))
+        Margin = new Padding(0, 0, 0, Owner.Scale(6))
     };
 
     protected static FlowLayoutPanel CreateRow() => new()
@@ -352,7 +359,7 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = false,
             Height = Owner.Scale(height),
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(10)),
+            Margin = new Padding(0, 0, 0, Owner.Scale(8)),
             Padding = Padding.Empty
         };
         group.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
@@ -387,7 +394,7 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = false,
             Height = Owner.Scale(height),
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(10)),
+            Margin = new Padding(0, 0, 0, Owner.Scale(8)),
             Padding = Padding.Empty
         };
         row.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
@@ -456,7 +463,7 @@ internal abstract class ControlPanelPage : Panel
     {
         Height = 1,
         BackColor = AppTheme.Separator,
-        Margin = new Padding(0, Owner.Scale(4), 0, Owner.Scale(12))
+        Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(6))
     };
 
     protected void AddToStack(Control control)

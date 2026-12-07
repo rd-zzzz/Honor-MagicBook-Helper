@@ -16,6 +16,9 @@ internal sealed class ControlPanelForm : Form
 {
     private sealed record NavEntry(string Title, Func<ControlPanelPage> Factory);
 
+    // Gap between the panel and the edges of the working area on the first open.
+    private const int PanelMargin = 12;
+
     private readonly BacklightScheduleService _schedule;
     private readonly Func<DriverManagerForm> _showDriverManager;
     private readonly Action<ApplicationUpdate> _installApplicationUpdate;
@@ -30,6 +33,9 @@ internal sealed class ControlPanelForm : Form
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Button _footerUpdate = new();
     private readonly FlatCheckBox _topMostToggle = new();
+    // The rail shows icons only, so the name of a page has to come from somewhere:
+    // a tooltip is the smallest place that still says it in all three languages.
+    private readonly ToolTip _navTooltip = new() { InitialDelay = 350, AutoPopDelay = 8000 };
     private int _selected = -1;
     private bool _reopenPending;
     private readonly float _scale;
@@ -57,12 +63,12 @@ internal sealed class ControlPanelForm : Form
         AutoScaleMode = AutoScaleMode.None;
         using (var graphics = CreateGraphics())
             _scale = Math.Max(1F, graphics.DpiX / 96F);
-        // On a small screen with a high scale, the design size of 900×560 may not
+        // On a small screen with a high scale, the design size of 760×470 may not
         // fit in physical pixels: the window must not open past the edge.
         var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var width = Math.Min(Scale(900), workingArea.Width - Scale(24));
-        var height = Math.Min(Scale(560), workingArea.Height - Scale(24));
-        MinimumSize = new Size(Math.Min(Scale(760), width), Math.Min(Scale(480), height));
+        var width = Math.Min(Scale(760), workingArea.Width - Scale(24));
+        var height = Math.Min(Scale(470), workingArea.Height - Scale(24));
+        MinimumSize = new Size(Math.Min(Scale(600), width), Math.Min(Scale(400), height));
         ShowIcon = false;
         // The panel is summoned with one key and closed with the same key, like a
         // popup: a minimized or maximized state would have no way back. The system
@@ -92,11 +98,19 @@ internal sealed class ControlPanelForm : Form
         {
             StartPosition = FormStartPosition.Manual;
             Location = restored.Location;
-            Size = restored.Size;
+            // A size remembered by an older build must not bring the big window back:
+            // the panel is a popup now, so the new design size is the ceiling.
+            Size = new Size(Math.Min(restored.Width, width), Math.Min(restored.Height, height));
         }
         else
         {
-            StartPosition = FormStartPosition.CenterScreen;
+            // The panel belongs next to the tray icon, not in the middle of the screen:
+            // the first open puts it in the bottom-right corner of the working area,
+            // where the icon that summoned it is.
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(
+                workingArea.Right - width - Scale(PanelMargin),
+                workingArea.Bottom - height - Scale(PanelMargin));
             Size = new Size(width, height);
         }
 
@@ -111,6 +125,7 @@ internal sealed class ControlPanelForm : Form
         {
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
+            _navTooltip.Dispose();
         };
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
@@ -144,9 +159,19 @@ internal sealed class ControlPanelForm : Form
         }
 
         var bounds = new Rectangle(left, top, width, height);
-        return Screen.AllScreens.Any(screen => screen.WorkingArea.IntersectsWith(bounds))
-            ? bounds
-            : null;
+        var screen = Screen.AllScreens.FirstOrDefault(candidate => candidate.WorkingArea.IntersectsWith(bounds));
+        if (screen is null)
+            return null;
+
+        // A monitor may have been unplugged or its resolution lowered since the size was
+        // stored: the rectangle can lie partly outside the working area and open cut off.
+        // It is pulled back inside rather than thrown away, which keeps the position.
+        var area = screen.WorkingArea;
+        bounds.Width = Math.Min(bounds.Width, area.Width);
+        bounds.Height = Math.Min(bounds.Height, area.Height);
+        bounds.X = Math.Min(Math.Max(bounds.X, area.Left), area.Right - bounds.Width);
+        bounds.Y = Math.Min(Math.Max(bounds.Y, area.Top), area.Bottom - bounds.Height);
+        return bounds;
     }
 
     private void SaveBounds()
@@ -212,7 +237,7 @@ internal sealed class ControlPanelForm : Form
 
     private void AddNavigation()
     {
-        AddGroup(L.T("Повседневные", "Everyday", "日常"));
+        AddGroupSeparator();
         AddNav("Обзор", "Overview", "概览", Glyphs.Home, () => new OverviewPage(this));
         AddNav("Батарея", "Battery", "电池", Glyphs.Battery, () => new BatteryPage(this));
         AddNav("Клавиатура", "Keyboard", "键盘", Glyphs.Keyboard, () => new KeyboardPage(this));
@@ -221,7 +246,7 @@ internal sealed class ControlPanelForm : Form
         AddNav("Дисплей", "Display", "显示", Glyphs.Display, () => new DisplayPage(this));
         AddNav("Производительность", "Performance", "性能模式",
             Glyphs.Bolt, () => new PerformancePage(this));
-        AddGroup(L.T("Система", "System", "系统"));
+        AddGroupSeparator();
         AddNav("Службы HONOR", "HONOR services", "荣耀服务", Glyphs.Gears,
             () => new HonorServicesPage(this));
         AddNav("Драйверы и обновления", "Drivers & updates", "驱动与更新",
@@ -229,22 +254,18 @@ internal sealed class ControlPanelForm : Form
     }
 
     /// <summary>
-    /// Caption above a group of pages. It replaces the bare separator line that
-    /// used to divide the "dangerous" pages: a line says only "these are different",
-    /// a caption says what the group is, and the order inside it stays readable.
+    /// A hairline between groups of pages. The rail is icon-only, so the caption that
+    /// used to name the group no longer fits; the line still separates the everyday
+    /// settings from the system ones without clipping a word.
     /// </summary>
-    private void AddGroup(string title)
+    private void AddGroupSeparator()
     {
-        _sidebar.Controls.Add(new Label
+        _sidebar.Controls.Add(new Panel
         {
-            Text = title,
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            AutoSize = false,
-            Width = Scale(182),
-            Height = AppTheme.LegendFont.Height + Scale(4),
-            TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(Scale(12), Scale(10), 0, Scale(2))
+            Height = 1,
+            Width = Scale(28),
+            BackColor = AppTheme.Separator,
+            Margin = new Padding(Scale(8), Scale(9), 0, Scale(9))
         });
     }
 
@@ -254,11 +275,12 @@ internal sealed class ControlPanelForm : Form
         _entries.Add(new NavEntry(L.T(russian, english, chinese), factory));
         _pages.Add(null);
 
-        var button = new NavItem(_entries[index].Title, glyph)
+        var button = new NavItem(_entries[index].Title, glyph, iconOnly: true)
         {
-            Size = new Size(Scale(182), Scale(36)),
+            Size = new Size(Scale(44), Scale(36)),
             Margin = new Padding(0, Scale(1), 0, Scale(1))
         };
+        _navTooltip.SetToolTip(button, _entries[index].Title);
         button.CheckedChanged += (_, _) =>
         {
             if (button.Checked)
@@ -278,13 +300,13 @@ internal sealed class ControlPanelForm : Form
         _sidebar.FlowDirection = FlowDirection.TopDown;
         _sidebar.WrapContents = false;
         _sidebar.AutoScroll = false;
-        _sidebar.Padding = new Padding(Scale(8), Scale(4), Scale(8), Scale(8));
+        _sidebar.Padding = new Padding(Scale(4), Scale(4), Scale(4), Scale(8));
         _sidebar.BackColor = AppTheme.Sidebar;
 
         var sidebarPanel = new Panel
         {
             Dock = DockStyle.Left,
-            Width = Scale(200),
+            Width = Scale(52),
             BackColor = AppTheme.Sidebar
         };
         sidebarPanel.Controls.Add(_sidebar);
@@ -315,7 +337,7 @@ internal sealed class ControlPanelForm : Form
         var footer = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = Scale(32),
+            Height = Scale(26),
             BackColor = AppTheme.Background
         };
 
@@ -358,21 +380,9 @@ internal sealed class ControlPanelForm : Form
             BackColor = AppTheme.Separator
         };
 
-        // Where the sensor values come from used to be a footnote on the overview page, where it
-        // read like an afterthought. The status bar is where a person looks for "is this current?".
-        var hint = new Label
-        {
-            Dock = DockStyle.Right,
-            AutoSize = true,
-            TextAlign = ContentAlignment.MiddleRight,
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            Text = L.T(
-                "Датчики обновляются, пока указатель наведён на значок в трее.",
-                "Sensors refresh while the pointer rests on the tray icon.",
-                "传感器只在指针悬停于托盘图标时刷新。"),
-            Margin = Padding.Empty
-        };
+        // The sentence about sensor polling used to sit here. It explained the data
+        // rather than showing it, and at 760 points it took the width that the
+        // always-on-top switch needs; the README still says it.
 
         // The panel is a popup, and whether it stays above other windows is a
         // property of the popup: putting the switch next to the version keeps it
@@ -388,7 +398,6 @@ internal sealed class ControlPanelForm : Form
         _topMostToggle.CheckedChanged += (_, _) => SetTopMost(_topMostToggle.Checked);
 
         footer.Controls.Add(version);
-        footer.Controls.Add(hint);
         // Added before the update link, so that the docking order puts the link
         // at the very right edge and the switch just left of it.
         footer.Controls.Add(_topMostToggle);

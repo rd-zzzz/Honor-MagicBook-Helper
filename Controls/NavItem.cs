@@ -14,12 +14,14 @@ namespace HonorMagicBookHelper;
 internal sealed class NavItem : RadioButton
 {
     private readonly char _glyph;
+    private readonly bool _iconOnly;
     private bool _hovered;
     private bool _pressed;
 
-    internal NavItem(string text, char glyph)
+    internal NavItem(string text, char glyph, bool iconOnly = false)
     {
         _glyph = glyph;
+        _iconOnly = iconOnly;
         SetStyle(
             ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,
@@ -115,26 +117,44 @@ internal sealed class NavItem : RadioButton
 
         var left = Scale(16);
         var foreground = Enabled ? ForeColor : AppTheme.Muted;
-        if (AppTheme.IconFont is { } iconFont)
+        if (_iconOnly)
         {
-            var iconWidth = Scale(20);
+            // The rail is too narrow for names, so the glyph is centred and the name
+            // comes from the tooltip. Without the icon font a centred first letter is
+            // better than an empty rail: the fallback font draws code points as boxes.
+            var text = AppTheme.IconFont is null && Text.Length > 0 ? Text[..1] : _glyph.ToString();
             TextRenderer.DrawText(
                 graphics,
-                _glyph.ToString(),
-                iconFont,
-                new Rectangle(left, 0, iconWidth, Height),
+                text,
+                AppTheme.IconFont ?? Font,
+                new Rectangle(0, 0, Width, Height),
                 Checked ? foreground : AppTheme.Muted,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            left += iconWidth + Scale(6);
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                    | TextFormatFlags.NoPrefix);
         }
+        else
+        {
+            if (AppTheme.IconFont is { } iconFont)
+            {
+                var iconWidth = Scale(20);
+                TextRenderer.DrawText(
+                    graphics,
+                    _glyph.ToString(),
+                    iconFont,
+                    new Rectangle(left, 0, iconWidth, Height),
+                    Checked ? foreground : AppTheme.Muted,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                left += iconWidth + Scale(6);
+            }
 
-        TextRenderer.DrawText(
-            graphics,
-            Text,
-            Font,
-            new Rectangle(left, 0, Math.Max(0, Width - left - Scale(8)), Height),
-            foreground,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(
+                graphics,
+                Text,
+                Font,
+                new Rectangle(left, 0, Math.Max(0, Width - left - Scale(8)), Height),
+                foreground,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
 
         if (Focused && ShowFocusCues)
         {

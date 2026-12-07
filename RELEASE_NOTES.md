@@ -1,3 +1,26 @@
+## Honor MagicBook Helper 2.7.0
+
+Changed:
+
+- The control panel is a compact popup now: 760×470 instead of 900×560, opened in the
+  bottom-right corner of the working area next to the tray icon. The size and position
+  are remembered as before; a size saved by an older build is capped at the new one, so
+  the big window does not come back.
+- The sidebar is an icon rail 52 points wide; the name of a page appears on hover. The
+  two group captions that named the sections became hairlines: at this width a caption
+  cannot be shown in three languages without clipping a word.
+- Page headers are a title only. The subtitles restated what the cards below say; the
+  two that explained something (battery lifespan, performance loudness) moved into the
+  card description, the overview hint moved to the line above the status strips.
+- Settings that belong together share one card, separated by a hairline: backlight,
+  timeout and schedule on the keyboard page; haptics, edge gestures and touchscreen on
+  the touchpad page.
+- Paddings and gaps are tighter throughout: page 16/10, card 12/8, gap 8, title row 4.
+  Every page still fits without a scrollbar at 225 % scaling except the touchpad page,
+  which keeps 4 points of slack and scrolls only if a note is added.
+- The sentence about sensor polling left the status bar (it is in the README); the bar
+  is 26 points high and holds the version, the update link and the always-on-top switch.
+
 ## Honor MagicBook Helper 2.6.0
 
 Added:

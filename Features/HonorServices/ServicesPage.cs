@@ -24,11 +24,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
     internal HonorServicesPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Службы HONOR", "HONOR services", "荣耀服务"),
-            L.T("Отключение фоновых служб PC Manager, конфликтующих с этим приложением.",
-                "Disabling the background PC Manager services that conflict with this app.",
-                "关闭与本程序冲突的荣耀电脑管家后台服务。"));
+        BuildHeader(L.T("Службы HONOR", "HONOR services", "荣耀服务"));
 
         var coreSection = CreateSection(
             L.T("Фоновые службы", "Background services", "后台服务"),

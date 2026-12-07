@@ -33,14 +33,14 @@ internal sealed class BatteryPage : ControlPanelPage
 
     internal BatteryPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Батарея", "Battery", "电池"),
-            L.T("Ограничение диапазона заряда продлевает срок службы батареи.",
-                "Limiting the charge range extends battery lifespan.",
-                "限制充电上限，延长电池循环寿命。"));
+        BuildHeader(L.T("Батарея", "Battery", "电池"));
 
         var section = CreateSection(
-            L.T("Диапазон заряда", "Charge range", "充电范围"), null, out _titleStatus, Glyphs.Battery);
+            L.T("Диапазон заряда", "Charge range", "充电范围"),
+            L.T("Ограничение диапазона заряда продлевает срок службы батареи.",
+                "Limiting the charge range extends battery lifespan.",
+                "限制充电上限，延长电池循环寿命。"),
+            out _titleStatus, Glyphs.Battery);
 
         var choices = new List<RadioButton>();
         foreach (var (mode, ru, en, zh, ruSub, enSub, zhSub) in Modes)

@@ -24,4 +24,10 @@ internal static class Glyphs
     internal const char Calendar = '\uE8B3';
     internal const char Sliders = '\uE9E9';
     internal const char Shield = '\uEA18';
+    internal const char ChevronRight = '\uE76C';
+    internal const char Refresh = '\uE72C';
+    internal const char Chip = '\uE950';
+    internal const char Mic = '\uE720';
+    internal const char Camera = '\uE722';
+    internal const char Touch = '\uE7C9';
 }

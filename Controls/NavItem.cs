@@ -30,7 +30,7 @@ internal sealed class NavItem : RadioButton
         AutoSize = false;
         Text = text;
         Font = AppTheme.BaseFont;
-        BackColor = AppTheme.Background;
+        BackColor = AppTheme.Sidebar;
         ForeColor = AppTheme.Foreground;
         Cursor = Cursors.Hand;
     }
@@ -86,24 +86,34 @@ internal sealed class NavItem : RadioButton
         var graphics = paint.Graphics;
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
 
+        // The selection is a rounded block on the rail's own colour: a full-width rectangle
+        // with a bar stuck to its edge read as two separate shapes at 125 % and above.
         var background = Checked
             ? _pressed ? AppTheme.Pressed(AppTheme.Surface) : AppTheme.Surface
-            : _pressed ? AppTheme.Pressed(AppTheme.Background)
-            : _hovered ? AppTheme.Hover(AppTheme.Background)
-            : AppTheme.Background;
-        graphics.Clear(background);
+            : _pressed ? AppTheme.Pressed(AppTheme.Sidebar)
+            : _hovered ? AppTheme.Hover(AppTheme.Sidebar)
+            : AppTheme.Sidebar;
+        graphics.Clear(AppTheme.Sidebar);
+        if (background != AppTheme.Sidebar)
+        {
+            var block = new Rectangle(0, 0, Width - 1, Height - 1);
+            using var path = FlatPaint.RoundedRect(block, Scale(4));
+            using var brush = new SolidBrush(background);
+            graphics.FillPath(brush, path);
+        }
 
         if (Checked)
         {
             var width = Math.Max(2, Scale(3));
-            var inset = Scale(7);
-            var bar = new Rectangle(0, inset, width, Math.Max(width, Height - inset * 2));
+            var insetX = Scale(6);
+            var insetY = Scale(8);
+            var bar = new Rectangle(insetX, insetY, width, Math.Max(width, Height - insetY * 2));
             using var brush = new SolidBrush(AppTheme.Accent);
             using var path = FlatPaint.RoundedRect(bar, width / 2);
             graphics.FillPath(brush, path);
         }
 
-        var left = Scale(12);
+        var left = Scale(16);
         var foreground = Enabled ? ForeColor : AppTheme.Muted;
         if (AppTheme.IconFont is { } iconFont)
         {

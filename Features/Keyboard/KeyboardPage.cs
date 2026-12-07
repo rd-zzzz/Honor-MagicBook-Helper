@@ -3,7 +3,7 @@ namespace HonorMagicBookHelper;
 /// <summary>
 /// Keyboard: backlight level, auto-off timeout and schedule.
 ///
-/// Schedule times are set in whole hours only (NumericUpDown 0–23).
+/// Schedule times are set in whole hours only (<see cref="HourStepper"/> 0–23).
 /// Two integers are stored, and the scheduler fires on the hour boundary:
 /// a picker with minutes would allow setting 18:30, which would silently
 /// fire at 18:00 - an error the user would not see.
@@ -17,8 +17,8 @@ internal sealed class KeyboardPage : ControlPanelPage
     // Not readonly: the schedule blocks are built by separate methods after
     // the header. The field is assigned a value exactly once in the page's lifetime.
     private CheckBox _scheduleEnabled = null!;
-    private NumericUpDown _onHour = null!;
-    private NumericUpDown _offHour = null!;
+    private HourStepper _onHour = null!;
+    private HourStepper _offHour = null!;
     private Label _scheduleHint = null!;
     private Label _backlightTitleStatus = null!;
     private Label _levelStatus = null!;
@@ -46,7 +46,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus, Glyphs.Brightness);
-        var row = CreateRow();
+        var choices = new List<RadioButton>();
         foreach (var (level, ru, en, zh) in new[]
                  {
                      (KeyboardBacklightLevel.Off, "Выключена", "Off", "关闭"),
@@ -54,16 +54,16 @@ internal sealed class KeyboardPage : ControlPanelPage
                      (KeyboardBacklightLevel.High, "Сильная", "Strong", "强")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), 96, 40, TintFor(level));
+            var button = CreateChoice(L.T(ru, en, zh), TintFor(level));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
                     _ = ApplyLevelAsync(level);
             };
             _levelButtons.Add((level, button));
-            row.Controls.Add(button);
+            choices.Add(button);
         }
-        section.Controls.Add(row);
+        section.Controls.Add(CreateChoiceGroup(choices));
 
         _levelStatus = CreateStatusLabel();
         section.Controls.Add(_levelStatus);
@@ -77,20 +77,20 @@ internal sealed class KeyboardPage : ControlPanelPage
                 "How long the firmware waits before turning the backlight off.",
                 "空闲多久后由固件熄灭背光。"),
             Glyphs.Clock);
-        var row = CreateRow();
+        var choices = new List<RadioButton>();
         foreach (var seconds in new ushort[] { 0, 15, 30, 60, 300 })
         {
             var value = seconds;
-            var button = CreateChoice(TimeoutName(value), 96, 40);
+            var button = CreateChoice(TimeoutName(value));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
                     _ = ApplyTimeoutAsync(value);
             };
             _timeoutButtons.Add((value, button));
-            row.Controls.Add(button);
+            choices.Add(button);
         }
-        section.Controls.Add(row);
+        section.Controls.Add(CreateChoiceGroup(choices));
 
         _timeoutStatus = CreateStatusLabel();
         section.Controls.Add(_timeoutStatus);
@@ -105,7 +105,7 @@ internal sealed class KeyboardPage : ControlPanelPage
                 "在整点自动开启和关闭背光；手动更改亮度会让计划暂停到下一个时间点。"),
             Glyphs.Calendar);
 
-        _scheduleEnabled = CreateCheckBox(L.T("Включить расписание", "Enable schedule", "启用定时排程"));
+        _scheduleEnabled = CreateSwitch(L.T("Включить расписание", "Enable schedule", "启用定时排程"));
         _scheduleEnabled.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -121,18 +121,16 @@ internal sealed class KeyboardPage : ControlPanelPage
         _offHour = CreateHourInput();
         times.Controls.Add(CreateInlineLabel(L.T("Включать в", "Turn on at", "开启时间")));
         times.Controls.Add(_onHour);
-        times.Controls.Add(CreateInlineLabel(TimeSuffix));
         times.Controls.Add(CreateSpacer(28));
         times.Controls.Add(CreateInlineLabel(L.T("Выключать в", "Turn off at", "关闭时间")));
         times.Controls.Add(_offHour);
-        times.Controls.Add(CreateInlineLabel(TimeSuffix));
         section.Controls.Add(times);
 
         _onHour.ValueChanged += (_, _) =>
         {
             if (_updating)
                 return;
-            HardwareSettings.BacklightOnHour = (int)_onHour.Value;
+            HardwareSettings.BacklightOnHour = _onHour.Value;
             UpdateScheduleHint();
             _ = ApplyScheduleAsync();
         };
@@ -140,21 +138,19 @@ internal sealed class KeyboardPage : ControlPanelPage
         {
             if (_updating)
                 return;
-            HardwareSettings.BacklightOffHour = (int)_offHour.Value;
+            HardwareSettings.BacklightOffHour = _offHour.Value;
             UpdateScheduleHint();
             _ = ApplyScheduleAsync();
         };
 
-        var levels = CreateRow();
-        levels.Controls.Add(CreateInlineLabel(L.T("Уровень", "Level", "排程档位")));
+        var levelChoices = new List<RadioButton>();
         foreach (var (level, ru, en, zh) in new[]
                  {
                      (KeyboardBacklightLevel.Low, "Слабая", "Weak", "弱"),
                      (KeyboardBacklightLevel.High, "Сильная", "Strong", "强")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), 84, 34);
-            button.Margin = new Padding(0, 0, Owner.Scale(8), 0);
+            var button = CreateChoice(L.T(ru, en, zh));
             button.CheckedChanged += (_, _) =>
             {
                 if (_updating || !button.Checked)
@@ -163,9 +159,10 @@ internal sealed class KeyboardPage : ControlPanelPage
                 _ = ApplyScheduleAsync();
             };
             _scheduleLevelButtons.Add((level, button));
-            levels.Controls.Add(button);
+            levelChoices.Add(button);
         }
-        section.Controls.Add(levels);
+        section.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("Уровень", "Level", "排程档位"), levelChoices));
 
         _scheduleHint = new Label
         {
@@ -182,8 +179,6 @@ internal sealed class KeyboardPage : ControlPanelPage
         section.Controls.Add(_scheduleStatus);
     }
 
-    private const string TimeSuffix = ":00";
-
     /// <summary>
     /// Border colour of the selected level: grey when the backlight is off, and a
     /// brighter tone the stronger it is. The fill stays neutral in every case.
@@ -195,26 +190,27 @@ internal sealed class KeyboardPage : ControlPanelPage
         _ => AppTheme.Accent
     };
 
-    private NumericUpDown CreateHourInput() => new()
+    private HourStepper CreateHourInput() => new()
     {
         Minimum = 0,
         Maximum = 23,
-        Width = Owner.Scale(64),
-        Font = AppTheme.BaseFont,
-        BackColor = AppTheme.Surface,
-        ForeColor = AppTheme.Foreground,
-        BorderStyle = BorderStyle.FixedSingle,
-        TextAlign = HorizontalAlignment.Center,
-        Margin = new Padding(Owner.Scale(6), Owner.Scale(3), Owner.Scale(4), Owner.Scale(3))
+        Width = Owner.Scale(104),
+        Height = Owner.Scale(28),
+        Margin = new Padding(Owner.Scale(6), Owner.Scale(2), Owner.Scale(4), Owner.Scale(2))
     };
 
+    /// <summary>
+    /// A label centred against the stepper next to it. It stays auto-sized - a fixed size
+    /// froze the width before the font was measured and clipped the caption - and the top
+    /// margin puts it in the middle of the row instead of a few pixels below it.
+    /// </summary>
     private Label CreateInlineLabel(string text) => new()
     {
         Text = text,
         Font = AppTheme.BaseFont,
         ForeColor = AppTheme.Foreground,
         AutoSize = true,
-        Margin = new Padding(0, Owner.Scale(9), 0, 0)
+        Margin = new Padding(0, Math.Max(0, (Owner.Scale(28) - AppTheme.BaseFont.Height) / 2), 0, 0)
     };
 
     private Label CreateSpacer(int width) => new()

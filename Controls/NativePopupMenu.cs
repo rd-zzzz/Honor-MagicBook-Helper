@@ -1,5 +1,19 @@
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+
 namespace HonorMagicBookHelper;
 
+/// <summary>
+/// The tray menu. Every item is owner-drawn: the system menu keeps the light theme next
+/// to a dark control panel, and its check marks, separators and captions are painted with
+/// the system palette, so a dark window would be followed by a white menu. Drawing the
+/// items here keeps the menu in the same flat language as the panel.
+///
+/// The behaviour stays the system's: keyboard navigation, submenus, the disabled items
+/// that are skipped by the arrow keys and the returned command id all come from
+/// <c>TrackPopupMenuEx</c>. Only the pixels are ours, which is why the menus that build
+/// items are untouched - they still add text, a callback and a hint.
+/// </summary>
 internal sealed class NativePopupMenu : IDisposable
 {
     // Item identifiers must fit into 16 bits: WM_MENUSELECT
@@ -8,13 +22,44 @@ internal sealed class NativePopupMenu : IDisposable
     private const int FirstItemId = 1000;
     private const int LastItemId = 0xEFFF;
 
+    // Design points at 96 dpi: the menu is measured in physical pixels, so every value
+    // goes through the scale of the window that owns the menu.
+    private const int ItemHeight = 28;
+    private const int HeaderHeight = 24;
+    private const int SeparatorHeight = 9;
+    private const int SeparatorWidth = 60;
+    private const int GutterWidth = 26;
+    private const int TextPadding = 14;
+    private const int ArrowWidth = 18;
+    private const int ArrowInset = 10;
+    private const int SeparatorInset = 8;
+
+    /// <summary>
+    /// How far an item paints beyond its own rectangle. The system leaves a hairline of its
+    /// own background between two items and a light frame around the menu; the part of it
+    /// that lies inside the clipping region is covered by this. The outermost pixels of the
+    /// frame cannot be reached from WM_DRAWITEM and stay light.
+    /// </summary>
+    private const int FrameBleed = 2;
+
+    /// <summary>What the menu has to know about an item to paint it.</summary>
+    private sealed record MenuEntry(
+        string Text, bool Enabled, bool Checked, bool Separator, bool SubMenu, bool Header);
+
+    private static readonly MenuEntry SeparatorEntry = new(string.Empty, false, false, true, false, false);
+
     /// <summary>Shared state of the root menu and all of its submenus.</summary>
     private sealed class MenuState
     {
         internal readonly Dictionary<int, Action> Callbacks = [];
         internal readonly Dictionary<int, string> Tooltips = [];
         internal readonly Dictionary<(IntPtr Menu, int Index), string> SubMenuTooltips = [];
+        // Keyed by the value the item carries in MENUITEMINFO.dwItemData: a submenu item has
+        // no command id, and an index is not unique across the tree of submenus.
+        internal readonly Dictionary<IntPtr, MenuEntry> Entries = [];
         internal int NextId = FirstItemId;
+        internal int NextEntryKey = 1;
+        internal float Scale = 1F;
     }
 
     // The menu is tracked only in the UI thread where it is created and handled.
@@ -39,8 +84,8 @@ internal sealed class NativePopupMenu : IDisposable
     {
         var index = NativeMethods.GetMenuItemCount(Handle);
         var sub = new NativePopupMenu(_state, ownsHandle: false);
-        NativeMethods.AppendMenuW(Handle, NativeMethods.MfPopup | NativeMethods.MfString | NativeMethods.MfEnabled,
-            sub.Handle, text);
+        Insert(index, new MenuEntry(text, true, false, false, true, false),
+            NativeMethods.MfsEnabled, id: 0, sub.Handle);
         if (tooltip is not null)
             _state.SubMenuTooltips[(Handle, index)] = tooltip;
         return sub;
@@ -55,20 +100,44 @@ internal sealed class NativePopupMenu : IDisposable
             _state.Callbacks[id] = onClick;
         if (tooltip != null)
             _state.Tooltips[id] = tooltip;
-        var flags = NativeMethods.MfString;
-        if (enabled)
-            flags |= NativeMethods.MfEnabled;
-        else
-            flags |= NativeMethods.MfGrayed | NativeMethods.MfDisabled;
-        if (@checked)
-            flags |= NativeMethods.MfChecked;
-        NativeMethods.AppendMenuW(Handle, flags, id, text);
+        // A disabled item with neither an action nor a hint is a caption of a group, not an
+        // action that is unavailable: the menus build their headers with exactly this combination.
+        var header = !enabled && onClick is null && tooltip is null;
+        Insert(
+            NativeMethods.GetMenuItemCount(Handle),
+            new MenuEntry(text, enabled, @checked, false, false, header),
+            enabled ? NativeMethods.MfsEnabled : NativeMethods.MfsGrayed | NativeMethods.MfsDisabled,
+            id,
+            IntPtr.Zero);
         return id;
     }
 
     internal void AddSeparator()
+        => Insert(
+            NativeMethods.GetMenuItemCount(Handle),
+            SeparatorEntry,
+            NativeMethods.MfsGrayed | NativeMethods.MfsDisabled,
+            id: 0,
+            IntPtr.Zero);
+
+    private void Insert(int index, MenuEntry entry, uint state, int id, IntPtr subMenu)
     {
-        NativeMethods.AppendMenuW(Handle, NativeMethods.MfSeparator, 0, null);
+        var key = (IntPtr)_state.NextEntryKey++;
+        _state.Entries[key] = entry;
+        var info = new NativeMethods.MenuItemInfo
+        {
+            Size = (uint)Marshal.SizeOf<NativeMethods.MenuItemInfo>(),
+            // A submenu item must not carry an id: the system ignores it and would report
+            // a command that does nothing.
+            Mask = NativeMethods.MiimType | NativeMethods.MiimState | NativeMethods.MiimData
+                | (subMenu != IntPtr.Zero ? NativeMethods.MiimSubMenu : NativeMethods.MiimId),
+            Type = NativeMethods.MftOwnerDraw,
+            State = state,
+            ID = (uint)id,
+            SubMenu = subMenu,
+            ItemData = key
+        };
+        NativeMethods.InsertMenuItem(Handle, (uint)index, true, ref info);
     }
 
     internal int Show(IntPtr owner)
@@ -76,6 +145,7 @@ internal sealed class NativePopupMenu : IDisposable
         NativeMethods.SetForegroundWindow(owner);
         var pos = Control.MousePosition;
         _activeMenu = this;
+        _state.Scale = ResolveScale(owner);
         try
         {
             return NativeMethods.TrackPopupMenuEx(
@@ -90,6 +160,180 @@ internal sealed class NativePopupMenu : IDisposable
             if (_activeMenu == this)
                 _activeMenu = null;
         }
+    }
+
+    /// <summary>
+    /// The menu is measured and painted in physical pixels, so the design points need the
+    /// DPI of the window that owns it - the same factor the control panel computes for itself.
+    /// </summary>
+    private static float ResolveScale(IntPtr owner)
+    {
+        try
+        {
+            using var graphics = Graphics.FromHwnd(owner);
+            return Math.Max(1F, graphics.DpiX / 96F);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not read the tray menu scale", exception);
+            return 1F;
+        }
+    }
+
+    /// <summary>
+    /// WM_MEASUREITEM: the system asks for the size of an item before the menu is shown.
+    /// An unknown item still gets a size, otherwise the menu would collapse around it.
+    /// </summary>
+    internal static void MeasureItem(ref NativeMethods.MeasureItemStruct item)
+    {
+        if (_activeMenu is not { } menu)
+            return;
+
+        var scale = menu._state.Scale;
+        try
+        {
+            if (!menu._state.Entries.TryGetValue(item.ItemData, out var entry))
+            {
+                item.ItemWidth = (uint)Scaled(scale, SeparatorWidth);
+                item.ItemHeight = (uint)Scaled(scale, ItemHeight);
+                return;
+            }
+
+            if (entry.Separator)
+            {
+                item.ItemWidth = (uint)Scaled(scale, SeparatorWidth);
+                item.ItemHeight = (uint)Scaled(scale, SeparatorHeight);
+                return;
+            }
+
+            var font = entry.Header ? AppTheme.LegendFont : AppTheme.BaseFont;
+            var textWidth = TextRenderer.MeasureText(entry.Text, font).Width;
+            var arrow = entry.SubMenu ? Scaled(scale, ArrowWidth) : 0;
+            item.ItemWidth = (uint)(Scaled(scale, GutterWidth) + textWidth + Scaled(scale, TextPadding) + arrow);
+            item.ItemHeight = (uint)Math.Max(
+                Scaled(scale, entry.Header ? HeaderHeight : ItemHeight),
+                font.Height + Scaled(scale, entry.Header ? 8 : 10));
+        }
+        catch (Exception exception)
+        {
+            // The menu is already on screen: a failed measurement must not take the process down.
+            AppLog.Error("Tray menu item measurement failed", exception);
+            item.ItemWidth = (uint)Scaled(scale, SeparatorWidth);
+            item.ItemHeight = (uint)Scaled(scale, ItemHeight);
+        }
+    }
+
+    /// <summary>WM_DRAWITEM: paints one item into the rectangle the system provides.</summary>
+    internal static void DrawItem(in NativeMethods.DrawItemStruct item)
+    {
+        if (_activeMenu is not { } menu || item.DeviceContext == IntPtr.Zero)
+            return;
+        if (!menu._state.Entries.TryGetValue(item.ItemData, out var entry))
+            return;
+
+        var scale = menu._state.Scale;
+        var bounds = new Rectangle(
+            item.ItemRect.Left,
+            item.ItemRect.Top,
+            item.ItemRect.Right - item.ItemRect.Left,
+            item.ItemRect.Bottom - item.ItemRect.Top);
+
+        try
+        {
+            using var graphics = Graphics.FromHdc(item.DeviceContext);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+            var selected = (item.ItemState & NativeMethods.OdsSelected) != 0;
+            var highlighted = selected && entry.Enabled && !entry.Separator;
+            // The whole item is filled first: a failure in the details below then leaves a
+            // clean row instead of whatever the previous item painted. The margin around it
+            // is filled with the neutral colour so that a highlighted row does not grow over
+            // its neighbours; see FrameBleed for why the margin is needed at all.
+            var bleed = Scaled(scale, FrameBleed);
+            using (var frame = new SolidBrush(AppTheme.Card))
+                graphics.FillRectangle(
+                    frame,
+                    bounds.X - bleed,
+                    bounds.Y - bleed,
+                    bounds.Width + bleed * 2,
+                    bounds.Height + bleed * 2);
+            using (var background = new SolidBrush(highlighted ? AppTheme.Surface : AppTheme.Card))
+                graphics.FillRectangle(background, bounds.X, bounds.Y, bounds.Width, bounds.Height + 1);
+            if (entry.Separator)
+            {
+                using var pen = new Pen(AppTheme.Separator);
+                var y = bounds.Top + bounds.Height / 2;
+                graphics.DrawLine(
+                    pen,
+                    bounds.Left + Scaled(scale, SeparatorInset),
+                    y,
+                    bounds.Right - Scaled(scale, SeparatorInset),
+                    y);
+                return;
+            }
+
+            if (entry.Checked)
+                DrawCheck(graphics, bounds, scale, entry.Enabled ? AppTheme.Accent : AppTheme.Muted);
+
+            var font = entry.Header ? AppTheme.LegendFont : AppTheme.BaseFont;
+            var color = entry.Enabled && !entry.Header ? AppTheme.Foreground : AppTheme.Muted;
+            var gutter = Scaled(scale, GutterWidth);
+            var arrow = entry.SubMenu ? Scaled(scale, ArrowWidth) : 0;
+            TextRenderer.DrawText(
+                graphics,
+                entry.Text,
+                font,
+                new Rectangle(bounds.Left + gutter, bounds.Top, Math.Max(0, bounds.Width - gutter - arrow), bounds.Height),
+                color,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix
+                    | TextFormatFlags.EndEllipsis);
+
+            if (entry.SubMenu)
+                DrawArrow(graphics, bounds, scale, selected ? AppTheme.Foreground : AppTheme.Muted);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Tray menu item painting failed", exception);
+        }
+    }
+
+    private static int Scaled(float scale, int value) => (int)Math.Round(value * scale);
+
+    /// <summary>
+    /// The check mark is drawn with a pen rather than a font glyph: it has to appear on
+    /// every system, and the icon font is allowed to be missing.
+    /// </summary>
+    private static void DrawCheck(Graphics graphics, Rectangle bounds, float scale, Color color)
+    {
+        var size = Math.Max(8F, 10F * scale);
+        var left = bounds.Left + (Scaled(scale, GutterWidth) - size) / 2F;
+        var top = bounds.Top + (bounds.Height - size) / 2F;
+        using var pen = new Pen(color, Math.Max(1.5F, size / 6F))
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
+        graphics.DrawLines(pen,
+        [
+            new PointF(left, top + size * 0.55F),
+            new PointF(left + size * 0.38F, top + size * 0.92F),
+            new PointF(left + size, top + size * 0.12F)
+        ]);
+    }
+
+    /// <summary>The submenu arrow: a filled triangle, for the same reason as the check mark.</summary>
+    private static void DrawArrow(Graphics graphics, Rectangle bounds, float scale, Color color)
+    {
+        var size = Math.Max(4F, 5F * scale);
+        var right = bounds.Right - Scaled(scale, ArrowInset);
+        var center = bounds.Top + bounds.Height / 2F;
+        using var brush = new SolidBrush(color);
+        graphics.FillPolygon(brush,
+        [
+            new PointF(right - size, center - size),
+            new PointF(right, center),
+            new PointF(right - size, center + size)
+        ]);
     }
 
     internal Action? GetCallback(int commandId)

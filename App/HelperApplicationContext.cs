@@ -518,7 +518,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             () => ShowNotification(
                 off
                     ? L.T("Сенсорный экран выключен", "Touchscreen is off", "触摸屏已关闭")
-                    : L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏已开启")));
+                    : L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏已开启"),
+                Glyphs.Touch));
     }
 
     private void ToggleStartup()
@@ -607,7 +608,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     "高性能模式已开启")
                 : L.T("Режим производительности выключен",
                     "Performance mode is off",
-                    "高性能模式已关闭"));
+                    "高性能模式已关闭"),
+            Glyphs.Bolt);
 
     private void HandlePowerModeChanged(bool enabled)
     {
@@ -730,7 +732,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 "Подсветка клавиатуры: сильная",
                 "Keyboard backlight: strong",
                 "键盘背光：强")
-        });
+        }, Glyphs.Keyboard);
     }
 
     // The F7 key. Talking to the audio engine and to the BIOS takes noticeable time,
@@ -757,7 +759,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         ShowNotification(
             muted
                 ? L.T("Микрофон выключен", "Microphone is off", "麦克风已关闭")
-                : L.T("Микрофон включён", "Microphone is on", "麦克风已开启"));
+                : L.T("Микрофон включён", "Microphone is on", "麦克风已开启"),
+            Glyphs.Mic);
     }
 
     // The F8 key. Writing to the registry and, on the first press, starting the privileged
@@ -783,7 +786,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         ShowNotification(
             off
                 ? L.T("Камера выключена", "Camera is off", "摄像头已关闭")
-                : L.T("Камера включена", "Camera is on", "摄像头已开启"));
+                : L.T("Камера включена", "Camera is on", "摄像头已开启"),
+            Glyphs.Camera);
     }
 
     // The F3 key. The firmware turns the panel off and on itself, and the event already carries
@@ -798,7 +802,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         ShowNotification(
             disabled
                 ? L.T("Тачпад выключен", "Touchpad is off", "触控板已关闭")
-                : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"));
+                : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"),
+            Glyphs.Laptop);
     }
 
     // The Fn+R key. While Honor PC Manager was installed, the rate was switched by
@@ -834,7 +839,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 ShowNotification(L.T(
                     $"Частота обновления: {next} Гц",
                     $"Refresh rate: {next} Hz",
-                    $"刷新率：{next} Hz"));
+                    $"刷新率：{next} Hz"), Glyphs.Display);
             }
             catch (Exception exception)
             {
@@ -884,7 +889,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // First our own card is tried: the shell balloon does not replace the previous
     // message but queues it, and with frequent presses of the microphone
     // and camera keys the second notification was several seconds late.
-    private void ShowNotification(string title)
+    private void ShowNotification(string title, char glyph = '\0')
     {
         if (_disposed || _uiDispatcher.IsDisposed)
             return;
@@ -896,7 +901,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (_disposed)
                     return;
 
-                if (NotificationOverlay.TryPresent(title))
+                if (NotificationOverlay.TryPresent(title, glyph))
                     return;
 
                 _notifyIcon.ShowBalloonTip(
@@ -1259,6 +1264,34 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 else
                     _onTooltip(NativePopupMenu.GetTooltip(commandId));
             }
+            // The tray menu is owner-drawn, so the system asks this window for the size of
+            // every item and hands it a device context to paint into. Both messages arrive
+            // while TrackPopupMenuEx runs its own loop, on this thread.
+            if (message.Msg == NativeMethods.WmMeasureItem && message.LParam != IntPtr.Zero)
+            {
+                var measure = System.Runtime.InteropServices.Marshal
+                    .PtrToStructure<NativeMethods.MeasureItemStruct>(message.LParam);
+                if (measure.CtlType == NativeMethods.OdtMenu)
+                {
+                    NativePopupMenu.MeasureItem(ref measure);
+                    System.Runtime.InteropServices.Marshal.StructureToPtr(measure, message.LParam, false);
+                    message.Result = (IntPtr)1;
+                    return;
+                }
+            }
+
+            if (message.Msg == NativeMethods.WmDrawItem && message.LParam != IntPtr.Zero)
+            {
+                var draw = System.Runtime.InteropServices.Marshal
+                    .PtrToStructure<NativeMethods.DrawItemStruct>(message.LParam);
+                if (draw.CtlType == NativeMethods.OdtMenu)
+                {
+                    NativePopupMenu.DrawItem(in draw);
+                    message.Result = (IntPtr)1;
+                    return;
+                }
+            }
+
             base.WndProc(ref message);
         }
     }

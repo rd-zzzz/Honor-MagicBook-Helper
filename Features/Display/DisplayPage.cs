@@ -52,7 +52,7 @@ internal sealed class DisplayPage : ControlPanelPage
         };
         section.Controls.Add(_notice);
 
-        _switch = CreateCheckBox(L.T("Включить", "Enable", "启用"));
+        _switch = CreateSwitch(L.T("Включить", "Enable", "启用"));
         _switch.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -122,30 +122,15 @@ internal sealed class DisplayPage : ControlPanelPage
         RefreshState();
     }
 
-    private FlowLayoutPanel CreateRateRow(
+    private TableLayoutPanel CreateRateRow(
         string caption, IReadOnlyList<uint> rates,
         List<(uint Rate, RadioButton Button)> target, Action<uint> save)
     {
-        var row = CreateRow();
-        row.Margin = new Padding(0, 0, 0, Owner.Scale(4));
-
-        var label = new Label
-        {
-            Text = caption,
-            Font = AppTheme.BaseFont,
-            ForeColor = AppTheme.Foreground,
-            AutoSize = false,
-            Width = Owner.Scale(96),
-            Height = Owner.Scale(34),
-            TextAlign = ContentAlignment.MiddleLeft,
-            Margin = new Padding(0, 0, Owner.Scale(4), 0)
-        };
-        row.Controls.Add(label);
-
+        var choices = new List<RadioButton>();
         foreach (var rate in rates)
         {
             var value = rate;
-            var button = CreateChoice($"{value} Hz", 84, 34);
+            var button = CreateChoice($"{value} Hz");
             button.CheckedChanged += (_, _) =>
             {
                 if (_updating || !button.Checked)
@@ -155,20 +140,10 @@ internal sealed class DisplayPage : ControlPanelPage
                 Owner.ApplyRefreshRateSetting();
             };
             target.Add((value, button));
-            row.Controls.Add(button);
+            choices.Add(button);
         }
 
-        var container = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = AppTheme.Background,
-            Margin = Padding.Empty
-        };
-        container.Controls.Add(row);
-        return container;
+        return CreateLabeledChoiceGroup(caption, choices);
     }
 
     private void ApplyAvailability(RefreshRateController.DisplayMode? mode, IReadOnlyList<uint> rates)

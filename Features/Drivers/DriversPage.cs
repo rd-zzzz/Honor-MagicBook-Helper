@@ -28,7 +28,7 @@ internal sealed class DriversPage : ControlPanelPage
 
         var buttons = CreateRow();
         var open = CreateActionButton(
-            L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新"), 220, 34);
+            L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新"), 220);
         open.Click += (_, _) => Owner.OpenDriverManager();
         buttons.Controls.Add(open);
         section.Controls.Add(buttons);
@@ -56,7 +56,7 @@ internal sealed class DriversPage : ControlPanelPage
         section.Controls.Add(_updateLabel);
 
         _updateButton = CreateActionButton(
-            L.T("Обновить сейчас", "Update now", "立即更新"), 150, 34);
+            L.T("Обновить сейчас", "Update now", "立即更新"), 150);
         _updateButton.Visible = false;
         _updateButton.Click += (_, _) =>
         {

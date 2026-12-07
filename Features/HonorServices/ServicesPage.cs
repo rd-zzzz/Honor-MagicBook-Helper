@@ -38,9 +38,11 @@ internal sealed class HonorServicesPage : ControlPanelPage
             Glyphs.Gears);
 
         var coreButtons = CreateRow();
-        _disableCore = CreateActionButton(L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务"), 200, 34);
+        // The border carries the warning: these buttons really terminate processes.
+        _disableCore = CreateActionButton(
+            L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务"), 200, tint: AppTheme.Warning);
         _disableCore.Click += async (_, _) => await RunAsync(enable: false, security: false);
-        _enableCore = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140, 34);
+        _enableCore = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140);
         _enableCore.Click += async (_, _) => await RunAsync(enable: true, security: false);
         coreButtons.Controls.Add(_disableCore);
         coreButtons.Controls.Add(_enableCore);
@@ -83,9 +85,10 @@ internal sealed class HonorServicesPage : ControlPanelPage
             Glyphs.Shield);
 
         var securityButtons = CreateRow();
-        _disableSecurity = CreateActionButton(L.T("Отключить защиту", "Disable protection", "禁用防护组件"), 180, 34);
+        _disableSecurity = CreateActionButton(
+            L.T("Отключить защиту", "Disable protection", "禁用防护组件"), 180, tint: AppTheme.Warning);
         _disableSecurity.Click += async (_, _) => await RunAsync(enable: false, security: true);
-        _enableSecurity = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140, 34);
+        _enableSecurity = CreateActionButton(L.T("Включить обратно", "Re-enable", "重新启用"), 140);
         _enableSecurity.Click += async (_, _) => await RunAsync(enable: true, security: true);
         securityButtons.Controls.Add(_disableSecurity);
         securityButtons.Controls.Add(_enableSecurity);

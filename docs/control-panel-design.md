@@ -62,7 +62,7 @@
 | 最小尺寸 | 760 × 480 | 低于此值内容区内部纵向滚动 |
 | 侧边栏 | 固定宽 200，项高 36，不随窗口缩放 | 固定宽避免长分类名折行（俄语最长的导航项仍放得下） |
 | 缩放 | 显式 `AutoScaleMode.None` + `DeviceDpi / 96` 系数 | `AutoScaleMode.Dpi` 会缩放容器但不缩放手工定位的标签，225% 下会重叠；统一乘系数最稳 |
-| 字体 | `AppTheme`：正文 9pt、标题 13pt 粗、数值 10.5pt 粗、说明 8.25pt | 扁平改版收紧字号；固定高度一律按字体行高计算，不写死像素 |
+| 字体 | `AppTheme`：正文 9pt、标题 16pt 粗、数值 12pt 粗、说明 8.5pt | 字号分四档；固定高度一律按字体行高计算，不写死像素 |
 | 深/浅色 | 构造时读一次 `AppsUseLightTheme`，窗口获得焦点时复核 | 变了就整体重建（见 §17）；标题栏与滚动条另按主题设置，见 §19 |
 | 背景 / 前景 / 弱化色 | 深色 32,32,32 / 232,232,232 / 143,143,143；浅色 243,243,243 / 28,28,28 / 110,110,110 | 背景提亮一档，卡片与背景靠明度差分开 |
 | 卡片 / 边框 | 深色卡片 38,38,38、边框 52,52,52；浅色 White、224,224,224 | 1px 边框、无圆角、无阴影，与 G-Helper 同一语言 |
@@ -528,3 +528,57 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 | 窗口行为 | 位置与大小存入 `ControlPanelBounds`；Esc 关闭；底部状态栏显示版本与更新 | 恢复时若矩形不再与任何屏幕工作区相交则丢弃，避免窗口开在已拔掉的显示器上 |
 
 未采纳：把 `RangeBar` 改成可拖拽双滑杆。它需要后端新增「自定义阈值」的持久化与唤醒恢复（现在 `PreferredBatteryProtection` 只认四个模式，`BatteryProtectionService` 唤醒后会按模式写回），与「后端逻辑已正确」的前提冲突，且与 §17「阈值是区间型，滑杆表达不了」的既定结论相悖。
+
+---
+
+## 20. 第四轮：版式与控件统一（P0）
+
+依据实机截图（概览 / 电池 / 键盘 / 荣耀服务，深色 150% DPI）评审后落地。**只改绘制与布局**：`Controller`、`Service`、`PrivilegedHardware`、`HardwareCommand`、`DeviceState` 一行未动，事件与写入路径不变。
+
+| 项 | 实现 | 原因 |
+|---|---|---|
+| 选项组等宽铺满 | `ControlPanelPage.CreateChoiceGroup`：百分比列 + 末位以外 8px 间距；带副标题的档位高 56，纯文本 36；组宽上限 = 按钮数 × 168 | 固定 140/96/90/84 宽 + `WrapContents` 在窄窗口或高 DPI 下折成 3+1、4+1，右侧还留半张卡片的空白 |
+| 带标签的刻度行 | `CreateLabeledChoiceGroup`：标签列固定 96px，选项列等分 | 刷新率两组、排程档位需要与标签对齐 |
+| 开关 | 新增 `Controls/FlatSwitch.cs`（继承 `CheckBox`，只换绘制）；`CreateSwitch` 用于性能模式、触控屏、刷新率总开关、排程启用、两个边缘手势 | 方形勾选框读起来是「再勾一项」，不是「这个功能开着」；「全屏时跳过」保留勾选框 |
+| 动作按钮 | 新增 `Controls/FlatActionButton.cs`（继承 `Button`）：1px 边框 + 3px 圆角 + hover/pressed；`TintColor` 只染边框，禁用荣耀服务 / 禁用防护组件用 `Warning` | 原生 `Button` 无边框无圆角，和选项按钮像两个软件；破坏性动作需要一眼可辨 |
+| 概览装卡片 | `CreateCard()`（与分区共用边框/内边距/背景）+ 段内图标（`Glyphs.Battery/Brightness/Display/Bolt`）+ hover 时右侧 `Glyphs.ChevronRight` | 四段条原本没有卡片承载，只有 1px 竖线；页脚那句传感器提示移到状态栏右侧 |
+| 字号与间距 | 页面标题 16pt、概览数值 12pt、说明 8.5pt；页面内边距 28/24、页头下 20、卡片间距 12、卡片内边距 16/14、卡片标题下 10 | 13pt 标题与 9pt 卡片标题差距太小；标题与内容原本只隔 2px |
+
+未纳入本轮（P1/P2）：选项按钮的独立副标题层级、未选中时的档位色条、`RangeBar` 的当前电量标记与圆角、整点输入框的主题化与基线对齐、状态行图标与多行、侧边栏背景分层、浅色 `SelectedBorder` 对比度、驱动窗口与通知卡片的统一、托盘菜单主题化。
+
+---
+
+## 21. 第五轮：细节层级（P1）
+
+接 §20 未纳入的清单逐项落地，同样**只改绘制与布局**，后端与事件路径不动。
+
+| 项 | 实现 | 原因 |
+|---|---|---|
+| 副文本层级 | `FlatChoiceButton.SubText`：标题用正文色与正文字号，副文本用 `LegendFont` + `Muted`，两行各自测量后整体居中；电池页不再用 `"\n"` 拼一个字符串 | 原来两行同字号同色，区间看起来像名称的一部分 |
+| 充电刻度 | `RangeBar`：轨道 4→6px、轨道与区间都改 2px 圆角、两端标签重叠时改为并排、新增 `SetMarker` 画当前电量（三角指针 + 贯穿轨道的竖线） | 「87%」原来只存在于文字里，轴上看不出当前落在区间的哪里 |
+| 整点输入 | 新增 `Controls/HourStepper.cs`（`Panel` + 两个 `Borderless` 的 `FlatActionButton` + 只读值），显示为「− 06:00 +」；`Value`/`ValueChanged`/`Enabled` 语义与 `NumericUpDown` 一致；行内标签保持 `AutoSize` 并按步进器高度居中 | 系统数字框的箭头是深色主题里唯一的浅色控件，且与标签基线对不齐 |
+| 状态行 | `StatusLine`：结果徽标（`Warning` 感叹号 / `Accent` 对勾）前置，失败文本允许折到第二行 | 红字与绿字对色弱用户没有区别；失败信息带日志路径，原来被 `EndEllipsis` 截断 |
+| 侧边栏 | 新增 `AppTheme.Sidebar`（深 28 / 浅 236）；选中块改为 4px 圆角、强调条内缩 6px、内容左移 4px | 侧边栏与内容区同色，只靠 1px 分隔线在 150% 下分层太弱；方角块 + 贴边强调条读起来像两个形状 |
+| 浅色选中边框 | `SelectedBorder` 浅色值 176,214,203 → 115,192,175（`Accent` 与白按约 55% 混合） | 原值在白卡片上约 1.5:1，选中态只靠底色差区分 |
+
+仍未纳入：未选中时的档位色条（其余各项见 §22）。
+
+---
+
+## 22. 第六轮：驱动窗口、通知卡片与托盘菜单（P2）
+
+接 §21 仍未纳入的清单落地，**仍然只改绘制与布局**：`Controller`、`Service`、`PrivilegedHardware`、`HardwareCommand`、`DeviceState` 一行未动；托盘菜单的项集合、回调与悬停提示机制不变，驱动窗口的扫描 / 下载 / 校验流程不变。
+
+| 项 | 实现 | 原因 |
+|---|---|---|
+| 驱动窗口缩放 | `AutoScaleMode.Dpi` → `None` + 构造时按 `CreateGraphics().DpiX / 96` 得到的 `Scale()`，手写常量全部换算；`FitWindowToRows` 按工作区夹紧，超出时打开 `_content.AutoScroll` 并套用深色滚动条 | 字体按 pt 放大而 12/14/46/52 等像素常量不动，高 DPI 下标题与按钮相互挤压；长列表会把窗口顶出屏幕 |
+| 驱动窗口版式 | 页头（`TitleFont` + 说明行）、两张卡片（`Card` + 1px `CardBorder` + 16/12/16/14 内边距）、卡片头图标（`Glyphs.Chip` / `Glyphs.Package`）、每行底部 1px `Separator` | 两张表原本直接铺在背景上、没有任何分隔，与控制面板并排打开时像另一个软件 |
+| 驱动窗口控件 | 刷新 / 导出 / 导入改用 `FlatActionButton`（刷新按钮用新增的 `Glyph` 画 `Glyphs.Refresh`），去掉硬编码的 45/235 灰；页脚改为「序列号 + 三个圆点图例」，序列号框退出 Tab 顺序；进度条换成新增的 `Controls/FlatProgressBar.cs`（`Style` / `Value` / `Minimum` / `Maximum` 与 `ProgressBar` 一致，调用点零改动） | 原生 `ProgressBar` 是深色窗口里唯一的浅色控件；彩色底块加白字的图例与状态行徽标不是一套语言；只读序列号框在窗口激活时会全选成一块蓝底 |
+| 通知卡片 | `NotificationOverlay`：1px 半透明描边，与窗口 `Region` 共用同一个 `CreateCardPath`，避免两个圆角半径漂移；`TryPresent(title, glyph)` 增加可选图标，状态类提示（麦克风 / 摄像头 / 背光 / 性能 / 触控板 / 刷新率 / 触摸屏）传 `Glyphs.*`，句子类提示不传；常量改为按 DPI 换算 | 半透明卡片压在任意内容上，圆角轮廓会直接化进背景；同类提示没有图标时只能靠文字区分 |
+| 托盘菜单 | `NativePopupMenu` 全部改为自绘（`InsertMenuItemW` + `MFT_OWNERDRAW`，`MessageWindow` 处理 `WM_MEASUREITEM` / `WM_DRAWITEM`）：底色 `Card`、高亮 `Surface`、勾选用 `Accent` 画对勾、分隔线 `Separator`、分组标题 `LegendFont` + `Muted`、子菜单箭头为实心三角；尺寸按菜单所属窗口的 DPI 换算；勾选与箭头不依赖图标字体 | 系统菜单在深色面板旁边始终是浅色的，勾选、分隔线与分组标题也都用系统调色板；分组标题原本只能靠「禁用项」表达 |
+| 图标码位 | `Glyphs.ChevronRight` 由 `\uE76B` 改为 `\uE76C`；新增 `Refresh` / `Chip` / `Mic` / `Camera` / `Touch` | `\uE76B` 在 Segoe MDL2 Assets 里是左箭头，概览卡片悬停指示的方向反了 |
+
+已知限制：
+
+- **菜单外框仍是浅色。** 弹出菜单的外框由系统绘制：`SetPreferredAppMode`（含 `RefreshImmersiveColorPolicyState`）、对菜单句柄与菜单窗口的 `SetWindowTheme` / `DWM` 全部无效，`WM_DRAWITEM` 的裁剪区也只允许盖住内缘 1–2px。自绘里用 `FrameBleed` 盖住了能盖的部分（同时消掉了项与项之间漏出的系统背景细线），最外一圈保留系统外观。
+- **验证范围。** 托盘菜单（深色 225%）与驱动窗口（深色 225%）经过实机截图与键盘激活验证；通知卡片只用仓库外的临时探针（反射调用 `TryPresent`）截图验证过带图标与不带图标两种版式，没有通过真实功能键触发。100% DPI 与浅色主题下的三处改动同样未经实机确认。

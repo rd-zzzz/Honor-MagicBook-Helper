@@ -269,13 +269,13 @@ internal sealed class ControlPanelForm : Form
         _sidebar.WrapContents = false;
         _sidebar.AutoScroll = false;
         _sidebar.Padding = new Padding(Scale(8), Scale(4), Scale(8), Scale(8));
-        _sidebar.BackColor = AppTheme.Background;
+        _sidebar.BackColor = AppTheme.Sidebar;
 
         var sidebarPanel = new Panel
         {
             Dock = DockStyle.Left,
             Width = Scale(200),
-            BackColor = AppTheme.Background
+            BackColor = AppTheme.Sidebar
         };
         sidebarPanel.Controls.Add(_sidebar);
 
@@ -305,7 +305,7 @@ internal sealed class ControlPanelForm : Form
         var footer = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = Scale(30),
+            Height = Scale(32),
             BackColor = AppTheme.Background
         };
 
@@ -345,7 +345,24 @@ internal sealed class ControlPanelForm : Form
             BackColor = AppTheme.Separator
         };
 
+        // Where the sensor values come from used to be a footnote on the overview page, where it
+        // read like an afterthought. The status bar is where a person looks for "is this current?".
+        var hint = new Label
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            TextAlign = ContentAlignment.MiddleRight,
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            Text = L.T(
+                "Датчики обновляются, пока указатель наведён на значок в трее.",
+                "Sensors refresh while the pointer rests on the tray icon.",
+                "传感器只在指针悬停于托盘图标时刷新。"),
+            Margin = Padding.Empty
+        };
+
         footer.Controls.Add(version);
+        footer.Controls.Add(hint);
         footer.Controls.Add(_footerUpdate);
         footer.Controls.Add(separator);
         UpdateFooter();

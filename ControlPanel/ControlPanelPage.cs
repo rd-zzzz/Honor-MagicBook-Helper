@@ -20,7 +20,7 @@ internal abstract class ControlPanelPage : Panel
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.Foreground;
         Font = AppTheme.BaseFont;
-        Padding = new Padding(Owner.Scale(30), Owner.Scale(22), Owner.Scale(30), Owner.Scale(22));
+        Padding = new Padding(Owner.Scale(28), Owner.Scale(24), Owner.Scale(28), Owner.Scale(24));
 
         _stack = new FlowLayoutPanel
         {
@@ -54,7 +54,7 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(16)),
+            Margin = new Padding(0, 0, 0, Owner.Scale(20)),
             Padding = Padding.Empty
         };
         header.Controls.Add(new Label
@@ -63,7 +63,7 @@ internal abstract class ControlPanelPage : Panel
             Font = AppTheme.TitleFont,
             AutoSize = true,
             ForeColor = AppTheme.Foreground,
-            Margin = new Padding(0, 0, 0, 2)
+            Margin = new Padding(0, 0, 0, Owner.Scale(4))
         });
         header.Controls.Add(CreateDescription(subtitle));
         header.SizeChanged += (_, _) => FitChildren(header);
@@ -75,6 +75,48 @@ internal abstract class ControlPanelPage : Panel
         => CreateSection(title, description, out _, glyph);
 
     /// <summary>
+    /// A card without a title row, for content that explains itself - the overview strips.
+    /// It shares the border, padding and background with a section, so the two cannot drift apart.
+    /// </summary>
+    protected FlowLayoutPanel CreateCard()
+    {
+        var card = CreateCardContainer();
+        AddToStack(card);
+        FitChildren(card);
+        return card;
+    }
+
+    private FlowLayoutPanel CreateCardContainer()
+    {
+        // Flat card: a background slightly lighter than the page and a one-pixel border.
+        // No rounded corners and no shadows - the same language as G-Helper.
+        var card = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(12)),
+            Padding = new Padding(Owner.Scale(16), Owner.Scale(14), Owner.Scale(16), Owner.Scale(14))
+        };
+        card.Paint += (_, paint) =>
+        {
+            using var pen = new Pen(AppTheme.CardBorder);
+            paint.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
+        };
+        // Children created with the page background must blend with the card's
+        // background inside the card, otherwise dark rectangles appear around the captions.
+        card.ControlAdded += (_, added) =>
+        {
+            if (added.Control is { } child)
+                MatchCardBackground(child);
+        };
+        card.SizeChanged += (_, _) => FitChildren(card);
+        return card;
+    }
+
+    /// <summary>
     /// A section card. A live value (charge, frequency, temperature) can stand
     /// to the right of the title: in G-Helper this is the main sign
     /// that the window shows state, not only settings.
@@ -84,30 +126,7 @@ internal abstract class ControlPanelPage : Panel
     /// </summary>
     protected FlowLayoutPanel CreateSection(string title, string? description, out Label status, char glyph = '\0')
     {
-        // Flat card: a background slightly lighter than the page and a one-pixel border.
-        // No rounded corners and no shadows - the same language as G-Helper.
-        var section = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(10)),
-            Padding = new Padding(Owner.Scale(14), Owner.Scale(10), Owner.Scale(14), Owner.Scale(8))
-        };
-        section.Paint += (_, paint) =>
-        {
-            using var pen = new Pen(AppTheme.CardBorder);
-            paint.Graphics.DrawRectangle(pen, 0, 0, section.Width - 1, section.Height - 1);
-        };
-        // Children created with the page background must blend with the card's
-        // background inside the card, otherwise dark rectangles appear around the captions.
-        section.ControlAdded += (_, added) =>
-        {
-            if (added.Control is { } child)
-                MatchCardBackground(child);
-        };
+        var section = CreateCardContainer();
 
         // The title and the value stand on one line: the caption on the left, the value
         // at the right edge. The layout is manual, not table-based: the AutoSize column
@@ -119,7 +138,7 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = false,
             Height = headerHeight,
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(2))
+            Margin = new Padding(0, 0, 0, Owner.Scale(10))
         };
 
         Label? iconLabel = null;
@@ -196,7 +215,6 @@ internal abstract class ControlPanelPage : Panel
         section.Controls.Add(header);
         if (description is not null)
             section.Controls.Add(CreateDescription(description));
-        section.SizeChanged += (_, _) => FitChildren(section);
         AddToStack(section);
         // The section width is known only after AddToStack: until then
         // the description's MaximumSize stays at its design-time value, and long text overflowed
@@ -284,7 +302,7 @@ internal abstract class ControlPanelPage : Panel
         ForeColor = AppTheme.Muted,
         BackColor = AppTheme.Background,
         Tag = DescriptionTag,
-        Margin = new Padding(0, 0, 0, Owner.Scale(6))
+        Margin = new Padding(0, 0, 0, Owner.Scale(8))
     };
 
     protected static FlowLayoutPanel CreateRow() => new()
@@ -302,38 +320,122 @@ internal abstract class ControlPanelPage : Panel
     /// A toggle button: a native RadioButton, but custom-painted -
     /// the selected state is shown by a muted border and a faint gradient.
     /// The behavior (Tab, space, screen reader, disabled state) stays system-provided.
+    /// The size comes from the group it is added to: see <see cref="CreateChoiceGroup"/>.
     /// </summary>
-    protected RadioButton CreateChoice(string text, int width, int height = 52, Color? tint = null)
+    protected RadioButton CreateChoice(string text, Color? tint = null, string? subText = null)
     {
         var button = new FlatChoiceButton
         {
             AutoSize = false,
-            Size = new Size(Owner.Scale(width), Owner.Scale(height)),
+            Size = new Size(Owner.Scale(96), Owner.Scale(36)),
             Text = text,
+            SubText = subText,
+            TintColor = tint,
+            Margin = Padding.Empty
+        };
+        return button;
+    }
+
+    /// <summary>
+    /// A row of choices that fills the card: every option gets an equal share of the width.
+    /// Fixed-width buttons used to wrap into 3+1 as soon as the window was narrower than the
+    /// design size or the display scale went up, and they left the right half of the card empty.
+    /// The buttons stay in one container, so they remain one radio group.
+    /// </summary>
+    protected TableLayoutPanel CreateChoiceGroup(IReadOnlyList<RadioButton> buttons, int height = 36, int maxButtonWidth = 168)
+    {
+        var gap = Owner.Scale(8);
+        var group = new TableLayoutPanel
+        {
+            ColumnCount = buttons.Count,
+            RowCount = 1,
+            AutoSize = false,
+            Height = Owner.Scale(height),
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(10)),
+            Padding = Padding.Empty
+        };
+        group.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        for (var index = 0; index < buttons.Count; index++)
+        {
+            group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / buttons.Count));
+            var button = buttons[index];
+            button.Dock = DockStyle.Fill;
+            button.Margin = new Padding(0, 0, index == buttons.Count - 1 ? 0 : gap, 0);
+            group.Controls.Add(button, index, 0);
+        }
+
+        // On a maximized window the same percentages would stretch every option to a
+        // third of the screen; the cap keeps them at a readable size. The height must be
+        // int.MaxValue rather than 0: 0 is taken as a real maximum and collapses the group.
+        group.MaximumSize = new Size(
+            Owner.Scale(maxButtonWidth) * buttons.Count + gap * (buttons.Count - 1), int.MaxValue);
+        return group;
+    }
+
+    /// <summary>
+    /// The same group behind a caption, for rows that belong to a scale: the caption keeps a
+    /// fixed column so that several rows line up, the options share the rest.
+    /// </summary>
+    protected TableLayoutPanel CreateLabeledChoiceGroup(
+        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = 96, int height = 36)
+    {
+        var row = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            RowCount = 1,
+            AutoSize = false,
+            Height = Owner.Scale(height),
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(10)),
+            Padding = Padding.Empty
+        };
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Owner.Scale(labelWidth)));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        row.Controls.Add(new Label
+        {
+            Text = caption,
+            Font = AppTheme.BaseFont,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Card,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 0);
+
+        var group = CreateChoiceGroup(buttons, height, maxButtonWidth: 120);
+        group.Dock = DockStyle.Fill;
+        group.Margin = Padding.Empty;
+        row.Controls.Add(group, 1, 0);
+        return row;
+    }
+
+    protected Button CreateActionButton(string text, int width = 180, int height = 36, Color? tint = null)
+    {
+        var button = new FlatActionButton
+        {
+            Text = text,
+            AutoSize = false,
+            Size = new Size(Owner.Scale(width), Owner.Scale(height)),
             TintColor = tint,
             Margin = new Padding(0, 0, Owner.Scale(8), 0)
         };
         return button;
     }
 
-    protected Button CreateActionButton(string text, int width = 180, int height = 34)
+    /// <summary>An on/off setting: a switch rather than a check box, see <see cref="FlatSwitch"/>.</summary>
+    protected CheckBox CreateSwitch(string text)
     {
-        var button = new Button
+        var control = new FlatSwitch
         {
             Text = text,
-            FlatStyle = FlatStyle.Flat,
             AutoSize = false,
-            Size = new Size(Owner.Scale(width), Owner.Scale(height)),
-            ForeColor = AppTheme.Foreground,
-            BackColor = AppTheme.Surface,
-            UseVisualStyleBackColor = false,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Margin = new Padding(0, 0, Owner.Scale(8), 0)
+            Width = TextRenderer.MeasureText(text, AppTheme.BaseFont).Width + Owner.Scale(48),
+            Height = Math.Max(LineHeight(AppTheme.BaseFont), Owner.Scale(24)),
+            Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(2))
         };
-        button.FlatAppearance.BorderSize = 0;
-        button.FlatAppearance.MouseOverBackColor = AppTheme.Hover(AppTheme.Surface);
-        button.FlatAppearance.MouseDownBackColor = AppTheme.Pressed(AppTheme.Surface);
-        return button;
+        return control;
     }
 
     protected CheckBox CreateCheckBox(string text)
@@ -401,7 +503,7 @@ internal abstract class ControlPanelPage : Panel
     /// Stretches the container's children to its width and recomputes the height
     /// of the descriptions from the actual wrapping.
     /// </summary>
-    private void FitChildren(Control container)
+    protected void FitChildren(Control container)
     {
         // The width is computed without the card's inner padding: ClientSize
         // includes it, and the children drifted into the padding, pressed against the border.

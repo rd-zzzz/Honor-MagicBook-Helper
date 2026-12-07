@@ -42,6 +42,14 @@ internal sealed class FlatChoiceButton : RadioButton
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal Color? TintColor { get; set; }
 
+    /// <summary>
+    /// Second line under the title, drawn in the caption font and muted. The battery modes
+    /// used to pass "Off\nCharges to 100 %" as one string, which gave both lines the same
+    /// size and colour and left the range looking like part of the name.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal string? SubText { get; set; }
+
     private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
@@ -121,14 +129,45 @@ internal sealed class FlatChoiceButton : RadioButton
                     graphics.DrawPath(pen, path);
         }
 
-        TextRenderer.DrawText(
-            graphics,
-            Text,
-            Font,
-            new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3),
-            Enabled ? ForeColor : AppTheme.Muted,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
-                | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        var textBounds = new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3);
+        var textColor = Enabled ? ForeColor : AppTheme.Muted;
+        if (string.IsNullOrEmpty(SubText))
+        {
+            TextRenderer.DrawText(
+                graphics,
+                Text,
+                Font,
+                textBounds,
+                textColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
+                    | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        }
+        else
+        {
+            // Two stacked lines, each measured on its own so that the block stays centred
+            // whatever the wrapping does.
+            var gap = Scale(2);
+            var titleSize = TextRenderer.MeasureText(
+                Text, Font, new Size(textBounds.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            var subSize = TextRenderer.MeasureText(
+                SubText, AppTheme.LegendFont, new Size(textBounds.Width, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            var top = textBounds.Y + Math.Max(0, (textBounds.Height - titleSize.Height - gap - subSize.Height) / 2);
+
+            TextRenderer.DrawText(
+                graphics,
+                Text,
+                Font,
+                new Rectangle(textBounds.X, top, textBounds.Width, titleSize.Height),
+                textColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(
+                graphics,
+                SubText,
+                AppTheme.LegendFont,
+                new Rectangle(textBounds.X, top + titleSize.Height + gap, textBounds.Width, subSize.Height),
+                AppTheme.Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+        }
 
         if (Focused && ShowFocusCues)
         {

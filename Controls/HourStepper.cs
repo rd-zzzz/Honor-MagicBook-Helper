@@ -1,0 +1,121 @@
+using System.ComponentModel;
+using System.Drawing.Drawing2D;
+
+namespace HonorMagicBookHelper;
+
+/// <summary>
+/// A whole-hour stepper: two flat buttons around a read-only value.
+///
+/// The system NumericUpDown it replaces drew light-grey spin arrows on the dark surface and
+/// never lined up with the label beside it - both are visible on every schedule row, and the
+/// arrows are the only system-drawn element left in the panel.
+///
+/// The value stays an integer in [Minimum, Maximum] and <see cref="ValueChanged"/> fires only
+/// when it changes, exactly as before, so the page logic is unchanged. The two buttons are
+/// real Buttons: Tab, space and the screen reader keep working.
+/// </summary>
+internal sealed class HourStepper : Panel
+{
+    private readonly FlatActionButton _down;
+    private readonly FlatActionButton _up;
+    private readonly Label _value;
+    private int _current;
+
+    internal HourStepper()
+    {
+        SetStyle(
+            ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,
+            true);
+        BackColor = AppTheme.Surface;
+        ForeColor = AppTheme.Foreground;
+        // The frame is drawn by this panel, so the children have to stay one pixel inside it.
+        Padding = new Padding(1);
+
+        var buttonWidth = Scale(26);
+        _down = new FlatActionButton
+        {
+            Text = "−",
+            Dock = DockStyle.Left,
+            Width = buttonWidth,
+            Borderless = true,
+            Margin = Padding.Empty
+        };
+        _up = new FlatActionButton
+        {
+            Text = "+",
+            Dock = DockStyle.Right,
+            Width = buttonWidth,
+            Borderless = true,
+            Margin = Padding.Empty
+        };
+        _value = new Label
+        {
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Font = AppTheme.BaseFont,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Surface,
+            Margin = Padding.Empty
+        };
+
+        _down.Click += (_, _) => Value -= 1;
+        _up.Click += (_, _) => Value += 1;
+
+        Controls.Add(_value);
+        Controls.Add(_down);
+        Controls.Add(_up);
+        ShowValue();
+    }
+
+    /// <summary>Raised when <see cref="Value"/> actually changes.</summary>
+    internal event EventHandler? ValueChanged;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int Minimum { get; set; }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int Maximum { get; set; } = 23;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int Value
+    {
+        get => _current;
+        set
+        {
+            var clamped = Math.Clamp(value, Minimum, Maximum);
+            if (clamped == _current)
+                return;
+
+            _current = clamped;
+            ShowValue();
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
+
+    private void ShowValue() => _value.Text = $"{_current:00}:00";
+
+    protected override void OnEnabledChanged(EventArgs eventArgs)
+    {
+        _value.ForeColor = Enabled ? ForeColor : AppTheme.Muted;
+        _value.BackColor = Enabled ? AppTheme.Surface : AppTheme.Card;
+        Invalidate();
+        base.OnEnabledChanged(eventArgs);
+    }
+
+    protected override void OnPaint(PaintEventArgs paint)
+    {
+        var graphics = paint.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        graphics.Clear(Enabled ? AppTheme.Surface : AppTheme.Card);
+
+        var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
+        using var path = FlatPaint.RoundedRect(bounds, Scale(3));
+        using var pen = new Pen(AppTheme.Separator);
+        graphics.DrawPath(pen, path);
+
+        base.OnPaint(paint);
+    }
+}

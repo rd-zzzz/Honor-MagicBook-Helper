@@ -30,7 +30,7 @@ internal sealed class PerformancePage : ControlPanelPage
             out _titleStatus,
             Glyphs.Bolt);
 
-        _switch = CreateCheckBox(L.T("Включить", "Enable", "开启"));
+        _switch = CreateSwitch(L.T("Включить", "Enable", "开启"));
         _switch.CheckedChanged += (_, _) =>
         {
             if (!_updating)

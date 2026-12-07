@@ -18,6 +18,7 @@ internal sealed class DriverManagerForm : Form
     private static readonly Font LinkFont = AppTheme.LinkFont;
     private static readonly Font LegendFont = AppTheme.LegendFont;
     private static readonly Font LegendBoldFont = AppTheme.LegendBoldFont;
+    private static readonly Font TitleFont = AppTheme.TitleFont;
     private static readonly TimeSpan InitialListTimeout = TimeSpan.FromSeconds(5);
     private readonly DriverUpdateService _service = new();
     private readonly ApplicationUpdateService _applicationUpdateService = new();
@@ -25,19 +26,31 @@ internal sealed class DriverManagerForm : Form
     private readonly TableLayoutPanel _biosTable = CreateUpdateTable();
     private readonly TableLayoutPanel _driversTable = CreateUpdateTable();
     private readonly Label _updatesLabel = new();
-    private readonly Button _refreshButton = new();
-    private readonly Button _exportButton = new();
-    private readonly Button _importButton = new();
-    private readonly TableLayoutPanel _legend = new();
+    private readonly FlatActionButton _refreshButton = new();
+    private readonly FlatActionButton _exportButton = new();
+    private readonly FlatActionButton _importButton = new();
+    private readonly Panel _footer = new();
+    private readonly Label _serialLabel = new();
+    private readonly List<Label> _legendSamples = [];
     private readonly ToolTip _toolTip = new();
-    private readonly ProgressBar _progress = new();
+    private readonly FlatProgressBar _progress = new();
     private readonly TextBox _serialNumber = new();
-    private readonly bool _dark = AppTheme.IsDark;
     private readonly Color _eco = AppTheme.Accent;
     private readonly Color _turbo = AppTheme.Warning;
     private readonly Color _background;
     private readonly Color _foreground;
     private readonly Color _muted;
+    private readonly Color _card;
+    private readonly Color _cardBorder;
+    private readonly Color _separator;
+    private readonly float _scale;
+    private Panel _headerPanel = new();
+    private Panel _biosCard = new();
+    private Panel _driversCard = new();
+    private Panel _biosTitle = new();
+    private Panel _driversTitle = new();
+    private Panel _spacer = new();
+    private int _cardPaddingVertical;
     private CancellationTokenSource? _scanCancellation;
     private readonly CancellationTokenSource _transferCancellation = new();
     // A package download outlives the window closing if it is not cancelled:
@@ -56,12 +69,23 @@ internal sealed class DriverManagerForm : Form
         _background = AppTheme.Background;
         _foreground = AppTheme.Foreground;
         _muted = AppTheme.Muted;
+        _card = AppTheme.Card;
+        _cardBorder = AppTheme.CardBorder;
+        _separator = AppTheme.Separator;
         Text = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(1050, 700);
-        Size = new Size(1280, 1050);
+        // The constants below are design points. WinForms scales the controls by the font and
+        // leaves hand-placed distances alone, so at 225% the labels grew while the padding did
+        // not; the control panel computes the same factor for itself.
+        AutoScaleMode = AutoScaleMode.None;
+        using (var graphics = CreateGraphics())
+            _scale = Math.Max(1F, graphics.DpiX / 96F);
+        var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+        MinimumSize = new Size(
+            Math.Min(Scale(1050), workingArea.Width - Scale(24)),
+            Math.Min(Scale(700), workingArea.Height - Scale(24)));
+        Size = new Size(Scale(1280), Scale(1050));
         Opacity = 0;
-        AutoScaleMode = AutoScaleMode.Dpi;
         ShowIcon = false;
         Font = BaseFont;
         BackColor = _background;
@@ -70,27 +94,34 @@ internal sealed class DriverManagerForm : Form
         // side by side, so a light title bar on one of them would show.
         WindowChrome.Apply(this);
 
-        var biosTitle = CreateTitle("BIOS", true);
-        var biosPanel = CreatePanel(_biosTable);
-        var driversTitle = CreateTitle(L.T("Драйверы и программы", "Drivers and Software", "驱动与软件"), false);
-        var driversPanel = CreatePanel(_driversTable);
-        ConfigureLegend();
+        _headerPanel = CreateHeader();
+        _biosTitle = CreateTitle("BIOS", Glyphs.Chip, includeRefresh: true);
+        _biosCard = CreateCard(_biosTitle, _biosTable);
+        _driversTitle = CreateTitle(
+            L.T("Драйверы и программы", "Drivers and Software", "驱动与软件"),
+            Glyphs.Package,
+            includeRefresh: false);
+        _driversCard = CreateCard(_driversTitle, _driversTable);
+        _spacer = new Panel { Dock = DockStyle.Top, Height = Scale(12), BackColor = _background };
+        ConfigureFooter();
 
         _content.Dock = DockStyle.Fill;
         _content.AutoScroll = false;
         _content.BackColor = _background;
-        _content.Controls.Add(driversPanel);
-        _content.Controls.Add(driversTitle);
-        _content.Controls.Add(biosPanel);
-        _content.Controls.Add(biosTitle);
+        _content.Padding = new Padding(Scale(20), Scale(16), Scale(20), Scale(8));
+        // Docked children are laid out from the last one added: this is bottom to top.
+        _content.Controls.Add(_driversCard);
+        _content.Controls.Add(_spacer);
+        _content.Controls.Add(_biosCard);
+        _content.Controls.Add(_headerPanel);
 
         _progress.Dock = DockStyle.Bottom;
-        _progress.Height = 3;
+        _progress.Height = Scale(3);
         _progress.Style = ProgressBarStyle.Marquee;
         _progress.Visible = false;
         Controls.Add(_content);
         Controls.Add(_progress);
-        Controls.Add(_legend);
+        Controls.Add(_footer);
 
         _refreshButton.Click += async (_, _) => await ScanAsync(force: true);
         Shown += (_, _) => BeginInvoke(async () => await InitializeAsync());
@@ -105,6 +136,9 @@ internal sealed class DriverManagerForm : Form
             _toolTip.Dispose();
         };
     }
+
+    /// <summary>Design points to physical pixels of the current monitor.</summary>
+    private int Scale(int value) => (int)Math.Round(value * _scale);
 
     /// <summary>
     /// The device list is being built while the program is still starting, so by the time
@@ -124,58 +158,135 @@ internal sealed class DriverManagerForm : Form
         Opacity = 1;
     }
 
-    private Panel CreateTitle(string title, bool includeRefresh)
+    /// <summary>
+    /// The page header of the control panel, so that both windows open with the same
+    /// hierarchy: a title, then one line that says what the window is for.
+    /// </summary>
+    private Panel CreateHeader()
     {
-        // The drivers section header must accommodate the transfer buttons, and their
-        // height is calculated from the font: when the interface is scaled it
-        // grows, and fixed 52 points would clip the labels.
+        var title = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
+        var description = L.T(
+            "Прошивка BIOS, драйверы с сервера HONOR и обновление самого приложения.",
+            "BIOS firmware, drivers from the HONOR server and the update of the application itself.",
+            "BIOS 固件、荣耀服务器上的驱动，以及本程序自身的更新。");
+        // Measured instead of autosized: the height of the panel is what the window fitting
+        // below adds up, and an autosized label has no height before the first layout pass.
+        var titleSize = TextRenderer.MeasureText(title, TitleFont);
+        var descriptionSize = TextRenderer.MeasureText(description, LegendFont);
         var panel = new Panel
         {
             Dock = DockStyle.Top,
-            Height = includeRefresh ? 60 : DriversTitleHeight,
-            BackColor = _background
+            BackColor = _background,
+            Height = titleSize.Height + Scale(4) + descriptionSize.Height + Scale(12)
         };
-        var iconPanel = new Panel
+        panel.Controls.Add(new Label
         {
-            Size = new Size(46, 46),
-            Location = new Point(12, includeRefresh ? 7 : 3),
+            Text = title,
+            Font = TitleFont,
+            AutoSize = false,
+            Size = titleSize,
+            Location = new Point(0, 0),
+            ForeColor = _foreground,
             BackColor = _background
+        });
+        panel.Controls.Add(new Label
+        {
+            Text = description,
+            Font = LegendFont,
+            AutoSize = false,
+            Size = descriptionSize,
+            Location = new Point(0, titleSize.Height + Scale(4)),
+            ForeColor = _muted,
+            BackColor = _background
+        });
+        return panel;
+    }
+
+    /// <summary>
+    /// A card of the control panel: the surface, a hairline border and an inset. Its height is
+    /// set by <see cref="FitWindowToRows"/> from the header and the rows, because the window
+    /// has to be sized to the content before it is shown.
+    /// </summary>
+    private Panel CreateCard(Panel header, TableLayoutPanel table)
+    {
+        var card = new Panel
+        {
+            Dock = DockStyle.Top,
+            BackColor = _card,
+            Padding = new Padding(Scale(16), Scale(12), Scale(16), Scale(14))
         };
-        iconPanel.Paint += (_, e) => DrawTitleIcon(e.Graphics, iconPanel.ClientRectangle, includeRefresh);
-        panel.Controls.Add(iconPanel);
+        _cardPaddingVertical = card.Padding.Vertical;
+        card.Paint += (_, paint) =>
+        {
+            using var pen = new Pen(_cardBorder);
+            paint.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
+        };
+        table.BackColor = _card;
+        table.ForeColor = _foreground;
+        card.Controls.Add(table);
+        card.Controls.Add(header);
+        return card;
+    }
+
+    private int CardHeight(Panel header, TableLayoutPanel table)
+        => header.Height + table.PreferredSize.Height + _cardPaddingVertical;
+
+    private Panel CreateTitle(string title, char glyph, bool includeRefresh)
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = Scale(44),
+            BackColor = _card
+        };
+        if (AppTheme.IconFont is { } iconFont)
+        {
+            panel.Controls.Add(new Label
+            {
+                Text = glyph.ToString(),
+                Font = iconFont,
+                AutoSize = false,
+                Size = new Size(Scale(20), Scale(20)),
+                Location = new Point(0, (panel.Height - Scale(20)) / 2),
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = _muted,
+                BackColor = _card
+            });
+        }
+
         panel.Controls.Add(new Label
         {
             Text = title,
             Font = BoldFont,
             AutoSize = true,
-            Location = new Point(68, includeRefresh ? 20 : 14)
+            Location = new Point(Scale(28), (panel.Height - BoldFont.Height) / 2),
+            ForeColor = _foreground,
+            BackColor = _card
         });
         if (!includeRefresh) return AddTransferButtons(panel);
 
         _updatesLabel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _updatesLabel.Font = BoldFont;
         _updatesLabel.TextAlign = ContentAlignment.MiddleRight;
-        _updatesLabel.Size = new Size(360, 36);
+        _updatesLabel.Size = new Size(Scale(360), Scale(36));
         _updatesLabel.ForeColor = _eco;
         _updatesLabel.AutoEllipsis = false;
+        _updatesLabel.BackColor = _card;
         _refreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _refreshButton.Text = string.Empty;
-        _refreshButton.TextAlign = ContentAlignment.MiddleCenter;
-        _refreshButton.Padding = Padding.Empty;
-        _refreshButton.FlatStyle = FlatStyle.Flat;
-        _refreshButton.FlatAppearance.BorderSize = 0;
-        _refreshButton.BackColor = _dark ? Color.FromArgb(45, 45, 45) : Color.FromArgb(235, 235, 235);
-        _refreshButton.ForeColor = _foreground;
-        _refreshButton.Size = new Size(52, 46);
-        _refreshButton.Paint += (_, e) => DrawRefreshIcon(e.Graphics, _refreshButton.ClientRectangle,
-            _refreshButton.Enabled ? _foreground : _muted);
+        _refreshButton.Glyph = Glyphs.Refresh;
+        _refreshButton.Size = new Size(Scale(44), Scale(36));
         _toolTip.SetToolTip(_refreshButton, L.T("Обновить список", "Refresh list", "刷新列表"));
         panel.Controls.Add(_updatesLabel);
         panel.Controls.Add(_refreshButton);
         void Align()
         {
-            _refreshButton.Location = new Point(panel.ClientSize.Width - _refreshButton.Width - 12, 4);
-            _updatesLabel.Location = new Point(_refreshButton.Left - _updatesLabel.Width - 10, 9);
+            _refreshButton.Location = new Point(
+                panel.ClientSize.Width - _refreshButton.Width,
+                (panel.ClientSize.Height - _refreshButton.Height) / 2);
+            _updatesLabel.Location = new Point(
+                _refreshButton.Left - _updatesLabel.Width - Scale(10),
+                (panel.ClientSize.Height - _updatesLabel.Height) / 2);
         }
         panel.Resize += (_, _) => Align();
         Align();
@@ -197,7 +308,7 @@ internal sealed class DriverManagerForm : Form
         // on both the language and the interface scale.
         var size = new Size(
             Math.Max(TransferButtonWidth(export), TransferButtonWidth(import)),
-            TransferButtonHeight);
+            Scale(36));
         ConfigureTransferButton(_exportButton, export, size,
             L.T("Сохранить все сторонние драйверы системы в один архив.",
                 "Save every third-party driver installed in the system to a single archive.",
@@ -213,36 +324,24 @@ internal sealed class DriverManagerForm : Form
         void Align()
         {
             var top = Math.Max(0, (panel.ClientSize.Height - _importButton.Height) / 2);
-            _importButton.Location = new Point(panel.ClientSize.Width - _importButton.Width - 14, top);
-            _exportButton.Location = new Point(_importButton.Left - _exportButton.Width - 8, top);
+            _importButton.Location = new Point(panel.ClientSize.Width - _importButton.Width, top);
+            _exportButton.Location = new Point(_importButton.Left - _exportButton.Width - Scale(8), top);
         }
         panel.Resize += (_, _) => Align();
         Align();
         return panel;
     }
 
-    private static int DriversTitleHeight => Math.Max(52, TransferButtonHeight + 14);
+    private int TransferButtonWidth(string text)
+        => TextRenderer.MeasureText(text, BaseFont).Width + Scale(24);
 
-    private static int TransferButtonHeight => Math.Max(28, BaseFont.Height + 12);
-
-    private static int TransferButtonWidth(string text)
-        => TextRenderer.MeasureText(text, BaseFont).Width + BaseFont.Height;
-
-    private void ConfigureTransferButton(Button button, string text, Size size, string hint)
+    private void ConfigureTransferButton(FlatActionButton button, string text, Size size, string hint)
     {
         button.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         button.Text = text;
-        button.FlatStyle = FlatStyle.Flat;
-        button.FlatAppearance.BorderSize = 0;
-        button.BackColor = _dark ? Color.FromArgb(45, 45, 45) : Color.FromArgb(235, 235, 235);
-        button.FlatAppearance.MouseOverBackColor = _dark ? Color.FromArgb(58, 58, 58) : Color.FromArgb(222, 222, 222);
-        button.FlatAppearance.MouseDownBackColor = _dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(208, 208, 208);
-        button.ForeColor = _foreground;
-        button.UseVisualStyleBackColor = false;
-        button.TextAlign = ContentAlignment.MiddleCenter;
-        button.Padding = Padding.Empty;
-        button.Margin = Padding.Empty;
         button.Size = size;
+        button.Margin = Padding.Empty;
+        button.Padding = Padding.Empty;
         _toolTip.SetToolTip(button, hint);
     }
 
@@ -359,63 +458,96 @@ internal sealed class DriverManagerForm : Form
         }
     }
 
-    private Panel CreatePanel(TableLayoutPanel table)
+    /// <summary>
+    /// The footer of the control panel: a hairline above, the serial number on the left and
+    /// the meaning of the three version colours on the right. The samples are a dot plus a
+    /// caption instead of a filled block with white text, which is the badge language the
+    /// status lines of the panel already use.
+    /// </summary>
+    private void ConfigureFooter()
     {
-        var panel = new Panel
+        _footer.Dock = DockStyle.Bottom;
+        _footer.Height = Scale(44);
+        _footer.BackColor = _background;
+        _footer.Paint += (_, paint) =>
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Padding = new Padding(14, 4, 14, 12),
-            BackColor = _background
+            using var pen = new Pen(_separator);
+            paint.Graphics.DrawLine(pen, 0, 0, _footer.Width, 0);
         };
-        table.BackColor = _background;
-        table.ForeColor = _foreground;
-        panel.Controls.Add(table);
-        return panel;
-    }
 
-    private void ConfigureLegend()
-    {
-        _legend.Dock = DockStyle.Bottom;
-        var legendRowHeight = Math.Max(50, Font.Height + 24);
-        _legend.Height = legendRowHeight * 2 + 28;
-        _legend.Padding = new Padding(14, 8, 14, 14);
-        _legend.ColumnCount = 4;
-        _legend.RowCount = 2;
-        _legend.BackColor = _background;
-        _legend.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16));
-        _legend.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
-        _legend.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
-        _legend.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
-        _legend.RowStyles.Add(new RowStyle(SizeType.Absolute, legendRowHeight));
-        _legend.RowStyles.Add(new RowStyle(SizeType.Absolute, legendRowHeight));
-        _legend.Controls.Add(LegendLabel(L.T("Серийный номер", "Serial", "序列号"), true), 0, 0);
+        _serialLabel.Text = L.T("Серийный номер", "Serial", "序列号");
+        _serialLabel.Font = LegendBoldFont;
+        _serialLabel.AutoSize = false;
+        _serialLabel.Size = new Size(
+            TextRenderer.MeasureText(_serialLabel.Text, LegendBoldFont).Width, Scale(20));
+        _serialLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _serialLabel.ForeColor = _muted;
+        _serialLabel.BackColor = _background;
+        _footer.Controls.Add(_serialLabel);
+
+        // A read-only TextBox keeps the serial number selectable and copyable, which a label
+        // would not be; without a border it reads as plain text. It stays out of the tab order
+        // so that opening the window does not focus it and select the whole value.
         _serialNumber.Text = "...";
         _serialNumber.ReadOnly = true;
-        _serialNumber.Dock = DockStyle.Fill;
-        _serialNumber.BorderStyle = BorderStyle.FixedSingle;
+        _serialNumber.TabStop = false;
+        _serialNumber.BorderStyle = BorderStyle.None;
         _serialNumber.BackColor = _background;
         _serialNumber.ForeColor = _foreground;
-        _serialNumber.Margin = new Padding(4);
-        _legend.Controls.Add(_serialNumber, 1, 0);
-        _legend.Controls.Add(LegendLabel(L.T("Легенда", "Legend", "图例"), true), 0, 1);
-        _legend.Controls.Add(LegendLabel(L.T("Версия не определена", "Can't check local version", "无法检测本地版本"), false, _muted), 1, 1);
-        _legend.Controls.Add(LegendLabel(L.T("Актуально", "Updated", "已更新"), false, _eco), 2, 1);
-        _legend.Controls.Add(LegendLabel(L.T("Доступно обновление", "Update Available", "有可用更新"), false, _turbo), 3, 1);
+        _serialNumber.Font = LegendFont;
+        _serialNumber.Size = new Size(Scale(240), LegendFont.Height + Scale(6));
+        _footer.Controls.Add(_serialNumber);
+
+        _legendSamples.Add(LegendSample(
+            L.T("Версия не определена", "Can't check local version", "无法检测本地版本"), _muted));
+        _legendSamples.Add(LegendSample(L.T("Актуально", "Updated", "已更新"), _eco));
+        _legendSamples.Add(LegendSample(
+            L.T("Доступно обновление", "Update Available", "有可用更新"), _turbo));
+        foreach (var sample in _legendSamples)
+            _footer.Controls.Add(sample);
+
+        void Align()
+        {
+            var middle = (_footer.ClientSize.Height - Scale(20)) / 2;
+            _serialLabel.Location = new Point(Scale(20), middle);
+            _serialNumber.Location = new Point(
+                _serialLabel.Right + Scale(8),
+                (_footer.ClientSize.Height - _serialNumber.Height) / 2);
+            var right = _footer.ClientSize.Width - Scale(20);
+            foreach (var sample in Enumerable.Reverse(_legendSamples))
+            {
+                right -= sample.Width;
+                sample.Location = new Point(right, middle);
+                right -= Scale(16);
+            }
+        }
+
+        _footer.Resize += (_, _) => Align();
+        Align();
     }
 
-    private Label LegendLabel(string text, bool bold, Color? backColor = null) => new()
+    private Label LegendSample(string text, Color color)
     {
-        Text = text,
-        Dock = DockStyle.Fill,
-        AutoEllipsis = true,
-        TextAlign = ContentAlignment.MiddleLeft,
-        Font = bold ? LegendBoldFont : LegendFont,
-        BackColor = backColor ?? _background,
-        ForeColor = backColor is null ? _foreground : Color.White,
-        Padding = new Padding(5, 0, 5, 0),
-        Margin = new Padding(4)
-    };
+        var label = new Label
+        {
+            Text = text,
+            Font = LegendFont,
+            AutoSize = false,
+            Size = new Size(TextRenderer.MeasureText(text, LegendFont).Width + Scale(18), Scale(20)),
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = _foreground,
+            BackColor = _background,
+            Padding = new Padding(Scale(16), 0, 0, 0)
+        };
+        label.Paint += (_, paint) =>
+        {
+            paint.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var brush = new SolidBrush(color);
+            var size = Scale(8);
+            paint.Graphics.FillEllipse(brush, 0, (label.Height - size) / 2, size, size);
+        };
+        return label;
+    }
 
     private async Task ScanAsync(bool force)
     {
@@ -603,7 +735,7 @@ internal sealed class DriverManagerForm : Form
     private void AddRow(TableLayoutPanel table, DriverComponent component, DriverUpdate? update)
     {
         var row = table.RowCount++;
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(40, Font.Height + 16)));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(40), Font.Height + Scale(16))));
         table.Controls.Add(Cell(Category(component)), 0, row);
         // The row title is taken only from local data about the device:
         // after the update check it does not change, so the list remains
@@ -618,7 +750,7 @@ internal sealed class DriverManagerForm : Form
             Dock = DockStyle.Fill,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(2, 3, 3, 2),
+            Padding = new Padding(Scale(2), Scale(3), Scale(3), Scale(2)),
             Font = LinkFont,
             LinkColor = component.CurrentVersion == "0"
                 ? _muted
@@ -629,6 +761,7 @@ internal sealed class DriverManagerForm : Form
             Cursor = update is null ? Cursors.Default : Cursors.Hand,
             LinkBehavior = update is null ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline
         };
+        AddRowSeparator(version);
         version.Tag = update;
         if (update is not null)
             _toolTip.SetToolTip(version, L.T(
@@ -669,7 +802,7 @@ internal sealed class DriverManagerForm : Form
     private void AddApplicationRow(TableLayoutPanel table, ApplicationUpdateCheck? check)
     {
         var row = table.RowCount++;
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(40, Font.Height + 16)));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(40), Font.Height + Scale(16))));
         table.Controls.Add(Cell(L.T("Программа", "Software", "软件")), 0, row);
         table.Controls.Add(Cell("Honor MagicBook Helper"), 1, row);
         table.Controls.Add(Cell(string.Empty), 2, row);
@@ -682,13 +815,14 @@ internal sealed class DriverManagerForm : Form
             Dock = DockStyle.Fill,
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(2, 3, 3, 2),
+            Padding = new Padding(Scale(2), Scale(3), Scale(3), Scale(2)),
             Font = LinkFont,
             LinkColor = update is null ? _eco : _turbo,
             ActiveLinkColor = update is null ? _eco : _turbo,
             Cursor = update is null ? Cursors.Default : Cursors.Hand,
             LinkBehavior = update is null ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline
         };
+        AddRowSeparator(version);
         version.Tag = update;
         version.LinkClicked += async (_, _) =>
         {
@@ -853,67 +987,35 @@ internal sealed class DriverManagerForm : Form
         _progress.Visible = busy;
     }
 
-    private void DrawTitleIcon(Graphics graphics, Rectangle bounds, bool bios)
+    private Label Cell(string text)
     {
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using var pen = new Pen(_foreground, Math.Max(2F, bounds.Width / 18F))
+        var cell = new Label
         {
-            StartCap = LineCap.Square,
-            EndCap = LineCap.Square
+            Text = text,
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            ForeColor = _foreground,
+            Padding = new Padding(Scale(5), Scale(3), Scale(3), Scale(2)),
+            Margin = Padding.Empty
         };
-        var size = Math.Min(bounds.Width, bounds.Height);
-        var left = bounds.Left + (bounds.Width - size) / 2F;
-        var top = bounds.Top + (bounds.Height - size) / 2F;
-
-        if (bios)
-        {
-            var body = new RectangleF(left + size * .28F, top + size * .28F, size * .44F, size * .44F);
-            graphics.DrawRectangle(pen, body.X, body.Y, body.Width, body.Height);
-            graphics.DrawRectangle(pen, left + size * .4F, top + size * .4F, size * .2F, size * .2F);
-            for (var index = 0; index < 3; index++)
-            {
-                var offset = size * (.34F + index * .16F);
-                graphics.DrawLine(pen, left + offset, top + size * .14F, left + offset, body.Top);
-                graphics.DrawLine(pen, left + offset, body.Bottom, left + offset, top + size * .86F);
-                graphics.DrawLine(pen, left + size * .14F, top + offset, body.Left, top + offset);
-                graphics.DrawLine(pen, body.Right, top + offset, left + size * .86F, top + offset);
-            }
-            return;
-        }
-
-        var outer = new RectangleF(left + size * .2F, top + size * .2F, size * .6F, size * .6F);
-        var inner = new RectangleF(left + size * .34F, top + size * .34F, size * .32F, size * .32F);
-        graphics.DrawRectangle(pen, outer.X, outer.Y, outer.Width, outer.Height);
-        graphics.DrawRectangle(pen, inner.X, inner.Y, inner.Width, inner.Height);
+        AddRowSeparator(cell);
+        return cell;
     }
 
-    private static void DrawRefreshIcon(Graphics graphics, Rectangle bounds, Color color)
+    /// <summary>
+    /// A hairline under every cell of a row, which reads as one line across the table: the
+    /// rows of the panel pages are separated the same way, and a long list without any
+    /// separation is hard to follow.
+    /// </summary>
+    private void AddRowSeparator(Control cell)
     {
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        var size = Math.Min(bounds.Width, bounds.Height) * .48F;
-        var left = bounds.Left + (bounds.Width - size) / 2F;
-        var top = bounds.Top + (bounds.Height - size) / 2F;
-        using var pen = new Pen(color, Math.Max(2F, size / 9F))
+        cell.Paint += (_, paint) =>
         {
-            StartCap = LineCap.Round,
-            EndCap = LineCap.Round
+            using var pen = new Pen(_separator);
+            paint.Graphics.DrawLine(pen, 0, cell.Height - 1, cell.Width, cell.Height - 1);
         };
-        graphics.DrawArc(pen, left, top, size, size, 35, 285);
-        var tip = new PointF(left + size * .96F, top + size * .4F);
-        graphics.DrawLine(pen, tip, new PointF(left + size * .72F, top + size * .27F));
-        graphics.DrawLine(pen, tip, new PointF(left + size * .82F, top + size * .64F));
     }
-
-    private Label Cell(string text) => new()
-    {
-        Text = text,
-        Dock = DockStyle.Fill,
-        AutoEllipsis = true,
-        TextAlign = ContentAlignment.MiddleLeft,
-        ForeColor = _foreground,
-        Padding = new Padding(5, 3, 3, 2),
-        Margin = Padding.Empty
-    };
 
     private static TableLayoutPanel CreateUpdateTable()
     {
@@ -936,10 +1038,25 @@ internal sealed class DriverManagerForm : Form
 
     private void FitWindowToRows()
     {
-        var desiredClientHeight = _biosTable.PreferredSize.Height + _driversTable.PreferredSize.Height
-            + 60 + DriversTitleHeight + _legend.Height + _progress.Height + 34;
-        ClientSize = new Size(1260, Math.Max(680, desiredClientHeight));
+        _biosCard.Height = CardHeight(_biosTitle, _biosTable);
+        _driversCard.Height = CardHeight(_driversTitle, _driversTable);
+
+        var desired = _content.Padding.Vertical + _headerPanel.Height
+            + _biosCard.Height + _spacer.Height + _driversCard.Height
+            + _footer.Height + _progress.Height;
+
         var area = Screen.FromControl(this).WorkingArea;
+        var available = area.Height - Scale(24) - (Height - ClientSize.Height);
+        var clientHeight = Math.Max(Scale(680), desired);
+        // A long list must not push the window past the screen: the content scrolls instead.
+        var clamped = clientHeight > available;
+        _content.AutoScroll = clamped;
+        if (clamped)
+            WindowChrome.ApplyScrollBars(_content);
+
+        ClientSize = new Size(
+            Math.Min(Scale(1260), area.Width - Scale(24)),
+            Math.Min(clientHeight, available));
         Location = new Point(
             area.Left + (area.Width - Width) / 2,
             area.Top + (area.Height - Height) / 2);

@@ -1,3 +1,59 @@
+## Honor MagicBook Helper 2.5.0
+
+Changed:
+
+- The driver window is laid out like the control panel: a page header, the BIOS and
+  driver lists in cards with a hairline border, a separator under every row, the
+  same flat buttons and icon font, and a footer with the serial number and a legend
+  of dots. Its distances now scale with the display, and a long list scrolls instead
+  of pushing the window past the screen.
+- The driver window no longer uses the system progress bar, which was the only light
+  control left in a dark window: a thin self-drawn bar takes its place and keeps the
+  members the window already used.
+- The notification card has a hairline outline, and the messages that report the state
+  of a device (microphone, camera, keyboard backlight, performance mode, touchpad,
+  refresh rate, touchscreen) carry an icon. Its distances scale with the display.
+- The tray menu is drawn by the application: dark surface, accent check marks, hairline
+  separators, muted group captions and arrows. The items, their callbacks and the hints
+  on hover are unchanged. The frame around the menu is still drawn by the system, so a
+  dark menu keeps a light edge.
+
+Fixed:
+
+- The chevron that appears when hovering an overview strip pointed left: the code
+  point used for it is a left chevron in Segoe MDL2 Assets.
+- Opening the driver window no longer focuses the read-only serial number box and
+  selects the whole value.
+
+## Honor MagicBook Helper 2.4.0
+
+Changed:
+
+- Choice groups fill the card: every option gets an equal share of the width. The
+  battery modes and the backlight timeouts no longer wrap into 3+1 / 4+1 on a narrow
+  window or a high display scale, and the right half of a card is no longer empty.
+- On/off settings are switches instead of check boxes: performance mode, touchscreen,
+  automatic refresh rate, backlight schedule and the touchpad edge gestures. A square
+  with a tick read as one more option to tick rather than "this is on". Only "skip in
+  full screen" stays a check box.
+- Action buttons (HONOR services, drivers, update) speak the same flat language as the
+  choice buttons: a hairline border, a small radius and hover shades. The actions that
+  terminate processes or disable protection carry a warning border.
+- The four overview strips sit in a card, each with its icon, and show a chevron on
+  hover. The note about when sensors refresh moved from the page to the status bar.
+- Type scale and spacing: page titles 16 pt, overview values 12 pt, captions 8.5 pt;
+  card padding, card spacing and the gap under a card title follow one 4/8/12 scale.
+- A choice can carry a second line: the battery modes show the range under the name in
+  the caption font instead of one string with a line break in it.
+- The charge scale is thicker, has rounded ends and marks the current charge, so "87 %"
+  can be read on the axis and not only in the text below it.
+- Schedule times use a themed stepper ("− 06:00 +") instead of the system spin box, and
+  the labels beside it line up with it.
+- The status line carries a badge - a tick for "applied", an exclamation mark for a
+  failure - and a failure may wrap to a second line instead of cutting the log path off.
+- The sidebar has its own shade and the selected entry is a rounded block; in the light
+  theme the selected border is dark enough to see on a white card.
+
 ## Honor MagicBook Helper 2.3.0
 
 Added:

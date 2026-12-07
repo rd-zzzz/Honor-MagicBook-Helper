@@ -18,10 +18,10 @@ internal static class AppTheme
     internal static readonly Font BaseFont = new("Segoe UI", 9F);
     internal static readonly Font BoldFont = new("Segoe UI", 9F, FontStyle.Bold);
     internal static readonly Font LinkFont = new("Segoe UI", 9F, FontStyle.Underline);
-    internal static readonly Font LegendFont = new("Segoe UI", 8.25F);
-    internal static readonly Font LegendBoldFont = new("Segoe UI", 8.25F, FontStyle.Bold);
-    internal static readonly Font TitleFont = new("Segoe UI", 13F, FontStyle.Bold);
-    internal static readonly Font ValueFont = new("Segoe UI", 10.5F, FontStyle.Bold);
+    internal static readonly Font LegendFont = new("Segoe UI", 8.5F);
+    internal static readonly Font LegendBoldFont = new("Segoe UI", 8.5F, FontStyle.Bold);
+    internal static readonly Font TitleFont = new("Segoe UI", 16F, FontStyle.Bold);
+    internal static readonly Font ValueFont = new("Segoe UI", 12F, FontStyle.Bold);
 
     /// <summary>
     /// Font of the icons in the sidebar and in the section titles. Null when the
@@ -37,6 +37,7 @@ internal static class AppTheme
     internal readonly record struct Palette(
         bool Dark,
         Color Background,
+        Color Sidebar,
         Color Foreground,
         Color Muted,
         Color Card,
@@ -53,6 +54,13 @@ internal static class AppTheme
 
     internal static bool IsDark => _palette.Dark;
     internal static Color Background => _palette.Background;
+
+    /// <summary>
+    /// The navigation rail. One shade away from the page so that the two areas read as
+    /// different kinds of surface; the hairline between them alone was too weak at 150 %.
+    /// </summary>
+    internal static Color Sidebar => _palette.Sidebar;
+
     internal static Color Foreground => _palette.Foreground;
     internal static Color Muted => _palette.Muted;
 
@@ -123,6 +131,7 @@ internal static class AppTheme
         ? new Palette(
             true,
             Color.FromArgb(32, 32, 32),
+            Color.FromArgb(28, 28, 28),
             Color.FromArgb(232, 232, 232),
             Color.FromArgb(143, 143, 143),
             Color.FromArgb(38, 38, 38),
@@ -137,13 +146,16 @@ internal static class AppTheme
         : new Palette(
             false,
             Color.FromArgb(243, 243, 243),
+            Color.FromArgb(236, 236, 236),
             Color.FromArgb(28, 28, 28),
             Color.FromArgb(110, 110, 110),
             Color.White,
             Color.FromArgb(224, 224, 224),
             Color.FromArgb(232, 232, 232),
             Color.FromArgb(224, 224, 224),
-            Color.FromArgb(176, 214, 203),
+            // The accent at 55 % over white: the old 176,214,203 was about 1.5:1 against a
+            // white card, so the selected option was told apart only by its fill.
+            Color.FromArgb(115, 192, 175),
             Color.FromArgb(0, 140, 110),
             Color.FromArgb(180, 40, 40),
             Color.FromArgb(0, 110, 190),

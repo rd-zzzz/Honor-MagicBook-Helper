@@ -25,6 +25,8 @@ internal sealed class NotificationOverlay : Form
 {
     private const int MaxCardWidth = 460;
     private const int CardPadding = 22;
+    private const int CornerRadius = 12;
+    private const int IconGap = 10;
     // The label is larger than the system font: the card is read in peripheral vision and from a distance,
     // not examined up close.
     private const float TitleFontScale = 1.35f;
@@ -47,15 +49,19 @@ internal sealed class NotificationOverlay : Form
     private static NotificationOverlay? _current;
 
     private readonly Font _titleFont;
+    private readonly Font? _iconFont;
     private readonly Label _titleLabel;
+    private readonly Label _iconLabel;
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
+    private readonly float _scale;
 
     /// <summary>
     /// Shows the card, replacing the previous one. false - the card could not be
-    /// created, and the caller falls back to the shell balloon.
+    /// created, and the caller falls back to the shell balloon. The glyph is optional:
+    /// a message that is a sentence rather than a state of a device passes none.
     /// </summary>
-    internal static bool TryPresent(string title)
+    internal static bool TryPresent(string title, char glyph = '\0')
     {
         NotificationOverlay? overlay = null;
         try
@@ -64,7 +70,7 @@ internal sealed class NotificationOverlay : Form
             if (overlay is null || overlay.IsDisposed)
                 _current = overlay = new NotificationOverlay();
 
-            overlay.Present(title);
+            overlay.Present(title, glyph);
             return true;
         }
         catch (Exception exception)
@@ -113,15 +119,37 @@ internal sealed class NotificationOverlay : Form
         DoubleBuffered = true;
         BackColor = Color.FromArgb(32, 32, 32);
         ForeColor = Color.White;
-        Size = new Size(MaxCardWidth, 56);
+        // The card is laid out in physical pixels, so the design points need the DPI of the
+        // monitor it appears on - the same factor the control panel computes for itself.
+        using (var graphics = CreateGraphics())
+            _scale = Math.Max(1F, graphics.DpiX / 96F);
+        Size = new Size(Scale(MaxCardWidth), Scale(56));
 
         var baseFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
         _titleFont = new Font(baseFont.FontFamily, baseFont.Size * TitleFontScale, FontStyle.Bold);
+        // The icon has to read as large as the text next to it, so it takes the size of the
+        // title font rather than the size the panel uses for its own icons.
+        _iconFont = AppTheme.IconFont is { } iconFont
+            ? new Font(iconFont.FontFamily, _titleFont.Size, FontStyle.Regular)
+            : null;
+
+        _iconLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = Color.White,
+            BackColor = Color.Transparent,
+            UseCompatibleTextRendering = false,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Visible = false
+        };
+        if (_iconFont is not null)
+            _iconLabel.Font = _iconFont;
+        Controls.Add(_iconLabel);
 
         _titleLabel = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(MaxCardWidth - 2 * CardPadding, 0),
+            MaximumSize = new Size(Scale(MaxCardWidth) - 2 * Scale(CardPadding), 0),
             Font = _titleFont,
             ForeColor = Color.White,
             BackColor = Color.Transparent,
@@ -139,6 +167,7 @@ internal sealed class NotificationOverlay : Form
         // early, but it does not get in the way of working underneath.
         Click += OnCardClick;
         _titleLabel.Click += OnCardClick;
+        _iconLabel.Click += OnCardClick;
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -153,13 +182,30 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    private void Present(string title)
+    protected override void OnPaint(PaintEventArgs paint)
+    {
+        base.OnPaint(paint);
+        // The card is translucent and floats above arbitrary content, so its edge needs a
+        // hairline: without one the rounded outline simply dissolves into whatever is behind it.
+        paint.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using var pen = new Pen(Color.FromArgb(64, 255, 255, 255));
+        using var path = CreateCardPath(1);
+        paint.Graphics.DrawPath(pen, path);
+    }
+
+    private int Scale(int value) => (int)Math.Round(value * _scale);
+
+    private void Present(string title, char glyph)
     {
         _holdTimer.Stop();
         _fadeTimer.Stop();
         Opacity = ShownOpacity;
 
         _titleLabel.Text = title;
+        var showIcon = glyph != '\0' && _iconFont is not null;
+        _iconLabel.Visible = showIcon;
+        if (showIcon)
+            _iconLabel.Text = glyph.ToString();
         LayoutCard();
 
         if (!Visible)
@@ -175,32 +221,52 @@ internal sealed class NotificationOverlay : Form
     // CJK characters with "Hz") and cut off the tail.
     private void LayoutCard()
     {
-        _titleLabel.Location = new Point(CardPadding, CardPadding);
+        var padding = Scale(CardPadding);
+        var iconWidth = _iconLabel.Visible ? _iconLabel.PreferredSize.Width + Scale(IconGap) : 0;
+        _titleLabel.MaximumSize = new Size(Scale(MaxCardWidth) - 2 * padding - iconWidth, 0);
+
         var content = _titleLabel.PreferredSize;
+        _titleLabel.Location = new Point(padding + iconWidth, padding);
+        if (_iconLabel.Visible)
+        {
+            var icon = _iconLabel.PreferredSize;
+            _iconLabel.Location = new Point(padding, padding + Math.Max(0, (content.Height - icon.Height) / 2));
+        }
 
         ClientSize = new Size(
-            Math.Min(MaxCardWidth, content.Width + 2 * CardPadding),
-            content.Height + 2 * CardPadding);
+            Math.Min(Scale(MaxCardWidth), content.Width + iconWidth + 2 * padding),
+            content.Height + 2 * padding);
         ApplyRoundedRegion();
     }
 
     private void ApplyRoundedRegion()
     {
-        var radius = Math.Min(ClientSize.Height / 2, 12);
-        using var path = new GraphicsPath();
-        var width = ClientSize.Width;
-        var height = ClientSize.Height;
-        var diameter = radius * 2;
-
-        path.AddArc(0, 0, diameter, diameter, 180, 90);
-        path.AddArc(width - diameter - 1, 0, diameter, diameter, 270, 90);
-        path.AddArc(width - diameter - 1, height - diameter - 1, diameter, diameter, 0, 90);
-        path.AddArc(0, height - diameter - 1, diameter, diameter, 90, 90);
-        path.CloseFigure();
-
+        using var path = CreateCardPath(0);
         var previous = Region;
         Region = new Region(path);
         previous?.Dispose();
+    }
+
+    /// <summary>
+    /// The outline of the card, shared by the window region and the hairline: two radii that
+    /// drift apart show up as a border that is cut off at the corners.
+    /// </summary>
+    private GraphicsPath CreateCardPath(int inset)
+    {
+        var radius = Math.Max(1, Math.Min(ClientSize.Height / 2, Scale(CornerRadius)) - inset);
+        var left = inset;
+        var top = inset;
+        var right = ClientSize.Width - inset - 1;
+        var bottom = ClientSize.Height - inset - 1;
+        var diameter = radius * 2;
+
+        var path = new GraphicsPath();
+        path.AddArc(left, top, diameter, diameter, 180, 90);
+        path.AddArc(right - diameter, top, diameter, diameter, 270, 90);
+        path.AddArc(right - diameter, bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(left, bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
     }
 
     // The card appears at the centre of the monitor the cursor is on, but below
@@ -253,8 +319,10 @@ internal sealed class NotificationOverlay : Form
             _fadeTimer.Tick -= OnFadeTimerTick;
             _holdTimer.Dispose();
             _fadeTimer.Dispose();
+            _iconLabel.Dispose();
             _titleLabel.Dispose();
             _titleFont.Dispose();
+            _iconFont?.Dispose();
         }
 
         base.Dispose(disposing);

@@ -75,7 +75,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                 "压感触控板的振动反馈强度。"),
             Glyphs.Sliders);
 
-        var row = CreateRow();
+        var choices = new List<RadioButton>();
         foreach (var (level, ru, en, zh) in new[]
                  {
                      (TouchpadHapticsLevel.Low, "Низкая", "Low", "低"),
@@ -83,16 +83,16 @@ internal sealed class TouchpadPage : ControlPanelPage
                      (TouchpadHapticsLevel.High, "Высокая", "High", "高")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), 90, 40, TintFor(level));
+            var button = CreateChoice(L.T(ru, en, zh), TintFor(level));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
                     _ = ApplyHapticsAsync(level);
             };
             _hapticsButtons.Add((level, button));
-            row.Controls.Add(button);
+            choices.Add(button);
         }
-        section.Controls.Add(row);
+        section.Controls.Add(CreateChoiceGroup(choices));
 
         _hapticsDefault = new Label
         {
@@ -133,7 +133,7 @@ internal sealed class TouchpadPage : ControlPanelPage
     private (CheckBox CheckBox, Label Note) AddGesture(
         FlowLayoutPanel section, string text, TouchpadEdgeGesture gesture)
     {
-        var check = CreateCheckBox(text);
+        var check = CreateSwitch(text);
         check.CheckedChanged += (_, _) =>
         {
             if (!_updating)
@@ -163,7 +163,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                 "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"),
             Glyphs.Laptop);
 
-        _touchscreen = CreateCheckBox(L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"));
+        _touchscreen = CreateSwitch(L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"));
         _touchscreen.CheckedChanged += (_, _) =>
         {
             if (!_updating)

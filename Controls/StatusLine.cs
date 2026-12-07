@@ -10,6 +10,9 @@ namespace HonorMagicBookHelper;
 /// been read and disappears on its own, and a running command needs to show that
 /// something is still happening - a static "Applying…" looks like a hang when the
 /// privileged task takes its ten seconds to start.
+///
+/// The outcome is carried by a badge in front of the text as well as by its colour:
+/// a red line and a green line look alike to anyone who cannot tell the hues apart.
 /// </summary>
 internal sealed class StatusLine : Label
 {
@@ -68,13 +71,49 @@ internal sealed class StatusLine : Label
         _timer.Start();
     }
 
+    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
+
+    private int LineHeight => Font.Height + Scale(4);
+
+    private int BadgeSize => Math.Max(8, Scale(10));
+
+    private int BadgeSlot => BadgeSize + Scale(6);
+
+    /// <summary>Only the two outcomes that carry a meaning of their own get a badge.</summary>
+    private bool HasBadge => _target == AppTheme.Warning || _target == AppTheme.Accent;
+
     private void Apply(string? text, Color color)
     {
         Text = text ?? string.Empty;
         _target = color;
         ForeColor = color;
         Visible = Text.Length > 0;
+        Height = MeasureHeight();
         Invalidate();
+    }
+
+    /// <summary>
+    /// One line, or two when the text does not fit. A failure carries a log path and used
+    /// to be cut off with an ellipsis, which hid the part that says where to look.
+    /// </summary>
+    private int MeasureHeight()
+    {
+        if (string.IsNullOrEmpty(Text) || Width <= 0)
+            return LineHeight;
+
+        var available = Math.Max(1, Width - (HasBadge ? BadgeSlot : 0));
+        var size = TextRenderer.MeasureText(
+            Text, Font, new Size(available, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+        var lines = Math.Clamp((int)Math.Ceiling(size.Height / (float)Font.Height), 1, 2);
+        return lines * LineHeight;
+    }
+
+    protected override void OnSizeChanged(EventArgs eventArgs)
+    {
+        base.OnSizeChanged(eventArgs);
+        var height = MeasureHeight();
+        if (height != Height)
+            Height = height;
     }
 
     private void OnTick(object? sender, EventArgs eventArgs)
@@ -102,26 +141,58 @@ internal sealed class StatusLine : Label
 
     protected override void OnPaint(PaintEventArgs paint)
     {
-        paint.Graphics.Clear(BackColor);
+        var graphics = paint.Graphics;
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        graphics.Clear(BackColor);
 
+        var size = BadgeSize;
+        var top = Math.Max(0, (LineHeight - size) / 2);
         var left = 0;
+
         if (_busy)
         {
-            var size = Math.Max(8, (int)Math.Round(DeviceDpi / 96F * 10));
-            var top = (Height - size) / 2;
-            paint.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var pen = new Pen(AppTheme.Accent, Math.Max(1.5F, size / 7F));
-            paint.Graphics.DrawArc(pen, 0, top, size, size, _phase * 30, 270);
-            left = size + (int)Math.Round(DeviceDpi / 96F * 6);
+            graphics.DrawArc(pen, 0, top, size, size, _phase * 30, 270);
+            left = BadgeSlot;
+        }
+        else if (HasBadge)
+        {
+            DrawBadge(graphics, size, top, _target, warning: _target == AppTheme.Warning);
+            left = BadgeSlot;
         }
 
         TextRenderer.DrawText(
-            paint.Graphics,
+            graphics,
             Text,
             Font,
             new Rectangle(left, 0, Math.Max(0, Width - left), Height),
             ForeColor,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak
+                | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    /// <summary>A filled dot with a mark inside: an exclamation for a failure, a tick for "applied".</summary>
+    private static void DrawBadge(Graphics graphics, int size, int top, Color color, bool warning)
+    {
+        using var fill = new SolidBrush(color);
+        graphics.FillEllipse(fill, 0, top, size, size);
+
+        using var mark = new Pen(Color.White, Math.Max(1.5F, size / 7F));
+        if (warning)
+        {
+            var center = size / 2F;
+            graphics.DrawLine(mark, center, top + size * 0.28F, center, top + size * 0.56F);
+            graphics.DrawLine(mark, center, top + size * 0.72F, center, top + size * 0.74F);
+        }
+        else
+        {
+            graphics.DrawLines(mark, new[]
+            {
+                new PointF(size * 0.28F, top + size * 0.52F),
+                new PointF(size * 0.44F, top + size * 0.68F),
+                new PointF(size * 0.72F, top + size * 0.36F)
+            });
+        }
     }
 
     protected override void Dispose(bool disposing)

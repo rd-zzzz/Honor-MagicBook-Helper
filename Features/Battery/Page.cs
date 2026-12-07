@@ -42,21 +42,19 @@ internal sealed class BatteryPage : ControlPanelPage
         var section = CreateSection(
             L.T("Диапазон заряда", "Charge range", "充电范围"), null, out _titleStatus, Glyphs.Battery);
 
-        var row = CreateRow();
+        var choices = new List<RadioButton>();
         foreach (var (mode, ru, en, zh, ruSub, enSub, zhSub) in Modes)
         {
-            // 140 - so that four buttons stay on one line at the default
-            // window width: 4 × (140 + 8) fits into the 900-pixel card.
-            var button = CreateChoice($"{L.T(ru, en, zh)}\n{L.T(ruSub, enSub, zhSub)}", 140, 54, TintFor(mode));
+            var button = CreateChoice(L.T(ru, en, zh), TintFor(mode), L.T(ruSub, enSub, zhSub));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
                     _ = ApplyAsync(mode);
             };
             _buttons.Add((mode, button));
-            row.Controls.Add(button);
+            choices.Add(button);
         }
-        section.Controls.Add(row);
+        section.Controls.Add(CreateChoiceGroup(choices, 56));
 
         // The scale shows the same range as the button labels: "40–70 %"
         // in words and "40–70 %" on the axis - two different representations of the same fact.
@@ -119,6 +117,9 @@ internal sealed class BatteryPage : ControlPanelPage
             ? $"{Math.Round(power.BatteryLifePercent * 100)}%"
             : "—";
         _titleStatus.Text = $"{percent} · {PowerWord(power)}";
+        _rangeBar.SetMarker(power.BatteryLifePercent >= 0
+            ? (int)Math.Round(power.BatteryLifePercent * 100)
+            : null);
 
         if (state.BatteryMode is null)
         {

@@ -41,56 +41,70 @@ internal sealed class OverviewPage : ControlPanelPage
         _subTop = _valueTop + AppTheme.ValueFont.Height + Owner.Scale(2);
         _subHeight = legend * 2 + Owner.Scale(4);
 
+        var card = CreateCard();
         var strip = new TableLayoutPanel
         {
             ColumnCount = 4,
             RowCount = 1,
             Height = _subTop + _subHeight + Owner.Scale(8),
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(18))
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
         };
         for (var index = 0; index < 4; index++)
             strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         (_batteryValue, _batterySub) = AddSegment(strip, 0,
-            L.T("Батарея", "Battery", "电池"), () => Owner.SelectPage(BatteryPageIndex));
+            L.T("Батарея", "Battery", "电池"), Glyphs.Battery, () => Owner.SelectPage(BatteryPageIndex));
         (_backlightValue, _backlightSub) = AddSegment(strip, 1,
-            L.T("Подсветка", "Backlight", "键盘背光"), () => Owner.SelectPage(KeyboardPageIndex));
+            L.T("Подсветка", "Backlight", "键盘背光"), Glyphs.Brightness, () => Owner.SelectPage(KeyboardPageIndex));
         (_displayValue, _displaySub) = AddSegment(strip, 2,
-            L.T("Частота обновления", "Refresh rate", "刷新率"), () => Owner.SelectPage(DisplayPageIndex));
+            L.T("Частота обновления", "Refresh rate", "刷新率"), Glyphs.Display, () => Owner.SelectPage(DisplayPageIndex));
         (_performanceValue, _performanceSub) = AddSegment(strip, 3,
-            L.T("Режим", "Mode", "性能模式"), () => Owner.SelectPage(PerformancePageIndex));
+            L.T("Режим", "Mode", "性能模式"), Glyphs.Bolt, () => Owner.SelectPage(PerformancePageIndex));
 
-        AddToStack(strip);
-        AddToStack(new Label
-        {
-            Text = L.T(
-                "Датчики обновляются, пока указатель наведён на значок в трее.",
-                "Sensors refresh while the pointer rests on the tray icon.",
-                "传感器只在指针悬停于托盘图标时刷新。"),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            AutoSize = true,
-            Margin = new Padding(0, Owner.Scale(4), 0, 0)
-        });
+        card.Controls.Add(strip);
+        FitChildren(card);
 
         RefreshState();
     }
 
     private (Label Value, Label Sub) AddSegment(
-        TableLayoutPanel strip, int column, string caption, Action navigate)
+        TableLayoutPanel strip, int column, string caption, char glyph, Action navigate)
     {
         // Manual layout instead of a nested table: three rows with known
-        // heights are easier to keep in a fixed 92-point strip, while a table
+        // heights are easier to keep in a fixed strip, while a table
         // in AutoSize mode would clip the main value.
+        var legend = AppTheme.LegendFont.Height;
+        var left = Owner.Scale(14);
         var cell = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = AppTheme.Background,
+            BackColor = AppTheme.Card,
             Margin = Padding.Empty,
             Cursor = Cursors.Hand
         };
+
+        var parts = new List<Control> { cell };
+
+        // The icon shares the caption line: the value below keeps the full width of the strip.
+        var captionLeft = left;
+        if (AppTheme.IconFont is { } iconFont)
+        {
+            var iconLabel = new Label
+            {
+                Text = glyph.ToString(),
+                Font = iconFont,
+                ForeColor = AppTheme.Muted,
+                AutoSize = false,
+                Size = new Size(Owner.Scale(18), legend),
+                Location = new Point(left, _captionTop),
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            cell.Controls.Add(iconLabel);
+            parts.Add(iconLabel);
+            captionLeft += Owner.Scale(24);
+        }
 
         var captionLabel = new Label
         {
@@ -98,7 +112,7 @@ internal sealed class OverviewPage : ControlPanelPage
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             AutoSize = true,
-            Location = new Point(Owner.Scale(14), _captionTop)
+            Location = new Point(captionLeft, _captionTop)
         };
         var valueLabel = new FadingLabel
         {
@@ -106,7 +120,7 @@ internal sealed class OverviewPage : ControlPanelPage
             Font = AppTheme.ValueFont,
             ForeColor = AppTheme.Foreground,
             AutoSize = true,
-            Location = new Point(Owner.Scale(14), _valueTop)
+            Location = new Point(left, _valueTop)
         };
         var subLabel = new FadingLabel
         {
@@ -115,27 +129,54 @@ internal sealed class OverviewPage : ControlPanelPage
             ForeColor = AppTheme.Muted,
             AutoSize = false,
             Height = _subHeight,
-            Location = new Point(Owner.Scale(14), _subTop),
+            Location = new Point(left, _subTop),
             AutoEllipsis = true
         };
+
+        // The chevron is the only sign that the whole strip is a button, and it costs
+        // nothing until the pointer is over it.
+        Label? chevron = null;
+        if (AppTheme.IconFont is { } chevronFont)
+        {
+            chevron = new Label
+            {
+                Text = Glyphs.ChevronRight.ToString(),
+                Font = chevronFont,
+                ForeColor = AppTheme.Muted,
+                AutoSize = false,
+                Size = new Size(Owner.Scale(16), legend),
+                TextAlign = ContentAlignment.MiddleRight,
+                Visible = false
+            };
+            cell.Controls.Add(chevron);
+            parts.Add(chevron);
+        }
 
         cell.Controls.Add(captionLabel);
         cell.Controls.Add(valueLabel);
         cell.Controls.Add(subLabel);
+        parts.Add(captionLabel);
+        parts.Add(valueLabel);
+        parts.Add(subLabel);
         cell.Resize += (_, _) =>
-            subLabel.Width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - Owner.Scale(24));
+        {
+            subLabel.Width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - left - Owner.Scale(10));
+            chevron?.SetBounds(
+                Math.Max(left, cell.ClientSize.Width - Owner.Scale(18)), _captionTop,
+                Owner.Scale(16), legend);
+        };
 
         // The whole strip is one button: highlighting on hover and press
         // shows this before the click. Previously the cursor was the only hint.
-        var normal = AppTheme.Background;
+        var normal = AppTheme.Card;
         var hovered = AppTheme.Surface;
         var pressed = AppTheme.Pressed(AppTheme.Surface);
         void Tint(Color color)
         {
-            cell.BackColor = color;
-            captionLabel.BackColor = color;
-            valueLabel.BackColor = color;
-            subLabel.BackColor = color;
+            foreach (var part in parts)
+                part.BackColor = color;
+            if (chevron is not null)
+                chevron.Visible = color != normal;
         }
         Tint(normal);
 
@@ -150,7 +191,7 @@ internal sealed class OverviewPage : ControlPanelPage
             };
         }
 
-        foreach (Control target in new Control[] { cell, captionLabel, valueLabel, subLabel })
+        foreach (Control target in parts)
         {
             target.Cursor = Cursors.Hand;
             target.Click += (_, _) => navigate();

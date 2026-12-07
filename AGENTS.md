@@ -8,6 +8,8 @@ Honor MagicBook Helper 是荣耀电脑管家的轻量开源替代，直接通过
 
 硬件控制部分源自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)；本仓库在其基础上继续开发，版本号从 `v1.0.0` 重新计数。该地址是上游仓库，不要随产品改名一起改。
 
+仓库根目录下的 `g-helper-main/` 是 [seerge/g-helper](https://github.com/seerge/g-helper)（华硕平台同类工具，GPL-3.0）的本地源码checkout，只作参考，不是本项目的一部分：已在 `HonorMagicBookHelper.csproj` 里排除出编译（否则它自己的 `app/Program.cs` 会和本项目的 `App/Program.cs` 冲突），也已加入 `.gitignore`，不会被提交。改 UI/控制面板前可以直接翻它的源码对比交互思路，但不要原样搬它的代码或资源文件进本项目——GPL-3.0 与本仓库的授权方式不同，而且现有的 UI 已经是自绘的扁平风格，不是照抄。已有的拆解结论见 [`docs/g-helper-frontend-analysis.md`](docs/g-helper-frontend-analysis.md)，这份文档本来就基于读它的源码写成，现在可以直接核对细节而不是只依赖文档里的结论。
+
 ## 构建与运行
 
 需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。仓库是单个 `.csproj`，没有 `.sln`。

@@ -1,4 +1,7 @@
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace HonorMagicBookHelper;
 
@@ -10,7 +13,9 @@ namespace HonorMagicBookHelper;
 ///
 /// Verified on a machine with HONOR PC Manager 20.0.0.60 (MagicBook Pro 14):
 /// all the services listed above have Start = 2 (Automatic) in their initial state,
-/// so restoring autostart writes exactly 2. There is no autostart through the
+/// but the controller still captures the actual Start and DelayedAutostart values
+/// before disabling and restores them, because other PC Manager versions install
+/// Manual or delayed-autostart services. There is no autostart through the
 /// scheduler or HKCU\…\Run for these services - everything rests on the SCM.
 ///
 /// QAXDefender.SDK is kept separate (the QiAnXin antivirus SDK that ships with
@@ -18,7 +23,7 @@ namespace HonorMagicBookHelper;
 /// tray/OSD one, so disabling it is a standalone, explicit action
 /// that is not part of the main "disable/enable HONOR services" pair.
 /// </summary>
-internal static class HonorServicesController
+internal static partial class HonorServicesController
 {
     /// <summary>
     /// Outcome of the last action on the services. It is stored as a separate registry
@@ -85,6 +90,64 @@ internal static class HonorServicesController
         ["MBAMainService", "GuardService", "OSDServer", "HnUpdateService"];
 
     private const string SecuritySdkServiceName = "QAXDefender.SDK";
+
+    // SCM access rights and start types from winsvc.h. The start type must be
+    // changed through ChangeServiceConfig rather than by writing the Start
+    // registry value: the running SCM keeps its own copy of the service record,
+    // and a direct registry write does not update it. That is exactly what made
+    // "re-enable" fail with ERROR_SERVICE_DISABLED (1058) even though the
+    // registry already said Automatic.
+    private const uint ScManagerConnect = 0x0001;
+    private const uint ServiceQueryConfig = 0x0001;
+    private const uint ServiceChangeConfig = 0x0002;
+    private const uint ServiceNoChange = 0xFFFFFFFF;
+    private const uint ServiceAutoStart = 0x00000002;
+    private const uint ServiceDisabled = 0x00000004;
+    private const uint ServiceConfigDelayedAutoStartInfo = 3;
+    private const int ErrorServiceDoesNotExist = 1060;
+
+    /// <summary>
+    /// The start state that was in effect before this application disabled a
+    /// service. Restoring the captured values rather than a hard-coded "2"
+    /// keeps Manual or delayed-autostart services exactly as PC Manager
+    /// installed them; different PC Manager versions do not all use the same
+    /// start type.
+    /// </summary>
+    private readonly record struct ServiceStartState(uint StartType, bool DelayedAutostart);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceDelayedAutoStartInfo
+    {
+        // BOOL, kept as int so the structure stays blittable.
+        internal int DelayedAutostart;
+    }
+
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenSCManagerW", SetLastError = true,
+        StringMarshalling = StringMarshalling.Utf16)]
+    private static partial IntPtr OpenSCManager(string? machineName, string? databaseName, uint desiredAccess);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "OpenServiceW", SetLastError = true,
+        StringMarshalling = StringMarshalling.Utf16)]
+    private static partial IntPtr OpenService(IntPtr scManager, string serviceName, uint desiredAccess);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "ChangeServiceConfigW", SetLastError = true,
+        StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ChangeServiceConfig(
+        IntPtr service, uint serviceType, uint startType, uint errorControl,
+        string? binaryPathName, string? loadOrderGroup, IntPtr tagId,
+        string? dependencies, string? serviceStartName, string? password,
+        string? displayName);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "ChangeServiceConfig2W", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ChangeServiceConfig2(
+        IntPtr service, uint infoLevel, ref ServiceDelayedAutoStartInfo info);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseServiceHandle(IntPtr handle);
+
 
     /// <summary>
     /// Directories containing PC Manager processes. A service stops only its
@@ -174,6 +237,24 @@ internal static class HonorServicesController
     private const string WatcherProcessName = "MBAProcessWatcher";
 
     /// <summary>
+    /// Fallback names for the main PC Manager components. The path-based sweep
+    /// below is the primary mechanism; these names only keep a protected
+    /// process in the list when its module path cannot be read, and let the
+    /// enable path report which components came back. A name list alone would
+    /// go stale with the next PC Manager update, so it is not used as the
+    /// primary filter.
+    /// </summary>
+    private static readonly string[] KnownComponentProcessNames =
+    [
+        WatcherProcessName,
+        "HnRSMService",
+        "HnTrustCircleService",
+        "HnCloudService",
+        "HnServiceMonitor"
+    ];
+
+
+    /// <summary>
     /// What deliberately keeps running. The QiAnXin antivirus SDK is a
     /// separate switch, real protection must not go dark together with the
     /// tray; HnLcdEnhancement is a screen enhancement unrelated to the tray and
@@ -197,7 +278,13 @@ internal static class HonorServicesController
         try
         {
             var outcome = enabled ? EnableAll(CoreServiceNames) : DisableAll(CoreServiceNames);
-            Record("core", enabled, outcome);
+            Record("core", enabled, outcome, outcome.Ok ? null : enabled
+                ? L.T("Не все службы HONOR удалось включить. Подробности в журнале.",
+                    "Not all HONOR services could be re-enabled. See the log for details.",
+                    "部分荣耀服务未能恢复，详情见日志。")
+                : L.T("Не все службы или процессы HONOR удалось остановить. Подробности в журнале.",
+                    "Not all HONOR services or processes could be stopped. See the log for details.",
+                    "部分荣耀服务或进程未能停止，详情见日志。"));
             return outcome.Ok;
         }
         catch (Exception exception)
@@ -216,9 +303,15 @@ internal static class HonorServicesController
         try
         {
             var outcome = enabled
-                ? EnableAll([SecuritySdkServiceName])
-                : DisableAll([SecuritySdkServiceName]);
-            Record("security", enabled, outcome);
+                ? EnableAll([SecuritySdkServiceName], observeComponents: false)
+                : DisableSecuritySdk();
+            Record("security", enabled, outcome, outcome.Ok ? null : enabled
+                ? L.T("Не удалось включить антивирусный SDK HONOR. Подробности в журнале.",
+                    "Could not re-enable the HONOR antivirus SDK. See the log for details.",
+                    "未能恢复荣耀安全防护组件，详情见日志。")
+                : L.T("Не удалось отключить антивирусный SDK HONOR. Подробности в журнале.",
+                    "Could not disable the HONOR antivirus SDK. See the log for details.",
+                    "未能禁用荣耀安全防护组件，详情见日志。"));
             return outcome.Ok;
         }
         catch (Exception exception)
@@ -304,6 +397,51 @@ internal static class HonorServicesController
     }
 
     /// <summary>
+    /// QiAnXin is a separate service whose process is not stoppable through the
+    /// SCM (<c>sc queryex</c> reports NOT_STOPPABLE), so it must not use the
+    /// core sweep: that sweep is rooted at the whole HONOR directory and would
+    /// take the PC Manager tray and its helpers with it. Only the qspublic
+    /// directory is touched here, and the service is stopped by terminating
+    /// its own process; its autostart type is restored on the next enable.
+    /// </summary>
+    private static ActionOutcome DisableSecuritySdk()
+    {
+        var disabled = TryDisableAutostart(SecuritySdkServiceName);
+        var root = SecuritySdkRoot();
+        if (root is null)
+        {
+            AppLog.Error("Could not determine the QiAnXin installation directory");
+            return new ActionOutcome(false, disabled ? 1 : 0, 0, -1);
+        }
+
+        var killed = KillUnderRoots([root], includeKept: true);
+        Thread.Sleep(500);
+        var remaining = RemainingUnderRoots([root], includeKept: true);
+        if (remaining.Count > 0)
+        {
+            killed += KillUnderRoots([root], includeKept: true);
+            Thread.Sleep(500);
+            remaining = RemainingUnderRoots([root], includeKept: true);
+        }
+
+        // The service only reaches Stopped after its process is gone; give the
+        // SCM a moment to update the record before judging the outcome.
+        var deadline = Environment.TickCount64 + 3000;
+        while (Environment.TickCount64 < deadline && QueryService(SecuritySdkServiceName).Running)
+            Thread.Sleep(200);
+
+        var stopped = !QueryService(SecuritySdkServiceName).Running;
+        var ok = disabled && stopped && remaining.Count == 0;
+        return new ActionOutcome(ok, disabled ? 1 : 0, killed, remaining.Count);
+    }
+
+    private static string? SecuritySdkRoot()
+    {
+        var image = ServiceImagePath(SecuritySdkServiceName);
+        return image is null ? null : System.IO.Path.GetDirectoryName(image);
+    }
+
+    /// <summary>
     /// Finishes off what is left after the services stop: first the watcher, then
     /// all processes inside the installation directories. The second pass is needed
     /// because of the watcher - it could have managed to raise a neighbour between the passes.
@@ -330,18 +468,37 @@ internal static class HonorServicesController
         AppLog.Info($"HONOR installation directories: {string.Join("; ", roots)}");
 
         for (var pass = 0; pass < 2; pass++)
-            killed += KillUnderRoots(roots);
-
-        var remaining = new List<string>();
-        foreach (var (process, path) in ProcessesUnderRoots(roots))
         {
-            using (process)
-                remaining.Add($"{process.ProcessName} ({process.Id}) {path}");
+            killed += KillUnderRoots(roots);
+            Thread.Sleep(200);
+        }
+
+        var remaining = RemainingUnderRoots(roots);
+        if (remaining.Count > 0)
+        {
+            // Some component may have been re-raised by a watcher that was
+            // not visible yet. One more pass after a short pause is cheap and
+            // avoids reporting "still running" for a process that is already
+            // on its way out.
+            killed += KillUnderRoots(roots);
+            Thread.Sleep(500);
+            remaining = RemainingUnderRoots(roots);
         }
 
         foreach (var name in remaining)
             AppLog.Error($"HONOR process {name} is still running after the kill attempts");
         return (remaining.Count == 0, killed, remaining.Count);
+    }
+
+    private static List<string> RemainingUnderRoots(List<string> roots, bool includeKept = false)
+    {
+        var remaining = new List<string>();
+        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept))
+        {
+            using (process)
+                remaining.Add($"{process.ProcessName} ({process.Id}) {path}");
+        }
+        return remaining;
     }
 
     /// <summary>
@@ -350,7 +507,7 @@ internal static class HonorServicesController
     /// exactly was closed if some hardware feature stops
     /// working.
     /// </summary>
-    private static List<(Process Process, string Path)> ProcessesUnderRoots(List<string> roots)
+    private static List<(Process Process, string Path)> ProcessesUnderRoots(List<string> roots, bool includeKept = false)
     {
         var result = new List<(Process, string)>();
         foreach (var process in Process.GetProcesses())
@@ -364,7 +521,16 @@ internal static class HonorServicesController
                 }
 
                 var path = process.MainModule?.FileName;
-                if (path is null || !IsUnder(path, roots) || IsKept(path))
+                if (path is null)
+                {
+                    if (IsKnownComponentProcess(process.ProcessName))
+                        result.Add((process, "<unknown>"));
+                    else
+                        process.Dispose();
+                    continue;
+                }
+
+                if (!IsUnder(path, roots) || (!includeKept && IsKept(path)))
                 {
                     process.Dispose();
                     continue;
@@ -373,12 +539,27 @@ internal static class HonorServicesController
             }
             catch
             {
-                // The process has exited, or its module is inaccessible without rights -
-                // in either case this is not what is being looked for here.
-                process.Dispose();
+                // The process has exited, or its module is inaccessible without
+                // rights. A known PC Manager component must still be attempted:
+                // protected components are exactly the ones that would otherwise
+                // survive the sweep while the UI reports success.
+                if (IsKnownComponentProcess(process.ProcessName))
+                    result.Add((process, "<unknown>"));
+                else
+                    process.Dispose();
             }
         }
         return result;
+    }
+
+    private static bool IsKnownComponentProcess(string name)
+    {
+        foreach (var known in KnownComponentProcessNames)
+        {
+            if (string.Equals(known, name, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private static bool IsUnder(string path, List<string> roots)
@@ -402,10 +583,10 @@ internal static class HonorServicesController
         return string.Equals(System.IO.Path.GetFileName(path), "HonorMagicBookHelper.exe", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int KillUnderRoots(List<string> roots)
+    private static int KillUnderRoots(List<string> roots, bool includeKept = false)
     {
         var killed = 0;
-        foreach (var (process, path) in ProcessesUnderRoots(roots))
+        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept))
         {
             using (process)
             {
@@ -447,7 +628,20 @@ internal static class HonorServicesController
         try
         {
             var processId = process.Id;
-            process.Kill();
+            // Entire tree, not just the parent: PC Manager components often
+            // spawn helpers that would otherwise keep the tray or notification
+            // centre alive after the visible process is gone. A protected child
+            // can deny the tree walk even to an elevated caller; in that case
+            // still terminate the process itself and let the final sweep report
+            // whatever survives.
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (AggregateException)
+            {
+                process.Kill();
+            }
             if (process.WaitForExit(3000))
                 AppLog.Info($"HONOR process stopped: {name} ({processId}){location}");
             else
@@ -466,11 +660,14 @@ internal static class HonorServicesController
         }
     }
 
-    private static ActionOutcome EnableAll(string[] names)
+    private static ActionOutcome EnableAll(string[] names, bool observeComponents = true)
     {
         var ok = true;
         var handled = 0;
-        foreach (var name in names)
+        // GuardService starts and immediately exits; waiting for it must not
+        // hold back OSD and updates, which are the services the person
+        // actually notices. Start it last.
+        foreach (var name in EnableOrder(names))
         {
             // Autostart is restored before the service starts: on the verified machine
             // GuardService starts up and immediately exits, and waiting for
@@ -482,7 +679,74 @@ internal static class HonorServicesController
             if (!restored || !started)
                 ok = false;
         }
+        // A short observation of the component layer: MBAMainService is the
+        // service that keeps the tray, decision engines and TrustCircle alive.
+        // The services are already the source of truth for success; the log
+        // makes it clear whether the component layer actually came back.
+        if (ok && observeComponents)
+            WaitForComponentProcesses();
+
         return new ActionOutcome(ok, handled, 0, 0);
+    }
+
+    private static List<string> EnableOrder(string[] names)
+    {
+        var ordered = new List<string>(names.Length);
+        foreach (var name in names)
+        {
+            if (!IsGuardService(name))
+                ordered.Add(name);
+        }
+        foreach (var name in names)
+        {
+            if (IsGuardService(name))
+                ordered.Add(name);
+        }
+        return ordered;
+    }
+
+    private static bool IsGuardService(string name)
+        => string.Equals(name, "GuardService", StringComparison.OrdinalIgnoreCase);
+
+    private static void WaitForComponentProcesses()
+    {
+        var deadline = Environment.TickCount64 + 10000;
+        while (Environment.TickCount64 < deadline && !IsProcessRunning(WatcherProcessName))
+            Thread.Sleep(250);
+
+        var present = new List<string>();
+        foreach (var name in KnownComponentProcessNames)
+        {
+            if (IsProcessRunning(name))
+                present.Add(name);
+        }
+
+        AppLog.Info(present.Count == 0
+            ? "No HONOR component process is running after enable"
+            : $"HONOR component processes after enable: {string.Join(", ", present)}");
+    }
+
+    private static bool IsProcessRunning(string name)
+    {
+        Process[] processes;
+        try
+        {
+            processes = Process.GetProcessesByName(name);
+        }
+        catch
+        {
+            return false;
+        }
+
+        try
+        {
+            return processes.Length > 0;
+        }
+        finally
+        {
+            foreach (var process in processes)
+                process.Dispose();
+        }
     }
 
     private static bool TryStopService(string name)
@@ -524,18 +788,34 @@ internal static class HonorServicesController
                 and not System.ServiceProcess.ServiceControllerStatus.StartPending)
             {
                 service.Start();
-                service.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, TimeSpan.FromSeconds(10));
+                // GuardService exits on its own almost immediately; a long
+                // wait here used to add ten seconds to every re-enable.
+                service.WaitForStatus(
+                    System.ServiceProcess.ServiceControllerStatus.Running,
+                    TimeSpan.FromSeconds(IsGuardService(name) ? 2 : 10));
             }
             AppLog.Info($"HONOR service started: {name}");
             return true;
         }
         catch (System.ServiceProcess.TimeoutException)
         {
-            // Autostart has already been restored, and the service will come up by itself. On the
-            // verified machine GuardService starts and immediately exits, so
-            // waiting for Running always times out - that is not counted as a failure.
-            AppLog.Info($"HONOR service {name} did not reach Running in time; autostart is restored");
-            return true;
+            // GuardService is a special case: on the verified machine it starts
+            // and immediately exits, so waiting for Running always times out.
+            // For MBAMainService, OSD and updates a timeout means they did not
+            // come up and the caller must see the failure.
+            if (IsGuardService(name)
+                || string.Equals(name, SecuritySdkServiceName, StringComparison.OrdinalIgnoreCase))
+            {
+                // GuardService exits immediately by design; the QiAnXin SDK is
+                // known to take longer than the wait on some installations and
+                // is a separate, explicitly chosen switch. Neither should turn
+                // a slow start into a hard failure of the core services.
+                AppLog.Info($"HONOR service {name} did not reach Running in time; autostart is restored");
+                return true;
+            }
+
+            AppLog.Error($"HONOR service {name} did not reach Running in time");
+            return false;
         }
         catch (Exception exception) when (IsServiceMissing(exception))
         {
@@ -556,49 +836,174 @@ internal static class HonorServicesController
 
     private static bool TryDisableAutostart(string name)
     {
-        try
+        var state = CaptureStartState(name);
+        if (state is null)
         {
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
-                @"SYSTEM\CurrentControlSet\Services\" + name, writable: true);
-            if (key is null)
-            {
-                // No service key means there is no autostart to turn off either.
-                AppLog.Info($"HONOR service {name} is not installed; nothing to disable");
-                return true;
-            }
-            // 4 = Disabled.
-            key.SetValue("Start", 4, Microsoft.Win32.RegistryValueKind.DWord);
+            // No service key means there is no autostart to turn off either.
+            AppLog.Info($"HONOR service {name} is not installed; nothing to disable");
             return true;
         }
-        catch (Exception exception)
-        {
-            AppLog.Error($"Could not disable autostart for {name}", exception);
-            return false;
-        }
+
+        // Save before the change: if the service was already disabled by an
+        // older build and no record exists yet, CaptureStartState supplies the
+        // automatic default so a later enable still has something to restore.
+        SaveStartState(name, state.Value);
+        return TrySetServiceStartType(name, ServiceDisabled, false);
     }
 
     private static bool TryRestoreAutostart(string name)
     {
+        var states = ReadSavedStartStates();
+        var state = states.TryGetValue(name, out var saved)
+            ? saved
+            : new ServiceStartState(ServiceAutoStart, false);
+
+        // Never restore a service into the Disabled state: a missing or
+        // malformed record must fall back to the usual Automatic.
+        if (state.StartType == ServiceDisabled)
+            state = new ServiceStartState(ServiceAutoStart, false);
+
+        return TrySetServiceStartType(name, state.StartType, state.DelayedAutostart);
+    }
+
+    /// <summary>
+    /// Changes the start type through the SCM, not through the registry.
+    /// <c>ChangeServiceConfig</c> updates the running SCM's service record
+    /// immediately, so the following <c>Start</c> is accepted in the same
+    /// session; a direct registry write leaves the SCM with the old
+    /// Disabled state and the start fails with 1058.
+    /// </summary>
+    private static bool TrySetServiceStartType(string name, uint startType, bool delayedAutostart)
+    {
+        var scManager = IntPtr.Zero;
+        var service = IntPtr.Zero;
         try
         {
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
-                @"SYSTEM\CurrentControlSet\Services\" + name, writable: true);
-            if (key is null)
+            scManager = OpenSCManager(null, null, ScManagerConnect);
+            if (scManager == IntPtr.Zero)
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+
+            service = OpenService(scManager, name, ServiceQueryConfig | ServiceChangeConfig);
+            if (service == IntPtr.Zero)
             {
-                AppLog.Info($"HONOR service {name} is not installed; nothing to restore");
-                return true;
+                var error = Marshal.GetLastWin32Error();
+                if (error == ErrorServiceDoesNotExist)
+                {
+                    AppLog.Info($"HONOR service {name} is not installed; nothing to change");
+                    return true;
+                }
+                throw new Win32Exception(error);
             }
-            // 2 = Automatic. Verified on a real installation: for all services
-            // in CoreServiceNames and for QAXDefender.SDK the initial value is
-            // exactly 2, so restoring writes it - not an
-            // approximation but an exact rollback.
-            key.SetValue("Start", 2, Microsoft.Win32.RegistryValueKind.DWord);
+
+            if (!ChangeServiceConfig(service, ServiceNoChange, startType, ServiceNoChange,
+                    null, null, IntPtr.Zero, null, null, null, null))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+
+            if (startType == ServiceAutoStart)
+            {
+                var info = new ServiceDelayedAutoStartInfo
+                {
+                    DelayedAutostart = delayedAutostart ? 1 : 0
+                };
+                if (!ChangeServiceConfig2(service, ServiceConfigDelayedAutoStartInfo, ref info))
+                {
+                    // The start type is already right; delayed autostart is a
+                    // scheduling detail, not a reason to declare the whole
+                    // restore failed.
+                    AppLog.Error($"Could not set delayed autostart for HONOR service {name}",
+                        new Win32Exception(Marshal.GetLastWin32Error()));
+                }
+            }
+
             return true;
         }
         catch (Exception exception)
         {
-            AppLog.Error($"Could not restore autostart for {name}", exception);
+            AppLog.Error($"Could not set start type of HONOR service {name}", exception);
             return false;
         }
+        finally
+        {
+            if (service != IntPtr.Zero)
+                CloseServiceHandle(service);
+            if (scManager != IntPtr.Zero)
+                CloseServiceHandle(scManager);
+        }
+    }
+
+    /// <summary>
+    /// Start state before disabling. null - the service key does not exist.
+    /// If the service is already Disabled and a previous capture exists, that
+    /// capture wins: it holds the installation's original value, not 4.
+    /// </summary>
+    private static ServiceStartState? CaptureStartState(string name)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Services\" + name);
+            if (key?.GetValue("Start") is not int start)
+                return null;
+
+            if (start == (int)ServiceDisabled)
+            {
+                var saved = ReadSavedStartStates();
+                return saved.TryGetValue(name, out var state)
+                    ? state
+                    : new ServiceStartState(ServiceAutoStart, false);
+            }
+
+            if (start is < 0 or > 4)
+                return new ServiceStartState(ServiceAutoStart, false);
+
+            var delayed = (key.GetValue("DelayedAutostart") as int? ?? 0) != 0;
+            return new ServiceStartState((uint)start, delayed);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Could not read the start state of HONOR service {name}", exception);
+            return null;
+        }
+    }
+
+    private static Dictionary<string, ServiceStartState> ReadSavedStartStates()
+    {
+        var result = new Dictionary<string, ServiceStartState>(StringComparer.OrdinalIgnoreCase);
+        var raw = HardwareSettings.HonorServiceStartState;
+        if (string.IsNullOrWhiteSpace(raw))
+            return result;
+
+        foreach (var entry in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var separator = entry.IndexOf('=');
+            if (separator <= 0)
+                continue;
+
+            var values = entry[(separator + 1)..].Split(',');
+            if (values.Length != 2 || !uint.TryParse(values[0], out var start))
+                continue;
+
+            result[entry[..separator]] = new ServiceStartState(start, values[1] == "1");
+        }
+        return result;
+    }
+
+    private static void SaveStartState(string name, ServiceStartState state)
+    {
+        var states = ReadSavedStartStates();
+        states[name] = state;
+
+        var builder = new StringBuilder();
+        foreach (var (serviceName, serviceState) in states)
+        {
+            if (builder.Length > 0)
+                builder.Append(';');
+            builder.Append(serviceName)
+                .Append('=')
+                .Append(serviceState.StartType)
+                .Append(',')
+                .Append(serviceState.DelayedAutostart ? '1' : '0');
+        }
+        HardwareSettings.HonorServiceStartState = builder.ToString();
     }
 }

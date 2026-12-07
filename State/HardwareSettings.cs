@@ -27,6 +27,7 @@ internal static class HardwareSettings
     private const string BacklightOffHourValue = "BacklightOffHour";
     private const string BacklightScheduleLevelValue = "BacklightScheduleLevel";
     private const string TouchpadHapticsValue = "TouchpadHapticsLevel";
+    private const string TouchpadPressureValue = "TouchpadPressureSensitivity";
     private const string TouchpadEdgeGesturePrefix = "TouchpadEdgeGesture.";
     private const string TouchscreenControllerValue = "TouchscreenControllerId";
     private const string RefreshRateSwitchValue = "RefreshRateSwitch";
@@ -38,6 +39,7 @@ internal static class HardwareSettings
     private const string PendingHardwareCommandValue = "PendingHardwareCommand";
     private const string HardwareCommandResultValue = "HardwareCommandResult";
     private const string HonorServiceActionResultValue = "HonorServiceActionResult";
+    private const string HonorServiceStartStateValue = "HonorServiceStartState";
     private const string SensorSnapshotValue = "SensorSnapshot";
     private const string ControlPanelBoundsValue = "ControlPanelBounds";
     private const string ControlPanelTopMostValue = "ControlPanelTopMost";
@@ -166,6 +168,18 @@ internal static class HardwareSettings
     {
         get => ReadString(HonorServiceActionResultValue);
         set => WriteString(HonorServiceActionResultValue, value);
+    }
+
+    /// <summary>
+    /// Start type and delayed-autostart flag of each HONOR service captured
+    /// before this application disabled it, as "name=start,delayed;...".
+    /// Restoring the captured value (instead of a hard-coded Automatic) keeps
+    /// Manual or delayed services exactly as PC Manager installed them.
+    /// </summary>
+    internal static string? HonorServiceStartState
+    {
+        get => ReadString(HonorServiceStartStateValue);
+        set => WriteString(HonorServiceStartStateValue, value);
     }
 
     internal static bool BacklightScheduleEnabled
@@ -305,6 +319,16 @@ internal static class HardwareSettings
     {
         get => ReadEnum<TouchpadHapticsLevel>(TouchpadHapticsValue);
         set => WriteEnum(TouchpadHapticsValue, value);
+    }
+
+    /// <summary>
+    /// Press sensitivity of the force touchpad. null - the user has not chosen a level,
+    /// the firmware default applies (PC Manager shows High on a fresh profile).
+    /// </summary>
+    internal static TouchpadPressureSensitivity? TouchpadPressure
+    {
+        get => ReadEnum<TouchpadPressureSensitivity>(TouchpadPressureValue);
+        set => WriteEnum(TouchpadPressureValue, value);
     }
 
     /// <summary>

@@ -116,7 +116,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _deviceChangeTimer = new System.Windows.Forms.Timer { Interval = 1_000 };
         _deviceChangeTimer.Tick += OnDeviceChangeTimerTick;
 
-        _touchpadService = new TouchpadBrightnessService(ShowError);
+        _touchpadService = new TouchpadBrightnessService(ShowError, ToggleControlPanelFromTouchpad);
         _hidNotification = NativeMethods.RegisterHidDeviceNotification(_window.Handle);
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -155,8 +155,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // The tray menu asks whether a touchpad is present every time it opens - let
         // the answer already be in the cache by the moment the user clicks the icon.
         TouchpadHapticsController.IsSupported();
-        // The vibration level and edge gestures live in the touchpad firmware
+        // The pressure level, vibration level and gestures live in the touchpad firmware
         // and are reset on reboot.
+        TouchpadPressureController.Reapply();
         TouchpadHapticsController.Reapply();
         TouchpadGesturesController.Reapply();
         // The firmware does not restore the microphone indicator: after a reboot
@@ -331,9 +332,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         {
             var touchpadSub = menu.AddSubMenu(
                 L.T("Тачпад", "Touchpad", "触控板"),
-                L.T("Интенсивность виброотклика и жесты на краях тачпада.",
-                    "Vibration strength and touchpad edge gestures.",
-                    "调整振动强度和边缘手势。"));
+                L.T("Интенсивность виброотклика, чувствительность нажатия и жесты тачпада.",
+                    "Press sensitivity, vibration strength and touchpad gestures.",
+                    "调整按压灵敏度、振动强度和触控板手势。"));
             TouchpadMenu.Build(touchpadSub);
         }
 
@@ -688,6 +689,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         TouchpadVendorLink.InvalidateCache();
         _touchpadService.Restart();
         // The touchpad firmware forgets its settings on reconnection.
+        TouchpadPressureController.Reapply();
         TouchpadHapticsController.Reapply();
         TouchpadGesturesController.Reapply();
     }
@@ -718,6 +720,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         Interlocked.Exchange(ref _suppressBacklightEventsUntil, now + ResumeSettleMilliseconds);
         _ = _backlightSchedule.RestoreAfterResumeAsync();
         _ = _batteryProtection.RestoreAfterResumeAsync();
+        TouchpadPressureController.Reapply();
         TouchpadHapticsController.Reapply();
         TouchpadGesturesController.Reapply();
         // The firmware does not restore the microphone indicator after sleep.
@@ -880,6 +883,24 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 AppLog.Error("Refresh rate switch by Fn+R failed", exception);
             }
         });
+    }
+
+    // The touchpad's two-finger Control Center swipe arrives on the HID reader
+    // thread. It shares the panel switch with the tray icon and F10, but must be
+    // forwarded to the UI thread like the F10 path.
+    private void ToggleControlPanelFromTouchpad()
+    {
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+
+        AppLog.Info("Control panel toggled by touchpad Control Center gesture");
+        try
+        {
+            _uiDispatcher.BeginInvoke(ToggleControlPanel);
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     // The F10 key. Opening a window is a UI-thread operation, so the WMI event

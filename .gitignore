@@ -10,3 +10,6 @@ _scan/
 # Reference-only checkout of G-Helper (GPL-3.0, github.com/seerge/g-helper).
 # Not part of this project; kept locally for design comparison only.
 g-helper-main/
+
+# One-off mockup used while redrawing the control panel; not part of the app.
+panel-redraw-sample.html

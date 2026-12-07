@@ -31,6 +31,9 @@ internal enum PanelIcon
     HapticsMedium,
     HapticsHigh,
     Edge,
+    Pressure,
+    ControlCenter,
+    WindowCorner,
     Touchscreen,
     RefreshRate,
     Shield,
@@ -127,6 +130,9 @@ internal static class PanelIcons
             case PanelIcon.HapticsMedium: HapticsMedium(stroke, fill); break;
             case PanelIcon.HapticsHigh: HapticsHigh(stroke, fill); break;
             case PanelIcon.Edge: Edge(stroke, fill); break;
+            case PanelIcon.Pressure: Pressure(stroke, fill); break;
+            case PanelIcon.ControlCenter: ControlCenter(stroke, fill); break;
+            case PanelIcon.WindowCorner: WindowCorner(stroke, fill); break;
             case PanelIcon.Touchscreen: Touchscreen(stroke, fill); break;
             case PanelIcon.RefreshRate: RefreshRate(stroke, fill); break;
             case PanelIcon.Shield: Shield(stroke, fill); break;
@@ -383,6 +389,32 @@ internal static class PanelIcons
         Polyline(stroke, 3.5F, 6.7F, 4.7F, 5.4F, 5.9F, 6.7F);
         Line(stroke, 11.3F, 11.4F, 11.3F, 5.4F);
         Polyline(stroke, 10.1F, 6.7F, 11.3F, 5.4F, 12.5F, 6.7F);
+    }
+
+    /// <summary>A fingertip pressing on a surface: the force needed to click the touchpad.</summary>
+    private static void Pressure(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 6.1F, 2.2F, 3.8F, 8.4F, 1.9F);
+        Line(stroke, 2.8F, 12.4F, 13.2F, 12.4F);
+    }
+
+    /// <summary>A panel with two sliders: the Control Center that the edge swipe opens.</summary>
+    private static void ControlCenter(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 2, 3.5F, 12, 9, 1.5F);
+        Line(stroke, 4.6F, 6.3F, 11.4F, 6.3F);
+        Dot(fill, 6.6F, 6.3F, 1);
+        Line(stroke, 4.6F, 9.7F, 11.4F, 9.7F);
+        Dot(fill, 9.4F, 9.7F, 1);
+    }
+
+    /// <summary>A window with an arrow to its top-right corner: close/minimize by a corner press.</summary>
+    private static void WindowCorner(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 2.4F, 3.4F, 11.2F, 9.2F, 1.2F);
+        Line(stroke, 2.4F, 6.4F, 13.6F, 6.4F);
+        Line(stroke, 9.4F, 10.4F, 12.6F, 7.2F);
+        Polyline(stroke, 12.6F, 9.9F, 12.6F, 7.2F, 9.9F, 7.2F);
     }
 
     private static void Touchscreen(GraphicsPath stroke, GraphicsPath fill)

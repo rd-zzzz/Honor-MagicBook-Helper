@@ -10,15 +10,17 @@ internal sealed class TouchpadBrightnessService : IDisposable
     private const int BrightnessStepPercent = 3;
 
     private readonly Action<string> _reportError;
+    private readonly Action? _toggleControlPanel;
     private readonly Lock _actionLock = new();
     private readonly Lock _lifecycleLock = new();
     private CancellationTokenSource _cancellation = new();
     private (byte Type, byte Direction, long Time) _lastGesture;
     private bool _disposed;
 
-    internal TouchpadBrightnessService(Action<string> reportError)
+    internal TouchpadBrightnessService(Action<string> reportError, Action? toggleControlPanel = null)
     {
         _reportError = reportError;
+        _toggleControlPanel = toggleControlPanel;
     }
 
     // Checks by the device interface path (WM_DEVICECHANGE) whether it belongs
@@ -129,6 +131,24 @@ internal sealed class TouchpadBrightnessService : IDisposable
 
     private void ProcessGesture(byte type, byte direction)
     {
+        if (type == TouchpadVendorLink.ControlCenterEventCommand
+            && direction == TouchpadVendorLink.ControlCenterEventValue)
+        {
+            lock (_actionLock)
+            {
+                var now = Environment.TickCount64;
+                if (_lastGesture.Type == type && _lastGesture.Direction == direction
+                    && now - _lastGesture.Time < RepeatSuppressMilliseconds)
+                    return;
+                _lastGesture = (type, direction, now);
+            }
+
+            // The firmware flag only opens the event source: PC Manager's own action
+            // is disabled by TouchpadGesturesController while the helper owns the gesture.
+            _toggleControlPanel?.Invoke();
+            return;
+        }
+
         if (type != TouchpadVendorLink.GestureEventCommand
             || direction is not (DirectionUp or DirectionDown))
             return;

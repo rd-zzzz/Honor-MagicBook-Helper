@@ -221,16 +221,26 @@ internal sealed class HonorServicesPage : ControlPanelPage
         if (result.Target == "security")
         {
             line = result.Enabled
-                ? $"{time}  {target}: " + L.T($"включено ({result.Services})", $"re-enabled ({result.Services})", $"已重新启用（{result.Services} 项）")
-                : $"{time}  {target}: " + L.T($"отключено ({result.Services})", $"disabled ({result.Services})", $"已禁用（{result.Services} 项）");
+                ? result.Services == 0
+                    ? $"{time}  {target}: " + L.T("включить не удалось", "could not be re-enabled", "重新启用失败")
+                    : $"{time}  {target}: " + L.T($"включено ({result.Services})", $"re-enabled ({result.Services})", $"已重新启用（{result.Services} 项）")
+                : result.Services == 0
+                    ? $"{time}  {target}: " + L.T("отключить не удалось", "could not be disabled", "禁用失败")
+                    : $"{time}  {target}: " + L.T($"отключено ({result.Services})", $"disabled ({result.Services})", $"已禁用（{result.Services} 项）");
         }
         else if (result.Enabled)
         {
-            line = string.Format(
-                L.T("{0}  службы HONOR включены обратно: {1}",
-                    "{0}  HONOR services re-enabled: {1}",
-                    "{0}  已重新启用 {1} 个荣耀服务"),
-                time, result.Services);
+            line = result.Services == 0
+                ? string.Format(
+                    L.T("{0}  службы HONOR включить не удалось",
+                        "{0}  HONOR services could not be re-enabled",
+                        "{0}  荣耀服务重新启用失败"),
+                    time)
+                : string.Format(
+                    L.T("{0}  службы HONOR включены обратно: {1}",
+                        "{0}  HONOR services re-enabled: {1}",
+                        "{0}  已重新启用 {1} 个荣耀服务"),
+                    time, result.Services);
         }
         else
         {

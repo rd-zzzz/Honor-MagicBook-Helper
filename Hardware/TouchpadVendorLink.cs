@@ -16,24 +16,42 @@ namespace HonorMagicBookHelper;
 /// in MBAMessageCenter.exe (the host of MagicTouchPadPlugin.dll) while changing
 /// settings in MagicTouchPadSettingUI.exe:
 ///
+/// | 0x01 | press sensitivity              | 0 low / 1 high            |
 /// | 0x02 | vibration intensity            | 0 low / 1 medium / 2 high |
-/// | 0x03 | edge gesture event (input)     | 1 / 2 - direction         |
+/// | 0x03 | edge gesture event (input)     | 1 / 2 - brightness direction |
 /// | 0x07 | brightness gesture, left edge  | 0 / 1                     |
 /// | 0x08 | volume gesture, right edge     | 0 / 1                     |
-/// | 0x09 | Control Center, right edge     | 0 / 1                     |
-/// | 0x0A | close/minimize window          | 0 / 1                     |
+/// | 0x09 | Control Center event source    | 0 / 1                     |
+/// | 0x0A | corner setting; input event 0E 0A 03 - Control Center swipe |
 ///
-/// PC Manager mirrors the state in HKCU\SOFTWARE\PCManager\TouchPadSetting,
-/// but the registry there is only storage: this report is what actually applies the setting.
+/// 0x09 enables the firmware event source; it does not perform the action itself.
+/// While it is on, the two-finger swipe from the right edge arrives as
+/// 0E 0A 03 and <see cref="TouchpadBrightnessService"/> toggles the helper's panel.
+/// 0x0A is also the output subcommand for the corner setting; the incoming 0x0A
+/// report is a separate event. 0x01 is inferred from the PC Manager property IDs
+/// (0x2400002 -&gt; 0x01, 0x2400003 -&gt; 0x02, ... 0x240000A -&gt; 0x09); it still needs a
+/// live-device confirmation. PC Manager mirrors the state in
+/// HKCU\SOFTWARE\PCManager\TouchPadSetting, but the registry there is only storage:
+/// this report is what actually applies the setting.
 /// </summary>
 internal static class TouchpadVendorLink
 {
     internal const byte ReportId = 0x0E;
+    internal const byte PressureSensitivityCommand = 0x01;
     internal const byte HapticsCommand = 0x02;
     /// <summary>Arrives in an incoming report when swiping along the edge; the value is the direction.</summary>
     internal const byte GestureEventCommand = 0x03;
     internal const byte EdgeBrightnessCommand = 0x07;
     internal const byte EdgeVolumeCommand = 0x08;
+    internal const byte EdgeControlCenterCommand = 0x09;
+    internal const byte WindowCornerCommand = 0x0A;
+    /// <summary>
+    /// Incoming report for the two-finger Control Center swipe. The report shares
+    /// the 0x0A subcommand with the corner setting, but this is a separate event:
+    /// the third byte is 0x03. It only arrives while 0x09 is enabled.
+    /// </summary>
+    internal const byte ControlCenterEventCommand = 0x0A;
+    internal const byte ControlCenterEventValue = 0x03;
 
     private const int DefaultReportLength = 9;
     private const ushort VendorUsagePage = 0xFF00;

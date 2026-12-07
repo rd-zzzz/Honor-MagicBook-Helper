@@ -366,10 +366,28 @@ internal static class PrivilegedHardware
                 return true;
             case "--apply-honor-services" when bool.TryParse(value, out var honorServicesEnabled):
                 // The outcome matters: if even one PC Manager process survived the attempt,
-                // the menu must not show "disabled".
-                return HonorServicesController.SetEnabled(honorServicesEnabled);
+                // the menu must not show "disabled". Throwing here turns the failure into an
+                // exit code 1 with a message, so HardwareCommand does not mistake it for a
+                // task that never ran and repeat the same command through UAC.
+                if (!HonorServicesController.SetEnabled(honorServicesEnabled))
+                    throw new PrivilegedCommandException(honorServicesEnabled
+                        ? L.T("Не удалось включить службы HONOR.",
+                            "Could not enable the HONOR services.",
+                            "无法启用荣耀服务。")
+                        : L.T("Не удалось отключить службы HONOR.",
+                            "Could not disable the HONOR services.",
+                            "无法禁用荣耀服务。"));
+                return true;
             case "--apply-honor-security-sdk" when bool.TryParse(value, out var securitySdkEnabled):
-                return HonorServicesController.SetSecuritySdkEnabled(securitySdkEnabled);
+                if (!HonorServicesController.SetSecuritySdkEnabled(securitySdkEnabled))
+                    throw new PrivilegedCommandException(securitySdkEnabled
+                        ? L.T("Не удалось включить антивирусный SDK HONOR.",
+                            "Could not enable the HONOR antivirus SDK.",
+                            "无法启用荣耀安全防护组件。")
+                        : L.T("Не удалось отключить антивирусный SDK HONOR.",
+                            "Could not disable the HONOR antivirus SDK.",
+                            "无法禁用荣耀安全防护组件。"));
+                return true;
             case "--grant-brightness-access":
                 HonorAcpiDirect.GrantAccess();
                 return true;

@@ -17,6 +17,20 @@ internal static class TouchpadGesturesMenu
                 "Swipe vertically along the right edge with one finger.",
                 "用一根手指沿右边缘垂直滑动。"),
             TouchpadEdgeGesture.Volume);
+
+        AddGesture(menu,
+            L.T("Открыть панель (справа)", "Open panel (right)", "打开面板（右侧）"),
+            L.T("Проведите двумя пальцами от правого края влево, чтобы открыть или закрыть панель программы.",
+                "Swipe left from the right edge with two fingers to open or close this app's panel.",
+                "双指从右边缘向左滑动，打开或关闭本程序的控制面板。"),
+            TouchpadEdgeGesture.ControlCenter);
+
+        AddGesture(menu,
+            L.T("Закрыть / свернуть (углы)", "Close / minimize (corners)", "关闭 / 最小化（角落）"),
+            L.T("Нажмите верхний левый угол, чтобы свернуть окно, верхний правый - чтобы закрыть.",
+                "Press the top-left corner to minimize the window, the top-right to close it.",
+                "按压左上角最小化窗口，右上角关闭窗口。"),
+            TouchpadEdgeGesture.WindowCorners);
     }
 
     private static void AddGesture(

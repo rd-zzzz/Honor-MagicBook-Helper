@@ -247,7 +247,10 @@ internal static class Program
         if (!bool.TryParse(value, out var enabled))
             return false;
 
-        HonorServicesController.SetEnabled(enabled);
+        if (!HonorServicesController.SetEnabled(enabled))
+            throw new PrivilegedCommandException(enabled
+                ? L.T("Не удалось включить службы HONOR.", "Could not enable the HONOR services.", "无法启用荣耀服务。")
+                : L.T("Не удалось отключить службы HONOR.", "Could not disable the HONOR services.", "无法禁用荣耀服务。"));
         return true;
     }
 
@@ -256,7 +259,14 @@ internal static class Program
         if (!bool.TryParse(value, out var enabled))
             return false;
 
-        HonorServicesController.SetSecuritySdkEnabled(enabled);
+        if (!HonorServicesController.SetSecuritySdkEnabled(enabled))
+            throw new PrivilegedCommandException(enabled
+                ? L.T("Не удалось включить антивирусный SDK HONOR.",
+                    "Could not enable the HONOR antivirus SDK.",
+                    "无法启用荣耀安全防护组件。")
+                : L.T("Не удалось отключить антивирусный SDK HONOR.",
+                    "Could not disable the HONOR antivirus SDK.",
+                    "无法禁用荣耀安全防护组件。"));
         return true;
     }
 

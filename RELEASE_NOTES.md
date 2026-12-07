@@ -1,3 +1,64 @@
+## Honor MagicBook Helper 2.10.1
+
+Fixed:
+
+- The right-edge two-finger swipe now opens this program's control panel instead of
+  HONOR Control Center. While the firmware event source (`0E 09 01`) stays enabled,
+  the swipe is received as `0E 0A 03` and passed to the same panel switch as the tray
+  icon and F10. The HONOR PC Manager host must not be running: `MBAMessageCenter.exe`
+  responds to the same firmware event and would open its own Control Center.
+
+## Honor MagicBook Helper 2.10.0
+
+Added:
+
+- Press sensitivity for the force touchpad: Low / High, written as vendor report
+  `0E 01 <0|1>`. HONOR PC Manager exposes the same two levels; the three-level
+  "High / Medium / Low" selector belongs to vibration strength, not to press force.
+- Control Center gesture: a two-finger swipe left from the right edge, vendor report
+  `0E 09 <0|1>`.
+- Window close / minimize gesture: press the top-left corner to minimize and the
+  top-right corner to close, vendor report `0E 0A <0|1>`. One switch enables both
+  corners; the firmware performs the action.
+- All three settings are stored next to the existing touchpad values and are
+  reapplied after startup, when the touchpad reconnects and after waking from sleep.
+  The touchpad page now groups press sensitivity with vibration and shows four
+  gesture switches; the tray menu has the same entries.
+- Three new self-drawn panel icons: press sensitivity, Control Center and the
+  window corner.
+
+The `0x09` and `0x0A` reports were captured from PC Manager. The `0x01` press
+sensitivity report is inferred from the same property-ID mapping (sensitivity
+`0x2400002` -> `0x01`, vibration `0x2400003` -> the already captured `0x02`);
+the touchpad accepts the write, but its force threshold was not independently
+measured.
+
+## Honor MagicBook Helper 2.9.0
+
+Fixed:
+
+- Re-enabling HONOR services no longer fails with error 1058 ("the service cannot be
+  started because it is disabled"). The start type is now changed through
+  `ChangeServiceConfig` in the running Service Control Manager instead of writing
+  `HKLM\SYSTEM\CurrentControlSet\Services\…\Start` directly: the SCM keeps its own
+  copy of the service record, so the registry write left it believing the service was
+  still disabled and the following start was refused. The original `Start` and
+  `DelayedAutostart` values are captured before disabling and restored on re-enable.
+- A failed enable or disable is reported as a failure instead of a success. The
+  privileged command returns a non-zero exit code with the error message when the
+  service controller reports failure, and the panel shows "could not be disabled" /
+  "could not be re-enabled" instead of "re-enabled (0)". This also stops the UAC
+  fallback from re-running a command that had already failed inside the scheduled task.
+- Disabling HONOR services removes the remaining PC Manager processes more reliably:
+  the process tree is terminated, known components whose module path is inaccessible
+  are still attempted, and a final pass catches processes raised by a watcher during
+  the sweep. Re-enabling starts GuardService last, so its immediate exit no longer
+  adds ten seconds to every re-enable.
+- Disabling the separate QiAnXin protection component no longer stops the rest of PC
+  Manager. It only touches the `qspublic` directory and terminates the QiAnXin process:
+  the SDK service is not stoppable through the SCM, and the previous generic sweep ran
+  the core process cleanup as a side effect, taking the tray and its helpers with it.
+
 ## Honor MagicBook Helper 2.8.0
 
 Changed:

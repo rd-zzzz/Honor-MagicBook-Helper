@@ -1,22 +1,31 @@
 namespace HonorMagicBookHelper;
 
-/// <summary>An edge gesture on the touchpad; the value is the subcommand of the vendor report.</summary>
+/// <summary>An edge or corner gesture on the touchpad; the value is the subcommand of the vendor report.</summary>
 internal enum TouchpadEdgeGesture : byte
 {
     /// <summary>Brightness adjustment, left edge. PC Manager registry: EdgeGestureAdjusBrightness.</summary>
     Brightness = TouchpadVendorLink.EdgeBrightnessCommand,
 
     /// <summary>Volume adjustment, right edge. PC Manager registry: EdgeGestureAdjusVolume.</summary>
-    Volume = TouchpadVendorLink.EdgeVolumeCommand
+    Volume = TouchpadVendorLink.EdgeVolumeCommand,
+
+    /// <summary>Open the helper's panel, two-finger swipe from the right edge. PC Manager registry: EdgeGestureOpenHiCenter.</summary>
+    ControlCenter = TouchpadVendorLink.EdgeControlCenterCommand,
+
+    /// <summary>
+    /// Press the top-left corner to minimize and the top-right corner to close the window.
+    /// One firmware flag enables both corners. PC Manager registry: EdgeGestureCloesOrMinWnd.
+    /// </summary>
+    WindowCorners = TouchpadVendorLink.WindowCornerCommand
 }
 
 /// <summary>
-/// Touchpad edge gestures: a one-finger vertical swipe along the left edge
-/// changes brightness, along the right edge - volume. The setting lives in the firmware and,
+/// Touchpad gestures: one-finger swipes along the edges, the two-finger Control Center
+/// swipe and presses in the top corners. The setting lives in the firmware and,
 /// like haptics, is reset when the device reconnects and after sleep,
 /// so it has to be reapplied.
 ///
-/// Verified on a live device (Goodix HID\TOPS010, COL07):
+/// Verified on a live device (Goodix HID\TOPS010, COL07) for brightness and volume:
 ///
 /// - Brightness gesture enabled (0E 07 01) - the firmware sends input reports
 ///   0E 03 &lt;direction&gt;, which <see cref="TouchpadBrightnessService"/> handles.
@@ -29,11 +38,22 @@ internal enum TouchpadEdgeGesture : byte
 ///   mode (col02 Consumer Control, col04, col05, col06, col07) does any
 ///   input report appear. Handling it in HonorMagicBookHelper
 ///   is unnecessary and, apparently, impossible - it is enough to enable and disable the flag.
+///
+/// Control Center (0E 09) and the corner press (0E 0A) use the same report format. For the
+/// two-finger Control Center swipe the firmware sends the incoming report 0E 0A 03, but only
+/// while 0E 09 is enabled. PC Manager interprets that report as "open the native Control Center";
+/// this helper handles the report itself instead. The PC Manager host should not be running,
+/// otherwise it will act on the same event as well.
 /// </summary>
 internal static class TouchpadGesturesController
 {
     private static readonly TouchpadEdgeGesture[] All =
-        [TouchpadEdgeGesture.Brightness, TouchpadEdgeGesture.Volume];
+    [
+        TouchpadEdgeGesture.Brightness,
+        TouchpadEdgeGesture.Volume,
+        TouchpadEdgeGesture.ControlCenter,
+        TouchpadEdgeGesture.WindowCorners
+    ];
 
     /// <summary>
     /// Enables or disables a gesture in the touchpad firmware. Throws an exception
@@ -53,7 +73,8 @@ internal static class TouchpadGesturesController
 
     /// <summary>
     /// Reapplies the saved gesture states. Values that the user has
-    /// not touched are left alone: in the firmware they are enabled by default anyway.
+    /// not touched are left alone, except for the Control Center gesture:
+    /// the helper needs its event source to be on even before the first toggle.
     /// </summary>
     internal static void Reapply()
     {
@@ -61,7 +82,14 @@ internal static class TouchpadGesturesController
         {
             var enabled = HardwareSettings.GetTouchpadEdgeGesture(gesture);
             if (enabled is null)
-                continue;
+            {
+                if (gesture != TouchpadEdgeGesture.ControlCenter)
+                    continue;
+
+                // The UI presents the gesture as on by default. Enabling the
+                // firmware flag is what makes the 0E 0A 03 report arrive.
+                enabled = true;
+            }
 
             try
             {

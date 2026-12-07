@@ -7,15 +7,17 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class TouchpadPage : ControlPanelPage
 {
+    private readonly List<(TouchpadPressureSensitivity Level, RadioButton Button)> _pressureButtons = [];
     private readonly List<(TouchpadHapticsLevel Level, RadioButton Button)> _hapticsButtons = [];
     // The sections are built by methods, so the fields are not readonly; each one is
     // assigned once, and only if the hardware is supported.
-    private Label _hapticsDefault = null!;
-    private Label _hapticsStatus = null!;
+    private Label _feelDefault = null!;
+    private Label _feelStatus = null!;
     private CheckBox? _brightnessGesture;
     private CheckBox? _volumeGesture;
-    private Label? _brightnessGestureNote;
-    private Label? _volumeGestureNote;
+    private CheckBox? _controlCenterGesture;
+    private CheckBox? _windowCornerGesture;
+    private Label _gestureDefault = null!;
     private Label? _gestureStatus;
     private CheckBox? _touchscreen;
     private Label? _touchscreenNote;
@@ -33,7 +35,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         var groups = new List<Action<FlowLayoutPanel>>();
         if (hasTouchpad)
         {
-            groups.Add(BuildHapticsSection);
+            groups.Add(BuildFeelSection);
             groups.Add(BuildGestureSection);
         }
 
@@ -68,23 +70,51 @@ internal sealed class TouchpadPage : ControlPanelPage
     }
 
     /// <summary>Border colour of the selected strength: warmer the stronger it is.</summary>
-    private static Color? TintFor(TouchpadHapticsLevel level) => level switch
+    private static Color? TintForHaptics(TouchpadHapticsLevel level) => level switch
     {
         TouchpadHapticsLevel.Low => AppTheme.Info,
         TouchpadHapticsLevel.Medium => AppTheme.Accent,
         _ => AppTheme.Caution
     };
 
-    private void BuildHapticsSection(FlowLayoutPanel card)
+    /// <summary>Press sensitivity has only two levels; low is neutral, high is the firmer one.</summary>
+    private static Color TintForPressure(TouchpadPressureSensitivity level) => level switch
     {
-        // No description: "the strength of the vibration feedback" under a group called
-        // "Haptic strength" said the same thing twice and cost a line of the short popup.
-        AddSectionHeader(card,
-            L.T("Сила виброотклика", "Haptic strength", "振动强度"),
-            null,
-            out _, PanelIcon.Haptics);
+        TouchpadPressureSensitivity.Low => AppTheme.Info,
+        _ => AppTheme.Caution
+    };
 
-        var choices = new List<RadioButton>();
+    private void BuildFeelSection(FlowLayoutPanel card)
+    {
+        // Press sensitivity and vibration are the two halves of the same feel; keeping
+        // them under one group saves a header and a status line in the short popup.
+        AddSectionHeader(card,
+            L.T("Ощущение тачпада", "Touchpad feel", "触控板手感"),
+            null,
+            out _, PanelIcon.Touchpad);
+
+        var pressureChoices = new List<RadioButton>();
+        foreach (var (level, ru, en, zh) in new[]
+                 {
+                     (TouchpadPressureSensitivity.Low, "Низкая", "Low", "低"),
+                     (TouchpadPressureSensitivity.High, "Высокая", "High", "高")
+                 })
+        {
+            var button = CreateChoice(
+                L.T(ru, en, zh), TintForPressure(level), null, PanelIcon.Pressure);
+            button.CheckedChanged += (_, _) =>
+            {
+                if (!_updating && button.Checked)
+                    _ = ApplyPressureAsync(level);
+            };
+            _pressureButtons.Add((level, button));
+            pressureChoices.Add(button);
+        }
+        card.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("Чувствительность нажатия", "Press sensitivity", "按压灵敏度"),
+            pressureChoices, labelWidth: 132, icon: PanelIcon.Pressure));
+
+        var hapticsChoices = new List<RadioButton>();
         foreach (var (level, icon, ru, en, zh) in new[]
                  {
                      (TouchpadHapticsLevel.Low, PanelIcon.HapticsLow, "Низкая", "Low", "低"),
@@ -92,18 +122,20 @@ internal sealed class TouchpadPage : ControlPanelPage
                      (TouchpadHapticsLevel.High, PanelIcon.HapticsHigh, "Высокая", "High", "高")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), TintFor(level), null, icon);
+            var button = CreateChoice(L.T(ru, en, zh), TintForHaptics(level), null, icon);
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
                     _ = ApplyHapticsAsync(level);
             };
             _hapticsButtons.Add((level, button));
-            choices.Add(button);
+            hapticsChoices.Add(button);
         }
-        card.Controls.Add(CreateChoiceGroup(choices));
+        card.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("Сила вибрации", "Vibration strength", "振动强度"),
+            hapticsChoices, labelWidth: 132, icon: PanelIcon.Haptics));
 
-        _hapticsDefault = new Label
+        _feelDefault = new Label
         {
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont),
@@ -112,37 +144,58 @@ internal sealed class TouchpadPage : ControlPanelPage
             BackColor = AppTheme.Background,
             Margin = new Padding(0, 0, 0, 0)
         };
-        card.Controls.Add(_hapticsDefault);
+        card.Controls.Add(_feelDefault);
 
-        _hapticsStatus = CreateStatusLabel();
-        card.Controls.Add(_hapticsStatus);
+        _feelStatus = CreateStatusLabel();
+        card.Controls.Add(_feelStatus);
     }
 
     private void BuildGestureSection(FlowLayoutPanel card)
     {
         AddSectionHeader(card,
-            L.T("Жесты на краях", "Edge gestures", "边缘手势"),
-            L.T("Вертикальное движение одним пальцем вдоль края тачпада.",
-                "A one-finger vertical swipe along the touchpad edge.",
-                "单指沿触控板边缘垂直滑动。"),
+            L.T("Жесты и углы", "Edge & corner gestures", "边缘与角落手势"),
+            L.T("Один палец вдоль края, два пальца от правого края или нажатие в верхних углах.",
+                "One finger along an edge, two fingers from the right edge, or a press in the top corners.",
+                "单指沿边缘滑动、双指从右边缘左滑，或按压上方两角。"),
             out _, PanelIcon.Edge);
 
-        (_brightnessGesture, _brightnessGestureNote) = AddGesture(
+        _brightnessGesture = AddGesture(
             card,
             L.T("Левый край: яркость", "Left edge: brightness", "左侧边缘：亮度"),
             PanelIcon.Sun,
             TouchpadEdgeGesture.Brightness);
-        (_volumeGesture, _volumeGestureNote) = AddGesture(
+        _volumeGesture = AddGesture(
             card,
             L.T("Правый край: громкость", "Right edge: volume", "右侧边缘：音量"),
             PanelIcon.Speaker,
             TouchpadEdgeGesture.Volume);
+        _controlCenterGesture = AddGesture(
+            card,
+            L.T("Правый край: открыть панель", "Right edge: open panel", "右侧边缘：打开面板"),
+            PanelIcon.ControlCenter,
+            TouchpadEdgeGesture.ControlCenter);
+        _windowCornerGesture = AddGesture(
+            card,
+            L.T("Углы: закрыть / свернуть", "Corners: close / minimize", "角落：关闭 / 最小化"),
+            PanelIcon.WindowCorner,
+            TouchpadEdgeGesture.WindowCorners);
+
+        _gestureDefault = new Label
+        {
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendFont),
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Background,
+            Margin = new Padding(0, 0, 0, 0)
+        };
+        card.Controls.Add(_gestureDefault);
 
         _gestureStatus = CreateStatusLabel();
         card.Controls.Add(_gestureStatus);
     }
 
-    private (CheckBox CheckBox, Label Note) AddGesture(
+    private CheckBox AddGesture(
         FlowLayoutPanel card, string text, PanelIcon icon, TouchpadEdgeGesture gesture)
     {
         var check = CreateSwitch(text, icon);
@@ -152,18 +205,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                 _ = ApplyGestureAsync(gesture, check.Checked);
         };
         card.Controls.Add(check);
-
-        var note = new Label
-        {
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(4))
-        };
-        card.Controls.Add(note);
-        return (check, note);
+        return check;
     }
 
     private void BuildTouchscreenSection(FlowLayoutPanel card)
@@ -206,15 +248,34 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         _updating = true;
 
+        var pressure = HardwareSettings.TouchpadPressure;
+        foreach (var (level, button) in _pressureButtons)
+            button.Checked = pressure == level;
+
         var haptics = HardwareSettings.TouchpadHaptics;
         foreach (var (level, button) in _hapticsButtons)
             button.Checked = haptics == level;
-        _hapticsDefault.Text = haptics is null
-            ? L.T("Значение прошивки по умолчанию.", "Firmware default.", "固件默认。")
-            : string.Empty;
-
-        SynchronizeGesture(TouchpadEdgeGesture.Brightness, _brightnessGesture, _brightnessGestureNote);
-        SynchronizeGesture(TouchpadEdgeGesture.Volume, _volumeGesture, _volumeGestureNote);
+        if (_feelDefault is not null)
+        {
+            _feelDefault.Text = pressure is null || haptics is null
+                ? L.T("Невыбранное значение остаётся прошивочным по умолчанию.",
+                    "An unselected value follows the firmware default.",
+                    "未选择的一项沿用固件默认。")
+                : string.Empty;
+        }
+        var gestureDefault = false;
+        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.Brightness, _brightnessGesture);
+        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.Volume, _volumeGesture);
+        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.ControlCenter, _controlCenterGesture);
+        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.WindowCorners, _windowCornerGesture);
+        if (_gestureDefault is not null)
+        {
+            _gestureDefault.Text = gestureDefault
+                ? L.T("Невыбранные жесты остаются включёнными прошивкой по умолчанию.",
+                    "Gestures that were not changed stay on by firmware default.",
+                    "未拨动过的开关沿用固件默认（开启）。")
+                : string.Empty;
+        }
 
         if (_touchscreen is not null)
         {
@@ -238,48 +299,44 @@ internal sealed class TouchpadPage : ControlPanelPage
         _updating = false;
     }
 
-    private static void SynchronizeGesture(
-        TouchpadEdgeGesture gesture, CheckBox? checkBox, Label? note)
+    private static bool SynchronizeGesture(TouchpadEdgeGesture gesture, CheckBox? checkBox)
     {
         if (checkBox is null)
-            return;
+            return false;
 
         var stored = HardwareSettings.GetTouchpadEdgeGesture(gesture);
         checkBox.Checked = stored ?? true;
-        if (note is not null)
-            note.Text = stored is null
-                ? L.T("Включено прошивкой по умолчанию.", "On by firmware default.", "固件默认开启。")
-                : string.Empty;
+        return stored is null;
     }
 
-    private async Task ApplyHapticsAsync(TouchpadHapticsLevel level)
+    private async Task ApplyPressureAsync(TouchpadPressureSensitivity level)
     {
         if (_busy)
+        {
+            RestorePressureButtons(HardwareSettings.TouchpadPressure);
             return;
+        }
 
-        var previous = HardwareSettings.TouchpadHaptics;
+        var previous = HardwareSettings.TouchpadPressure;
         _busy = true;
-        SetBusy(_hapticsStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetBusy(_feelStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         try
         {
-            await Task.Run(() => TouchpadHapticsController.SetLevel(level));
+            await Task.Run(() => TouchpadPressureController.SetLevel(level));
             if (IsDisposed)
                 return;
-            HardwareSettings.TouchpadHaptics = level;
-            SetApplied(_hapticsStatus);
+            HardwareSettings.TouchpadPressure = level;
+            SetApplied(_feelStatus);
             RefreshState();
         }
         catch (Exception exception)
         {
             if (IsDisposed)
                 return;
-            SetStatus(_hapticsStatus,
+            SetStatus(_feelStatus,
                 L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
                 AppTheme.Warning);
-            _updating = true;
-            foreach (var (value, button) in _hapticsButtons)
-                button.Checked = previous == value;
-            _updating = false;
+            RestorePressureButtons(previous);
         }
         finally
         {
@@ -287,10 +344,64 @@ internal sealed class TouchpadPage : ControlPanelPage
         }
     }
 
+    private async Task ApplyHapticsAsync(TouchpadHapticsLevel level)
+    {
+        if (_busy)
+        {
+            RestoreHapticsButtons(HardwareSettings.TouchpadHaptics);
+            return;
+        }
+
+        var previous = HardwareSettings.TouchpadHaptics;
+        _busy = true;
+        SetBusy(_feelStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        try
+        {
+            await Task.Run(() => TouchpadHapticsController.SetLevel(level));
+            if (IsDisposed)
+                return;
+            HardwareSettings.TouchpadHaptics = level;
+            SetApplied(_feelStatus);
+            RefreshState();
+        }
+        catch (Exception exception)
+        {
+            if (IsDisposed)
+                return;
+            SetStatus(_feelStatus,
+                L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
+                AppTheme.Warning);
+            RestoreHapticsButtons(previous);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void RestorePressureButtons(TouchpadPressureSensitivity? previous)
+    {
+        _updating = true;
+        foreach (var (value, button) in _pressureButtons)
+            button.Checked = previous == value;
+        _updating = false;
+    }
+
+    private void RestoreHapticsButtons(TouchpadHapticsLevel? previous)
+    {
+        _updating = true;
+        foreach (var (value, button) in _hapticsButtons)
+            button.Checked = previous == value;
+        _updating = false;
+    }
+
     private async Task ApplyGestureAsync(TouchpadEdgeGesture gesture, bool enabled)
     {
         if (_busy)
+        {
+            RestoreGestureSwitch(gesture);
             return;
+        }
 
         _busy = true;
         if (_gestureStatus is not null)
@@ -313,17 +424,30 @@ internal sealed class TouchpadPage : ControlPanelPage
                     L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
                     AppTheme.Warning);
             // Return the switch to the saved value: the firmware did not accept it.
-            _updating = true;
-            if (gesture == TouchpadEdgeGesture.Brightness && _brightnessGesture is not null)
-                _brightnessGesture.Checked = HardwareSettings.GetTouchpadEdgeGesture(gesture) ?? true;
-            if (gesture == TouchpadEdgeGesture.Volume && _volumeGesture is not null)
-                _volumeGesture.Checked = HardwareSettings.GetTouchpadEdgeGesture(gesture) ?? true;
-            _updating = false;
+            RestoreGestureSwitch(gesture);
         }
         finally
         {
             _busy = false;
         }
+    }
+
+    private void RestoreGestureSwitch(TouchpadEdgeGesture gesture)
+    {
+        var checkBox = gesture switch
+        {
+            TouchpadEdgeGesture.Brightness => _brightnessGesture,
+            TouchpadEdgeGesture.Volume => _volumeGesture,
+            TouchpadEdgeGesture.ControlCenter => _controlCenterGesture,
+            TouchpadEdgeGesture.WindowCorners => _windowCornerGesture,
+            _ => null
+        };
+        if (checkBox is null)
+            return;
+
+        _updating = true;
+        checkBox.Checked = HardwareSettings.GetTouchpadEdgeGesture(gesture) ?? true;
+        _updating = false;
     }
 
     private async Task ApplyTouchscreenAsync(bool off)

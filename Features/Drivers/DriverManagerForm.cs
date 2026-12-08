@@ -466,9 +466,24 @@ internal sealed class DriverManagerForm : Form
         // from scratch — otherwise it would show what was there before the import.
         if (succeeded && refreshAfterwards && !IsDisposed)
         {
-            _components = await _service.BuildDeviceListAsync();
-            RenderRows(_components, [], null);
-            await ScanAsync(force: true);
+            try
+            {
+                // The inventory is the heaviest WMI query in the application and the
+                // window can be closed while it runs: after the await the form may be
+                // disposed, and touching its controls would surface as an unhandled
+                // exception from this async void click handler.
+                _components = await _service.BuildDeviceListAsync(_transferCancellation.Token);
+                if (IsDisposed)
+                    return;
+                RenderRows(_components, [], null);
+                if (IsDisposed)
+                    return;
+                await ScanAsync(force: true);
+            }
+            catch (OperationCanceledException)
+            {
+                // The window was closed while the list was being rebuilt.
+            }
         }
     }
 

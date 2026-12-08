@@ -53,13 +53,20 @@ internal sealed class DisplayPage : ControlPanelPage
         section.Controls.Add(_notice);
 
         _switch = CreateSwitch(L.T("Включить", "Enable", "启用"), PanelIcon.RefreshRate);
-        _switch.CheckedChanged += (_, _) =>
+        _switch.CheckedChanged += async (_, _) =>
         {
             if (_updating)
                 return;
             HardwareSettings.RefreshRateSwitch = _switch.Checked;
-            SetApplied(_status);
-            Owner.ApplyRefreshRateSetting();
+            if (!_switch.Checked)
+            {
+                SetStatus(_status, L.T(
+                    "Автоматическое переключение выключено.",
+                    "Automatic switching is off.",
+                    "自动切换已关闭。"));
+                return;
+            }
+            await ApplyRefreshRateAsync();
         };
         section.Controls.Add(_switch);
         section.Controls.Add(CreateSwitchRule());
@@ -75,13 +82,19 @@ internal sealed class DisplayPage : ControlPanelPage
         };
         section.Controls.Add(_modeLabel);
 
-        section.Controls.Add(CreateRateRow(
-            L.T("От батареи", "On battery", "使用电池"), PanelIcon.Battery, rates, _batteryRates,
-            rate => HardwareSettings.BatteryRefreshRate = rate));
+        // With no rates there is nothing to put into a row, and an empty group would
+        // still occupy its height: the page would show two captions with a blank strip
+        // beside them. The notice above already says why the section is unavailable.
+        if (rates.Count > 0)
+        {
+            section.Controls.Add(CreateRateRow(
+                L.T("От батареи", "On battery", "使用电池"), PanelIcon.Battery, rates, _batteryRates,
+                rate => HardwareSettings.BatteryRefreshRate = rate));
 
-        section.Controls.Add(CreateRateRow(
-            L.T("От сети", "On AC power", "接通电源"), PanelIcon.Plug, rates, _acRates,
-            rate => HardwareSettings.AcRefreshRate = rate));
+            section.Controls.Add(CreateRateRow(
+                L.T("От сети", "On AC power", "接通电源"), PanelIcon.Plug, rates, _acRates,
+                rate => HardwareSettings.AcRefreshRate = rate));
+        }
 
         _savedUnavailable = new Label
         {
@@ -125,6 +138,45 @@ internal sealed class DisplayPage : ControlPanelPage
         RefreshState();
     }
 
+    /// <summary>
+    /// Applies the saved choice and reports what actually happened. The service skips
+    /// the switch when the feature is off, a full-screen application is in the way or
+    /// the display is not the single internal one - claiming "applied" in those cases
+    /// would leave a button that says one thing and a screen that does another.
+    /// </summary>
+    private async Task ApplyRefreshRateAsync()
+    {
+        var outcome = await Owner.ApplyRefreshRateSetting();
+        if (IsDisposed)
+            return;
+
+        switch (outcome)
+        {
+            case RefreshRateApplyOutcome.Applied:
+            case RefreshRateApplyOutcome.NoChange:
+                SetApplied(_status);
+                break;
+            case RefreshRateApplyOutcome.Busy:
+                SetStatus(_status, L.T(
+                    "Переключение уже выполняется…",
+                    "A switch is already in progress…",
+                    "正在切换刷新率…"));
+                break;
+            case RefreshRateApplyOutcome.Failed:
+                SetStatus(_status, L.T(
+                    "Не удалось переключить частоту, подробности в журнале.",
+                    "Could not switch the refresh rate. See the log for details.",
+                    "无法切换刷新率，详情见日志。"), AppTheme.Warning);
+                break;
+            default:
+                SetStatus(_status, L.T(
+                    "Сохранено; частота изменится при следующем событии питания.",
+                    "Saved; the rate will follow on the next power event.",
+                    "已保存；将在下次电源变化时切换刷新率。"));
+                break;
+        }
+    }
+
     private TableLayoutPanel CreateRateRow(
         string caption, PanelIcon icon, IReadOnlyList<uint> rates,
         List<(uint Rate, RadioButton Button)> target, Action<uint> save)
@@ -138,13 +190,12 @@ internal sealed class DisplayPage : ControlPanelPage
             // a scale, and the arrows say which end of it an option sits on.
             var button = CreateChoice(
                 $"{value} Hz", null, null, value == slowest ? PanelIcon.SpeedSlow : PanelIcon.SpeedFast);
-            button.CheckedChanged += (_, _) =>
+            button.CheckedChanged += async (_, _) =>
             {
                 if (_updating || !button.Checked)
                     return;
                 save(value);
-                SetApplied(_status);
-                Owner.ApplyRefreshRateSetting();
+                await ApplyRefreshRateAsync();
             };
             target.Add((value, button));
             choices.Add(button);

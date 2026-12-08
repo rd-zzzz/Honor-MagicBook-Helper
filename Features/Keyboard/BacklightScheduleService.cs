@@ -129,9 +129,14 @@ internal sealed class BacklightScheduleService : IDisposable
 
             try
             {
-                if ((force || HardwareSettings.KeyboardBacklight != level)
-                    && await PrivilegedHardware.TryRunBacklightTaskAsync(level, elevation))
+                var needed = force || HardwareSettings.KeyboardBacklight != level;
+                if (needed && await PrivilegedHardware.TryRunBacklightTaskAsync(level, elevation)
+                    && !ManualOverrideActive)
                 {
+                    // A manual choice made while the command was in flight wins. The
+                    // restore path below checks this too - without it, a person who
+                    // pressed Fn+Space during a slow privileged command would see the
+                    // stored level jump back to the schedule's.
                     HardwareSettings.KeyboardBacklight = level;
                 }
             }
@@ -140,7 +145,9 @@ internal sealed class BacklightScheduleService : IDisposable
                 AppLog.Error("Backlight schedule hardware command failed", exception);
             }
 
-            ScheduleNextCheck(now);
+            // The command may have crossed a boundary: schedule from the current time,
+            // not from the moment the level was computed.
+            ScheduleNextCheck(DateTime.Now);
         }
         finally
         {

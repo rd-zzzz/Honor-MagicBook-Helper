@@ -37,7 +37,21 @@ internal static class HidDevice
                         set, IntPtr.Zero, ref hidGuid, index, ref interfaceData))
                     break;
 
-                var path = NativeMethods.GetDevicePath(set, ref interfaceData);
+                // A node can disappear between the enumeration and the detail query -
+                // a device unplugged during boot is the usual case. Skipping it keeps the
+                // rest of the list, including the touchpad, enumerable; letting the
+                // Win32Exception escape would abort the whole round and make the
+                // touchpad look absent.
+                string path;
+                try
+                {
+                    path = NativeMethods.GetDevicePath(set, ref interfaceData);
+                }
+                catch (Win32Exception)
+                {
+                    continue;
+                }
+
                 using var handle = NativeMethods.CreateFile(path, 0,
                     NativeMethods.FileShareRead | NativeMethods.FileShareWrite,
                     IntPtr.Zero, NativeMethods.OpenExisting, 0, IntPtr.Zero);

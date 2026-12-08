@@ -42,9 +42,13 @@ internal sealed class TouchpadBrightnessService : IDisposable
 
     // Checks by the device interface path (WM_DEVICECHANGE) whether it belongs
     // to the supported touchpads, so that readers are not restarted for foreign devices.
+    // Both halves of the identity take part: the Goodix vendor id is also used by other
+    // parts (a fingerprint reader, for one), and its device events must not restart
+    // the readers or replay the firmware settings.
     internal static bool IsSupportedDevicePath(string devicePath)
         => TouchpadVendorLink.SupportedDevices.Any(device =>
-            devicePath.Contains($"vid_{device.Vendor:x4}", StringComparison.OrdinalIgnoreCase));
+            devicePath.Contains($"vid_{device.Vendor:x4}", StringComparison.OrdinalIgnoreCase)
+            && devicePath.Contains($"pid_{device.Product:x4}", StringComparison.OrdinalIgnoreCase));
 
     internal void Start()
     {

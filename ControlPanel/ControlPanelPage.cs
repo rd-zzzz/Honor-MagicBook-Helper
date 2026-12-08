@@ -367,8 +367,11 @@ internal abstract class ControlPanelPage : Panel
         // On a maximized window the same percentages would stretch every option to a
         // third of the screen; the cap keeps them at a readable size. The height must be
         // int.MaxValue rather than 0: 0 is taken as a real maximum and collapses the group.
-        group.MaximumSize = new Size(
-            Owner.Scale(maxButtonWidth) * buttons.Count + gap * (buttons.Count - 1), int.MaxValue);
+        // An empty list yields a zero-width cap instead of a negative one - a negative
+        // width makes the control clamp itself to nothing at layout time.
+        var widthCap = Owner.Scale(maxButtonWidth) * buttons.Count
+            + gap * Math.Max(0, buttons.Count - 1);
+        group.MaximumSize = new Size(Math.Max(0, widthCap), int.MaxValue);
         return group;
     }
 

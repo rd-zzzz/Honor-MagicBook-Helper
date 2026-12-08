@@ -62,7 +62,7 @@ internal sealed class ControlPanelForm : Form
     private readonly BacklightScheduleService _schedule;
     private readonly Func<DriverManagerForm> _showDriverManager;
     private readonly Action<ApplicationUpdate> _installApplicationUpdate;
-    private readonly Action _applyRefreshRate;
+    private readonly Func<Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
     private readonly Action<int> _reopen;
 
@@ -104,7 +104,7 @@ internal sealed class ControlPanelForm : Form
         BacklightScheduleService schedule,
         Func<DriverManagerForm> showDriverManager,
         Action<ApplicationUpdate> installApplicationUpdate,
-        Action applyRefreshRate,
+        Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
         Action<int> reopen)
     {
@@ -543,7 +543,7 @@ internal sealed class ControlPanelForm : Form
 
     internal void InstallApplicationUpdate(ApplicationUpdate update) => _installApplicationUpdate(update);
 
-    internal void ApplyRefreshRateSetting() => _applyRefreshRate();
+    internal Task<RefreshRateApplyOutcome> ApplyRefreshRateSetting() => _applyRefreshRate();
 
     internal void NotifyPerformanceModeChanged()
     {

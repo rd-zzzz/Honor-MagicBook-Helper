@@ -36,6 +36,10 @@ internal sealed class ApplicationUpdateService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "HonorMagicBookHelper", "AppUpdates");
 
+    private static string DriverUpdateRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "HonorMagicBookHelper", "DriverUpdates");
+
     internal Version CurrentVersion =>
         Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0);
 
@@ -369,21 +373,29 @@ internal sealed class ApplicationUpdateService
                 "无法重新启动程序。"));
     }
 
-    /// <summary>Removes traces of a past update: the previous exe and the downloaded files.</summary>
+    /// <summary>
+    /// Removes traces of a past update: the previous exe, the downloaded files and the
+    /// staging area of a driver download that was interrupted or abandoned (the driver
+    /// window removes its own directory after saving, this covers the rest).
+    /// </summary>
     internal static void RemoveUpdateLeftovers()
     {
         try
         {
             var targetPath = Environment.ProcessPath;
             var directory = targetPath is null ? null : Path.GetDirectoryName(targetPath);
-            if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory))
+            if (!string.IsNullOrEmpty(targetPath) && !string.IsNullOrEmpty(directory)
+                && Directory.Exists(directory))
+            {
                 foreach (var leftover in Directory.EnumerateFiles(
                              directory, $"{Path.GetFileName(targetPath)}.*{BackupSuffix}"))
                     TryDeleteFile(leftover);
                 // A failed update through UAC could leave half of the new exe behind.
                 // The script now removes it itself - this is only a fallback.
                 TryDeleteFile(targetPath + TempSuffix);
+            }
             TryDeleteDirectory(UpdateRoot);
+            TryDeleteDirectory(DriverUpdateRoot);
         }
         catch (Exception exception)
         {

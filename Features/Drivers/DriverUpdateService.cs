@@ -193,10 +193,26 @@ internal sealed partial class DriverUpdateService
             await requestSlots.WaitAsync(cancellationToken);
             try
             {
+                // The download path checks the host both before the request and after
+                // all redirects. The probe has to follow the same rule: otherwise it
+                // sends a request to a host the download would refuse, and a link that
+                // can only fail is shown as an available update.
+                if (!IsOfficialDriverHost(group.Url.Host))
+                {
+                    AppLog.Info($"Ignoring driver package on a foreign host: {group.Url.Host}");
+                    return Array.Empty<DriverUpdate>();
+                }
+
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 using var request = new HttpRequestMessage(HttpMethod.Head, group.Url);
                 using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                var finalHost = response.RequestMessage?.RequestUri?.Host;
+                if (finalHost is null || !IsOfficialDriverHost(finalHost))
+                {
+                    AppLog.Info($"Ignoring driver package redirected outside the HONOR server: {group.Url.Host}");
+                    return Array.Empty<DriverUpdate>();
+                }
                 if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
                 {
                     AppLog.Info($"Ignoring missing driver package: {group.Updates[0].Component.Name} "
@@ -384,6 +400,28 @@ internal sealed partial class DriverUpdateService
             throw new OperationCanceledException(cancellationToken);
         File.Copy(fileToSave, destinationPath, overwrite: true);
         AppLog.Info($"Saved verified driver package to {destinationPath}");
+
+        // The person chose where the package goes; this directory is only the staging
+        // area. Keeping it would leave one package and its extracted tree behind for
+        // every downloaded version, and nothing would ever remove them. The exception is
+        // a file saved into the staging folder itself: that copy must survive.
+        if (!destinationPath.StartsWith(
+                packageDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            TryDeleteDirectory(packageDirectory);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The next launch sweeps the whole DriverUpdates root.
+            AppLog.Error($"Could not remove the driver staging directory {path}", exception);
+        }
     }
 
     private static bool IsZipPackage(string path)

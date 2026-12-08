@@ -87,6 +87,11 @@ internal static class TouchpadVendorLink
     private static readonly Lock CacheGate = new();
     private static HidDeviceInfo? _cachedDevice;
     private static bool _cacheValid;
+    // Enumerating every HID device costs tens of milliseconds, and a persistent
+    // failure would repeat it on every tray menu opening: failed attempts wait a
+    // little before trying again.
+    private const int EnumerationRetryDelayMilliseconds = 5_000;
+    private static long _nextEnumeration;
 
     internal static bool IsSupported() => FindDevice() is not null;
 
@@ -97,6 +102,7 @@ internal static class TouchpadVendorLink
         {
             _cachedDevice = null;
             _cacheValid = false;
+            _nextEnumeration = 0;
         }
     }
 
@@ -172,26 +178,35 @@ internal static class TouchpadVendorLink
             if (_cacheValid)
                 return _cachedDevice;
 
-            _cachedDevice = FindDeviceCore();
-            _cacheValid = true;
-            return _cachedDevice;
+            // An enumeration failure is not the same answer as "there is no touchpad":
+            // caching it as absent would hide every touchpad setting until the device
+            // happens to be reconnected, and the failure itself produces no device
+            // notification that could invalidate the cache. Retry after a short pause so
+            // that a persistent failure does not open a handle to every HID device on
+            // each tray menu opening.
+            var now = Environment.TickCount64;
+            if (now < _nextEnumeration)
+                return null;
+
+            try
+            {
+                _cachedDevice = FindDeviceCore();
+                _cacheValid = true;
+                return _cachedDevice;
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Failed to enumerate HID devices for the Honor touchpad", exception);
+                _nextEnumeration = now + EnumerationRetryDelayMilliseconds;
+                return null;
+            }
         }
     }
 
     private static HidDeviceInfo? FindDeviceCore()
-    {
-        try
-        {
-            return HidDevice.Enumerate().FirstOrDefault(device =>
-                SupportedDevices.Contains((device.VendorId, device.ProductId))
-                && device.UsagePage == VendorUsagePage
-                && device.Usage == VendorUsage
-                && device.OutputReportLength >= 3);
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Failed to enumerate HID devices for the Honor touchpad", exception);
-            return null;
-        }
-    }
+        => HidDevice.Enumerate().FirstOrDefault(device =>
+            SupportedDevices.Contains((device.VendorId, device.ProductId))
+            && device.UsagePage == VendorUsagePage
+            && device.Usage == VendorUsage
+            && device.OutputReportLength >= 3);
 }

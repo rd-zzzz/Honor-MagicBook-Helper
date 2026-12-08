@@ -43,6 +43,9 @@ internal static class HardwareSettings
     private const string SensorSnapshotValue = "SensorSnapshot";
     private const string ControlPanelBoundsValue = "ControlPanelBounds";
     private const string ControlPanelTopMostValue = "ControlPanelTopMost";
+    private const string InterfaceLanguageValue = "InterfaceLanguage";
+    private const string ThemeModeValue = "ThemeMode";
+    private const string NotificationsEnabledValue = "NotificationsEnabled";
 
     // Access comes from the UI thread, background tasks and the WMI event handler,
     // so access to the shared key is serialized.
@@ -144,6 +147,38 @@ internal static class HardwareSettings
     {
         get => ReadInt(ControlPanelTopMostValue) is not { } value || value != 0;
         set => WriteInt(ControlPanelTopMostValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// The interface language chosen in the settings page. null - nothing has been chosen,
+    /// the system language applies. The absence of a value is meaningful here: it is what
+    /// keeps a person who never opened the settings page on the language of their Windows.
+    /// </summary>
+    internal static AppLanguage? InterfaceLanguage
+    {
+        get => ReadEnum<AppLanguage>(InterfaceLanguageValue);
+        set => WriteEnum<AppLanguage>(InterfaceLanguageValue, value);
+    }
+
+    /// <summary>
+    /// Dark, light or whatever the system uses. Defaults to the system: that is the
+    /// behaviour the application had before the settings page existed.
+    /// </summary>
+    internal static AppThemeMode ThemeMode
+    {
+        get => ReadEnum<AppThemeMode>(ThemeModeValue) ?? AppThemeMode.System;
+        set => WriteEnum<AppThemeMode>(ThemeModeValue, value);
+    }
+
+    /// <summary>
+    /// Whether a key press is reported by a card in the corner of the screen. On by default:
+    /// the camera and microphone keys have no light of their own, so silencing the card
+    /// would leave those two switches with no feedback at all.
+    /// </summary>
+    internal static bool NotificationsEnabled
+    {
+        get => ReadInt(NotificationsEnabledValue) is not { } value || value != 0;
+        set => WriteInt(NotificationsEnabledValue, value ? 1 : 0);
     }
 
     internal static string? PendingHardwareCommand

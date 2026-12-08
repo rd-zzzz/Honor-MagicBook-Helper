@@ -3,15 +3,28 @@ using Microsoft.Win32;
 namespace HonorMagicBookHelper;
 
 /// <summary>
+/// Which palette the application draws with: the one the system asks for, or one the
+/// person pinned in the settings page. The mode is stored, so a pinned theme survives
+/// a restart; "system" stays the default because the application used to follow the
+/// system and nobody has asked otherwise.
+/// </summary>
+internal enum AppThemeMode
+{
+    System,
+    Dark,
+    Light
+}
+
+/// <summary>
 /// Shared fonts and colors of both application windows. The driver window and the control
 /// panel stand side by side on screen, so their value sets are the same:
 /// a discrepancy of even one shade would be noticeable. The fonts are static: the windows
 /// open many times, and a new Font for every caption would accumulate GDI objects.
 ///
-/// The palette is not a constant: the system can be switched while the application runs.
-/// <see cref="Refresh"/> re-reads the registry and replaces the set as a whole, so
-/// colors are read through properties rather than through fields computed once at
-/// class load.
+/// The palette is not a constant: the system can be switched while the application runs,
+/// and the settings page can pin either theme regardless of it. Both cases replace the
+/// set as a whole, so colors are read through properties rather than through fields
+/// computed once at class load.
 /// </summary>
 internal static class AppTheme
 {
@@ -50,7 +63,16 @@ internal static class AppTheme
         Color Info,
         Color Caution);
 
-    private static Palette _palette = Create(SystemPrefersDark());
+    private static AppThemeMode _mode = HardwareSettings.ThemeMode;
+    // What the system said the last time it was checked. Comparing the system's own value
+    // with itself is what makes a pinned theme work: comparing it with IsDark would ask
+    // the window to rebuild on every activation, because a pinned choice disagrees with
+    // the system by design.
+    private static bool _systemWasDark = SystemPrefersDark();
+    private static Palette _palette = Create(Resolve(_mode));
+
+    /// <summary>The mode in force. The settings page shows it and writes it back.</summary>
+    internal static AppThemeMode Mode => _mode;
 
     internal static bool IsDark => _palette.Dark;
     internal static Color Background => _palette.Background;
@@ -121,11 +143,48 @@ internal static class AppTheme
         @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
         "AppsUseLightTheme", 1)) == 0;
 
+    private static bool Resolve(AppThemeMode mode) => mode switch
+    {
+        AppThemeMode.Dark => true,
+        AppThemeMode.Light => false,
+        _ => SystemPrefersDark()
+    };
+
     /// <summary>
-    /// Re-reads the theme. Already created controls are not repainted: they keep
-    /// the color from the moment of creation, so the window is rebuilt after a theme change.
+    /// Pins a palette and stores the choice. Already created controls are not repainted:
+    /// they keep the color from the moment of creation, so the caller rebuilds the window.
     /// </summary>
-    internal static void Refresh() => _palette = Create(SystemPrefersDark());
+    internal static void SetMode(AppThemeMode mode)
+    {
+        if (_mode == mode)
+            return;
+
+        _mode = mode;
+        HardwareSettings.ThemeMode = mode;
+        // The system value is re-read even when pinning: switching back to "system" later
+        // must not decide that nothing has changed since the application started.
+        _systemWasDark = SystemPrefersDark();
+        _palette = Create(Resolve(mode));
+    }
+
+    /// <summary>
+    /// Re-reads the system preference. Returns true only when the palette actually changed,
+    /// which is the signal for the caller to rebuild the window; a pinned theme answers
+    /// false and keeps its palette even while the system switches around it.
+    /// </summary>
+    internal static bool RefreshFromSystem()
+    {
+        var dark = SystemPrefersDark();
+        if (dark == _systemWasDark)
+            return false;
+
+        _systemWasDark = dark;
+        if (_mode != AppThemeMode.System)
+            return false;
+
+        _palette = Create(dark);
+        return true;
+    }
 
     private static Palette Create(bool dark) => dark
         ? new Palette(

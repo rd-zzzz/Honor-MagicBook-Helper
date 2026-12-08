@@ -55,6 +55,12 @@ internal enum PanelIcon
     Chevron,
     Thermometer,
     Fan,
+    Settings,
+    Language,
+    Theme,
+    Notifications,
+    Info,
+    Log,
 }
 
 /// <summary>
@@ -156,6 +162,12 @@ internal static class PanelIcons
             case PanelIcon.Chevron: Chevron(stroke, fill); break;
             case PanelIcon.Thermometer: Thermometer(stroke, fill); break;
             case PanelIcon.Fan: Fan(stroke, fill); break;
+            case PanelIcon.Settings: Settings(stroke, fill); break;
+            case PanelIcon.Language: Language(stroke, fill); break;
+            case PanelIcon.Theme: Theme(stroke, fill); break;
+            case PanelIcon.Notifications: Notifications(stroke, fill); break;
+            case PanelIcon.Info: Info(stroke, fill); break;
+            case PanelIcon.Log: Log(stroke, fill); break;
         }
     }
 
@@ -603,5 +615,69 @@ internal static class PanelIcons
         Arc(stroke, 8, 8, 3.4F, 20, 80);
         Arc(stroke, 8, 8, 3.4F, 140, 80);
         Arc(stroke, 8, 8, 3.4F, 260, 80);
+    }
+
+    /// <summary>
+    /// Two sliders, not three: three rails on a 16-unit grid are 3.6 units apart with a
+    /// 1.25 stroke, and the knobs then read as a row of dots on a burger icon. Two rails
+    /// with larger knobs stay legible at 16 pixels. A gear would collide with the one on
+    /// the HONOR services page.
+    /// </summary>
+    private static void Settings(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Line(stroke, 2.4F, 5F, 13.6F, 5F);
+        Line(stroke, 2.4F, 11F, 13.6F, 11F);
+        Dot(fill, 5.4F, 5F, 2F);
+        Dot(fill, 10.6F, 11F, 2F);
+    }
+
+    /// <summary>
+    /// A globe with a central meridian: the one shape that says "language" without
+    /// letters, which cannot be drawn on this grid in any language.
+    /// </summary>
+    private static void Language(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Circle(stroke, 8, 8, 5.8F);
+        Line(stroke, 2.2F, 8, 13.8F, 8);
+        stroke.StartFigure();
+        stroke.AddEllipse(5.4F, 2.2F, 5.2F, 11.6F);
+    }
+
+    /// <summary>
+    /// A circle with its right half filled: the light and the dark side of one shape,
+    /// which is what the three-way choice is about.
+    /// </summary>
+    private static void Theme(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Circle(stroke, 8, 8, 5.8F);
+        fill.StartFigure();
+        fill.AddArc(8 - 5.8F, 8 - 5.8F, 11.6F, 11.6F, -90, 180);
+        fill.CloseFigure();
+    }
+
+    private static void Notifications(GraphicsPath stroke, GraphicsPath fill)
+    {
+        stroke.StartFigure();
+        stroke.AddLine(4.4F, 11.2F, 4.4F, 6.2F);
+        stroke.AddArc(4.4F, 2.6F, 7.2F, 7.2F, 180, 180);
+        stroke.AddLine(11.6F, 6.2F, 11.6F, 11.2F);
+        Line(stroke, 2.8F, 11.2F, 13.2F, 11.2F);
+        Arc(stroke, 8, 11.2F, 1.4F, 0, 180);
+    }
+
+    private static void Info(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Circle(stroke, 8, 8, 5.8F);
+        Dot(fill, 8, 5.1F, 0.95F);
+        Line(stroke, 8, 7.4F, 8, 11.2F);
+    }
+
+    /// <summary>A sheet with three lines: the log file the settings page opens.</summary>
+    private static void Log(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Polyline(stroke, 3.2F, 2.6F, 12.8F, 2.6F, 12.8F, 13.4F, 3.2F, 13.4F, 3.2F, 2.6F);
+        Line(stroke, 5.6F, 5.8F, 10.4F, 5.8F);
+        Line(stroke, 5.6F, 8.2F, 10.4F, 8.2F);
+        Line(stroke, 5.6F, 10.6F, 8.4F, 10.6F);
     }
 }

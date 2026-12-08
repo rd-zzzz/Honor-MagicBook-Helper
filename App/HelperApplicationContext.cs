@@ -402,21 +402,20 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (form is null || form.IsDisposed)
         {
             // The window is built from scratch - this is the only moment when a theme change
-            // in the system can be picked up without restarting the application.
-            if (AppTheme.SystemPrefersDark() != AppTheme.IsDark)
-                AppTheme.Refresh();
+            // in the system can be picked up without restarting the application. A pinned
+            // theme ignores the system and keeps its palette.
+            AppTheme.RefreshFromSystem();
             form = new ControlPanelForm(
                 _backlightSchedule,
                 ShowDriverManager,
                 InstallApplicationUpdate,
                 () => _ = _refreshRate.ApplyAsync("panel"),
                 UpdateTrayIcon,
-                // Theme change: the window closes and is rebuilt by the same
-                // factories, so the new controls pick up the already-updated colors.
+                // A language or theme change closes the window and rebuilds it from the
+                // same factories, so the new controls read the new strings and colors.
                 index =>
                 {
                     Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.Close();
-                    AppTheme.Refresh();
                     ShowControlPanel(index);
                 });
             form.Show();
@@ -971,7 +970,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // and camera keys the second notification was several seconds late.
     private void ShowNotification(string title, char glyph = '\0')
     {
-        if (_disposed || _uiDispatcher.IsDisposed)
+        // The switch is on the settings page. A person who turned the cards off has no
+        // light on the camera and microphone keys either, but that is their choice:
+        // the alternative is a card reappearing after it was explicitly disabled.
+        if (_disposed || _uiDispatcher.IsDisposed || !HardwareSettings.NotificationsEnabled)
             return;
 
         try

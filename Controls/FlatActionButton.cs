@@ -64,9 +64,25 @@ internal sealed class FlatActionButton : Button
     /// A state the button reports instead of an action: the icon takes the accent while
     /// it is on. The always-on-top toggle is a property of the window rather than a
     /// command, and a plain button could not show which of the two states it is in.
+    ///
+    /// The setter repaints: the state is changed from code that has no other reason to
+    /// invalidate the button, and the icon kept the old color until the pointer happened
+    /// to pass over it.
     /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal bool Active { get; set; }
+    internal bool Active
+    {
+        get => _active;
+        set
+        {
+            if (_active == value)
+                return;
+            _active = value;
+            Invalidate();
+        }
+    }
+
+    private bool _active;
 
 
     protected override void OnMouseEnter(EventArgs eventArgs)

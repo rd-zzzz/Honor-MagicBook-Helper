@@ -26,14 +26,18 @@ internal sealed class ControlPanelForm : Form
     private readonly Panel _host = new();
     private readonly FlowLayoutPanel _sidebar = new();
     private readonly List<NavEntry> _entries = [];
-    private readonly List<RadioButton> _navButtons = [];
+    // One entry per page, but only the hardware pages have an entry in the rail: the
+    // settings page is opened from the status bar, so its slot stays null.
+    private readonly List<NavItem?> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Button _footerUpdate = new();
     private readonly FlatActionButton _topMostToggle = new();
+    private readonly FlatActionButton _settingsButton = new();
     // The rail shows icons only, so the name of a page has to come from somewhere:
     // a tooltip is the smallest place that still says it in all three languages.
     private readonly ToolTip _navTooltip = new() { InitialDelay = 350, AutoPopDelay = 8000 };
     private int _selected = -1;
+    private int _settingsIndex = -1;
     private bool _reopenPending;
     private readonly float _scale;
 
@@ -129,7 +133,8 @@ internal sealed class ControlPanelForm : Form
 
         // The first page is selected right away: the overview does not touch the
         // hardware while building, so the window opens without delay.
-        _navButtons[0].Checked = true;
+        if (_navButtons.Count > 0)
+            _navButtons[0]!.Checked = true;
     }
 
     /// <summary>
@@ -209,11 +214,19 @@ internal sealed class ControlPanelForm : Form
     /// <summary>Switches to a page on a click in the overview; the navigation uses it too.</summary>
     internal void SelectPage(int index)
     {
-        if (index < 0 || index >= _navButtons.Count)
+        if (index < 0 || index >= _entries.Count)
             return;
 
-        if (!_navButtons[index].Checked)
-            _navButtons[index].Checked = true;
+        // The settings page has no rail entry: it is opened directly by the gear, and
+        // there is no checked state to toggle first.
+        if (_navButtons[index] is not { } button)
+        {
+            ShowPage(index);
+            return;
+        }
+
+        if (!button.Checked)
+            button.Checked = true;
         else
             ShowPage(index);
     }
@@ -248,6 +261,9 @@ internal sealed class ControlPanelForm : Form
             () => new HonorServicesPage(this));
         AddNav("Драйверы и обновления", "Drivers & updates", "驱动与更新",
             PanelIcon.Chip, () => new DriversPage(this));
+        AddNav("Настройки", "Settings", "设置",
+            PanelIcon.Settings, () => new SettingsPage(this), inRail: false);
+        _settingsIndex = _entries.Count - 1;
     }
 
     /// <summary>
@@ -266,11 +282,25 @@ internal sealed class ControlPanelForm : Form
         });
     }
 
-    private void AddNav(string russian, string english, string chinese, PanelIcon icon, Func<ControlPanelPage> factory)
+    /// <summary>
+    /// Registers a page. <paramref name="inRail"/> is false for the settings page: the rail
+    /// holds the hardware pages, and a ninth entry did not fit - it started a scroll bar
+    /// that narrowed the rail and clipped every icon by five points. The settings entry is
+    /// opened from the gear in the status bar instead.
+    /// </summary>
+    private void AddNav(
+        string russian, string english, string chinese, PanelIcon icon,
+        Func<ControlPanelPage> factory, bool inRail = true)
     {
         var index = _entries.Count;
         _entries.Add(new NavEntry(L.T(russian, english, chinese), factory));
         _pages.Add(null);
+
+        if (!inRail)
+        {
+            _navButtons.Add(null);
+            return;
+        }
 
         var button = new NavItem(_entries[index].Title, icon, iconOnly: true)
         {
@@ -401,9 +431,23 @@ internal sealed class ControlPanelForm : Form
         _navTooltip.SetToolTip(_topMostToggle, topMostText);
         _topMostToggle.Click += (_, _) => SetTopMost(!TopMost);
 
+        // The settings page lives behind this gear rather than in the rail: nine rail
+        // entries did not fit the design height, and the scroll bar that appeared narrowed
+        // the rail and clipped every icon. The gear is where such an entry is expected.
+        var settingsText = L.T("Настройки программы", "Application settings", "程序设置");
+        _settingsButton.Icon = PanelIcon.Settings;
+        _settingsButton.Borderless = true;
+        _settingsButton.BackColor = AppTheme.Background;
+        _settingsButton.Dock = DockStyle.Right;
+        _settingsButton.Width = Scale(Metrics.FooterPinWidth);
+        _settingsButton.Margin = Padding.Empty;
+        _navTooltip.SetToolTip(_settingsButton, settingsText);
+        _settingsButton.Click += (_, _) => SelectPage(_settingsIndex);
+
         footer.Controls.Add(version);
-        // Added before the update link, so that the docking order puts the link
-        // at the very right edge and the switch just left of it.
+        // Docking order: the first added right-docked control sits at the very edge, so the
+        // gear is rightmost, then the pin, then the update link.
+        footer.Controls.Add(_settingsButton);
         footer.Controls.Add(_topMostToggle);
         footer.Controls.Add(_footerUpdate);
         footer.Controls.Add(separator);
@@ -423,8 +467,44 @@ internal sealed class ControlPanelForm : Form
         TopMost = value;
         HardwareSettings.ControlPanelTopMost = value;
         _topMostToggle.Active = value;
+        // The switch on the settings page shows the same value: it can be changed from
+        // here, from the tray menu and from that page, and all three have to agree.
+        if (_selected >= 0)
+            _pages[_selected]?.RefreshState();
         if (value)
             BringToFront();
+    }
+
+    /// <summary>
+    /// Rebuilds the window after a change that every already-created control holds a copy
+    /// of - the interface language and the palette are read once while a control is built.
+    /// The path is the same one a system theme change takes, and it returns to the page the
+    /// person was on.
+    ///
+    /// The rebuild is postponed to the next message: it is triggered from a click on a
+    /// control of this window, and closing the window inside that event would dispose the
+    /// control while it is still handling it.
+    /// </summary>
+    internal void RebuildForAppearanceChange()
+    {
+        if (IsDisposed || _reopenPending)
+            return;
+
+        _reopenPending = true;
+        var index = Math.Max(0, _selected);
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (IsDisposed)
+                    return;
+                _reopen(index);
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            _reopenPending = false;
+        }
     }
 
     private void UpdateFooter()
@@ -478,8 +558,8 @@ internal sealed class ControlPanelForm : Form
                 // already open window: we report it and keep the previous one.
                 AppLog.Error($"Could not build control panel page {_entries[index].Title}", exception);
                 MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                if (_selected >= 0)
-                    _navButtons[_selected].Checked = true;
+                if (_selected >= 0 && _navButtons[_selected] is { } previous)
+                    previous.Checked = true;
                 return;
             }
 
@@ -494,6 +574,13 @@ internal sealed class ControlPanelForm : Form
         }
 
         _selected = index;
+        // The rail shows which hardware page is open. The settings page is not in it, so
+        // every entry is cleared while it is shown rather than leaving a wrong one lit.
+        if (_navButtons[index] is null)
+            foreach (var button in _navButtons)
+                if (button is not null)
+                    button.Checked = false;
+        _settingsButton.Active = index == _settingsIndex;
         foreach (Control control in _host.Controls)
             control.Visible = false;
         page.Visible = true;
@@ -521,13 +608,16 @@ internal sealed class ControlPanelForm : Form
     /// <summary>
     /// Every return to the window is a reason to re-read the state (Fn+P and the
     /// power plug change it behind the application's back) and to check whether the
-    /// theme has changed. A theme change rebuilds the window: controls remember the
+    /// theme has changed. A change rebuilds the window: controls remember the
     /// colour from creation, and recolouring them one by one would leave the old shade somewhere.
+    ///
+    /// Only a theme that follows the system can change here: a pinned one keeps its palette
+    /// while the system switches around it, so it answers false and nothing is rebuilt.
     /// </summary>
     private void OnActivated(object? sender, EventArgs eventArgs)
     {
         RefreshCurrentAndOverview();
-        if (_reopenPending || AppTheme.SystemPrefersDark() == AppTheme.IsDark)
+        if (_reopenPending || !AppTheme.RefreshFromSystem())
             return;
 
         _reopenPending = true;
@@ -538,7 +628,6 @@ internal sealed class ControlPanelForm : Form
                 if (IsDisposed)
                     return;
                 var index = Math.Max(0, _selected);
-                AppTheme.Refresh();
                 _reopen(index);
             });
         }

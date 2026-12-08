@@ -96,7 +96,7 @@ internal abstract class ControlPanelPage : Panel
         => CreateSection(title, description, out _, icon);
 
     /// <summary>
-    /// A card without a title row, for content that explains itself - the overview strips.
+    /// A card without a title row, for content that explains itself - the overview tiles.
     /// It shares the border, padding and background with a section, so the two cannot drift apart.
     /// </summary>
     protected FlowLayoutPanel CreateCard()
@@ -107,33 +107,15 @@ internal abstract class ControlPanelPage : Panel
         return card;
     }
 
+    /// <summary>
+    /// The card of the control panel. The surface, the border, the inset and the rule for
+    /// fitting children live in <see cref="Card"/>, which the driver window uses as well;
+    /// this only supplies the panel's own padding.
+    /// </summary>
     private FlowLayoutPanel CreateCardContainer()
     {
-        // Flat card: a background slightly lighter than the page and a one-pixel border.
-        // No rounded corners and no shadows - the same language as G-Helper.
-        var card = new FlowLayoutPanel
-        {
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.SectionGap)),
-            Padding = new Padding(Owner.Scale(Metrics.CardPaddingX), Owner.Scale(Metrics.CardPaddingY), Owner.Scale(Metrics.CardPaddingX), Owner.Scale(Metrics.CardPaddingY))
-        };
-        card.Paint += (_, paint) =>
-        {
-            using var pen = new Pen(AppTheme.CardBorder);
-            paint.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
-        };
-        // Children created with the page background must blend with the card's
-        // background inside the card, otherwise dark rectangles appear around the captions.
-        card.ControlAdded += (_, added) =>
-        {
-            if (added.Control is { } child)
-                MatchCardBackground(child);
-        };
-        card.SizeChanged += (_, _) => FitChildren(card);
+        var card = new Card(Owner.Scale(Metrics.CardPaddingX), Owner.Scale(Metrics.CardPaddingY));
+        card.Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.SectionGap));
         return card;
     }
 
@@ -251,14 +233,6 @@ internal abstract class ControlPanelPage : Panel
         FitChildren(card);
     }
 
-    private static void MatchCardBackground(Control control)
-    {
-        if (control.BackColor == AppTheme.Background)
-            control.BackColor = AppTheme.Card;
-        foreach (Control child in control.Controls)
-            MatchCardBackground(child);
-    }
-
     /// <summary>
     /// The action status line: a fixed height so that the appearance of text
     /// does not shift the elements below it.
@@ -329,7 +303,7 @@ internal abstract class ControlPanelPage : Panel
         Height = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space4),
         ForeColor = AppTheme.Muted,
         BackColor = AppTheme.Background,
-        Tag = DescriptionTag,
+        Tag = Card.DescriptionTag,
         Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space6))
     };
 
@@ -584,45 +558,10 @@ internal abstract class ControlPanelPage : Panel
 
     /// <summary>
     /// Stretches the container's children to its width and recomputes the height
-    /// of the descriptions from the actual wrapping.
+    /// of the descriptions from the actual wrapping. The rule itself belongs to
+    /// <see cref="Card"/>, which the driver window uses too.
     /// </summary>
-    protected void FitChildren(Control container)
-    {
-        // The width is computed without the card's inner padding: ClientSize
-        // includes it, and the children drifted into the padding, pressed against the border.
-        var width = container.ClientSize.Width - container.Padding.Horizontal;
-        if (width <= 0)
-            return;
-
-        foreach (Control child in container.Controls)
-        {
-            if (child is Label label && ReferenceEquals(label.Tag, DescriptionTag))
-            {
-                var target = Math.Max(Owner.Scale(Metrics.MinDescriptionWidth), width - label.Margin.Horizontal);
-                label.Width = target;
-                var measured = TextRenderer.MeasureText(
-                    label.Text, label.Font, new Size(target, int.MaxValue),
-                    TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.Left);
-                var height = measured.Height + Owner.Scale(Metrics.Space2);
-                if (label.Height != height)
-                    label.Height = height;
-                continue;
-            }
-
-            // Buttons, check boxes and numeric fields have a size of their own:
-            // stretching them to the card width would make the whole row clickable.
-            // FlatSwitch is the exception among the check boxes: its row spans the card
-            // so that the track can sit at the right edge.
-            if (child is not FlatSwitch && child is ButtonBase or NumericUpDown)
-                continue;
-
-            var widthTarget = Math.Max(Owner.Scale(Metrics.MinChildWidth), width - child.Margin.Horizontal);
-            if (child.Width != widthTarget)
-                child.Width = widthTarget;
-        }
-    }
-
-    private static readonly object DescriptionTag = new();
+    protected void FitChildren(Control container) => Card.FitChildren(container);
 
     // ---- Captions shared by several pages ------------------------------------
 

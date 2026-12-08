@@ -45,12 +45,11 @@ internal sealed class DriverManagerForm : Form
     private readonly Color _separator;
     private readonly float _scale;
     private Panel _headerPanel = new();
-    private Panel _biosCard = new();
-    private Panel _driversCard = new();
+    private Card _biosCard = null!;
+    private Card _driversCard = null!;
     private Panel _biosTitle = new();
     private Panel _driversTitle = new();
     private Panel _spacer = new();
-    private int _cardPaddingVertical;
     private CancellationTokenSource? _scanCancellation;
     private readonly CancellationTokenSource _transferCancellation = new();
     // A package download outlives the window closing if it is not cancelled:
@@ -203,39 +202,52 @@ internal sealed class DriverManagerForm : Form
     }
 
     /// <summary>
-    /// A card of the control panel: the surface, a hairline border and an inset. Its height is
-    /// set by <see cref="FitWindowToRows"/> from the header and the rows, because the window
-    /// has to be sized to the content before it is shown.
+    /// A card of the driver window. It is the same component the control panel uses, with
+    /// this window's wider inset and the colours captured when the window was created. The
+    /// height is not automatic here: <see cref="FitWindowToRows"/> sizes the window to its
+    /// content before it is shown, so the card has to report a height first.
     /// </summary>
-    private Panel CreateCard(Panel header, TableLayoutPanel table)
+    private Card CreateCard(Panel header, TableLayoutPanel table)
     {
-        var card = new Panel
+        var card = new Card(
+            new Padding(Scale(16), Scale(12), Scale(16), Scale(14)), _card, _cardBorder)
         {
             Dock = DockStyle.Top,
-            BackColor = _card,
-            Padding = new Padding(Scale(16), Scale(12), Scale(16), Scale(14))
-        };
-        _cardPaddingVertical = card.Padding.Vertical;
-        card.Paint += (_, paint) =>
-        {
-            using var pen = new Pen(_cardBorder);
-            paint.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
+            AutoSize = false,
+            Margin = Padding.Empty
         };
         table.BackColor = _card;
         table.ForeColor = _foreground;
-        card.Controls.Add(table);
+        // The card stacks its children by flow, so the header has to come first and neither
+        // child may ask for docking the card does not honour. The margins go too: a docked
+        // child sits on the card's inner edge, and the flow layout would add the default
+        // three points on top of the inset.
+        table.Dock = DockStyle.None;
+        table.Margin = Padding.Empty;
+        header.Dock = DockStyle.None;
+        header.Margin = Padding.Empty;
+        // The table must not size itself: an AutoSize table takes its width from its
+        // contents, and a two-row BIOS table would then be half as wide as the card it
+        // sits in. The card fits it to its inner width and CardHeight sets the height.
+        table.AutoSize = false;
         card.Controls.Add(header);
+        card.Controls.Add(table);
         return card;
     }
 
-    private int CardHeight(Panel header, TableLayoutPanel table)
-        => header.Height + table.PreferredSize.Height + _cardPaddingVertical;
+    private static int CardHeight(Card card, Panel header, TableLayoutPanel table)
+    {
+        table.Height = table.PreferredSize.Height;
+        return header.Height + table.Height + card.Padding.Vertical;
+    }
 
     private Panel CreateTitle(string title, char glyph, bool includeRefresh)
     {
         var panel = new Panel
         {
-            Dock = DockStyle.Top,
+            // The card stacks its children by flow and fits them to its inner width, so the
+            // header takes part in that instead of asking for a dock the card does not honour.
+            Dock = DockStyle.None,
             Height = Scale(44),
             BackColor = _card
         };
@@ -1088,7 +1100,7 @@ internal sealed class DriverManagerForm : Form
     {
         var table = new TableLayoutPanel
         {
-            Dock = DockStyle.Top,
+            Dock = DockStyle.None,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 5,
@@ -1105,8 +1117,8 @@ internal sealed class DriverManagerForm : Form
 
     private void FitWindowToRows()
     {
-        _biosCard.Height = CardHeight(_biosTitle, _biosTable);
-        _driversCard.Height = CardHeight(_driversTitle, _driversTable);
+        _biosCard.Height = CardHeight(_biosCard, _biosTitle, _biosTable);
+        _driversCard.Height = CardHeight(_driversCard, _driversTitle, _driversTable);
 
         var desired = _content.Padding.Vertical + _headerPanel.Height
             + _biosCard.Height + _spacer.Height + _driversCard.Height

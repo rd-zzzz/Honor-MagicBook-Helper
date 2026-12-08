@@ -235,10 +235,12 @@ internal sealed class DriverManagerForm : Form
         return card;
     }
 
-    private static int CardHeight(Card card, Panel header, TableLayoutPanel table)
+    private static void SizeCard(Card card, TableLayoutPanel table)
     {
+        // The table is not AutoSize, so its height has to be set from the rows before the
+        // card can stack it; the card then takes its own height from its children.
         table.Height = table.PreferredSize.Height;
-        return header.Height + table.Height + card.Padding.Vertical;
+        card.Arrange();
     }
 
     private Panel CreateTitle(string title, char glyph, bool includeRefresh)
@@ -1117,8 +1119,8 @@ internal sealed class DriverManagerForm : Form
 
     private void FitWindowToRows()
     {
-        _biosCard.Height = CardHeight(_biosCard, _biosTitle, _biosTable);
-        _driversCard.Height = CardHeight(_driversCard, _driversTitle, _driversTable);
+        SizeCard(_biosCard, _biosTable);
+        SizeCard(_driversCard, _driversTable);
 
         var desired = _content.Padding.Vertical + _headerPanel.Height
             + _biosCard.Height + _spacer.Height + _driversCard.Height

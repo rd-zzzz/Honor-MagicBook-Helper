@@ -12,12 +12,12 @@ namespace HonorMagicBookHelper;
 /// to the width one piece of code, while leaving the two call sites free to pass the
 /// padding their own layout needs.
 ///
-/// Children are stacked top to bottom and fitted to the inner width, with the exceptions
-/// the panel has always had: a description label takes the height its wrapped text needs,
-/// a switch row spans the full width so its track can sit at the right edge, and buttons
-/// and numeric fields keep the size they were given.
+/// It is a <see cref="VerticalStack"/> with the exceptions a card has always had: a
+/// description label takes the height its wrapped text needs, a switch row spans the full
+/// width so its track can sit at the right edge, and buttons and numeric fields keep the
+/// size they were given.
 /// </summary>
-internal sealed class Card : FlowLayoutPanel
+internal sealed class Card : VerticalStack
 {
     /// <summary>
     /// Marks a label whose height has to follow the wrapping of its text rather than the
@@ -31,10 +31,6 @@ internal sealed class Card : FlowLayoutPanel
     internal Card(Padding padding, Color surface, Color border)
     {
         _surface = surface;
-        FlowDirection = FlowDirection.TopDown;
-        WrapContents = false;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
         BackColor = surface;
         // The margin is left to the caller: it is a distance in the parent's layout, and the
         // parent is the one that knows the scale it lays out in. The panel passes its own
@@ -52,7 +48,6 @@ internal sealed class Card : FlowLayoutPanel
             if (added.Control is { } child)
                 MatchSurface(child);
         };
-        SizeChanged += (_, _) => FitChildren(this);
     }
 
     /// <summary>The card of the control panel: the theme's surface and border.</summary>
@@ -70,45 +65,31 @@ internal sealed class Card : FlowLayoutPanel
     }
 
     /// <summary>
-    /// Stretches the children to the container's inner width and recomputes the height of
-    /// the descriptions from the actual wrapping. Static because a page calls it on a card
-    /// it was handed, and because the panel's own containers use the same rule.
+    /// The width a row of the card gets. Everything spans the card except the controls
+    /// that have a size of their own, and the description labels, whose height follows the
+    /// wrapping at the width they are given.
     /// </summary>
-    internal static void FitChildren(Control container)
+    protected override int FitChild(Control child, int available)
     {
-        // The width is computed without the card's inner padding: ClientSize includes it,
-        // and the children drifted into the padding, pressed against the border.
-        var width = container.ClientSize.Width - container.Padding.Horizontal;
-        if (width <= 0)
-            return;
-
-        foreach (Control child in container.Controls)
+        if (child is Label label && ReferenceEquals(label.Tag, DescriptionTag))
         {
-            if (child is Label label && ReferenceEquals(label.Tag, DescriptionTag))
-            {
-                var target = Math.Max(
-                    Metrics.Scale(container, Metrics.MinDescriptionWidth), width - label.Margin.Horizontal);
-                label.Width = target;
-                var measured = TextRenderer.MeasureText(
-                    label.Text, label.Font, new Size(target, int.MaxValue),
-                    TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.Left);
-                var height = measured.Height + Metrics.Scale(container, Metrics.Space2);
-                if (label.Height != height)
-                    label.Height = height;
-                continue;
-            }
-
-            // Buttons, check boxes and numeric fields have a size of their own: stretching
-            // them to the card width would make the whole row clickable. FlatSwitch is the
-            // exception among the check boxes: its row spans the card so that the track can
-            // sit at the right edge.
-            if (child is not FlatSwitch && child is ButtonBase or NumericUpDown)
-                continue;
-
-            var widthTarget = Math.Max(
-                Metrics.Scale(container, Metrics.MinChildWidth), width - child.Margin.Horizontal);
-            if (child.Width != widthTarget)
-                child.Width = widthTarget;
+            label.Width = available;
+            var measured = TextRenderer.MeasureText(
+                label.Text, label.Font, new Size(available, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.Left);
+            var height = measured.Height + Metrics.Scale(this, Metrics.Space2);
+            if (label.Height != height)
+                label.Height = height;
+            return available;
         }
+
+        // Buttons, check boxes and numeric fields have a size of their own: stretching
+        // them to the card width would make the whole row clickable. FlatSwitch is the
+        // exception among the check boxes: its row spans the card so that the track can
+        // sit at the right edge.
+        if (child is not FlatSwitch && child is ButtonBase or NumericUpDown)
+            return child.Width;
+
+        return available;
     }
 }

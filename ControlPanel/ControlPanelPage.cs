@@ -4,13 +4,13 @@ namespace HonorMagicBookHelper;
 /// Common foundation for the control panel pages: header, vertical flow of
 /// sections and the shared elements (toggle buttons, status line).
 ///
-/// Sections are stacked in a FlowLayoutPanel from top to bottom. Each section's
-/// width is fitted to the page width when the window is resized; the height grows
-/// on its own, so content can be taller than the window without manual calculations.
+/// Sections are stacked by a <see cref="VerticalStack"/> from top to bottom. Each
+/// section is as wide as the page, the stack takes its height from them, and content
+/// taller than the window scrolls instead of being cut off.
 /// </summary>
 internal abstract class ControlPanelPage : Panel
 {
-    private readonly FlowLayoutPanel _stack;
+    private readonly VerticalStack _stack;
 
     protected ControlPanelPage(ControlPanelForm owner)
     {
@@ -22,19 +22,15 @@ internal abstract class ControlPanelPage : Panel
         Font = AppTheme.BaseFont;
         Padding = new Padding(Owner.Scale(Metrics.PagePaddingX), Owner.Scale(Metrics.PagePaddingY), Owner.Scale(Metrics.PagePaddingX), Owner.Scale(Metrics.PagePaddingY));
 
-        _stack = new FlowLayoutPanel
+        _stack = new VerticalStack
         {
             Dock = DockStyle.Top,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = AppTheme.Background,
             Margin = Padding.Empty,
-            Padding = Padding.Empty
+            Padding = Padding.Empty,
+            MinimumChildWidth = Metrics.MinStackWidth
         };
         Controls.Add(_stack);
-        _stack.SizeChanged += (_, _) => ResizeSections();
     }
 
     internal ControlPanelForm Owner { get; }
@@ -92,14 +88,14 @@ internal abstract class ControlPanelPage : Panel
         AddToStack(header);
     }
 
-    protected FlowLayoutPanel CreateSection(string title, string? description = null, PanelIcon? icon = null)
+    protected Card CreateSection(string title, string? description = null, PanelIcon? icon = null)
         => CreateSection(title, description, out _, icon);
 
     /// <summary>
     /// A card without a title row, for content that explains itself - the overview tiles.
     /// It shares the border, padding and background with a section, so the two cannot drift apart.
     /// </summary>
-    protected FlowLayoutPanel CreateCard()
+    protected Card CreateCard()
     {
         var card = CreateCardContainer();
         AddToStack(card);
@@ -112,7 +108,7 @@ internal abstract class ControlPanelPage : Panel
     /// fitting children live in <see cref="Card"/>, which the driver window uses as well;
     /// this only supplies the panel's own padding.
     /// </summary>
-    private FlowLayoutPanel CreateCardContainer()
+    private Card CreateCardContainer()
     {
         var card = new Card(Owner.Scale(Metrics.CardPaddingX), Owner.Scale(Metrics.CardPaddingY));
         card.Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.SectionGap));
@@ -127,7 +123,7 @@ internal abstract class ControlPanelPage : Panel
     /// <paramref name="icon"/> is drawn in front of the title; it is a vector, so it does
     /// not depend on an icon font being installed.
     /// </summary>
-    protected FlowLayoutPanel CreateSection(string title, string? description, out Label status, PanelIcon? icon = null)
+    protected Card CreateSection(string title, string? description, out Label status, PanelIcon? icon = null)
     {
         var section = CreateCardContainer();
         AddToStack(section);
@@ -145,7 +141,7 @@ internal abstract class ControlPanelPage : Panel
     /// border, a padding and a second title row cost more height than the grouping is worth.
     /// </summary>
     protected void AddSectionHeader(
-        FlowLayoutPanel card, string title, string? description, out Label status, PanelIcon? icon = null)
+        Card card, string title, string? description, out Label status, PanelIcon? icon = null)
     {
         // The title and the value stand on one line: the caption on the left, the value
         // at the right edge. The layout is manual, not table-based: the AutoSize column
@@ -516,52 +512,18 @@ internal abstract class ControlPanelPage : Panel
         Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, Owner.Scale(Metrics.Space4))
     };
 
-    protected void AddToStack(Control control)
-    {
-        var target = Math.Max(Owner.Scale(Metrics.MinStackWidth), _stack.ClientSize.Width - control.Margin.Horizontal);
-        FitStackChild(control, target);
-        _stack.Controls.Add(control);
-        ResizeSections();
-    }
-
-    /// <summary>
-    /// FlowLayoutPanel's AutoSize chooses the width from the content by itself, so
-    /// writing only Width is not enough: a card with short text would shrink.
-    /// MinimumSize and MaximumSize with the same width pin it, leaving
-    /// the height automatic.
-    /// </summary>
-    private static void FitStackChild(Control control, int width)
-    {
-        if (control is FlowLayoutPanel { WrapContents: false } container)
-        {
-            var bounds = new Size(width, 0);
-            if (container.MinimumSize != bounds)
-            {
-                container.MinimumSize = bounds;
-                container.MaximumSize = bounds;
-            }
-        }
-
-        if (control.Width != width)
-            control.Width = width;
-    }
-
-    private void ResizeSections()
-    {
-        var width = _stack.ClientSize.Width;
-        if (width <= 0)
-            return;
-
-        foreach (Control control in _stack.Controls)
-            FitStackChild(control, Math.Max(Owner.Scale(Metrics.MinStackWidth), width - control.Margin.Horizontal));
-    }
+    protected void AddToStack(Control control) => _stack.Controls.Add(control);
 
     /// <summary>
     /// Stretches the container's children to its width and recomputes the height
     /// of the descriptions from the actual wrapping. The rule itself belongs to
     /// <see cref="Card"/>, which the driver window uses too.
     /// </summary>
-    protected void FitChildren(Control container) => Card.FitChildren(container);
+    protected void FitChildren(Control container)
+    {
+        if (container is VerticalStack stack)
+            stack.Arrange();
+    }
 
     // ---- Captions shared by several pages ------------------------------------
 

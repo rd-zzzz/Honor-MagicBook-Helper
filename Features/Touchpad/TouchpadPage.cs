@@ -36,7 +36,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         var hasTouchpad = TouchpadHapticsController.IsSupported();
         // One card, several groups: the page has up to three settings blocks and the
         // popup is short, so each extra card would cost a border, a padding and a title row.
-        var groups = new List<Action<FlowLayoutPanel>>();
+        var groups = new List<Action<Card>>();
         if (hasTouchpad)
         {
             groups.Add(BuildFeelSection);
@@ -88,7 +88,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         _ => AppTheme.Caution
     };
 
-    private void BuildFeelSection(FlowLayoutPanel card)
+    private void BuildFeelSection(Card card)
     {
         // Press sensitivity and vibration are the two halves of the same feel; keeping
         // them under one group saves a header and a status line in the short popup.
@@ -154,7 +154,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         card.Controls.Add(_feelStatus);
     }
 
-    private void BuildGestureSection(FlowLayoutPanel card)
+    private void BuildGestureSection(Card card)
     {
         AddSectionHeader(card,
             L.T("Жесты и углы", "Edge & corner gestures", "边缘与角落手势"),
@@ -203,7 +203,7 @@ internal sealed class TouchpadPage : ControlPanelPage
     }
 
     private CheckBox AddGesture(
-        FlowLayoutPanel card, string text, PanelIcon icon, TouchpadEdgeGesture gesture)
+        Card card, string text, PanelIcon icon, TouchpadEdgeGesture gesture)
     {
         var check = CreateSwitch(text, icon);
         check.CheckedChanged += (_, _) =>
@@ -215,7 +215,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         return check;
     }
 
-    private void BuildTouchscreenSection(FlowLayoutPanel card)
+    private void BuildTouchscreenSection(Card card)
     {
         AddSectionHeader(card,
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),

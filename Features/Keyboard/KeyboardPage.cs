@@ -46,7 +46,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         BuildScheduleSection(card);
     }
 
-    private void BuildLevelSection(FlowLayoutPanel card)
+    private void BuildLevelSection(Card card)
     {
         AddSectionHeader(card,
             L.T("Подсветка", "Backlight", "背光"), null, out _backlightTitleStatus, PanelIcon.Backlight);
@@ -73,7 +73,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         card.Controls.Add(_levelStatus);
     }
 
-    private void BuildTimeoutSection(FlowLayoutPanel card)
+    private void BuildTimeoutSection(Card card)
     {
         AddSectionHeader(card,
             L.T("Отключать через", "Turn off after", "熄灭时间"),
@@ -100,7 +100,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         card.Controls.Add(_timeoutStatus);
     }
 
-    private void BuildScheduleSection(FlowLayoutPanel card)
+    private void BuildScheduleSection(Card card)
     {
         AddSectionHeader(card,
             L.T("Расписание", "Schedule", "定时排程"),

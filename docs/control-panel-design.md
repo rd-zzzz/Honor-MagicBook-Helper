@@ -722,3 +722,24 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 新增控件：`Controls/TileMeter.cs`、`Controls/InfoRow.cs`。`FlatActionButton` 新增 `Active`（状态型按钮的图标取强调色）与「borderless 时以 `BackColor` 为底色」的行为。
 
 验证范围：`dotnet build` 0 警告 0 错误；225% 深色 / 浅色主题实机截图核对 8 个页面、驱动窗口与通知卡片。**未验证**：100% / 125% / 150% 缩放下的版式、真实传感器读数下的传感器条（本机快照过期，显示「传感器未刷新」）、BIOS 缺失时的空状态行。
+
+---
+
+## 28. 第十二轮：排版底座（P2）
+
+这一轮不改任何像素，只把「谁负责算宽度和高度」收拢到两个控件里。改动前后的截图逐像素一致（18 张：8 页 × 深浅双主题 + 驱动窗口 + 通知卡片）。
+
+| 项 | 改动 |
+|---|---|
+| `Infrastructure/Metrics.cs` | 新增。版式常量分两类：角色常量（`CardPaddingX` / `SectionGap` / `RowHeight` / `IconInline` / `RailWidth`…）与间距阶梯（`Space2`…`Space18`）。78 处 `Owner.Scale(字面量)` 与 10 份控件私有 `Scale` 全部改为引用这里 |
+| `Controls/Card.cs` | 新增。面板与驱动窗口共用同一张卡片：表面、边框、内边距、子控件底色对齐、宽度适配规则。驱动窗口保留自己构造时缓存的调色板和图标字体标题 |
+| `Controls/VerticalStack.cs` | 新增。页面栈与卡片容器都换成它：子控件宽度 = 容器内宽 − 自身外边距，纵向按外边距累加，容器高度由子控件决定。卡片通过覆写 `FitChild` 保留三条例外（描述标签按换行算高度、开关行占满、按钮与数字框保持自身尺寸） |
+
+被删掉的机制：`ControlPanelPage.FitStackChild`（`MinimumSize`/`MaximumSize` 同值钉宽度）、`ResizeSections`、`MatchCardBackground`、驱动窗口的 `CardHeight` 与 `_cardPaddingVertical` 字段。`CreateRow`（横向排布）保持 `FlowLayoutPanel` 不变。
+
+两个仍然保留的约定：
+
+1. **窗口各自的 `Scale` 不合并**。它们取的是窗口打开时所在显示器的缩放，控件自己的 `DeviceDpi` 在两个窗口分处不同显示器时不是同一个值；`Metrics.Scale(control, value)` 只用于控件内部。
+2. **驱动窗口的卡片高度仍由 `FitWindowToRows` 触发**。窗口要在显示前按内容定尺寸，所以表格高度先设好，再让卡片自己算。
+
+踩过的坑（都已写进控件注释）：`MaximumSize` 的高度写 0 是一个真实的最大值，会把子控件压成 0，必须写 `int.MaxValue`；子控件要放在 `top + Margin.Top`、累加用 `Margin.Bottom`，否则外边距不对称时纵向会差几像素。

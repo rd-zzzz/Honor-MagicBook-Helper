@@ -910,7 +910,22 @@ e.Cancel = true; SlideOutAndClose();
 
 「重置窗口位置」的文案改成只对浮动窗口生效（`浮动窗口将在右下角打开`），因为它清的是 `ControlPanelBounds`。
 
-### 30.7 验证范围
+### 30.7 「在前台」不能用 `Form.ActiveForm` 判断（2.13.1 修复）
+
+托盘图标和 F10 共用 `ToggleControlPanel`，原来用 `ReferenceEquals(Form.ActiveForm, form)` 判断窗口是不是已经在前台。这条判断对托盘程序不可靠：Windows 只在部分时机把前台交给托盘应用，`Show()` 之后的 `Activate()` 可能静默失败，于是面板明明在屏幕上、而且是 topmost，`Form.ActiveForm` 仍是 null。结果每次按键都走「把它带到前面」分支——而它已经在前面，看上去就是**按了没反应**，窗口收不回去。同一份代码两次探针的实测：一次 `GetForegroundWindow() == 面板句柄`，一次不是。
+
+现在的判断：
+
+```csharp
+if (ReferenceEquals(Form.ActiveForm, form) || form is { Visible: true, TopMost: true })
+    form.Close();
+```
+
+topmost 窗口不可能被别的窗口挡住，「可见且置顶」就是「在前台」。关掉置顶之后，被别的窗口遮住时仍会先把面板带到前面（下一次按键再关闭），这是原来那条注释想保住的行为。
+
+另外两处去抖不是原因，但值得记下：F10 的固件事件有 400 ms 去抖（`PowerModeEventService.HotkeyDebounceMilliseconds`），托盘左键有 `SystemInformation.DoubleClickTime`（默认 500 ms）的连击抑制。两者都只在极快地按两下时吞掉第二次。
+
+### 30.8 验证范围
 
 `dotnet build` 0 警告 0 错误。探针（仓库外，链接源码，直接构造真实的 `ControlPanelForm`）在这块 3120×1972、225% 的屏幕上测得：
 
@@ -925,5 +940,7 @@ e.Cancel = true; SlideOutAndClose();
 | 中途反向 | 进入 40 ms 后调 `ReverseSlide()`，240 ms 后关闭 |
 | 浮动模式 | `Sizable`、不滑动、`Close()` 立即销毁并记住位置 |
 | 设置页三语 | 新行文案齐全，俄文说明两行内换行，无断词、无截断 |
+| 真实进程的托盘点击 | 第一次滑出（876 → 643 → 406），第二次原路滑回并销毁，第三次重新滑出 |
+| 真实进程的关闭按钮 | 406 → 780 → 销毁，约 160 ms |
 
-**未验证**：真实按 F10 / 点托盘图标的完整链路（探针直接调 `SlideIn`/`ReverseSlide`）、125% / 150% 缩放、任务栏放在屏幕左右两侧时的贴边效果、关掉系统动画后的直接出现。
+**未验证**：125% / 150% 缩放、任务栏放在屏幕左右两侧时的贴边效果、关掉系统动画后的直接出现、F10 固件事件本身（只能用托盘点击驱动同一条 `ToggleControlPanel`）。

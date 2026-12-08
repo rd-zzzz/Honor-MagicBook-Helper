@@ -1,3 +1,15 @@
+## Honor MagicBook Helper 2.13.1
+
+Fixed:
+
+- A second press of F10, or a second click on the tray icon, closes the panel again. The
+  switch recognised an open panel only while WinForms reported it as the active form, and
+  Windows hands a tray application the foreground only sometimes: the window could be
+  visible and on top - a topmost window cannot be behind anything - while that property
+  stayed null. Every press then took the "bring it forward" branch, which changed nothing,
+  and the panel could not be dismissed at all. A visible topmost panel now counts as being
+  in front.
+
 ## Honor MagicBook Helper 2.13.0
 
 Added:

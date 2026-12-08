@@ -488,7 +488,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
         }
 
-        if (ReferenceEquals(Form.ActiveForm, form))
+        // "In front" is the focus or the topmost flag: a topmost window cannot be behind
+        // anything. Form.ActiveForm alone is not enough - Windows hands a tray application
+        // the foreground only sometimes, and the panel could be the foreground window on
+        // screen while the property stayed null. The key then brought it forward for ever
+        // and never closed it, which is exactly what a second press looked like.
+        if (ReferenceEquals(Form.ActiveForm, form) || form is { Visible: true, TopMost: true })
         {
             form.Close();
             return;

@@ -55,6 +55,13 @@ internal sealed class NotificationOverlay : Form
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
     private readonly float _scale;
+    // Whether the current message carries a glyph. Kept separately from _iconLabel.Visible:
+    // the Visible getter reports the *effective* visibility, and while the card is hidden -
+    // which is exactly when Present lays it out - a child of a hidden form reads false even
+    // after its own Visible was set. The icon then got no gutter, was never positioned, and
+    // stayed at 0,0: clipped by the rounded corner on a single line, hidden behind the text
+    // on two.
+    private bool _hasIcon;
 
     /// <summary>
     /// Shows the card, replacing the previous one. false - the card could not be
@@ -202,9 +209,9 @@ internal sealed class NotificationOverlay : Form
         Opacity = ShownOpacity;
 
         _titleLabel.Text = title;
-        var showIcon = glyph != '\0' && _iconFont is not null;
-        _iconLabel.Visible = showIcon;
-        if (showIcon)
+        _hasIcon = glyph != '\0' && _iconFont is not null;
+        _iconLabel.Visible = _hasIcon;
+        if (_hasIcon)
             _iconLabel.Text = glyph.ToString();
         LayoutCard();
 
@@ -222,12 +229,12 @@ internal sealed class NotificationOverlay : Form
     private void LayoutCard()
     {
         var padding = Scale(CardPadding);
-        var iconWidth = _iconLabel.Visible ? _iconLabel.PreferredSize.Width + Scale(IconGap) : 0;
+        var iconWidth = _hasIcon ? _iconLabel.PreferredSize.Width + Scale(IconGap) : 0;
         _titleLabel.MaximumSize = new Size(Scale(MaxCardWidth) - 2 * padding - iconWidth, 0);
 
         var content = _titleLabel.PreferredSize;
         _titleLabel.Location = new Point(padding + iconWidth, padding);
-        if (_iconLabel.Visible)
+        if (_hasIcon)
         {
             var icon = _iconLabel.PreferredSize;
             _iconLabel.Location = new Point(padding, padding + Math.Max(0, (content.Height - icon.Height) / 2));

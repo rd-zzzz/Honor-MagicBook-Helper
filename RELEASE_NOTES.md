@@ -1,3 +1,15 @@
+## Honor MagicBook Helper 2.12.1
+
+Fixed:
+
+- The icon on a notification card sits in the middle of the card's left edge instead of
+  being crammed into the top-left corner, where the rounded corner cut it in half. With a
+  message long enough to wrap the icon disappeared behind the text altogether. The card
+  measured the icon through `Control.Visible`, which reports the *effective* visibility -
+  and a card is laid out while it is still hidden, so the icon always measured as absent:
+  no gutter was reserved for it and it was never positioned, so it stayed where it had
+  been left, at the window origin.
+
 ## Honor MagicBook Helper 2.12.0
 
 Added:

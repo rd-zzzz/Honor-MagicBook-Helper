@@ -572,10 +572,11 @@ internal sealed class DriverManagerForm : Form
         SetBusy(true);
         _updatesLabel.Text = L.T("Проверка…", "Checking…", "正在检查…");
         _updatesLabel.ForeColor = _eco;
+        Task<UpdateCheck>? attempted = null;
         try
         {
-            var checkTask = GetUpdateCheckTask(force, _components, cancellation);
-            var check = await checkTask.WaitAsync(cancellation);
+            attempted = GetUpdateCheckTask(force, _components, cancellation);
+            var check = await attempted.WaitAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
             var result = check.Drivers;
             var applicationCheck = check.Application;
@@ -599,16 +600,15 @@ internal sealed class DriverManagerForm : Form
         catch (OperationCanceledException)
         {
             // A cancelled check must not stay in the cache: the next opening of the
-            // window would get an already cancelled task.
-            lock (UpdateCheckLock)
-            {
-                if (_firstUpdateCheckTask?.IsCanceled == true)
-                    _firstUpdateCheckTask = null;
-            }
+            // window would get an already cancelled task and fail at once.
+            ClearUpdateCheckCache(attempted);
         }
         catch (Exception exception)
         {
             AppLog.Error("Driver update check failed", exception);
+            // A failed check says nothing about the driver versions either: the next
+            // opening has to ask again instead of replaying the same failure.
+            ClearUpdateCheckCache(attempted);
             _updatesLabel.Text = L.T("Ошибка проверки", "Check failed", "检查失败");
             _updatesLabel.ForeColor = _turbo;
         }
@@ -650,10 +650,29 @@ internal sealed class DriverManagerForm : Form
     {
         lock (UpdateCheckLock)
         {
-            if (!force && _firstUpdateCheckTask is not null)
-                return _firstUpdateCheckTask;
+            // Only a check that finished successfully is worth reusing: the result is
+            // what the list is filled from. A cancelled task (the window was closed
+            // while it ran) or a faulted one would answer at once on the next opening,
+            // so the window would show "checking…" or "check failed" forever instead of
+            // asking the server again.
+            if (!force && _firstUpdateCheckTask is { IsCompletedSuccessfully: true } cached)
+                return cached;
+
             _firstUpdateCheckTask = RunUpdateCheckAsync(components, cancellationToken);
             return _firstUpdateCheckTask;
+        }
+    }
+
+    /// <summary>
+    /// Drops the cached check only if it is still the one this scan started: an older
+    /// scan finishing late must not remove the task a newer scan is waiting for.
+    /// </summary>
+    private static void ClearUpdateCheckCache(Task<UpdateCheck>? attempted)
+    {
+        lock (UpdateCheckLock)
+        {
+            if (ReferenceEquals(_firstUpdateCheckTask, attempted))
+                _firstUpdateCheckTask = null;
         }
     }
 

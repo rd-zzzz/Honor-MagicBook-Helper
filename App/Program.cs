@@ -117,6 +117,12 @@ internal static class Program
         if (!createdNew)
             return 0;
 
+        // A slot left by the previous process that died between reserving it and
+        // starting the task would block every later command: nothing else can clear
+        // it, and the task itself is only started after a slot is taken. The mutex
+        // above guarantees that no live tray instance can still own the value.
+        PrivilegedHardware.ClearPendingCommand();
+
         Task.Run(ApplicationUpdateService.RemoveUpdateLeftovers);
         ApplicationConfiguration.Initialize();
         Application.Run(new HelperApplicationContext());

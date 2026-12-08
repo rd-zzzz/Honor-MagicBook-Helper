@@ -25,6 +25,10 @@ internal sealed class KeyboardPage : ControlPanelPage
     private Label _scheduleStatus = null!;
     private bool _updating;
     private bool _busy;
+    // A schedule change that arrived while another hardware command was in flight.
+    // The registry already holds the new values; only the notification to the
+    // schedule service would be lost, and with it the timer.
+    private bool _scheduleApplyPending;
 
     internal KeyboardPage(ControlPanelForm owner) : base(owner)
     {
@@ -275,7 +279,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             () => PrivilegedHardware.TryRunBacklightTaskAsync(level),
             "--set-keyboard-backlight",
             level.ToString());
-        _busy = false;
+        FinishBusy();
 
         if (IsDisposed)
             return;
@@ -311,7 +315,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             () => PrivilegedHardware.TryRunBacklightTimeoutTaskAsync(seconds),
             "--set-keyboard-backlight-timeout",
             seconds.ToString());
-        _busy = false;
+        FinishBusy();
 
         if (IsDisposed)
             return;
@@ -335,7 +339,12 @@ internal sealed class KeyboardPage : ControlPanelPage
     private async Task ApplyScheduleAsync()
     {
         if (_busy)
+        {
+            // The values are already in the registry; remember to tell the schedule
+            // service once the command that holds the busy flag is done.
+            _scheduleApplyPending = true;
             return;
+        }
 
         _busy = true;
         SetBusy(_scheduleStatus, L.T("Применяется…", "Applying…", "正在应用…"));
@@ -360,7 +369,22 @@ internal sealed class KeyboardPage : ControlPanelPage
         }
         finally
         {
-            _busy = false;
+            FinishBusy();
         }
+    }
+
+    /// <summary>
+    /// Releases the busy flag and runs a schedule change that arrived meanwhile.
+    /// Merged rather than queued: several quick changes need one trip to the
+    /// schedule service, not one per change.
+    /// </summary>
+    private void FinishBusy()
+    {
+        _busy = false;
+        if (IsDisposed || !_scheduleApplyPending)
+            return;
+
+        _scheduleApplyPending = false;
+        _ = ApplyScheduleAsync();
     }
 }

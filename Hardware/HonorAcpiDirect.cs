@@ -47,7 +47,15 @@ internal static class HonorAcpiDirect
         lock (Gate)
         {
             if (_accessDenied)
+            {
+                // The right may arrive later: the grant goes through the privileged task,
+                // which can be busy or have its UAC prompt declined once. RequestAccessOnce
+                // rate-limits itself to one attempt per five minutes, so asking again here
+                // is what keeps the promised retry alive - without it the direct path stays
+                // closed until the process restarts.
+                RequestAccessOnce();
                 return false;
+            }
 
             try
             {
@@ -114,7 +122,7 @@ internal static class HonorAcpiDirect
         using var parameters = _method.GetMethodParameters(MethodName);
         parameters["u8Input"] = input;
         using var result = _method.InvokeMethod(MethodName, parameters, null);
-        // The same failure sign as in HonorWmiSession: a zero first byte
+        // The same failure sign as in HonorWmiSession: a non-zero first byte
         // of the response. Without the check, a command rejected by the firmware was considered
         // executed, and brightness did not revert to WmiSetBrightness.
         var output = result?["u8Output"] as byte[];

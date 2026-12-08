@@ -37,6 +37,7 @@ internal static class HardwareSettings
     private const uint DefaultBatteryRefreshRate = 60;
     private const uint DefaultAcRefreshRate = 120;
     private const string PendingHardwareCommandValue = "PendingHardwareCommand";
+    private const string PendingHardwareCommandStampValue = "PendingHardwareCommandStamp";
     private const string HardwareCommandResultValue = "HardwareCommandResult";
     private const string HonorServiceActionResultValue = "HonorServiceActionResult";
     private const string HonorServiceStartStateValue = "HonorServiceStartState";
@@ -198,6 +199,22 @@ internal static class HardwareSettings
     {
         get => ReadString(PendingHardwareCommandValue);
         set => WriteString(PendingHardwareCommandValue, value);
+    }
+
+    /// <summary>
+    /// Environment.TickCount64 of the moment the command was written into the slot.
+    /// A separate value rather than a fourth field of the command: the three-field
+    /// format is also read by older builds that would reject an extra separator.
+    /// </summary>
+    internal static long? PendingHardwareCommandStamp
+    {
+        get => long.TryParse(ReadString(PendingHardwareCommandStampValue),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+        set => WriteString(PendingHardwareCommandStampValue,
+            value?.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>Result of the privileged instance's last command: request number and code.</summary>

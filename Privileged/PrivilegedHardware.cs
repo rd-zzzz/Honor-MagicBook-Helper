@@ -56,9 +56,20 @@ internal static class PrivilegedHardware
     // marked as not picked up, and the caller went for UAC even though the task
     // did take it after all.
     private const int PickupTimeoutMilliseconds = 15_000;
-    // The task is limited to one minute; the longest command - disabling the
-    // charge limit with a one-second pause - fits with room to spare.
+    // Sized for a battery or backlight write, which the firmware answers at once.
     private const int ResultTimeoutMilliseconds = 30_000;
+    // HONOR services are the exception: four services are stopped with a ten-second
+    // wait each, and the leftover processes are swept afterwards, so one command can
+    // take about a minute. The budget has to cover the slowest command - otherwise a
+    // task that is still working is reported as one that never ran, and the same
+    // command is repeated through UAC beside it.
+    private const int LongRunningResultTimeoutMilliseconds = 120_000;
+    // A slot is cleared by its owner or by the task that picks it up. If the
+    // application dies in between, the value stays behind, and every later command
+    // reports "another setting is being applied" with no way out but editing the
+    // registry: the task is only started after a slot is taken. A value older than
+    // this is treated as such a leftover.
+    private const int StaleSlotMilliseconds = 120_000;
     private static readonly object RunLock = new();
 
     // A human closed the UAC prompt. Background actions no longer ask
@@ -91,7 +102,10 @@ internal static class PrivilegedHardware
             definition.Settings.AllowDemandStart = true;
             definition.Settings.DisallowStartIfOnBatteries = false;
             definition.Settings.StopIfGoingOnBatteries = false;
-            definition.Settings.ExecutionTimeLimit = "PT1M";
+            // Longer than the longest result budget below: the scheduler kills the
+            // task at this limit, and the caller would then wait for a result that
+            // can no longer arrive.
+            definition.Settings.ExecutionTimeLimit = "PT3M";
 
             action = definition.Actions.Create(0);
             action.Path = GetExecutablePath();
@@ -229,10 +243,12 @@ internal static class PrivilegedHardware
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-touchscreen-off", off.ToString()));
 
     internal static Task<bool> TryRunHonorServicesTaskAsync(bool enabled)
-        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-services", enabled.ToString()));
+        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-services", enabled.ToString(),
+            LongRunningResultTimeoutMilliseconds));
 
     internal static Task<bool> TryRunHonorSecuritySdkTaskAsync(bool enabled)
-        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-security-sdk", enabled.ToString()));
+        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-security-sdk", enabled.ToString(),
+            LongRunningResultTimeoutMilliseconds));
 
     internal static Task<bool> TryReadSensorsTaskAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.UnlessDeclined));
@@ -313,6 +329,7 @@ internal static class PrivilegedHardware
         }
 
         HardwareSettings.PendingHardwareCommand = null;
+        HardwareSettings.PendingHardwareCommandStamp = null;
         var parts = command.Split(CommandSeparator);
         if (parts.Length != 3)
         {
@@ -427,7 +444,8 @@ internal static class PrivilegedHardware
     /// steps (sensors, restore after wake-up) are skipped silently -
     /// their data will update on its own.
     /// </summary>
-    private static bool TryRunTask(Elevation elevation, string argument, string value)
+    private static bool TryRunTask(Elevation elevation, string argument, string value,
+        int resultTimeoutMilliseconds = ResultTimeoutMilliseconds)
     {
         lock (RunLock)
         {
@@ -436,8 +454,6 @@ internal static class PrivilegedHardware
 
             var requestId = Guid.NewGuid().ToString("N");
             var command = string.Join(CommandSeparator, requestId, argument, value);
-            if (!TryReserveSlot(command, elevation))
-                return false;
 
             dynamic? service = null;
             dynamic? folder = null;
@@ -445,6 +461,12 @@ internal static class PrivilegedHardware
             dynamic? runningTask = null;
             try
             {
+                // The reservation sits inside the try: it writes the slot before the
+                // task is started, so a failure in between has to withdraw the value -
+                // a leftover would block every later command.
+                if (!TryReserveSlot(command, elevation))
+                    return false;
+
                 service = CreateService();
                 folder = service.GetFolder("\\");
                 task = folder.GetTask(TaskName);
@@ -481,7 +503,7 @@ internal static class PrivilegedHardware
                 Release(service);
             }
 
-            return WaitForResult(requestId, argument, elevation);
+            return WaitForResult(requestId, argument, elevation, resultTimeoutMilliseconds);
         }
     }
 
@@ -498,6 +520,7 @@ internal static class PrivilegedHardware
     /// </summary>
     private static bool TryReserveSlot(string command, Elevation elevation)
     {
+        ClearStaleSlot();
         var attempts = elevation == Elevation.Never ? 3 : 1;
         for (var attempt = 1; ; attempt++)
         {
@@ -505,6 +528,9 @@ internal static class PrivilegedHardware
             if (string.IsNullOrEmpty(occupant))
             {
                 HardwareSettings.PendingHardwareCommand = command;
+                // The stamp is what separates a command in flight from one whose owner
+                // died: without it a leftover would look busy forever.
+                HardwareSettings.PendingHardwareCommandStamp = Environment.TickCount64;
                 var written = HardwareSettings.PendingHardwareCommand;
                 if (string.Equals(written, command, StringComparison.Ordinal))
                     return true;
@@ -572,6 +598,41 @@ internal static class PrivilegedHardware
         if (current is not null && !current.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
             return;
         HardwareSettings.PendingHardwareCommand = null;
+        HardwareSettings.PendingHardwareCommandStamp = null;
+    }
+
+    /// <summary>
+    /// Drops a slot value that nobody will execute. The owner clears it when the
+    /// command finishes and the task clears it when it picks the command up; a process
+    /// that died between reserving the slot and starting the task leaves a value that
+    /// no code path could ever remove, and an occupied slot is reported as "another
+    /// setting is being applied" instead of falling back to UAC.
+    /// </summary>
+    internal static void ClearPendingCommand()
+    {
+        var hadCommand = !string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand);
+        HardwareSettings.PendingHardwareCommand = null;
+        HardwareSettings.PendingHardwareCommandStamp = null;
+        if (hadCommand)
+            AppLog.Info("Pending hardware command slot cleared");
+    }
+
+    private static void ClearStaleSlot()
+    {
+        if (string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
+            return;
+
+        var now = Environment.TickCount64;
+        var stamp = HardwareSettings.PendingHardwareCommandStamp;
+        // A missing stamp means a value written before the stamp existed or from the
+        // outside: there is no owner that could still be waiting for it. A stamp ahead
+        // of the current tick counts as stale as well - that is a value from before a
+        // reboot, which resets the tick counter.
+        if (stamp is { } written && written <= now && now - written < StaleSlotMilliseconds)
+            return;
+
+        AppLog.Info("Discarding a stale pending hardware command");
+        ClearPendingCommand();
     }
 
     /// <summary>
@@ -602,14 +663,15 @@ internal static class PrivilegedHardware
     };
 
     /// <summary>The outcome of a command that the privileged instance has already picked up.</summary>
-    private static bool WaitForResult(string requestId, string argument, Elevation elevation)
+    private static bool WaitForResult(string requestId, string argument, Elevation elevation,
+        int timeoutMilliseconds)
     {
         string[]? result = null;
         if (!WaitFor(() =>
             {
                 result = HardwareSettings.HardwareCommandResult?.Split(CommandSeparator);
                 return result is { Length: >= 2 } && result[0] == requestId;
-            }, ResultTimeoutMilliseconds)
+            }, timeoutMilliseconds)
             || result is null)
         {
             AppLog.Error($"Privileged hardware command {argument} returned no result");

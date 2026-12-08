@@ -51,6 +51,19 @@ dotnet build
 
 **没有自动化测试套件。** 验证手段目前就是编译通过 + 在真机上手动测试。如果你新增的是不依赖 WinForms/WMI 的纯逻辑（例如 `BatteryProtectionController.Thresholds` 这类状态映射函数），优先拆成独立的静态方法/纯函数，便于以后补单测，但不要为了"可测试性"引入仓库里没有的测试框架或项目。
 
+### 构建后替换本机正在运行的版本
+
+本机用于验证的副本通常是 `dist\HonorMagicBookHelper.exe`——以 `Get-Process HonorMagicBookHelper` 报告的 `Path` 为准，特权计划任务的动作路径一般也指向同一个文件（用 `(Get-ScheduledTask -TaskName 'Honor MagicBook Helper Privileged Hardware').Actions.Execute` 确认），而 `PrivilegedHardware.AreTasksAvailable()` 会比对完整路径。每次产出可运行的新版本后，都要把本机正在运行的那个 exe **原地**换掉，并从同一路径重新启动。换目录或改名会让任务失效，下一次硬件写入又要重新弹一次 UAC 注册。
+
+顺序不能反：
+
+1. 先退出正在运行的实例（托盘菜单「退出」，或 `Stop-Process -Name HonorMagicBookHelper`）。
+2. 再执行 `.\build.ps1`——脚本会先清理 `dist`，但运行中的 exe 被系统锁住，删除会被跳过、随后的 `dotnet publish` 因文件占用失败；先构建后关程序不会得到可用的新 exe。
+3. 构建成功后从原路径启动新版本，用 `Get-Process HonorMagicBookHelper` 确认进程已起来。
+4. 本机本来没有实例在跑时跳过第 1、3 步；需要验证时构建后启动一次即可。
+
+替换前确认没有硬件命令正在应用（面板或菜单会提示「另一项设置正在应用」），也不要在提权实例或计划任务正在执行时替换。如果实例是从别的目录启动的（用户自己把 exe 拷了出去），构建不会受锁影响，但替换目标要以 `Get-Process HonorMagicBookHelper` 报告的 `Path` 为准；把任务改指到新路径后要重新注册，不能只换文件。exe 位于 `Program Files` 这类不可写目录时，复制需要管理员权限；不要为了绕过它去关闭 UAC 或改目录权限。构建后可用 `(Get-Item dist\HonorMagicBookHelper.exe).VersionInfo.FileVersion` 核对产物版本等于 `HonorMagicBookHelper.csproj` 的 `<Version>`。`dist\` 已被 `.gitignore` 排除，替换只影响本机，发布仍走 tag → CI。
+
 ## 代码风格约定
 
 这些是从现有代码里观察到的、而不是我们新发明的规则——新代码应该和它们保持一致：
@@ -73,11 +86,11 @@ dotnet build
 
 **架构模式——违反了会导致功能看似正常但实际有缺陷：**
 
-- **命令槛位协议**（`PrivilegedHardware.cs` + `HardwareCommand.cs`）：硬件写入命令先尝试已注册的特权计划任务（无 UAC），任务不存在或没响应时才回退到弹 UAC 重新以管理员身份启动。新增一个会修改硬件状态的操作时，必须接入这条管线（`HardwareCommand.ApplyAsync`），不要自己另起一套直接用管理员权限跑一次就完事——否则下次这个设置就没有计划任务可用，每次都要弹 UAC。
-- **状态只有一份来源**（`DeviceStateReader.cs`）：托盘 tooltip 和控制面板用的都是同一份归一化状态。新增一个会在 UI 上展示的硬件状态时，加到这份归一化读取逻辑里，不要在 Menu 或 Page 里各自重新解析一遍——这正是 v1.1.0 之前出现过"两处都显示 `?`，改一个忘了改另一个"的 bug 根源（见 `RELEASE_NOTES.md` 1.1.0 的 Fixed 条目）。
+- **命令槛位协议**（`PrivilegedHardware.cs` + `HardwareCommand.cs`）：硬件写入命令先尝试已注册的特权计划任务（无 UAC），任务不存在或没响应时才回退到弹 UAC 重新以管理员身份启动。新增一个会修改硬件状态的操作时，必须接入这条管线（`HardwareCommand.ApplyAsync`），不要自己另起一套直接用管理员权限跑一次就完事——否则下次这个设置就没有计划任务可用，每次都要弹 UAC。这条管线是**单槽位**：命令带 requestId 写入 `PendingHardwareCommand`，槽位要有时间戳并在托盘启动时清理，否则进程在写入与启动任务之间异常退出会留下一个永远删不掉的占用，此后所有命令都报「另一项设置正在应用」。**结果等待预算必须不小于被调方的最坏耗时**：普通写入 30 秒够用，荣耀服务的停用/启用是分钟级（4 个服务各等 10 秒，再清扫进程），单独给 120 秒，任务自身的 `ExecutionTimeLimit` 要高于它——预算短了会把「还在执行」误判成「没有执行」，同一个命令会被 UAC 回退再跑一遍。
+- **状态只有一份来源**（`DeviceStateReader.cs`）：托盘 tooltip 和控制面板用的都是同一份归一化状态。新增一个会在 UI 上展示的硬件状态时，加到这份归一化读取逻辑里，不要在 Menu 或 Page 里各自重新解析一遍——这正是 v1.1.0 之前出现过"两处都显示 `?`，改一个忘了改另一个"的 bug 根源（见 `RELEASE_NOTES.md` 2.0.0 的 Fixed 条目）。
 - **语言和主题是运行时状态，改完必须重建窗口**（`L.Set` / `AppTheme.SetMode` → `ControlPanelForm.RebuildForAppearanceChange`）：每个控件在构造时就把 `L.T(...)` 的文案和 `AppTheme` 的颜色读进了自己，没有第二份副本可以就地更新，所以这两项改动都走「关闭 → 重建」这条路，和系统主题变化是同一条。新增设置项时先判断它属于哪一种：只影响控件状态的（置顶、自启动、通知）refresh 即可，影响文案或配色的必须重建。**不要把 `L.T(...)` 的结果存进 `static readonly` 字段**——切换语言后它会永远停在启动时的语言，而且没有任何编译期提示。
 - **能力门控**：固件/机型不支持的功能（如没有压感触控板的机型）对应菜单项和面板分区直接不出现，而不是出现后禁用或报错。新功能要先判断 `IsSupported()`/等价检测，再决定是否呈现。
-- **控制面板的降级状态是设计好的，不是异常**：`docs/control-panel-design.md` 定义了每页在硬件拒绝、UAC 取消、命令槛位占用时应该显示什么。改面板相关代码前先读这份文档，别自己发明新的错误展示方式。
+- **控制面板的降级状态是设计好的，不是异常**：`docs/control-panel-design.md` 定义了每页在硬件拒绝、UAC 取消、命令槛位占用时应该显示什么。改面板相关代码前先读这份文档，别自己发明新的错误展示方式。**「已应用」必须来自真实结果**：服务返回 `Skipped`/`Busy`/`Failed` 时要显示对应状态，不能因为按钮点过就显示成功——刷新率页在 2.13.4 之前就是这样，切换被去抖吞掉后界面仍说已应用，用户看到的和屏幕上的不是一回事。
 - **面板的关闭只有一个漏斗**（`ControlPanelForm.OnFormClosing`）：居中模式下，任何由人触发的关闭都要先播下滑动画、再销毁窗体。新增关闭入口只需调 `Close()`，不要自己 `Dispose()` 或绕开 `FormClosing`；替换窗口（换语言/主题/放置方式）必须用 `CloseWithoutAnimation()`，否则会变成「关掉又滑出来」。里面按 `CloseReason` 过滤不是多余判断：退出程序时那次 `ApplicationExitCall` 的关闭如果被改成动画，退出会被取消、进程挂在托盘里。同理，新增会移动居中面板的路径要先过 `_docked` 判断——那个模式下面板的矩形由 `_dockBounds` 唯一决定。
 - **滑动期间面板不能是 topmost**（`ControlPanelForm.SuspendTopMost` / `ResumeTopMost`）：任务栏本身也是 topmost 窗口，面板在动画中每一帧与任务栏条带重叠的部分都会画在任务栏上面——2.13.2 之前滑出和收回各遮住任务栏约 0.2 秒。docked 窗口构造时就以非 topmost 建立，滑入落位后按用户选择恢复；`Form.TopMost` 因此不等于用户的置顶选择，状态栏、设置页和驱动窗口读 `TopMostEnabled`（`_topMost` 字段）。新增任何移动 docked 面板的路径都要经过这两个方法。
 

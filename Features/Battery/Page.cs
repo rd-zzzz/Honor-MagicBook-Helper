@@ -26,14 +26,18 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly List<(BatteryProtectionMode Mode, RadioButton Button)> _buttons = [];
     private readonly Label _titleStatus;
     private readonly RangeBar _rangeBar;
-    private readonly Label _conclusion;
+    private readonly InfoRow _conclusion;
     private readonly Label _status;
     private bool _updating;
     private bool _busy;
 
     internal BatteryPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(L.T("Батарея", "Battery", "电池"));
+        BuildHeader(
+            L.T("Батарея", "Battery", "电池"),
+            L.T("Пределы заряда, записанные в контроллер питания.",
+                "The charge limits written to the power controller.",
+                "写入电源控制器的充电阈值。"));
 
         var section = CreateSection(
             L.T("Диапазон заряда", "Charge range", "充电范围"),
@@ -64,26 +68,20 @@ internal sealed class BatteryPage : ControlPanelPage
         };
         section.Controls.Add(_rangeBar);
 
-        _conclusion = new Label
-        {
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(2))
-        };
+        _conclusion = CreateInfoRow(AppTheme.Accent);
         section.Controls.Add(_conclusion);
 
         _status = CreateStatusLabel();
         section.Controls.Add(_status);
 
-        var note = CreateDescription(L.T(
+        // The note is not about the range: it says where the thresholds live. Inside the
+        // card it read as a third line of the same grey as the conclusion and the status
+        // line, so the three could not be told apart. It has its own card now.
+        var noteCard = CreateCard();
+        noteCard.Controls.Add(CreateDescription(L.T(
             "Пороги хранит контроллер питания: они действуют и после перезагрузки, и без запущенного приложения.",
             "The thresholds live in the power controller: they survive a restart and work without the app running.",
-            "阈值保存在电源控制器中：重启后仍然有效，程序未运行时同样生效。"));
-        note.Margin = new Padding(0, Owner.Scale(6), 0, 0);
-        section.Controls.Add(note);
+            "阈值保存在电源控制器中：重启后仍然有效，程序未运行时同样生效。")));
 
         RefreshState();
     }
@@ -124,10 +122,11 @@ internal sealed class BatteryPage : ControlPanelPage
         if (state.BatteryMode is null)
         {
             _rangeBar.Visible = false;
-            _conclusion.Text = L.T(
+            _conclusion.BarColor = AppTheme.Muted;
+            _conclusion.SetText(L.T(
                 "Текущий режим не прочитан.",
                 "The current mode could not be read.",
-                "未读取到当前模式。");
+                "未读取到当前模式。"));
             return;
         }
 
@@ -139,6 +138,9 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _rangeBar.Visible = true;
         _rangeBar.SetRange(range.Start, range.End);
+        // The bar takes the colour of the selected mode, the same tint the option's
+        // border has: the line is the answer to "what is the charge doing", not a caption.
+        _conclusion.BarColor = TintFor(state.BatteryMode.Value) ?? AppTheme.Accent;
 
         var text = string.Format(
             L.T("Сейчас: {0} · заряд до {1}% · батарея {2}",
@@ -147,7 +149,7 @@ internal sealed class BatteryPage : ControlPanelPage
             ModeName(state.BatteryMode), range.End, percent);
         if (range.Nominal)
             text += L.T(" (номинал)", " (nominal)", "（标称）");
-        _conclusion.Text = text;
+        _conclusion.SetText(text);
     }
 
     private async Task ApplyAsync(BatteryProtectionMode mode)

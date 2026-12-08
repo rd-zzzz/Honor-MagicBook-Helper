@@ -1,9 +1,15 @@
 namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Overview: four status strips, each leading to its own page. The values
-/// come from the same <see cref="DeviceState"/> as the tray tooltip, so
+/// Overview: a strip of live sensor values and four tiles, each leading to its own page.
+/// The values come from the same <see cref="DeviceState"/> as the tray tooltip, so
 /// there can be no discrepancy between the window and the icon.
+///
+/// The tiles are a 2×2 grid rather than four columns in a row. A quarter of the window
+/// is too narrow for a value with a caption and a meter: the sub-line wrapped into two
+/// lines and the tile grew taller than it was wide. Two columns leave room for the
+/// caption, the value, one line of context and the meter that shows where the value
+/// sits on its scale.
 /// </summary>
 internal sealed class OverviewPage : ControlPanelPage
 {
@@ -14,83 +20,181 @@ internal sealed class OverviewPage : ControlPanelPage
 
     private readonly Label _batteryValue;
     private readonly Label _batterySub;
+    private readonly TileMeter _batteryMeter;
     private readonly Label _backlightValue;
     private readonly Label _backlightSub;
+    private readonly TileMeter _backlightMeter;
     private readonly Label _displayValue;
     private readonly Label _displaySub;
+    private readonly TileMeter _displayMeter;
     private readonly Label _performanceValue;
     private readonly Label _performanceSub;
+    private readonly TileMeter _performanceMeter;
+
+    private readonly Label _cpuValue;
+    private readonly Label _fanValue;
+    private readonly Label _batteryTempValue;
+
+    private readonly int _iconSize;
     private readonly int _captionTop;
     private readonly int _captionHeight;
-    private readonly int _iconSize;
     private readonly int _valueTop;
     private readonly int _subTop;
     private readonly int _subHeight;
+    private readonly int _meterTop;
+    private readonly int _meterHeight;
+    private readonly int _cellHeight;
 
     internal OverviewPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(L.T("Обзор", "Overview", "概览"));
+        BuildHeader(
+            L.T("Обзор", "Overview", "概览"),
+            L.T("Текущее состояние и быстрый переход к настройкам.",
+                "Current state and a quick way into each setting.",
+                "当前状态与常用设置的快捷入口。"));
 
         // Row heights are computed from the actual fonts: at 225 % the caption
-        // takes 36 points, and the hard-coded design value of 92 points would cut everything off.
+        // takes 36 points, and a hard-coded design value would cut everything off.
         var legend = AppTheme.LegendFont.Height;
-        _iconSize = Owner.Scale(16);
+        _iconSize = Owner.Scale(18);
         // The icon shares the caption line and is taller than the caption text, so the
         // line is as high as the icon: otherwise the icon would reach into the value below.
         _captionHeight = Math.Max(legend, _iconSize);
-        _captionTop = Owner.Scale(6);
+        _captionTop = Owner.Scale(12);
         _valueTop = _captionTop + _captionHeight + Owner.Scale(2);
         _subTop = _valueTop + AppTheme.ValueFont.Height + Owner.Scale(2);
-        _subHeight = legend * 2 + Owner.Scale(4);
+        _subHeight = legend + Owner.Scale(2);
+        _meterTop = _subTop + _subHeight + Owner.Scale(10);
+        _meterHeight = Owner.Scale(4);
+        _cellHeight = _meterTop + _meterHeight + Owner.Scale(14);
+
+        BuildSensorCard(out _cpuValue, out _fanValue, out _batteryTempValue);
 
         var card = CreateCard();
-        // The hint moved out of the page header: the title alone is enough there,
-        // and a line right above the strips points at the interaction itself.
-        card.Controls.Add(new Label
+        var grid = new TableLayoutPanel
         {
-            Text = L.T("Нажмите на любую полосу, чтобы открыть настройку.",
-                "Click any strip to open its settings.",
-                "点击任意一段进入对应的设置。"),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Card,
-            AutoSize = false,
-            Height = AppTheme.LegendFont.Height,
-            Margin = new Padding(0, 0, 0, Owner.Scale(6))
-        });
-        var strip = new TableLayoutPanel
-        {
-            ColumnCount = 4,
-            RowCount = 1,
-            Height = _subTop + _subHeight + Owner.Scale(8),
+            ColumnCount = 2,
+            RowCount = 2,
+            Height = _cellHeight * 2,
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
-        for (var index = 0; index < 4; index++)
-            strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
-        strip.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
 
-        (_batteryValue, _batterySub) = AddSegment(strip, 0,
-            L.T("Батарея", "Battery", "电池"), PanelIcon.Battery, () => Owner.SelectPage(BatteryPageIndex));
-        (_backlightValue, _backlightSub) = AddSegment(strip, 1,
-            L.T("Подсветка", "Backlight", "键盘背光"), PanelIcon.Backlight, () => Owner.SelectPage(KeyboardPageIndex));
-        (_displayValue, _displaySub) = AddSegment(strip, 2,
-            L.T("Частота обновления", "Refresh rate", "刷新率"), PanelIcon.Display, () => Owner.SelectPage(DisplayPageIndex));
-        (_performanceValue, _performanceSub) = AddSegment(strip, 3,
-            L.T("Режим", "Mode", "性能模式"), PanelIcon.Bolt, () => Owner.SelectPage(PerformancePageIndex));
+        (_batteryValue, _batterySub, _batteryMeter) = AddTile(grid, 0, 0,
+            L.T("Батарея", "Battery", "电池"), PanelIcon.Battery, TileMeter.MeterKind.Range,
+            () => Owner.SelectPage(BatteryPageIndex));
+        (_backlightValue, _backlightSub, _backlightMeter) = AddTile(grid, 1, 0,
+            L.T("Подсветка", "Backlight", "键盘背光"), PanelIcon.Backlight, TileMeter.MeterKind.Segments,
+            () => Owner.SelectPage(KeyboardPageIndex));
+        (_displayValue, _displaySub, _displayMeter) = AddTile(grid, 0, 1,
+            L.T("Частота обновления", "Refresh rate", "刷新率"), PanelIcon.Display, TileMeter.MeterKind.Segments,
+            () => Owner.SelectPage(DisplayPageIndex));
+        (_performanceValue, _performanceSub, _performanceMeter) = AddTile(grid, 1, 1,
+            L.T("Режим", "Mode", "性能模式"), PanelIcon.Bolt, TileMeter.MeterKind.Segments,
+            () => Owner.SelectPage(PerformancePageIndex));
 
-        card.Controls.Add(strip);
+        card.Controls.Add(grid);
         FitChildren(card);
 
         RefreshState();
     }
 
-    private (Label Value, Label Sub) AddSegment(
-        TableLayoutPanel strip, int column, string caption, PanelIcon icon, Action navigate)
+    /// <summary>
+    /// The live values that no setting on the panel can show: they are read from the
+    /// sensors the tray already polls, so the strip costs no extra work. It used to be
+    /// one line of small text at the right edge of the performance page header, where
+    /// it was read by nobody who was not already on that page.
+    /// </summary>
+    private void BuildSensorCard(out Label cpu, out Label fan, out Label battery)
     {
-        // Manual layout instead of a nested table: three rows with known
-        // heights are easier to keep in a fixed strip, while a table
-        // in AutoSize mode would clip the main value.
+        var card = CreateCard();
+        var strip = new TableLayoutPanel
+        {
+            ColumnCount = 3,
+            RowCount = 1,
+            Height = AppTheme.LegendFont.Height + AppTheme.BaseFont.Height + Owner.Scale(6),
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        };
+        for (var index = 0; index < 3; index++)
+            strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
+        strip.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        cpu = AddSensor(strip, 0, L.T("Процессор", "CPU", "处理器"), PanelIcon.Thermometer);
+        fan = AddSensor(strip, 1, L.T("Вентиляторы", "Fans", "风扇"), PanelIcon.Fan);
+        battery = AddSensor(strip, 2, L.T("Батарея", "Battery", "电池温度"), PanelIcon.Thermometer);
+
+        card.Controls.Add(strip);
+        FitChildren(card);
+    }
+
+    private Label AddSensor(TableLayoutPanel strip, int column, string caption, PanelIcon icon)
+    {
+        var iconSize = Owner.Scale(16);
+        var cell = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        };
+        var iconView = new PanelIconView(icon)
+        {
+            Size = new Size(iconSize, iconSize),
+            Location = new Point(0, Math.Max(0, (cell.Height - iconSize) / 2)),
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        };
+        var left = iconSize + Owner.Scale(8);
+        var captionLabel = new Label
+        {
+            Text = caption,
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = AppTheme.LegendFont.Height,
+            Location = new Point(left, 0),
+            AutoEllipsis = true,
+            Margin = Padding.Empty
+        };
+        var valueLabel = new FadingLabel
+        {
+            Text = "—",
+            Font = AppTheme.BaseFont,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = AppTheme.BaseFont.Height,
+            Location = new Point(left, AppTheme.LegendFont.Height + Owner.Scale(2)),
+            AutoEllipsis = true,
+            Margin = Padding.Empty
+        };
+        cell.Controls.Add(iconView);
+        cell.Controls.Add(captionLabel);
+        cell.Controls.Add(valueLabel);
+        cell.Resize += (_, _) =>
+        {
+            iconView.Location = new Point(0, Math.Max(0, (cell.ClientSize.Height - iconSize) / 2));
+            var width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - left - Owner.Scale(8));
+            captionLabel.Width = width;
+            valueLabel.Width = width;
+        };
+
+        strip.Controls.Add(cell, column, 0);
+        return valueLabel;
+    }
+
+    private (Label Value, Label Sub, TileMeter Meter) AddTile(
+        TableLayoutPanel grid, int column, int row, string caption, PanelIcon icon,
+        TileMeter.MeterKind kind, Action navigate)
+    {
+        // Manual layout instead of a nested table: rows with known heights are easier to
+        // keep in a fixed tile, while a table in AutoSize mode would clip the main value.
         var left = Owner.Scale(14);
         var cell = new Panel
         {
@@ -102,7 +206,7 @@ internal sealed class OverviewPage : ControlPanelPage
 
         var parts = new List<Control> { cell };
 
-        // The icon shares the caption line: the value below keeps the full width of the strip.
+        // The icon shares the caption line: the value below keeps the full width of the tile.
         var captionLeft = left;
         var iconView = new PanelIconView(icon)
         {
@@ -142,8 +246,14 @@ internal sealed class OverviewPage : ControlPanelPage
             Location = new Point(left, _subTop),
             AutoEllipsis = true
         };
+        var meter = new TileMeter(kind)
+        {
+            Height = _meterHeight,
+            Location = new Point(left, _meterTop),
+            Margin = Padding.Empty
+        };
 
-        // The chevron is the only sign that the whole strip is a button, and it costs
+        // The chevron is the only sign that the whole tile is a button, and it costs
         // nothing until the pointer is over it.
         var chevron = new PanelIconView(PanelIcon.Chevron)
         {
@@ -159,12 +269,17 @@ internal sealed class OverviewPage : ControlPanelPage
         cell.Controls.Add(captionLabel);
         cell.Controls.Add(valueLabel);
         cell.Controls.Add(subLabel);
+        cell.Controls.Add(meter);
         parts.Add(captionLabel);
         parts.Add(valueLabel);
         parts.Add(subLabel);
+        parts.Add(meter);
+
         cell.Resize += (_, _) =>
         {
-            subLabel.Width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - left - Owner.Scale(10));
+            var width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - left - Owner.Scale(10));
+            subLabel.Width = width;
+            meter.Width = width;
             chevron.SetBounds(
                 Math.Max(left, cell.ClientSize.Width - _iconSize - Owner.Scale(10)),
                 _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2),
@@ -172,7 +287,7 @@ internal sealed class OverviewPage : ControlPanelPage
                 _iconSize);
         };
 
-        // The whole strip is one button: highlighting on hover and press
+        // The whole tile is one button: highlighting on hover and press
         // shows this before the click. Previously the cursor was the only hint.
         var normal = AppTheme.Card;
         var hovered = AppTheme.Surface;
@@ -185,16 +300,16 @@ internal sealed class OverviewPage : ControlPanelPage
         }
         Tint(normal);
 
-        if (column > 0)
+        // The separators are drawn rather than occupying a column: two equal columns
+        // are easier to keep as percentages.
+        cell.Paint += (_, paint) =>
         {
-            // The separator is drawn rather than occupying a column: four equal
-            // strips are easier to keep as percentages.
-            cell.Paint += (_, paint) =>
-            {
-                using var pen = new Pen(AppTheme.Separator);
-                paint.Graphics.DrawLine(pen, 0, Owner.Scale(8), 0, cell.Height - Owner.Scale(8));
-            };
-        }
+            using var pen = new Pen(AppTheme.Separator);
+            if (column > 0)
+                paint.Graphics.DrawLine(pen, 0, Owner.Scale(10), 0, cell.Height - Owner.Scale(10));
+            if (row > 0)
+                paint.Graphics.DrawLine(pen, Owner.Scale(10), 0, cell.Width - Owner.Scale(10), 0);
+        };
 
         foreach (Control target in parts)
         {
@@ -210,8 +325,8 @@ internal sealed class OverviewPage : ControlPanelPage
             target.MouseUp += (_, _) => Tint(hovered);
         }
 
-        strip.Controls.Add(cell, column, 0);
-        return (valueLabel, subLabel);
+        grid.Controls.Add(cell, column, row);
+        return (valueLabel, subLabel, meter);
     }
 
     internal override void RefreshState()
@@ -222,28 +337,45 @@ internal sealed class OverviewPage : ControlPanelPage
         var state = DeviceState.Read();
         var power = SystemInformation.PowerStatus;
         var percent = power.BatteryLifePercent >= 0
-            ? $"{Math.Round(power.BatteryLifePercent * 100)}%"
-            : "—";
+            ? (int)Math.Round(power.BatteryLifePercent * 100)
+            : (int?)null;
+        var percentText = percent is { } value ? $"{value}%" : "—";
 
-        _batteryValue.Text = percent;
+        _batteryValue.Text = percentText;
         _batterySub.Text = $"{PowerWord(power)} · {ModeName(state.BatteryMode)}";
+        var range = state.ChargeStart.HasValue && state.ChargeEnd.HasValue
+            ? (Start: state.ChargeStart.Value, End: state.ChargeEnd.Value)
+            : DeviceState.NominalRange(state.BatteryMode) ?? (0, 100);
+        _batteryMeter.SetRange(range.Start, range.End, percent);
 
         _backlightValue.Text = BacklightName(state.Backlight);
         _backlightSub.Text = TimeoutName(HardwareSettings.KeyboardBacklightTimeout);
+        _backlightMeter.SetSegments(3, state.Backlight switch
+        {
+            KeyboardBacklightLevel.Off => 0,
+            KeyboardBacklightLevel.Low => 1,
+            KeyboardBacklightLevel.High => 2,
+            _ => null
+        });
 
         if (RefreshRateController.Query() is { } display)
         {
             // The refresh rate is the main value, the resolution goes into the caption:
-            // the string «3120×2080 @ 120 Hz» does not fit into a quarter of the window.
+            // the string «3120×2080 @ 120 Hz» does not fit into half of the window.
             _displayValue.Text = $"{display.Hertz} Hz";
             _displaySub.Text = $"{display.Width}×{display.Height} · " + (power.PowerLineStatus == PowerLineStatus.Online
                 ? L.T("от сети", "on AC power", "接通电源")
                 : L.T("от батареи", "on battery", "使用电池"));
+            // The two segments are the pair the automatic switching works with: which of
+            // the two saved rates is in force right now. It answers the question the
+            // number alone cannot - "is this the battery rate or the AC rate?".
+            _displayMeter.SetSegments(2, power.PowerLineStatus == PowerLineStatus.Online ? 1 : 0);
         }
         else
         {
             _displayValue.Text = "—";
             _displaySub.Text = L.T("встроенный экран не найден", "no internal display", "未找到内置屏幕");
+            _displayMeter.SetSegments(2, null);
         }
 
         if (state.HunterModeActive)
@@ -263,5 +395,27 @@ internal sealed class OverviewPage : ControlPanelPage
                 ? L.T("Fn+P выключает", "Fn+P turns it off", "Fn+P 可关闭")
                 : L.T("Fn+P включает", "Fn+P turns it on", "Fn+P 可开启");
         }
+        _performanceMeter.SetSegments(2, state.PerformanceModeActive || state.HunterModeActive ? 1 : 0);
+
+        RefreshSensors(state);
+    }
+
+    private void RefreshSensors(DeviceState state)
+    {
+        if (!state.HasHardwareState)
+        {
+            _cpuValue.Text = SensorsStale;
+            _fanValue.Text = "—";
+            _batteryTempValue.Text = "—";
+            return;
+        }
+
+        _cpuValue.Text = state.CpuTemperature is { } cpu ? $"{cpu} °C" : "—";
+        _batteryTempValue.Text = state.BatteryTemperature is { } battery ? $"{battery} °C" : "—";
+        _fanValue.Text = state.Fan1Rpm is { } first && state.Fan2Rpm is { } second
+            ? $"{first} / {second} " + L.T("об/мин", "RPM", "转/分")
+            : (state.Fan1Rpm ?? state.Fan2Rpm) is { } fan
+                ? fan.ToString() + " " + L.T("об/мин", "RPM", "转/分")
+                : "—";
     }
 }

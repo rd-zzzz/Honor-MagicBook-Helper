@@ -24,7 +24,11 @@ internal sealed class DisplayPage : ControlPanelPage
 
     internal DisplayPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(L.T("Дисплей", "Display", "显示"));
+        BuildHeader(
+            L.T("Дисплей", "Display", "显示"),
+            L.T("Частота обновления встроенного экрана.",
+                "The refresh rate of the internal display.",
+                "内置屏幕的刷新率。"));
 
         var mode = RefreshRateController.Query();
         var rates = mode is { } current
@@ -58,6 +62,7 @@ internal sealed class DisplayPage : ControlPanelPage
             Owner.ApplyRefreshRateSetting();
         };
         section.Controls.Add(_switch);
+        section.Controls.Add(CreateSwitchRule());
 
         _modeLabel = new Label
         {

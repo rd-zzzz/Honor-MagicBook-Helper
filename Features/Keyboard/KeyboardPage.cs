@@ -30,7 +30,11 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         _schedule = owner.BacklightSchedule;
 
-        BuildHeader(L.T("Клавиатура", "Keyboard", "键盘"));
+        BuildHeader(
+            L.T("Клавиатура", "Keyboard", "键盘"),
+            L.T("Подсветка клавиш: уровень, таймаут и расписание.",
+                "Key backlight: level, timeout and schedule.",
+                "键盘背光：档位、熄灭时间与定时排程。"));
 
         // One card with three groups instead of three cards: the page is the tallest
         // of the panel, and every extra card costs a border, a padding and a title row.
@@ -116,6 +120,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             _ = ApplyScheduleAsync();
         };
         card.Controls.Add(_scheduleEnabled);
+        card.Controls.Add(CreateSwitchRule());
 
         var times = CreateRow();
         _onHour = CreateHourInput();

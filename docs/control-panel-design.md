@@ -25,7 +25,7 @@
 
 | 导航项 | 页面内容 | 数据源 | 写入路径 | 可见性 |
 |---|---|---|---|---|
-| 概览 | 4 段只读状态条，可点击跳页 | 快照 + 注册表 + `Query()` | 无 | 恒显示 |
+| 概览 | 传感器条（CPU / 风扇 / 电池温度）+ 2×2 只读磁贴，可点击跳页 | 快照 + 注册表 + `Query()` | 无 | 恒显示 |
 | 电池 | 4 按钮单选 | `BatteryProtection` | `--set-battery-mode` | 恒显示 |
 | 键盘 | 背光 3 档 + 超时 5 档 + 排程 4 控件 | 注册表 4 值 | `--set-keyboard-backlight` / `-timeout`；排程走 `BacklightScheduleService` | 恒显示 |
 | 触控板 / 触控屏 | 按压灵敏度 2 档 + 振动 3 档 + 手势 4 开关 + 触控屏开关 | `TouchpadPressure` / `TouchpadHaptics` / `GetTouchpadEdgeGesture` / `TouchscreenController` | 直接写控制器（无提权） | 触控屏块按 `IsSupported()` 决定 |
@@ -81,14 +81,18 @@
 
 ## 3. 概览页
 
-4 段横向状态条，整条高 72，段之间 1px 分隔，每段可点击跳转对应导航项（光标改手型，整段为热区，不只是文字）。
+顶部一张传感器卡（CPU 温度 / 风扇转速 / 电池温度），下面一张卡里是 2×2 磁贴，每块磁贴可点击跳转对应导航项（光标改手型，整块为热区，不只是文字）。
 
-| 段 | 主值 | 副值 | 数据来源 | 跳转 |
-|---|---|---|---|---|
-| 电池 | `86%` | `充电中 · 办公` / `放电 · 关闭` | `SystemInformation.PowerStatus` + `BatteryProtection` | 电池 |
-| 键盘背光 | `强` | `1 分钟熄灭` / `常亮` | 快照 `KeyboardBacklightMode`（0x02/0x03/0x04）优先，否则 `KeyboardBacklightLevel` | 键盘 |
-| 刷新率 | `3120×2080 @ 120 Hz` | `接通电源` / `使用电池` | `RefreshRateController.Query()` | 显示 |
-| 性能模式 | `智能` / `高性能` / `HUNTER` | `HUNTER 时：由电脑管家控制` | `PerformanceModeActive` / `HunterModeActive` | 性能模式 |
+2.11.0 起由「4 段横向状态条」改为这个布局。原因是四等分宽度装不下「标题 + 主值 + 副值 + 迷你刻度」：副值被挤成两行，整段比它应有的高度更高，页面四分之三是空的。传感器数据本来就在 `DeviceState` 里，之前只以一行小字挂在性能模式页标题右侧。
+
+| 磁贴 | 主值 | 副值 | 迷你刻度 | 数据来源 | 跳转 |
+|---|---|---|---|---|---|
+| 电池 | `90%` | `充电中 · 办公` / `放电 · 关闭` | 0–100 轴上的允许区间 + 当前电量指针 | `SystemInformation.PowerStatus` + `BatteryProtection` | 电池 |
+| 键盘背光 | `强` | `1 分钟熄灭` / `常亮` | 3 段，命中当前档位 | 快照 `KeyboardBacklightMode`（0x02/0x03/0x04）优先，否则 `KeyboardBacklightLevel` | 键盘 |
+| 刷新率 | `120 Hz` | `3120×2080 · 接通电源` | 2 段 = 自动切换的两档，命中当前生效的一档 | `RefreshRateController.Query()` | 显示 |
+| 性能模式 | `智能` / `高性能` / `HUNTER` | `HUNTER 时：由电脑管家控制` | 2 段，命中当前模式 | `PerformanceModeActive` / `HunterModeActive` | 性能模式 |
+
+传感器条的三项直接取 `DeviceState` 的 `CpuTemperature` / `Fan1Rpm`+`Fan2Rpm` / `BatteryTemperature`；快照过期（`HasHardwareState` 为假）时第一项显示「传感器未刷新」，另外两项显示 `—`，不显示过期数值。
 
 取值规则必须与托盘 tooltip 完全一致，不能有第二套判断：
 
@@ -125,7 +129,9 @@
 2. **模式未知时不选中任何按钮**。`BatteryProtection` 为 null 是「读不到」，不是「关闭」，此时按钮组下方显示「未读取到当前模式」，而不是假装选中「关闭」。
 3. **动作完成后写两个值**：`BatteryProtection` 与 `PreferredBatteryProtection`（唤醒后恢复用）。这一点必须与菜单保持一致，否则两条入口会得到不同的唤醒行为。
 
-行内结论行（按钮组下方）：`当前：办公 · 充至 90% 停止 · 电池 86%`。数值取自快照的 `ChargeStart`/`ChargeEnd`；快照过期时显示标称区间并标注「（标称）」。
+行内结论行（按钮组下方）：`当前：办公 · 充至 90% 停止 · 电池 86%`。数值取自快照的 `ChargeStart`/`ChargeEnd`；快照过期时显示标称区间并标注「（标称）」。2.11.0 起这行是 `InfoRow`：左侧 3px 色条取所选模式的语义色（与该按钮的描边同色），高度按实际换行计算，不再是三行同色灰字里的第三行。
+
+「阈值保存在电源控制器中……」这条说明 2.11.0 起单独成卡。它讲的是阈值存在哪里，不属于「当前充电区间」这一组；放在同一张卡里时它和结论行、状态行同为灰色小字，三行无法区分主次。
 
 ---
 
@@ -684,3 +690,35 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 2.10.2 的修正：2.10.0 把角落按压写成「固件执行动作」，实机上按压无任何反应。核对 `MagicTouchPadPlugin.dll` 的符号后确认执行者是管家的用户态插件（`ULOpermpl.cpp`：`GetForegroundWindow` / `IsMainWindow` / `IsMinimizeChildWindows` / `MINIMIZE_WINDOWS_ORDER` / `CLOSE_WINDOWS_ORDER` / `ShowWindow` / `PostMessageW`），固件只上报事件；而案发机器上管家的四个服务全部处于禁用状态，因此没有任何进程执行窗口操作。现在由 `WindowCornerActions` 补上：只处理可见、无 owner、带 `WS_MINIMIZEBOX` 的顶层窗口（与插件的 `IsMainWindow` 一致），左上 `WM_SYSCOMMAND / SC_MINIMIZE`、右上 `WM_CLOSE`，都用 `PostMessage` 投递以免阻塞 HID 读线程。
 
 角落按压的报告在真机上已抓到（2026-12-08，MagicBook Pro 14，Goodix HID COL07）：左上角 `0E 08 00`，右上角 `0E 09 00`，一次按压一条，第三字节恒为 `0x00`。**它不是 `0x0A` 事件**——2.10.0/2.10.1 只认 `0E 0A` 加上当时对取值 `0x01/0x02` 的猜测，于是这些报告被当成无关字节丢弃，这也是「按了没反应」的直接原因之一。`TouchpadBrightnessService` 现在按 `0x08` / `0x09` 两个子命令分派角落动作，`0E 0A 03` 仍单独对应双指左滑；任何无法归类的 `0E` 报告（每秒最多一行）与非 `0E` 报告（每个 report id 每 5 秒一行）都会写进日志。
+
+---
+
+## 27. 第十一轮：概览磁贴与版式统一（P0 + P1）
+
+这一轮只改绘制与版式，不动任何硬件路径、不新增设置项、不新增后台行为。
+
+**P0（改绘制，不动结构）**
+
+| 项 | 改动 |
+|---|---|
+| 概览 | 4 段状态条 → 传感器卡 + 2×2 磁贴（§3）；删掉「点击任意一段进入对应的设置。」——hover 底色与箭头已经说明了可点击 |
+| 迷你刻度 | 新增 `Controls/TileMeter.cs`：分段（背光 3 档 / 刷新率 2 档 / 性能模式 2 档）与区间（电池 0–100 轴 + 指针）两种形态，只读 |
+| 传感器条 | CPU / 风扇 / 电池温度，从 `DeviceState` 直接取；新增 `PanelIcon.Thermometer` 与 `PanelIcon.Fan`（共 45 个图标） |
+| 选中态 | `FlatChoiceButton` 选中时在描边内侧再画一条 1px 同色线。225% 下单条 1px 语义色描边与未选中框几乎无法区分，填充仍保持中性 |
+| 开关行 | 同组开关之间加 `CreateSwitchRule()`（1px `Separator`），与分组的 `CreateRule()` 不同：边距是行距而不是段距 |
+| 刻度行标签列 | `CreateLabeledChoiceGroup` 默认 `labelWidth` 96 → 132，取最宽的一行（触控板），各页同类行左边界一致 |
+| `RangeBar` | 补 0% / 100% 端点刻度与端点标签；端点标签与区间标签重叠时只保留区间标签（刻度仍在） |
+| 电池页 | 结论行改 `InfoRow`；「阈值保存在电源控制器中」单独成卡（§4） |
+
+**P1（动版式）**
+
+| 项 | 改动 |
+|---|---|
+| 侧边栏 | 图标 20 → 24、项高 36 → 40、项距 1 → 2、轨道宽 52 → 60。图标在 52px 轨道里偏小，读起来像装饰而不是导航 |
+| 页面副标题 | `BuildHeader(title, subtitle)`：8 个页面各补一行，说明这页管什么。旧版副标题因为「复述卡片内容」被删掉，这一轮是补回真正不重复的那一句 |
+| 状态栏 | 置顶开关由「图标 + 文案 + 勾选框」改为纯图标按钮（`FlatActionButton.Borderless` + `Active`），名称走 tooltip。原来 pin 图标和勾选框表达的是同一件事，还占掉了更新链接的宽度 |
+| 驱动窗口 | 表格补表头行（类别 / 设备 / 日期 / 版本）；BIOS 缺失时补空状态行；版本列只有「有可用更新」的行用 `Warning` 着色，已更新改为正文色——原来整列都是强调色，需要逐行扫描才能找到该点的那一行 |
+
+新增控件：`Controls/TileMeter.cs`、`Controls/InfoRow.cs`。`FlatActionButton` 新增 `Active`（状态型按钮的图标取强调色）与「borderless 时以 `BackColor` 为底色」的行为。
+
+验证范围：`dotnet build` 0 警告 0 错误；225% 深色 / 浅色主题实机截图核对 8 个页面、驱动窗口与通知卡片。**未验证**：100% / 125% / 150% 缩放下的版式、真实传感器读数下的传感器条（本机快照过期，显示「传感器未刷新」）、BIOS 缺失时的空状态行。

@@ -500,7 +500,7 @@ internal sealed class DriverManagerForm : Form
 
         _legendSamples.Add(LegendSample(
             L.T("Версия не определена", "Can't check local version", "无法检测本地版本"), _muted));
-        _legendSamples.Add(LegendSample(L.T("Актуально", "Updated", "已更新"), _eco));
+        _legendSamples.Add(LegendSample(L.T("Актуально", "Updated", "已更新"), _foreground));
         _legendSamples.Add(LegendSample(
             L.T("Доступно обновление", "Update Available", "有可用更新"), _turbo));
         foreach (var sample in _legendSamples)
@@ -709,12 +709,20 @@ internal sealed class DriverManagerForm : Form
         {
             ClearTable(_biosTable);
             ClearTable(_driversTable);
+            AddHeaderRow(_biosTable);
+            AddHeaderRow(_driversTable);
             _driverRows.Clear();
             _applicationVersion = null;
             var updatesById = updates.GroupBy(update => update.Component.Id)
                 .ToDictionary(group => group.Key, group => group.First());
             var bios = components.FirstOrDefault(component => component.Id == 23);
-            if (bios is not null) AddRow(_biosTable, bios, updatesById.GetValueOrDefault(23));
+            if (bios is not null)
+                AddRow(_biosTable, bios, updatesById.GetValueOrDefault(23));
+            else
+                AddEmptyRow(_biosTable, L.T(
+                    "BIOS не найден в списке устройств.",
+                    "No BIOS entry was found in the device list.",
+                    "设备清单中未找到 BIOS 条目。"));
             AddApplicationRow(_driversTable, applicationCheck);
             foreach (var component in components
                          .Where(c => c.Id > 0 && c.Id != 23 && c.Id is not 87 and not 88)
@@ -732,9 +740,64 @@ internal sealed class DriverManagerForm : Form
             BeginInvoke(StartRequestedApplicationUpdate);
     }
 
-    private void AddRow(TableLayoutPanel table, DriverComponent component, DriverUpdate? update)
+    /// <summary>
+    /// The captions of the columns, in the muted caption font and with the same hairline
+    /// under them as under a data row. Without them the first row had to be read to find
+    /// out what the third column meant, and the BIOS card - a single data row - looked
+    /// like a stray line of text rather than a table.
+    /// </summary>
+    private void AddHeaderRow(TableLayoutPanel table)
     {
         var row = table.RowCount++;
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(30), LegendBoldFont.Height + Scale(14))));
+        table.Controls.Add(HeaderCell(L.T("Категория", "Category", "类别")), 0, row);
+        table.Controls.Add(HeaderCell(L.T("Устройство", "Device", "设备")), 1, row);
+        table.Controls.Add(HeaderCell(L.T("Дата", "Date", "日期")), 2, row);
+        table.Controls.Add(HeaderCell(L.T("Версия", "Version", "版本")), 4, row);
+    }
+
+    private Label HeaderCell(string text)
+    {
+        var cell = new Label
+        {
+            Text = text,
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = LegendBoldFont,
+            ForeColor = _muted,
+            Padding = new Padding(Scale(5), Scale(3), Scale(3), Scale(2)),
+            Margin = Padding.Empty
+        };
+        AddRowSeparator(cell);
+        return cell;
+    }
+
+    /// <summary>
+    /// What a card shows when it has no rows. An empty card with a border and a title
+    /// reads as a table that failed to load; the line says that there is nothing to show.
+    /// </summary>
+    private void AddEmptyRow(TableLayoutPanel table, string text)
+    {
+        var row = table.RowCount++;
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(40), Font.Height + Scale(16))));
+        var label = new Label
+        {
+            Text = text,
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = LegendFont,
+            ForeColor = _muted,
+            Padding = new Padding(Scale(5), Scale(3), Scale(3), Scale(2)),
+            Margin = Padding.Empty
+        };
+        table.Controls.Add(label, 0, row);
+        table.SetColumnSpan(label, 5);
+    }
+
+    private void AddRow(TableLayoutPanel table, DriverComponent component, DriverUpdate? update)
+    {        var row = table.RowCount++;
         table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(40), Font.Height + Scale(16))));
         table.Controls.Add(Cell(Category(component)), 0, row);
         // The row title is taken only from local data about the device:
@@ -752,12 +815,16 @@ internal sealed class DriverManagerForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(Scale(2), Scale(3), Scale(3), Scale(2)),
             Font = LinkFont,
+            // Only a row that actually has an update is coloured. Every up-to-date row
+            // used to be painted in the accent as well, so the whole version column was
+            // green and the one row that needed attention had to be found by scanning
+            // it. The neutral text keeps the accent for the rows that mean something.
             LinkColor = component.CurrentVersion == "0"
                 ? _muted
-                : update?.IsUpdate == true ? _turbo : _eco,
+                : update?.IsUpdate == true ? _turbo : _foreground,
             ActiveLinkColor = component.CurrentVersion == "0"
                 ? _muted
-                : update?.IsUpdate == true ? _turbo : _eco,
+                : update?.IsUpdate == true ? _turbo : _foreground,
             Cursor = update is null ? Cursors.Default : Cursors.Hand,
             LinkBehavior = update is null ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline
         };
@@ -817,8 +884,8 @@ internal sealed class DriverManagerForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(Scale(2), Scale(3), Scale(3), Scale(2)),
             Font = LinkFont,
-            LinkColor = update is null ? _eco : _turbo,
-            ActiveLinkColor = update is null ? _eco : _turbo,
+            LinkColor = update is null ? _foreground : _turbo,
+            ActiveLinkColor = update is null ? _foreground : _turbo,
             Cursor = update is null ? Cursors.Default : Cursors.Hand,
             LinkBehavior = update is null ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline
         };
@@ -848,7 +915,7 @@ internal sealed class DriverManagerForm : Form
                 row.Version.Text = DisplayVersion(update, row.Component);
                 row.Version.LinkColor = row.Component.CurrentVersion == "0"
                     ? _muted
-                    : update.IsUpdate ? _turbo : _eco;
+                    : update.IsUpdate ? _turbo : _foreground;
                 row.Version.ActiveLinkColor = row.Version.LinkColor;
                 row.Version.Cursor = Cursors.Hand;
                 row.Version.LinkBehavior = LinkBehavior.AlwaysUnderline;
@@ -868,7 +935,7 @@ internal sealed class DriverManagerForm : Form
                 if (updatedIds.Contains(id)) continue;
                 row.Date.Text = string.Empty;
                 row.Version.Text = DisplayVersion(null, row.Component);
-                row.Version.LinkColor = row.Component.CurrentVersion == "0" ? _muted : _eco;
+                row.Version.LinkColor = row.Component.CurrentVersion == "0" ? _muted : _foreground;
                 row.Version.ActiveLinkColor = row.Version.LinkColor;
                 row.Version.Cursor = Cursors.Default;
                 row.Version.LinkBehavior = LinkBehavior.NeverUnderline;
@@ -881,7 +948,7 @@ internal sealed class DriverManagerForm : Form
             var displayedVersion = applicationUpdate?.Version ?? applicationCheck?.LatestVersion
                 ?? _applicationUpdateService.CurrentVersion;
             _applicationVersion.Text = displayedVersion.ToString(3);
-            _applicationVersion.LinkColor = applicationUpdate is null ? _eco : _turbo;
+            _applicationVersion.LinkColor = applicationUpdate is null ? _foreground : _turbo;
             _applicationVersion.ActiveLinkColor = _applicationVersion.LinkColor;
             _applicationVersion.Cursor = applicationUpdate is null ? Cursors.Default : Cursors.Hand;
             _applicationVersion.LinkBehavior = applicationUpdate is null

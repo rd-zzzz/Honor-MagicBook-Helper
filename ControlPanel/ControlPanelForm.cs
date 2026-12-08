@@ -32,7 +32,7 @@ internal sealed class ControlPanelForm : Form
     private readonly List<RadioButton> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Button _footerUpdate = new();
-    private readonly FlatCheckBox _topMostToggle = new();
+    private readonly FlatActionButton _topMostToggle = new();
     // The rail shows icons only, so the name of a page has to come from somewhere:
     // a tooltip is the smallest place that still says it in all three languages.
     private readonly ToolTip _navTooltip = new() { InitialDelay = 350, AutoPopDelay = 8000 };
@@ -263,9 +263,9 @@ internal sealed class ControlPanelForm : Form
         _sidebar.Controls.Add(new Panel
         {
             Height = 1,
-            Width = Scale(28),
+            Width = Scale(36),
             BackColor = AppTheme.Separator,
-            Margin = new Padding(Scale(8), Scale(9), 0, Scale(9))
+            Margin = new Padding(Scale(10), Scale(11), 0, Scale(11))
         });
     }
 
@@ -277,8 +277,8 @@ internal sealed class ControlPanelForm : Form
 
         var button = new NavItem(_entries[index].Title, icon, iconOnly: true)
         {
-            Size = new Size(Scale(44), Scale(36)),
-            Margin = new Padding(0, Scale(1), 0, Scale(1))
+            Size = new Size(Scale(48), Scale(40)),
+            Margin = new Padding(0, Scale(2), 0, Scale(2))
         };
         _navTooltip.SetToolTip(button, _entries[index].Title);
         button.CheckedChanged += (_, _) =>
@@ -300,13 +300,13 @@ internal sealed class ControlPanelForm : Form
         _sidebar.FlowDirection = FlowDirection.TopDown;
         _sidebar.WrapContents = false;
         _sidebar.AutoScroll = false;
-        _sidebar.Padding = new Padding(Scale(4), Scale(4), Scale(4), Scale(8));
+        _sidebar.Padding = new Padding(Scale(6), Scale(6), Scale(6), Scale(8));
         _sidebar.BackColor = AppTheme.Sidebar;
 
         var sidebarPanel = new Panel
         {
             Dock = DockStyle.Left,
-            Width = Scale(52),
+            Width = Scale(60),
             BackColor = AppTheme.Sidebar
         };
         sidebarPanel.Controls.Add(_sidebar);
@@ -385,18 +385,24 @@ internal sealed class ControlPanelForm : Form
         // always-on-top switch needs; the README still says it.
 
         // The panel is a popup, and whether it stays above other windows is a
-        // property of the popup: putting the switch next to the version keeps it
+        // property of the popup: putting the toggle next to the version keeps it
         // findable without a separate settings page.
+        //
+        // It is an icon button rather than a labelled check box. The old row drew the
+        // pin twice - once as the icon in front of the caption and once as the box with
+        // the tick - and the caption took the width that the update link needs when the
+        // window is narrowed. The state is carried by the accent colour of the icon, and
+        // the name comes from the tooltip.
         var topMostText = L.T("Поверх окон", "Always on top", "窗口置顶");
-        _topMostToggle.Text = topMostText;
-        _topMostToggle.Font = AppTheme.LegendFont;
         _topMostToggle.Icon = PanelIcon.PinTop;
+        _topMostToggle.Borderless = true;
         _topMostToggle.BackColor = AppTheme.Background;
         _topMostToggle.Dock = DockStyle.Right;
-        _topMostToggle.Width = _topMostToggle.GetPreferredSize(Size.Empty).Width;
+        _topMostToggle.Width = Scale(34);
         _topMostToggle.Margin = Padding.Empty;
-        _topMostToggle.Checked = TopMost;
-        _topMostToggle.CheckedChanged += (_, _) => SetTopMost(_topMostToggle.Checked);
+        _topMostToggle.Active = TopMost;
+        _navTooltip.SetToolTip(_topMostToggle, topMostText);
+        _topMostToggle.Click += (_, _) => SetTopMost(!TopMost);
 
         footer.Controls.Add(version);
         // Added before the update link, so that the docking order puts the link
@@ -419,8 +425,7 @@ internal sealed class ControlPanelForm : Form
 
         TopMost = value;
         HardwareSettings.ControlPanelTopMost = value;
-        if (_topMostToggle.Checked != value)
-            _topMostToggle.Checked = value;
+        _topMostToggle.Active = value;
         if (value)
             BringToFront();
     }

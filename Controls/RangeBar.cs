@@ -92,6 +92,17 @@ internal sealed class RangeBar : Control
             graphics.DrawLine(pen, endX, top - tick, endX, top + trackHeight + tick);
         }
 
+        // The two ends of the axis. Without them the bar is a strip floating in the card:
+        // «70 %» and «90 %» say where the band is, not how much of the axis is left, and a
+        // band at 95–100 % looks the same as one at 40–45 %. The ticks are shorter and
+        // quieter than the band ones - they are the scale, not the value.
+        using (var endPen = new Pen(FlatPaint.Interpolate(AppTheme.Muted, BackColor, 0.35F)))
+        {
+            var endTick = Math.Max(1, tick - 1);
+            graphics.DrawLine(endPen, left, top - endTick, left, top + trackHeight + endTick);
+            graphics.DrawLine(endPen, right, top - endTick, right, top + trackHeight + endTick);
+        }
+
         if (_marker is { } marker)
         {
             // A pointer above the track plus a stroke through it: readable whether the
@@ -126,7 +137,33 @@ internal sealed class RangeBar : Control
 
         DrawPercent(graphics, _start, startLabel);
         DrawPercent(graphics, _end, endLabel);
+
+        // The ends of the axis share the label row and are drawn dimmer. A range that
+        // reaches an end (95–100 %) would overlap its label, so that end is dropped:
+        // the tick still marks it, and the range label already says «100 %».
+        var endColor = FlatPaint.Interpolate(ForeColor, BackColor, 0.5F);
+        var zero = EdgeRect("0%", right: false, labelHeight);
+        if (!zero.IntersectsWith(startLabel) && !zero.IntersectsWith(endLabel))
+            DrawLabel(graphics, "0%", zero, endColor);
+        var full = EdgeRect("100%", right: true, labelHeight);
+        if (!full.IntersectsWith(startLabel) && !full.IntersectsWith(endLabel))
+            DrawLabel(graphics, "100%", full, endColor);
     }
+
+    private Rectangle EdgeRect(string text, bool right, int height)
+    {
+        var size = TextRenderer.MeasureText(text, Font);
+        var left = right ? Math.Max(0, Width - size.Width) : 0;
+        return new Rectangle(left, 0, size.Width, height);
+    }
+
+    private void DrawLabel(Graphics graphics, string text, Rectangle bounds, Color color) => TextRenderer.DrawText(
+        graphics,
+        text,
+        Font,
+        bounds,
+        color,
+        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
     private static int BandPosition(int percent, int left, int right)
         => left + (int)Math.Round((right - left) * (percent / 100.0));

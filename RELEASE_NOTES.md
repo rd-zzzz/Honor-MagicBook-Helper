@@ -1,3 +1,51 @@
+## Honor MagicBook Helper 2.11.0
+
+Added:
+
+- The overview page shows live sensor values: CPU temperature, fan speed and battery
+  temperature. They were already read for the tray tooltip and only appeared as a line
+  of small text on the performance page header, where nobody who was not already on
+  that page saw them. The strip shows "sensors not refreshed" when the snapshot is
+  stale rather than a value of unknown age.
+- Every overview tile now carries a small read-only meter that says where the value
+  sits on its scale: the allowed charge range with the current charge marked, the three
+  backlight levels, the two refresh rates of the automatic switching and the two
+  performance modes.
+- The driver window lists its columns under a header row, and the BIOS card says so
+  when the device list contains no BIOS entry instead of showing an empty table.
+
+Changed:
+
+- The overview is a 2×2 grid of tiles instead of four status strips in a row. A quarter
+  of the window was too narrow for a caption, a value and a line of context: the
+  sub-line wrapped and the page stayed three quarters empty.
+- A selected choice is drawn with a second hairline just inside its border. At 150 %
+  and above a single one-pixel accent border is almost indistinguishable from the
+  unselected one, and the faint gradient was the only remaining difference. The fill
+  stays neutral, so a group of options still reads as outlines rather than as coloured
+  blocks.
+- Switch rows of the same group are separated by a hairline, so a column of four
+  gestures can be scanned without losing the row.
+- Rows that belong to a scale share one caption column across all pages: the touchpad
+  captions were 132 points wide and the display ones 96, so the same kind of row
+  started at two different positions depending on the page.
+- The charge range bar marks both ends of its axis. Without them a band at 95–100 %
+  looked the same as one at 40–45 %.
+- The battery page states its conclusion in a line with a coloured bar in the colour of
+  the selected mode, and the note about where the thresholds live has a card of its
+  own. Three lines of identical grey text could not be told apart.
+- The navigation rail draws its icons at 24 points instead of 20, with taller entries
+  and a wider rail. At 20 points in a 52-point rail the icon read as a decoration
+  rather than as the navigation itself.
+- Every page has a one-line subtitle again. The old subtitles were dropped for
+  restating what the cards below already said; these say what the page is for.
+- The always-on-top toggle in the status bar is an icon button. It used to draw the pin
+  twice, once as the icon and once as the tick box, and its caption took the width the
+  update link needs in a narrowed window.
+- In the driver window only the rows that actually have an update are coloured. Every
+  up-to-date row used to be painted in the accent as well, so the whole version column
+  was green and the row that needed attention had to be found by scanning it.
+
 ## Honor MagicBook Helper 2.10.2
 
 Fixed:

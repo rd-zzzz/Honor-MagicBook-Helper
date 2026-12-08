@@ -43,15 +43,20 @@ internal abstract class ControlPanelPage : Panel
     internal abstract void RefreshState();
 
     /// <summary>
-    /// The page title. A subtitle used to sit under it restating what the cards below
-    /// already say; in the popup that line cost more height than it explained, so the
-    /// sentence moved into the card it belongs to or was dropped.
+    /// The page title and, under it, one line saying what the page is for.
+    ///
+    /// The subtitle used to restate what the cards below already said, and it was
+    /// dropped for that reason. It is back because eight pages with nothing but a bare
+    /// title read as a list of labels: the line is now the one sentence a page cannot
+    /// put anywhere else, and it stays short enough to be read at a glance.
     /// </summary>
-    protected void BuildHeader(string title)
+    protected void BuildHeader(string title, string? subtitle = null)
     {
+        var titleHeight = AppTheme.TitleFont.Height;
+        var subtitleHeight = subtitle is null ? 0 : AppTheme.LegendFont.Height + Owner.Scale(4);
         var header = new Panel
         {
-            Height = AppTheme.TitleFont.Height + Owner.Scale(2),
+            Height = titleHeight + subtitleHeight + Owner.Scale(2),
             BackColor = AppTheme.Background,
             Margin = new Padding(0, 0, 0, Owner.Scale(12))
         };
@@ -64,6 +69,26 @@ internal abstract class ControlPanelPage : Panel
             Location = Point.Empty,
             Margin = Padding.Empty
         });
+
+        if (subtitle is not null)
+        {
+            var subtitleLabel = new Label
+            {
+                Text = subtitle,
+                Font = AppTheme.LegendFont,
+                ForeColor = AppTheme.Muted,
+                BackColor = AppTheme.Background,
+                AutoSize = false,
+                Height = AppTheme.LegendFont.Height + Owner.Scale(4),
+                Location = new Point(0, titleHeight),
+                AutoEllipsis = true,
+                Margin = Padding.Empty
+            };
+            header.Controls.Add(subtitleLabel);
+            header.Resize += (_, _) =>
+                subtitleLabel.Width = Math.Max(Owner.Scale(120), header.ClientSize.Width - Owner.Scale(4));
+        }
+
         AddToStack(header);
     }
 
@@ -382,9 +407,14 @@ internal abstract class ControlPanelPage : Panel
     /// fixed column so that several rows line up, the options share the rest. The optional
     /// icon stands in front of the caption, which is what tells two such rows apart when
     /// their captions are both a single word.
+    ///
+    /// The default column is wide enough for the longest caption the panel has (the
+    /// touchpad rows), so that rows on different pages line up with each other as well.
+    /// A narrower per-page value made the same kind of row start at two different x
+    /// positions depending on which page it was on.
     /// </summary>
     protected TableLayoutPanel CreateLabeledChoiceGroup(
-        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = 96, int height = 36, PanelIcon? icon = null)
+        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = 132, int height = 36, PanelIcon? icon = null)
     {
         var row = new TableLayoutPanel
         {
@@ -490,6 +520,26 @@ internal abstract class ControlPanelPage : Panel
         Height = 1,
         BackColor = AppTheme.Separator,
         Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(6))
+    };
+
+    /// <summary>
+    /// A hairline between two rows of the same group. <see cref="CreateRule"/> separates
+    /// groups and carries the margin of a section break; this one is the lighter line
+    /// that keeps a column of switches from reading as one block, so its margins are
+    /// the row spacing rather than a gap.
+    /// </summary>
+    protected Panel CreateSwitchRule() => new()
+    {
+        Height = 1,
+        BackColor = AppTheme.Separator,
+        Margin = new Padding(0, Owner.Scale(1), 0, Owner.Scale(3))
+    };
+
+    /// <summary>A conclusion line with a coloured bar; see <see cref="InfoRow"/>.</summary>
+    protected InfoRow CreateInfoRow(Color barColor) => new()
+    {
+        BarColor = barColor,
+        Margin = new Padding(0, Owner.Scale(4), 0, Owner.Scale(4))
     };
 
     protected void AddToStack(Control control)

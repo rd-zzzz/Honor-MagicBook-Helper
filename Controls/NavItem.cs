@@ -108,7 +108,7 @@ internal sealed class NavItem : RadioButton
         {
             var width = Math.Max(2, Scale(3));
             var insetX = Scale(6);
-            var insetY = Scale(8);
+            var insetY = Scale(10);
             var bar = new Rectangle(insetX, insetY, width, Math.Max(width, Height - insetY * 2));
             using var brush = new SolidBrush(AppTheme.Accent);
             using var path = FlatPaint.RoundedRect(bar, width / 2);
@@ -120,11 +120,14 @@ internal sealed class NavItem : RadioButton
         // The selected entry is the only one whose icon is drawn in the text colour; the
         // rest stay muted so the rail does not compete with the page.
         var iconColor = Checked ? foreground : AppTheme.Muted;
-        var iconSize = Scale(20);
+        var iconSize = Scale(_iconOnly ? 24 : 20);
         if (_iconOnly)
         {
             // The rail is too narrow for names, so the icon is centred and the name comes
-            // from the tooltip.
+            // from the tooltip. It is drawn larger than the inline icons of the pages:
+            // the rail is the only place where an icon has to be recognised without the
+            // caption next to it, and at 20 points in a 52-point rail it read as a
+            // decoration rather than as the navigation itself.
             PanelIcons.Draw(
                 graphics,
                 _icon,

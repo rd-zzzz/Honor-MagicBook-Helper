@@ -135,6 +135,25 @@ internal sealed class FlatChoiceButton : RadioButton
             else
                 using (var pen = new Pen(border))
                     graphics.DrawPath(pen, path);
+
+            if (Enabled && Checked)
+            {
+                // A second hairline just inside the border. A single one-pixel border in
+                // a muted accent is very close to the unselected border at 150 % and
+                // above: at 225 % the selected option could be told apart from its
+                // neighbours only by the faint gradient. The inner line doubles the
+                // weight of the frame without filling the button, so the group still
+                // reads as a set of outlines rather than as coloured blocks.
+                var inset = Math.Max(1, Scale(2));
+                var inner = new Rectangle(
+                    bounds.X + inset,
+                    bounds.Y + inset,
+                    Math.Max(1, bounds.Width - inset * 2),
+                    Math.Max(1, bounds.Height - inset * 2));
+                using var innerPath = FlatPaint.RoundedRect(inner, Math.Max(0, radius - inset));
+                using var innerPen = new Pen(Color.FromArgb(120, accent), Math.Max(1F, Scale(1)));
+                graphics.DrawPath(innerPen, innerPath);
+            }
         }
 
         var textBounds = new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3);

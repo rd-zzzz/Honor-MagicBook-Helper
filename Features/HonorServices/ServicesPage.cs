@@ -24,7 +24,11 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
     internal HonorServicesPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(L.T("Службы HONOR", "HONOR services", "荣耀服务"));
+        BuildHeader(
+            L.T("Службы HONOR", "HONOR services", "荣耀服务"),
+            L.T("Фоновые службы компьютера HONOR и защита QiAnXin.",
+                "HONOR PC Manager background services and QiAnXin protection.",
+                "荣耀电脑管家的后台服务与奇安信防护。"));
 
         var coreSection = CreateSection(
             L.T("Фоновые службы", "Background services", "后台服务"),

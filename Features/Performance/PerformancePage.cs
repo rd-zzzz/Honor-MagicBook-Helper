@@ -16,7 +16,11 @@ internal sealed class PerformancePage : ControlPanelPage
 
     internal PerformancePage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(L.T("Режим производительности", "Performance mode", "性能模式"));
+        BuildHeader(
+            L.T("Режим производительности", "Performance mode", "性能模式"),
+            L.T("Предел мощности процессора.",
+                "The processor power limit.",
+                "处理器功耗上限。"));
 
         var section = CreateSection(
             L.T("Высокая производительность", "High performance", "高性能模式"),

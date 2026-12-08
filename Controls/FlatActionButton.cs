@@ -60,6 +60,14 @@ internal sealed class FlatActionButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal PanelIcon? Icon { get; set; }
 
+    /// <summary>
+    /// A state the button reports instead of an action: the icon takes the accent while
+    /// it is on. The always-on-top toggle is a property of the window rather than a
+    /// command, and a plain button could not show which of the two states it is in.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal bool Active { get; set; }
+
     private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
@@ -108,12 +116,15 @@ internal sealed class FlatActionButton : Button
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
         var radius = Scale(3);
         // A disabled action sinks into the card: during a long operation the buttons must
-        // not look like they are still waiting for a click.
+        // not look like they are still waiting for a click. A borderless button has no
+        // surface of its own: it sits on whatever it was placed on and only lights up
+        // under the pointer, which is what makes it usable in a status bar.
+        var surface = Borderless ? BackColor : AppTheme.Surface;
         var background = !Enabled
-            ? AppTheme.Card
-            : _pressed ? AppTheme.Pressed(AppTheme.Surface)
-            : _hovered ? AppTheme.Hover(AppTheme.Surface)
-            : AppTheme.Surface;
+            ? surface
+            : _pressed ? AppTheme.Pressed(surface)
+            : _hovered ? AppTheme.Hover(surface)
+            : surface;
 
         graphics.Clear(background);
         if (!Borderless)
@@ -129,8 +140,11 @@ internal sealed class FlatActionButton : Button
 
         var contentColor = Enabled ? ForeColor : AppTheme.Muted;
         // The icon of an action is quiet unless the action needs attention: then it takes
-        // the tint of the border, so the two cannot be read apart.
-        var iconColor = !Enabled ? AppTheme.Muted : TintColor ?? AppTheme.Muted;
+        // the tint of the border, so the two cannot be read apart. A button that reports a
+        // state takes the accent instead, which is the only place the footer uses it.
+        var iconColor = !Enabled
+            ? AppTheme.Muted
+            : Active ? AppTheme.Accent : TintColor ?? AppTheme.Muted;
         if (string.IsNullOrEmpty(Text))
         {
             // Square icon button: the icon is centred in the box.

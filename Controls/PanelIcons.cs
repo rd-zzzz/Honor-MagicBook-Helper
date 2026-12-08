@@ -53,6 +53,8 @@ internal enum PanelIcon
     Open,
     Download,
     Chevron,
+    Thermometer,
+    Fan,
 }
 
 /// <summary>
@@ -152,6 +154,8 @@ internal static class PanelIcons
             case PanelIcon.Open: Open(stroke, fill); break;
             case PanelIcon.Download: Download(stroke, fill); break;
             case PanelIcon.Chevron: Chevron(stroke, fill); break;
+            case PanelIcon.Thermometer: Thermometer(stroke, fill); break;
+            case PanelIcon.Fan: Fan(stroke, fill); break;
         }
     }
 
@@ -570,4 +574,34 @@ internal static class PanelIcons
 
     private static void Chevron(GraphicsPath stroke, GraphicsPath fill)
         => Polyline(stroke, 6, 4, 10, 8, 6, 12);
+
+    /// <summary>
+    /// A thermometer: a tube with a bulb. The outline is one figure - two side lines,
+    /// a rounded cap and the bottom half of the bulb - so the tube and the bulb cannot
+    /// show a seam where two separate shapes overlap.
+    /// </summary>
+    private static void Thermometer(GraphicsPath stroke, GraphicsPath fill)
+    {
+        stroke.StartFigure();
+        stroke.AddLine(5.6F, 11, 5.6F, 3.9F);
+        stroke.AddArc(5.6F, 1.9F, 4.8F, 4, 180, 180);
+        stroke.AddLine(10.4F, 3.9F, 10.4F, 11);
+        Arc(stroke, 8, 11, 2.4F, 180, -180);
+        Dot(fill, 8, 11, 1.1F);
+        Line(stroke, 8, 6, 8, 9.4F);
+    }
+
+    /// <summary>
+    /// A fan: a ring with three blades around a hub. The blades are arcs on the hub's
+    /// own circle, which is what makes them read as blades at 16 pixels; three straight
+    /// spokes would read as a wheel.
+    /// </summary>
+    private static void Fan(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Circle(stroke, 8, 8, 6.2F);
+        Dot(fill, 8, 8, 1.1F);
+        Arc(stroke, 8, 8, 3.4F, 20, 80);
+        Arc(stroke, 8, 8, 3.4F, 140, 80);
+        Arc(stroke, 8, 8, 3.4F, 260, 80);
+    }
 }

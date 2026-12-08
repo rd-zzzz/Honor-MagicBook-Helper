@@ -27,7 +27,11 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     internal TouchpadPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板 / 触控屏"));
+        BuildHeader(
+            L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板 / 触控屏"),
+            L.T("Отклик на нажатие, жесты по краям и сенсорный экран.",
+                "Press feedback, edge gestures and the touchscreen.",
+                "按压反馈、边缘手势与触摸屏。"));
 
         var hasTouchpad = TouchpadHapticsController.IsSupported();
         // One card, several groups: the page has up to three settings blocks and the
@@ -112,7 +116,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         }
         card.Controls.Add(CreateLabeledChoiceGroup(
             L.T("Чувствительность нажатия", "Press sensitivity", "按压灵敏度"),
-            pressureChoices, labelWidth: 132, icon: PanelIcon.Pressure));
+            pressureChoices, icon: PanelIcon.Pressure));
 
         var hapticsChoices = new List<RadioButton>();
         foreach (var (level, icon, ru, en, zh) in new[]
@@ -133,7 +137,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         }
         card.Controls.Add(CreateLabeledChoiceGroup(
             L.T("Сила вибрации", "Vibration strength", "振动强度"),
-            hapticsChoices, labelWidth: 132, icon: PanelIcon.Haptics));
+            hapticsChoices, icon: PanelIcon.Haptics));
 
         _feelDefault = new Label
         {
@@ -164,16 +168,19 @@ internal sealed class TouchpadPage : ControlPanelPage
             L.T("Левый край: яркость", "Left edge: brightness", "左侧边缘：亮度"),
             PanelIcon.Sun,
             TouchpadEdgeGesture.Brightness);
+        card.Controls.Add(CreateSwitchRule());
         _volumeGesture = AddGesture(
             card,
             L.T("Правый край: громкость", "Right edge: volume", "右侧边缘：音量"),
             PanelIcon.Speaker,
             TouchpadEdgeGesture.Volume);
+        card.Controls.Add(CreateSwitchRule());
         _controlCenterGesture = AddGesture(
             card,
             L.T("Правый край: открыть панель", "Right edge: open panel", "右侧边缘：打开面板"),
             PanelIcon.ControlCenter,
             TouchpadEdgeGesture.ControlCenter);
+        card.Controls.Add(CreateSwitchRule());
         _windowCornerGesture = AddGesture(
             card,
             L.T("Углы: закрыть / свернуть", "Corners: close / minimize", "角落：关闭 / 最小化"),

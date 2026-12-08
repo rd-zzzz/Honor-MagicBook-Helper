@@ -1,3 +1,47 @@
+## Honor MagicBook Helper 2.12.0
+
+Added:
+
+- A settings page for the application itself, opened by the gear in the status bar. It
+  holds the interface language, the theme, always-on-top, autostart, the notification
+  cards, the version with a manual update check, the log entry and a way to forget a
+  window position that no longer works. Every value on it belongs to this program, so each
+  switch applies at once without an administrator prompt.
+- The interface language can be switched between English, Russian and Chinese while the
+  application runs. A fresh profile still follows Windows, and a Windows language that is
+  none of the three still falls back to English - the two rules from before are unchanged,
+  the switch only adds a way to override them.
+- The theme can be pinned to dark or light. "Match system" is the default, so a person who
+  never opens the page keeps the behaviour of the previous builds.
+- "Check for updates" asks GitHub and answers on the page: the new version with an install
+  button, "the latest version is installed", or "GitHub did not answer". Installing still
+  goes through the drivers window, which owns the download bar and the checksum check.
+- "Open the log" selects the log file in Explorer, and "Reset the position" forgets the
+  stored window bounds for the case where a monitor was unplugged and the panel opens
+  where nothing can be clicked.
+- The notification cards can be turned off. This is a deliberate trade: the camera and the
+  microphone keys have no light of their own, so with the cards off those two switches
+  report nothing at all.
+
+Changed:
+
+- Settings is not a ninth entry in the navigation rail. Nine entries did not fit the design
+  height of the rail, and the scroll bar that appeared narrowed it from 60 to 43 points,
+  which clipped five points off every icon. The gear in the status bar opens the same page,
+  and the rail keeps its eight hardware pages.
+- The about card stands above the startup switches: the version and the update check are
+  looked at from time to time, while the three switches below are set once. At the design
+  height the page scrolls, and this is the part that stays visible.
+- A manual update check now lights or clears the dot on the tray icon. Before, the drivers
+  window was the only place that published its result, so a check from the settings page
+  could find a new version while the icon showed none.
+
+Fixed:
+
+- The icon of a status-bar button repaints when its state changes. The always-on-top pin
+  kept the colour it had when the window was built until the pointer happened to pass over
+  it, because setting the state did not invalidate the control.
+
 ## Honor MagicBook Helper 2.11.0
 
 Added:

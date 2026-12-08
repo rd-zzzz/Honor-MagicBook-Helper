@@ -32,8 +32,15 @@ internal sealed class SettingsPage : ControlPanelPage
         (AppLanguage.Chinese, "中文")
     ];
 
+    private static readonly (ControlPanelPlacement Placement, string Ru, string En, string Zh)[] Placements =
+    [
+        (ControlPanelPlacement.Docked, "По центру", "Centered", "居中滑出"),
+        (ControlPanelPlacement.Floating, "Свободное", "Floating", "浮动窗口")
+    ];
+
     private readonly List<(AppThemeMode Mode, RadioButton Button)> _themeButtons = [];
     private readonly List<(AppLanguage Language, RadioButton Button)> _languageButtons = [];
+    private readonly List<(ControlPanelPlacement Placement, RadioButton Button)> _placementButtons = [];
     // Not readonly: the cards are built by the three methods below, and a readonly field
     // cannot be assigned from a method the constructor calls.
     private CheckBox _topMost = null!;
@@ -115,6 +122,31 @@ internal sealed class SettingsPage : ControlPanelPage
                 "Applies at once, without an administrator prompt.",
                 "立即生效，不需要管理员权限。"),
             PanelIcon.PinTop);
+
+        // The placement comes first in the card: it decides what the window is - a piece of
+        // the screen edge or a window the person positions - and the three switches below
+        // only apply within that choice.
+        var placementChoices = new List<RadioButton>();
+        foreach (var (placement, ru, en, zh) in Placements)
+        {
+            var button = CreateChoice(L.T(ru, en, zh));
+            button.CheckedChanged += (_, _) =>
+            {
+                if (!_updating && button.Checked)
+                    ApplyPlacement(placement);
+            };
+            _placementButtons.Add((placement, button));
+            placementChoices.Add(button);
+        }
+        section.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("Панель", "Panel", "面板"), placementChoices));
+
+        section.Controls.Add(CreateDescription(L.T(
+            "По центру: панель выезжает снизу и не перемещается. Свободное окно можно перетащить, оно помнит место и размер.",
+            "Centered: the panel slides up from the bottom edge and cannot be moved. A floating window can be dragged and remembers its position and size.",
+            "居中滑出：面板贴着屏幕下方滑出，不能拖动。浮动窗口可以自由拖动，并记住位置和大小。")));
+
+        section.Controls.Add(CreateRule());
 
         _topMost = CreateSwitch(L.T("Окно поверх остальных", "Window above others", "窗口置顶"),
             PanelIcon.PinTop);
@@ -220,9 +252,9 @@ internal sealed class SettingsPage : ControlPanelPage
         section.Controls.Add(tools);
 
         section.Controls.Add(CreateDescription(L.T(
-            "Положение окна применяется при следующем открытии панели. Журнал лежит в %LOCALAPPDATA%\\HonorMagicBookHelper.",
-            "The window position applies the next time the panel opens. The log lives in %LOCALAPPDATA%\\HonorMagicBookHelper.",
-            "窗口位置在下次打开面板时生效。日志位于 %LOCALAPPDATA%\\HonorMagicBookHelper。")));
+            "Положение свободного окна применяется при следующем открытии панели. Журнал лежит в %LOCALAPPDATA%\\HonorMagicBookHelper.",
+            "The position of a floating window applies the next time the panel opens. The log lives in %LOCALAPPDATA%\\HonorMagicBookHelper.",
+            "浮动窗口的位置在下次打开面板时生效。日志位于 %LOCALAPPDATA%\\HonorMagicBookHelper。")));
     }
 
     internal override void RefreshState()
@@ -235,6 +267,8 @@ internal sealed class SettingsPage : ControlPanelPage
             button.Checked = AppTheme.Mode == mode;
         foreach (var (language, button) in _languageButtons)
             button.Checked = L.Language == language;
+        foreach (var (placement, button) in _placementButtons)
+            button.Checked = HardwareSettings.ControlPanelPlacement == placement;
         _topMost.Checked = Owner.TopMost;
         _startup.Checked = StartupManager.IsEnabled;
         _notifications.Checked = HardwareSettings.NotificationsEnabled;
@@ -260,6 +294,21 @@ internal sealed class SettingsPage : ControlPanelPage
         L.Set(language);
         // Captions are read from L.T while a control is built; there is no second copy to
         // update, so the window is rebuilt and lands on this page again.
+        Owner.RebuildForAppearanceChange();
+    }
+
+    /// <summary>
+    /// The border style, the size and the position of the panel are decided while it is
+    /// built, so the choice is applied by rebuilding it - the same path a theme change takes.
+    /// The replacement does not slide in: the panel was already open, and an entrance would
+    /// read as a second opening.
+    /// </summary>
+    private void ApplyPlacement(ControlPanelPlacement placement)
+    {
+        if (HardwareSettings.ControlPanelPlacement == placement)
+            return;
+
+        HardwareSettings.ControlPanelPlacement = placement;
         Owner.RebuildForAppearanceChange();
     }
 
@@ -384,9 +433,9 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         HardwareSettings.ControlPanelBounds = null;
         SetStatus(_status, L.T(
-            "Положение сброшено: панель откроется в правом нижнем углу.",
-            "The position is reset: the panel opens in the bottom-right corner.",
-            "已重置位置：面板将在右下角打开。"));
+            "Положение сброшено: свободное окно откроется в правом нижнем углу.",
+            "The position is reset: a floating window opens in the bottom-right corner.",
+            "已重置：浮动窗口将在右下角打开。"));
         // The status line is shared with the startup switch; it lives in the other card, so
         // the sentence is repeated here instead of being invisible above.
         _updateResult.ForeColor = AppTheme.Muted;

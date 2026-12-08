@@ -58,7 +58,6 @@ internal sealed class FlatChoiceButton : RadioButton
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal PanelIcon? Icon { get; set; }
 
-    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
     {
@@ -110,7 +109,7 @@ internal sealed class FlatChoiceButton : RadioButton
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
 
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        var radius = Scale(3);
+        var radius = Metrics.Scale(this, Metrics.CardRadius);
         var background = BackgroundColor();
         var accent = TintColor ?? AppTheme.Accent;
 
@@ -144,14 +143,14 @@ internal sealed class FlatChoiceButton : RadioButton
                 // neighbours only by the faint gradient. The inner line doubles the
                 // weight of the frame without filling the button, so the group still
                 // reads as a set of outlines rather than as coloured blocks.
-                var inset = Math.Max(1, Scale(2));
+                var inset = Math.Max(1, Metrics.Scale(this, Metrics.Space2));
                 var inner = new Rectangle(
                     bounds.X + inset,
                     bounds.Y + inset,
                     Math.Max(1, bounds.Width - inset * 2),
                     Math.Max(1, bounds.Height - inset * 2));
                 using var innerPath = FlatPaint.RoundedRect(inner, Math.Max(0, radius - inset));
-                using var innerPen = new Pen(Color.FromArgb(120, accent), Math.Max(1F, Scale(1)));
+                using var innerPen = new Pen(Color.FromArgb(120, accent), Math.Max(1F, Metrics.Scale(this, Metrics.Space1)));
                 graphics.DrawPath(innerPen, innerPath);
             }
         }
@@ -162,8 +161,8 @@ internal sealed class FlatChoiceButton : RadioButton
         // The icon and the text are centred as one block, so an option with an icon stays
         // as balanced as one without. Past the width of the button the icon pins to the
         // left edge and the text wraps in what is left.
-        var iconSize = Icon is null ? 0 : Scale(16);
-        var iconGap = iconSize == 0 ? 0 : Scale(6);
+        var iconSize = Icon is null ? 0 : Metrics.Scale(this, Metrics.IconInline);
+        var iconGap = iconSize == 0 ? 0 : Metrics.Scale(this, Metrics.IconGap);
         var available = Math.Max(0, textBounds.Width - iconSize - iconGap);
         var titleSize = TextRenderer.MeasureText(
             Text, Font, new Size(available, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
@@ -206,7 +205,7 @@ internal sealed class FlatChoiceButton : RadioButton
         {
             // Two stacked lines, each measured on its own so that the block stays centred
             // whatever the wrapping does.
-            var gap = Scale(2);
+            var gap = Metrics.Scale(this, Metrics.Space2);
             var top = textArea.Y + Math.Max(0, (textArea.Height - titleSize.Height - gap - subSize.Height) / 2);
 
             TextRenderer.DrawText(
@@ -227,7 +226,7 @@ internal sealed class FlatChoiceButton : RadioButton
 
         if (Focused && ShowFocusCues)
         {
-            var inset = Scale(3);
+            var inset = Metrics.Scale(this, Metrics.Space3);
             var focus = new Rectangle(inset, inset, Math.Max(0, Width - inset * 2 - 1), Math.Max(0, Height - inset * 2 - 1));
             ControlPaint.DrawFocusRectangle(graphics, focus, ForeColor, background);
         }

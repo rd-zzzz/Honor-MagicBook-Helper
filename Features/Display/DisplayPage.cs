@@ -48,7 +48,7 @@ internal sealed class DisplayPage : ControlPanelPage
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Warning,
             BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(4))
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
         };
         section.Controls.Add(_notice);
 
@@ -71,7 +71,7 @@ internal sealed class DisplayPage : ControlPanelPage
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(6))
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space6))
         };
         section.Controls.Add(_modeLabel);
 
@@ -90,7 +90,7 @@ internal sealed class DisplayPage : ControlPanelPage
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(2))
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space2))
         };
         section.Controls.Add(_savedUnavailable);
 
@@ -115,7 +115,7 @@ internal sealed class DisplayPage : ControlPanelPage
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont),
             // Indented to the label of the check box above it: icon, gap, box, gap.
-            Margin = new Padding(Owner.Scale(45), 0, 0, Owner.Scale(6))
+            Margin = new Padding(Owner.Scale(Metrics.CheckBoxTextIndent), 0, 0, Owner.Scale(Metrics.Space6))
         });
 
         _status = CreateStatusLabel();

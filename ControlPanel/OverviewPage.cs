@@ -56,17 +56,17 @@ internal sealed class OverviewPage : ControlPanelPage
         // Row heights are computed from the actual fonts: at 225 % the caption
         // takes 36 points, and a hard-coded design value would cut everything off.
         var legend = AppTheme.LegendFont.Height;
-        _iconSize = Owner.Scale(18);
+        _iconSize = Owner.Scale(Metrics.IconTile);
         // The icon shares the caption line and is taller than the caption text, so the
         // line is as high as the icon: otherwise the icon would reach into the value below.
         _captionHeight = Math.Max(legend, _iconSize);
-        _captionTop = Owner.Scale(12);
-        _valueTop = _captionTop + _captionHeight + Owner.Scale(2);
-        _subTop = _valueTop + AppTheme.ValueFont.Height + Owner.Scale(2);
-        _subHeight = legend + Owner.Scale(2);
-        _meterTop = _subTop + _subHeight + Owner.Scale(10);
-        _meterHeight = Owner.Scale(4);
-        _cellHeight = _meterTop + _meterHeight + Owner.Scale(14);
+        _captionTop = Owner.Scale(Metrics.TilePaddingTop);
+        _valueTop = _captionTop + _captionHeight + Owner.Scale(Metrics.Space2);
+        _subTop = _valueTop + AppTheme.ValueFont.Height + Owner.Scale(Metrics.Space2);
+        _subHeight = legend + Owner.Scale(Metrics.Space2);
+        _meterTop = _subTop + _subHeight + Owner.Scale(Metrics.TileMeterGap);
+        _meterHeight = Owner.Scale(Metrics.TileMeterHeight);
+        _cellHeight = _meterTop + _meterHeight + Owner.Scale(Metrics.TilePaddingBottom);
 
         BuildSensorCard(out _cpuValue, out _fanValue, out _batteryTempValue);
 
@@ -116,7 +116,7 @@ internal sealed class OverviewPage : ControlPanelPage
         {
             ColumnCount = 3,
             RowCount = 1,
-            Height = AppTheme.LegendFont.Height + AppTheme.BaseFont.Height + Owner.Scale(6),
+            Height = AppTheme.LegendFont.Height + AppTheme.BaseFont.Height + Owner.Scale(Metrics.Space6),
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
@@ -134,7 +134,7 @@ internal sealed class OverviewPage : ControlPanelPage
 
     private Label AddSensor(TableLayoutPanel strip, int column, string caption, PanelIcon icon)
     {
-        var iconSize = Owner.Scale(16);
+        var iconSize = Owner.Scale(Metrics.IconInline);
         var cell = new Panel
         {
             Dock = DockStyle.Fill,
@@ -149,7 +149,7 @@ internal sealed class OverviewPage : ControlPanelPage
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
-        var left = iconSize + Owner.Scale(8);
+        var left = iconSize + Owner.Scale(Metrics.SensorGap);
         var captionLabel = new Label
         {
             Text = caption,
@@ -170,7 +170,7 @@ internal sealed class OverviewPage : ControlPanelPage
             BackColor = AppTheme.Card,
             AutoSize = false,
             Height = AppTheme.BaseFont.Height,
-            Location = new Point(left, AppTheme.LegendFont.Height + Owner.Scale(2)),
+            Location = new Point(left, AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2)),
             AutoEllipsis = true,
             Margin = Padding.Empty
         };
@@ -180,7 +180,7 @@ internal sealed class OverviewPage : ControlPanelPage
         cell.Resize += (_, _) =>
         {
             iconView.Location = new Point(0, Math.Max(0, (cell.ClientSize.Height - iconSize) / 2));
-            var width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - left - Owner.Scale(8));
+            var width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), cell.ClientSize.Width - left - Owner.Scale(Metrics.Space8));
             captionLabel.Width = width;
             valueLabel.Width = width;
         };
@@ -195,7 +195,7 @@ internal sealed class OverviewPage : ControlPanelPage
     {
         // Manual layout instead of a nested table: rows with known heights are easier to
         // keep in a fixed tile, while a table in AutoSize mode would clip the main value.
-        var left = Owner.Scale(14);
+        var left = Owner.Scale(Metrics.TilePaddingX);
         var cell = new Panel
         {
             Dock = DockStyle.Fill,
@@ -218,7 +218,7 @@ internal sealed class OverviewPage : ControlPanelPage
         };
         cell.Controls.Add(iconView);
         parts.Add(iconView);
-        captionLeft += _iconSize + Owner.Scale(6);
+        captionLeft += _iconSize + Owner.Scale(Metrics.Space6);
 
         var captionLabel = new Label
         {
@@ -277,11 +277,11 @@ internal sealed class OverviewPage : ControlPanelPage
 
         cell.Resize += (_, _) =>
         {
-            var width = Math.Max(Owner.Scale(40), cell.ClientSize.Width - left - Owner.Scale(10));
+            var width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), cell.ClientSize.Width - left - Owner.Scale(Metrics.TileSeparatorInset));
             subLabel.Width = width;
             meter.Width = width;
             chevron.SetBounds(
-                Math.Max(left, cell.ClientSize.Width - _iconSize - Owner.Scale(10)),
+                Math.Max(left, cell.ClientSize.Width - _iconSize - Owner.Scale(Metrics.TileSeparatorInset)),
                 _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2),
                 _iconSize,
                 _iconSize);
@@ -306,9 +306,9 @@ internal sealed class OverviewPage : ControlPanelPage
         {
             using var pen = new Pen(AppTheme.Separator);
             if (column > 0)
-                paint.Graphics.DrawLine(pen, 0, Owner.Scale(10), 0, cell.Height - Owner.Scale(10));
+                paint.Graphics.DrawLine(pen, 0, Owner.Scale(Metrics.TileSeparatorInset), 0, cell.Height - Owner.Scale(Metrics.TileSeparatorInset));
             if (row > 0)
-                paint.Graphics.DrawLine(pen, Owner.Scale(10), 0, cell.Width - Owner.Scale(10), 0);
+                paint.Graphics.DrawLine(pen, Owner.Scale(Metrics.TileSeparatorInset), 0, cell.Width - Owner.Scale(Metrics.TileSeparatorInset), 0);
         };
 
         foreach (Control target in parts)

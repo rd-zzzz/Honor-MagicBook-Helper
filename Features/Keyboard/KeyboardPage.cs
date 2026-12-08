@@ -189,9 +189,9 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         Minimum = 0,
         Maximum = 23,
-        Width = Owner.Scale(104),
-        Height = Owner.Scale(28),
-        Margin = new Padding(Owner.Scale(6), Owner.Scale(2), Owner.Scale(4), Owner.Scale(2))
+        Width = Owner.Scale(Metrics.HourStepperWidth),
+        Height = Owner.Scale(Metrics.HourStepperHeight),
+        Margin = new Padding(Owner.Scale(Metrics.Space6), Owner.Scale(Metrics.Space2), Owner.Scale(Metrics.Space4), Owner.Scale(Metrics.Space2))
     };
 
     /// <summary>
@@ -205,14 +205,14 @@ internal sealed class KeyboardPage : ControlPanelPage
         Font = AppTheme.BaseFont,
         ForeColor = AppTheme.Foreground,
         AutoSize = true,
-        Margin = new Padding(0, Math.Max(0, (Owner.Scale(28) - AppTheme.BaseFont.Height) / 2), 0, 0)
+        Margin = new Padding(0, Math.Max(0, (Owner.Scale(Metrics.HourStepperHeight) - AppTheme.BaseFont.Height) / 2), 0, 0)
     };
 
     private Label CreateSpacer(int width) => new()
     {
         Text = string.Empty,
         Width = Owner.Scale(width),
-        Height = Owner.Scale(10),
+        Height = Owner.Scale(Metrics.SpacerHeight),
         Margin = Padding.Empty
     };
 
@@ -222,10 +222,10 @@ internal sealed class KeyboardPage : ControlPanelPage
     /// </summary>
     private PanelIconView CreateTimeIcon(PanelIcon icon) => new(icon)
     {
-        Size = new Size(Owner.Scale(16), Owner.Scale(16)),
+        Size = new Size(Owner.Scale(Metrics.IconInline), Owner.Scale(Metrics.IconInline)),
         ForeColor = AppTheme.Muted,
         BackColor = AppTheme.Card,
-        Margin = new Padding(0, Math.Max(0, (Owner.Scale(28) - Owner.Scale(16)) / 2), Owner.Scale(6), 0)
+        Margin = new Padding(0, Math.Max(0, (Owner.Scale(Metrics.HourStepperHeight) - Owner.Scale(Metrics.IconInline)) / 2), Owner.Scale(Metrics.IconGap), 0)
     };
 
     internal override void RefreshState()

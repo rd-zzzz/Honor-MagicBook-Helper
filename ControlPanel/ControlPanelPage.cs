@@ -20,7 +20,7 @@ internal abstract class ControlPanelPage : Panel
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.Foreground;
         Font = AppTheme.BaseFont;
-        Padding = new Padding(Owner.Scale(16), Owner.Scale(10), Owner.Scale(16), Owner.Scale(10));
+        Padding = new Padding(Owner.Scale(Metrics.PagePaddingX), Owner.Scale(Metrics.PagePaddingY), Owner.Scale(Metrics.PagePaddingX), Owner.Scale(Metrics.PagePaddingY));
 
         _stack = new FlowLayoutPanel
         {
@@ -53,12 +53,12 @@ internal abstract class ControlPanelPage : Panel
     protected void BuildHeader(string title, string? subtitle = null)
     {
         var titleHeight = AppTheme.TitleFont.Height;
-        var subtitleHeight = subtitle is null ? 0 : AppTheme.LegendFont.Height + Owner.Scale(4);
+        var subtitleHeight = subtitle is null ? 0 : AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space4);
         var header = new Panel
         {
-            Height = titleHeight + subtitleHeight + Owner.Scale(2),
+            Height = titleHeight + subtitleHeight + Owner.Scale(Metrics.Space2),
             BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(12))
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.HeaderGap))
         };
         header.Controls.Add(new Label
         {
@@ -79,14 +79,14 @@ internal abstract class ControlPanelPage : Panel
                 ForeColor = AppTheme.Muted,
                 BackColor = AppTheme.Background,
                 AutoSize = false,
-                Height = AppTheme.LegendFont.Height + Owner.Scale(4),
+                Height = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space4),
                 Location = new Point(0, titleHeight),
                 AutoEllipsis = true,
                 Margin = Padding.Empty
             };
             header.Controls.Add(subtitleLabel);
             header.Resize += (_, _) =>
-                subtitleLabel.Width = Math.Max(Owner.Scale(120), header.ClientSize.Width - Owner.Scale(4));
+                subtitleLabel.Width = Math.Max(Owner.Scale(Metrics.MinDescriptionWidth), header.ClientSize.Width - Owner.Scale(Metrics.Space4));
         }
 
         AddToStack(header);
@@ -118,8 +118,8 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(8)),
-            Padding = new Padding(Owner.Scale(12), Owner.Scale(8), Owner.Scale(12), Owner.Scale(8))
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.SectionGap)),
+            Padding = new Padding(Owner.Scale(Metrics.CardPaddingX), Owner.Scale(Metrics.CardPaddingY), Owner.Scale(Metrics.CardPaddingX), Owner.Scale(Metrics.CardPaddingY))
         };
         card.Paint += (_, paint) =>
         {
@@ -169,13 +169,13 @@ internal abstract class ControlPanelPage : Panel
         // at the right edge. The layout is manual, not table-based: the AutoSize column
         // of TableLayoutPanel did not re-measure after the value text changed,
         // and "Weak · 1 min" was clipped at the card edge.
-        var headerHeight = Math.Max(AppTheme.BoldFont.Height, AppTheme.LegendFont.Height) + Owner.Scale(2);
+        var headerHeight = Math.Max(AppTheme.BoldFont.Height, AppTheme.LegendFont.Height) + Owner.Scale(Metrics.Space2);
         var header = new Panel
         {
             AutoSize = false,
             Height = headerHeight,
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(4))
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
         };
 
         PanelIconView? iconView = null;
@@ -184,7 +184,7 @@ internal abstract class ControlPanelPage : Panel
             iconView = new PanelIconView(headerIcon)
             {
                 AutoSize = false,
-                Size = new Size(Owner.Scale(16), Owner.Scale(16)),
+                Size = new Size(Owner.Scale(Metrics.IconInline), Owner.Scale(Metrics.IconInline)),
                 ForeColor = AppTheme.Muted,
                 BackColor = AppTheme.Card,
                 Margin = Padding.Empty
@@ -222,16 +222,16 @@ internal abstract class ControlPanelPage : Panel
 
         void LayoutHeader()
         {
-            var gap = Owner.Scale(12);
+            var gap = Owner.Scale(Metrics.Space12);
             var left = 0;
             if (iconView is not null)
             {
                 iconView.SetBounds(0, Math.Max(0, (header.Height - iconView.Height) / 2), iconView.Width, iconView.Height);
-                left = iconView.Width + Owner.Scale(6);
+                left = iconView.Width + Owner.Scale(Metrics.IconGap);
             }
 
             titleLabel.Location = new Point(left, Math.Max(0, (header.Height - titleLabel.Height) / 2));
-            var available = Math.Max(Owner.Scale(40), header.Width - titleLabel.Right - gap);
+            var available = Math.Max(Owner.Scale(Metrics.MinLabelWidth), header.Width - titleLabel.Right - gap);
             var preferred = TextRenderer.MeasureText(statusLabel.Text, statusLabel.Font).Width;
             var width = Math.Min(preferred, available);
             statusLabel.SetBounds(
@@ -271,7 +271,7 @@ internal abstract class ControlPanelPage : Panel
         BackColor = AppTheme.Background,
         Font = AppTheme.LegendFont,
         Visible = false,
-        Margin = new Padding(0, Owner.Scale(1), 0, 0)
+        Margin = new Padding(0, Owner.Scale(Metrics.Space1), 0, 0)
     };
 
     protected static void SetStatus(Label label, string? text, Color? color = null)
@@ -316,7 +316,7 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>The height of one line of text in the given font plus a small margin.</summary>
-    protected int LineHeight(Font font) => font.Height + Owner.Scale(4);
+    protected int LineHeight(Font font) => font.Height + Owner.Scale(Metrics.Space4);
 
     protected Label CreateDescription(string text) => new()
     {
@@ -326,11 +326,11 @@ internal abstract class ControlPanelPage : Panel
         // measures the line with WordBreak, and Chinese text wraps by characters,
         // not by spaces. Label's MaximumSize is not enough for this.
         AutoSize = false,
-        Height = AppTheme.LegendFont.Height + Owner.Scale(4),
+        Height = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space4),
         ForeColor = AppTheme.Muted,
         BackColor = AppTheme.Background,
         Tag = DescriptionTag,
-        Margin = new Padding(0, 0, 0, Owner.Scale(6))
+        Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space6))
     };
 
     protected static FlowLayoutPanel CreateRow() => new()
@@ -355,7 +355,7 @@ internal abstract class ControlPanelPage : Panel
         var button = new FlatChoiceButton
         {
             AutoSize = false,
-            Size = new Size(Owner.Scale(96), Owner.Scale(36)),
+            Size = new Size(Owner.Scale(Metrics.ChoiceDefaultWidth), Owner.Scale(Metrics.RowHeight)),
             Text = text,
             SubText = subText,
             TintColor = tint,
@@ -373,7 +373,7 @@ internal abstract class ControlPanelPage : Panel
     /// </summary>
     protected TableLayoutPanel CreateChoiceGroup(IReadOnlyList<RadioButton> buttons, int height = 36, int maxButtonWidth = 168)
     {
-        var gap = Owner.Scale(8);
+        var gap = Owner.Scale(Metrics.ChoiceGap);
         var group = new TableLayoutPanel
         {
             ColumnCount = buttons.Count,
@@ -381,7 +381,7 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = false,
             Height = Owner.Scale(height),
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(8)),
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space8)),
             Padding = Padding.Empty
         };
         group.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
@@ -423,20 +423,20 @@ internal abstract class ControlPanelPage : Panel
             AutoSize = false,
             Height = Owner.Scale(height),
             BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(8)),
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space8)),
             Padding = Padding.Empty
         };
         row.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Owner.Scale(labelWidth)));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
-        var iconSize = Owner.Scale(16);
+        var iconSize = Owner.Scale(Metrics.IconInline);
         var captionHost = new Panel
         {
             Dock = DockStyle.Fill,
             BackColor = AppTheme.Card,
             Margin = Padding.Empty,
-            Padding = new Padding(icon is null ? 0 : iconSize + Owner.Scale(6), 0, 0, 0)
+            Padding = new Padding(icon is null ? 0 : iconSize + Owner.Scale(Metrics.IconGap), 0, 0, 0)
         };
         captionHost.Controls.Add(new Label
         {
@@ -476,7 +476,7 @@ internal abstract class ControlPanelPage : Panel
             Size = new Size(Owner.Scale(width), Owner.Scale(height)),
             TintColor = tint,
             Icon = icon,
-            Margin = new Padding(0, 0, Owner.Scale(8), 0)
+            Margin = new Padding(0, 0, Owner.Scale(Metrics.ActionButtonGap), 0)
         };
         return button;
     }
@@ -493,8 +493,8 @@ internal abstract class ControlPanelPage : Panel
             Text = text,
             Icon = icon,
             AutoSize = false,
-            Height = Math.Max(LineHeight(AppTheme.BaseFont), Owner.Scale(24)),
-            Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(2))
+            Height = Math.Max(LineHeight(AppTheme.BaseFont), Owner.Scale(Metrics.SwitchRowHeight)),
+            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space2))
         };
         control.Width = control.GetPreferredSize(Size.Empty).Width;
         return control;
@@ -508,7 +508,7 @@ internal abstract class ControlPanelPage : Panel
             Icon = icon,
             AutoSize = false,
             Height = LineHeight(AppTheme.BaseFont),
-            Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(2))
+            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space2))
         };
         check.Width = check.GetPreferredSize(Size.Empty).Width;
         return check;
@@ -519,7 +519,7 @@ internal abstract class ControlPanelPage : Panel
     {
         Height = 1,
         BackColor = AppTheme.Separator,
-        Margin = new Padding(0, Owner.Scale(2), 0, Owner.Scale(6))
+        Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space6))
     };
 
     /// <summary>
@@ -532,19 +532,19 @@ internal abstract class ControlPanelPage : Panel
     {
         Height = 1,
         BackColor = AppTheme.Separator,
-        Margin = new Padding(0, Owner.Scale(1), 0, Owner.Scale(3))
+        Margin = new Padding(0, Owner.Scale(Metrics.Space1), 0, Owner.Scale(Metrics.Space3))
     };
 
     /// <summary>A conclusion line with a coloured bar; see <see cref="InfoRow"/>.</summary>
     protected InfoRow CreateInfoRow(Color barColor) => new()
     {
         BarColor = barColor,
-        Margin = new Padding(0, Owner.Scale(4), 0, Owner.Scale(4))
+        Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, Owner.Scale(Metrics.Space4))
     };
 
     protected void AddToStack(Control control)
     {
-        var target = Math.Max(Owner.Scale(240), _stack.ClientSize.Width - control.Margin.Horizontal);
+        var target = Math.Max(Owner.Scale(Metrics.MinStackWidth), _stack.ClientSize.Width - control.Margin.Horizontal);
         FitStackChild(control, target);
         _stack.Controls.Add(control);
         ResizeSections();
@@ -579,7 +579,7 @@ internal abstract class ControlPanelPage : Panel
             return;
 
         foreach (Control control in _stack.Controls)
-            FitStackChild(control, Math.Max(Owner.Scale(240), width - control.Margin.Horizontal));
+            FitStackChild(control, Math.Max(Owner.Scale(Metrics.MinStackWidth), width - control.Margin.Horizontal));
     }
 
     /// <summary>
@@ -598,12 +598,12 @@ internal abstract class ControlPanelPage : Panel
         {
             if (child is Label label && ReferenceEquals(label.Tag, DescriptionTag))
             {
-                var target = Math.Max(Owner.Scale(120), width - label.Margin.Horizontal);
+                var target = Math.Max(Owner.Scale(Metrics.MinDescriptionWidth), width - label.Margin.Horizontal);
                 label.Width = target;
                 var measured = TextRenderer.MeasureText(
                     label.Text, label.Font, new Size(target, int.MaxValue),
                     TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.Left);
-                var height = measured.Height + Owner.Scale(2);
+                var height = measured.Height + Owner.Scale(Metrics.Space2);
                 if (label.Height != height)
                     label.Height = height;
                 continue;
@@ -616,7 +616,7 @@ internal abstract class ControlPanelPage : Panel
             if (child is not FlatSwitch && child is ButtonBase or NumericUpDown)
                 continue;
 
-            var widthTarget = Math.Max(Owner.Scale(80), width - child.Margin.Horizontal);
+            var widthTarget = Math.Max(Owner.Scale(Metrics.MinChildWidth), width - child.Margin.Horizontal);
             if (child.Width != widthTarget)
                 child.Width = widthTarget;
         }

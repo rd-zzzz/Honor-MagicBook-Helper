@@ -34,11 +34,10 @@ internal sealed class InfoRow : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal Color BarColor { get; set; } = AppTheme.Accent;
 
-    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
-    private int BarWidth => Math.Max(2, Scale(3));
+    private int BarWidth => Math.Max(2, Metrics.Scale(this, Metrics.Space3));
 
-    private int TextLeft => BarWidth + Scale(8);
+    private int TextLeft => BarWidth + Metrics.Scale(this, Metrics.Space8);
 
     internal void SetText(string text)
     {
@@ -53,13 +52,13 @@ internal sealed class InfoRow : Control
     private int MeasureHeight()
     {
         if (string.IsNullOrEmpty(_text) || Width <= 0)
-            return Font.Height + Scale(4);
+            return Font.Height + Metrics.Scale(this, Metrics.Space4);
 
         var available = Math.Max(1, Width - TextLeft);
         var size = TextRenderer.MeasureText(
             _text, Font, new Size(available, int.MaxValue),
             TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.Left);
-        return size.Height + Scale(4);
+        return size.Height + Metrics.Scale(this, Metrics.Space4);
     }
 
     protected override void OnSizeChanged(EventArgs eventArgs)
@@ -76,7 +75,7 @@ internal sealed class InfoRow : Control
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.Clear(BackColor);
 
-        var bar = new Rectangle(0, Scale(2), BarWidth, Math.Max(1, Height - Scale(4)));
+        var bar = new Rectangle(0, Metrics.Scale(this, Metrics.Space2), BarWidth, Math.Max(1, Height - Metrics.Scale(this, Metrics.Space4)));
         using (var path = FlatPaint.RoundedRect(bar, BarWidth / 2))
         using (var brush = new SolidBrush(BarColor))
             graphics.FillPath(brush, path);

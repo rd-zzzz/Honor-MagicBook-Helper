@@ -68,7 +68,6 @@ internal sealed class FlatActionButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal bool Active { get; set; }
 
-    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
     {
@@ -114,7 +113,7 @@ internal sealed class FlatActionButton : Button
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
 
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        var radius = Scale(3);
+        var radius = Metrics.Scale(this, Metrics.CardRadius);
         // A disabled action sinks into the card: during a long operation the buttons must
         // not look like they are still waiting for a click. A borderless button has no
         // surface of its own: it sits on whatever it was placed on and only lights up
@@ -150,7 +149,7 @@ internal sealed class FlatActionButton : Button
             // Square icon button: the icon is centred in the box.
             if (Icon is { } squareIcon)
             {
-                var size = Math.Max(1, Math.Min(bounds.Width, bounds.Height) - Scale(4));
+                var size = Math.Max(1, Math.Min(bounds.Width, bounds.Height) - Metrics.Scale(this, Metrics.Space4));
                 PanelIcons.Draw(
                     graphics,
                     squareIcon,
@@ -175,11 +174,11 @@ internal sealed class FlatActionButton : Button
         else if (Icon is { } icon)
         {
             // Icon and label are centred as one block, so the button keeps its balance.
-            var iconSize = Scale(16);
-            var gap = Scale(8);
+            var iconSize = Metrics.Scale(this, Metrics.IconInline);
+            var gap = Metrics.Scale(this, Metrics.ActionButtonGap);
             var textSize = TextRenderer.MeasureText(Text, Font, new Size(int.MaxValue, 0), TextFormatFlags.NoPrefix);
             var total = iconSize + gap + textSize.Width;
-            var left = total > bounds.Width ? bounds.X + Scale(2) : bounds.X + (bounds.Width - total) / 2;
+            var left = total > bounds.Width ? bounds.X + Metrics.Scale(this, Metrics.Space2) : bounds.X + (bounds.Width - total) / 2;
             PanelIcons.Draw(
                 graphics,
                 icon,
@@ -212,7 +211,7 @@ internal sealed class FlatActionButton : Button
 
         if (Focused && ShowFocusCues)
         {
-            var inset = Scale(3);
+            var inset = Metrics.Scale(this, Metrics.Space3);
             var focus = new Rectangle(inset, inset, Math.Max(0, Width - inset * 2 - 1), Math.Max(0, Height - inset * 2 - 1));
             ControlPaint.DrawFocusRectangle(graphics, focus, ForeColor, background);
         }

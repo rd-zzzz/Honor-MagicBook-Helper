@@ -71,13 +71,12 @@ internal sealed class StatusLine : Label
         _timer.Start();
     }
 
-    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
-    private int LineHeight => Font.Height + Scale(4);
+    private int LineHeight => Font.Height + Metrics.Scale(this, Metrics.Space4);
 
-    private int BadgeSize => Math.Max(8, Scale(10));
+    private int BadgeSize => Math.Max(8, Metrics.Scale(this, Metrics.Space10));
 
-    private int BadgeSlot => BadgeSize + Scale(6);
+    private int BadgeSlot => BadgeSize + Metrics.Scale(this, Metrics.Space6);
 
     /// <summary>Only the two outcomes that carry a meaning of their own get a badge.</summary>
     private bool HasBadge => _target == AppTheme.Warning || _target == AppTheme.Accent;

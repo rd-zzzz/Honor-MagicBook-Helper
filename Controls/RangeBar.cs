@@ -25,10 +25,8 @@ internal sealed class RangeBar : Control
         BackColor = AppTheme.Card;
         ForeColor = AppTheme.Muted;
         Font = AppTheme.LegendFont;
-        Height = Font.Height * 2 + (int)Math.Round(DeviceDpi / 96F * 10);
+        Height = Font.Height * 2 + Metrics.Scale(this, 10);
     }
-
-    private float ScaleFactor => DeviceDpi / 96F;
 
     internal void SetRange(int start, int end)
     {
@@ -65,12 +63,12 @@ internal sealed class RangeBar : Control
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.Clear(BackColor);
 
-        var trackHeight = Math.Max(2, (int)Math.Round(6 * ScaleFactor));
-        var bottom = Height - (int)Math.Round(5 * ScaleFactor);
+        var trackHeight = Math.Max(2, Metrics.Scale(this, 6));
+        var bottom = Height - Metrics.Scale(this, 5);
         var top = bottom - trackHeight;
         var left = 0;
         var right = Math.Max(1, Width - 1);
-        var radius = (int)Math.Round(2 * ScaleFactor);
+        var radius = Metrics.Scale(this, 2);
 
         var startX = BandPosition(_start, left, right);
         var endX = BandPosition(_end, left, right);
@@ -85,7 +83,7 @@ internal sealed class RangeBar : Control
 
         // Ticks at the range boundaries: a strip by itself
         // does not say exactly where «70–90 %» begins.
-        var tick = (int)Math.Round(3 * ScaleFactor);
+        var tick = Metrics.Scale(this, 3);
         using (var pen = new Pen(AppTheme.SelectedBorder))
         {
             graphics.DrawLine(pen, startX, top - tick, startX, top + trackHeight + tick);
@@ -108,10 +106,10 @@ internal sealed class RangeBar : Control
             // A pointer above the track plus a stroke through it: readable whether the
             // marker sits inside the band, on its edge or outside it.
             var markerX = BandPosition(marker, left, right);
-            var half = Math.Max(2, (int)Math.Round(4 * ScaleFactor));
-            var height = Math.Max(3, (int)Math.Round(5 * ScaleFactor));
-            var apex = top - (int)Math.Round(2 * ScaleFactor);
-            var stroke = Math.Max(2, (int)Math.Round(2 * ScaleFactor));
+            var half = Math.Max(2, Metrics.Scale(this, 4));
+            var height = Math.Max(3, Metrics.Scale(this, 5));
+            var apex = top - Metrics.Scale(this, 2);
+            var stroke = Math.Max(2, Metrics.Scale(this, 2));
             using var brush = new SolidBrush(AppTheme.Foreground);
             graphics.FillPolygon(brush, new[]
             {
@@ -129,7 +127,7 @@ internal sealed class RangeBar : Control
         {
             // 0–100 % or a degenerate range: keep the two labels side by side around the
             // middle instead of drawing them on top of each other.
-            var gap = (int)Math.Round(4 * ScaleFactor);
+            var gap = Metrics.Scale(this, 4);
             var middle = (startX + endX) / 2;
             startLabel.X = Math.Clamp(middle - startLabel.Width - gap, 0, Math.Max(0, Width - startLabel.Width));
             endLabel.X = Math.Clamp(middle + gap, 0, Math.Max(0, Width - endLabel.Width));

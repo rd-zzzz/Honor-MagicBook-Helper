@@ -41,7 +41,7 @@ internal sealed class DriversPage : ControlPanelPage
             ForeColor = AppTheme.Muted,
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont),
-            Margin = new Padding(0, Owner.Scale(2), 0, 0)
+            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, 0)
         };
         section.Controls.Add(_versionLabel);
 
@@ -52,7 +52,7 @@ internal sealed class DriversPage : ControlPanelPage
             ForeColor = AppTheme.Accent,
             AutoSize = false,
             Height = LineHeight(AppTheme.BoldFont),
-            Margin = new Padding(0, Owner.Scale(8), 0, 0)
+            Margin = new Padding(0, Owner.Scale(Metrics.Space8), 0, 0)
         };
         section.Controls.Add(_updateLabel);
 

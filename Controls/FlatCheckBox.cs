@@ -31,11 +31,12 @@ internal sealed class FlatCheckBox : CheckBox
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal PanelIcon? Icon { get; set; }
 
-    private int Scale(int value) => Math.Max(1, (int)Math.Round(value * DeviceDpi / 96F));
 
-    private int BoxSize => Scale(13);
-    private int IconSize => Scale(16);
-    private int Gap => Scale(8);
+    private int Scale(int value) => Math.Max(1, Metrics.Scale(this, value));
+
+    private int BoxSize => Metrics.Scale(this, 13);
+    private int IconSize => Metrics.Scale(this, Metrics.IconInline);
+    private int Gap => Metrics.Scale(this, Metrics.Space8);
     private int ContentLeft => Icon is null ? 0 : IconSize + Gap;
 
     public override Size GetPreferredSize(Size proposedSize)

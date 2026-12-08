@@ -16,9 +16,6 @@ internal sealed class ControlPanelForm : Form
 {
     private sealed record NavEntry(string Title, Func<ControlPanelPage> Factory);
 
-    // Gap between the panel and the edges of the working area on the first open.
-    private const int PanelMargin = 12;
-
     private readonly BacklightScheduleService _schedule;
     private readonly Func<DriverManagerForm> _showDriverManager;
     private readonly Action<ApplicationUpdate> _installApplicationUpdate;
@@ -66,9 +63,9 @@ internal sealed class ControlPanelForm : Form
         // On a small screen with a high scale, the design size of 760×470 may not
         // fit in physical pixels: the window must not open past the edge.
         var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var width = Math.Min(Scale(760), workingArea.Width - Scale(24));
-        var height = Math.Min(Scale(470), workingArea.Height - Scale(24));
-        MinimumSize = new Size(Math.Min(Scale(600), width), Math.Min(Scale(400), height));
+        var width = Math.Min(Scale(Metrics.PanelWidth), workingArea.Width - Scale(Metrics.WorkAreaMargin));
+        var height = Math.Min(Scale(Metrics.PanelHeight), workingArea.Height - Scale(Metrics.WorkAreaMargin));
+        MinimumSize = new Size(Math.Min(Scale(Metrics.PanelMinWidth), width), Math.Min(Scale(Metrics.PanelMinHeight), height));
         ShowIcon = false;
         // The panel is summoned with one key and closed with the same key, like a
         // popup: a minimized or maximized state would have no way back. The system
@@ -109,8 +106,8 @@ internal sealed class ControlPanelForm : Form
             // where the icon that summoned it is.
             StartPosition = FormStartPosition.Manual;
             Location = new Point(
-                workingArea.Right - width - Scale(PanelMargin),
-                workingArea.Bottom - height - Scale(PanelMargin));
+                workingArea.Right - width - Scale(Metrics.PanelMargin),
+                workingArea.Bottom - height - Scale(Metrics.PanelMargin));
             Size = new Size(width, height);
         }
 
@@ -263,9 +260,9 @@ internal sealed class ControlPanelForm : Form
         _sidebar.Controls.Add(new Panel
         {
             Height = 1,
-            Width = Scale(36),
+            Width = Scale(Metrics.NavSeparatorWidth),
             BackColor = AppTheme.Separator,
-            Margin = new Padding(Scale(10), Scale(11), 0, Scale(11))
+            Margin = new Padding(Scale(Metrics.Space10), Scale(Metrics.NavSeparatorGap), 0, Scale(Metrics.NavSeparatorGap))
         });
     }
 
@@ -277,8 +274,8 @@ internal sealed class ControlPanelForm : Form
 
         var button = new NavItem(_entries[index].Title, icon, iconOnly: true)
         {
-            Size = new Size(Scale(48), Scale(40)),
-            Margin = new Padding(0, Scale(2), 0, Scale(2))
+            Size = new Size(Scale(Metrics.NavItemWidth), Scale(Metrics.NavItemHeight)),
+            Margin = new Padding(0, Scale(Metrics.NavItemGap), 0, Scale(Metrics.NavItemGap))
         };
         _navTooltip.SetToolTip(button, _entries[index].Title);
         button.CheckedChanged += (_, _) =>
@@ -300,13 +297,13 @@ internal sealed class ControlPanelForm : Form
         _sidebar.FlowDirection = FlowDirection.TopDown;
         _sidebar.WrapContents = false;
         _sidebar.AutoScroll = false;
-        _sidebar.Padding = new Padding(Scale(6), Scale(6), Scale(6), Scale(8));
+        _sidebar.Padding = new Padding(Scale(Metrics.NavRailPadding), Scale(Metrics.NavRailPadding), Scale(Metrics.NavRailPadding), Scale(Metrics.Space8));
         _sidebar.BackColor = AppTheme.Sidebar;
 
         var sidebarPanel = new Panel
         {
             Dock = DockStyle.Left,
-            Width = Scale(60),
+            Width = Scale(Metrics.RailWidth),
             BackColor = AppTheme.Sidebar
         };
         sidebarPanel.Controls.Add(_sidebar);
@@ -337,7 +334,7 @@ internal sealed class ControlPanelForm : Form
         var footer = new Panel
         {
             Dock = DockStyle.Bottom,
-            Height = Scale(26),
+            Height = Scale(Metrics.FooterHeight),
             BackColor = AppTheme.Background
         };
 
@@ -347,7 +344,7 @@ internal sealed class ControlPanelForm : Form
         var version = new Label
         {
             Dock = DockStyle.Left,
-            Width = TextRenderer.MeasureText(versionText, AppTheme.LegendFont).Width + Scale(8),
+            Width = TextRenderer.MeasureText(versionText, AppTheme.LegendFont).Width + Scale(Metrics.Space8),
             TextAlign = ContentAlignment.MiddleLeft,
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
@@ -360,7 +357,7 @@ internal sealed class ControlPanelForm : Form
         _footerUpdate.FlatAppearance.MouseOverBackColor = AppTheme.Hover(AppTheme.Background);
         _footerUpdate.FlatAppearance.MouseDownBackColor = AppTheme.Pressed(AppTheme.Background);
         _footerUpdate.Dock = DockStyle.Right;
-        _footerUpdate.Width = Scale(200);
+        _footerUpdate.Width = Scale(Metrics.FooterUpdateWidth);
         _footerUpdate.Font = AppTheme.LegendFont;
         _footerUpdate.ForeColor = AppTheme.Accent;
         _footerUpdate.BackColor = AppTheme.Background;
@@ -398,7 +395,7 @@ internal sealed class ControlPanelForm : Form
         _topMostToggle.Borderless = true;
         _topMostToggle.BackColor = AppTheme.Background;
         _topMostToggle.Dock = DockStyle.Right;
-        _topMostToggle.Width = Scale(34);
+        _topMostToggle.Width = Scale(Metrics.FooterPinWidth);
         _topMostToggle.Margin = Padding.Empty;
         _topMostToggle.Active = TopMost;
         _navTooltip.SetToolTip(_topMostToggle, topMostText);

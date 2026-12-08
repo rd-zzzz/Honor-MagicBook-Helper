@@ -60,7 +60,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
             ForeColor = AppTheme.Foreground,
             AutoSize = true,
             BackColor = AppTheme.Background,
-            Margin = new Padding(0, Owner.Scale(6), 0, Owner.Scale(2))
+            Margin = new Padding(0, Owner.Scale(Metrics.Space6), 0, Owner.Scale(Metrics.Space2))
         });
 
         (_resultBox, _resultLine, _resultDetail) = CreateResultBox(owner);
@@ -76,7 +76,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
             ForeColor = AppTheme.Muted,
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont),
-            Margin = new Padding(0, Owner.Scale(4), 0, 0)
+            Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, 0)
         });
 
         var securitySection = CreateSection(

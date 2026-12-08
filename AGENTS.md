@@ -61,6 +61,7 @@ dotnet build
 - **注释解释"为什么"，不解释"做什么"**：仓库里大量 XML 文档注释和行内注释记录的是设计取舍和踩过的坑（例如 `AppLog.cs` 里为什么保留三份轮转日志、`PrivilegedHardware.cs` 里超时时间为什么是 15 秒）。新增非显而易见的逻辑时照此风格写注释，描述原因而不是复述代码。
 - **注释语言**：统一使用英语。硬件层最初来自上游，注释原本是俄语，2.1.0 起已全部翻译为英语；新文件和新增注释也请用英语，保持一致，便于阅读与搜索。
 - **命名**：类型、方法、属性 PascalCase；私有字段 `_camelCase`；常量 PascalCase。
+- **布局常量走 `Infrastructure/Metrics.cs`，不要在调用点写数字**：`Owner.Scale(8)` 这类调用里的字面量已经全部换成 `Metrics` 里的常量。分两类——**角色常量**（`CardPaddingX` / `SectionGap` / `RowHeight` / `IconInline` / `RailWidth`…）对应版式里的一个位置，改设计时只改这里；**间距阶梯**（`Space2`…`Space18`）是没有独立含义的微距离。数值相同的两个角色也故意分成两个常量（卡片内边距和标题下间距现在都是 12），因为它们不会一直相等。新增版式时先在这里加常量，不要就地写数字。控件里的缩放用 `Metrics.Scale(control, value)`，不要再给控件加一份私有的 `Scale(int)`——那两个窗口各自保留的 `Scale` 是有意的：它们取的是窗口打开时所在显示器的缩放，和控件自己的 `DeviceDpi` 在跨显示器时不是一回事。
 - **面板图标是自绘矢量，不是字体码位**：控制面板里的图标一律来自 `Controls/PanelIcons.cs`（`PanelIcon` 枚举 + `PanelIcons.Draw`，16 单位网格、1.25 描边、圆头线帽）。新增面板图标时在 `PanelIcon` 里加一项、按同一网格画图元，不要改回 `Glyphs` / `AppTheme.IconFont`——那两者只留给托盘菜单、驱动窗口和通知卡片（面板不再依赖图标字体是否安装）。只需要一个图标参与布局的位置（分区标题、概览状态条、时间标签）用 `Controls/PanelIconView.cs`；要和文字一起排版的控件（`FlatSwitch`、`FlatChoiceButton`、`FlatCheckBox`、`FlatActionButton`）用它们自己的 `Icon` 属性。
 
 ## 改动硬件相关代码——规则与风险

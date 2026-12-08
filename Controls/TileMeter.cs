@@ -44,9 +44,8 @@ internal sealed class TileMeter : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal Color? TintColor { get; set; }
 
-    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
-    private int Thickness => Math.Max(2, Scale(4));
+    private int Thickness => Math.Max(2, Metrics.Scale(this, Metrics.Space4));
 
     /// <summary>How many levels the scale has, and which one is live.</summary>
     internal void SetSegments(int count, int? selected)
@@ -108,7 +107,7 @@ internal sealed class TileMeter : Control
                 // A stroke through the whole track rather than a knob on it: at four
                 // pixels of height a knob would cover the band it is supposed to sit in.
                 var markerX = Position(marker, left, right);
-                var stroke = Math.Max(2, Scale(2));
+                var stroke = Math.Max(2, Metrics.Scale(this, Metrics.Space2));
                 using var brush = new SolidBrush(AppTheme.Foreground);
                 graphics.FillRectangle(brush, markerX - stroke / 2, 0, stroke, Height);
             }
@@ -116,7 +115,7 @@ internal sealed class TileMeter : Control
             return;
         }
 
-        var gap = Math.Max(1, Scale(3));
+        var gap = Math.Max(1, Metrics.Scale(this, Metrics.Space3));
         var width = (right - left - gap * (_segments - 1)) / (double)_segments;
         for (var index = 0; index < _segments; index++)
         {

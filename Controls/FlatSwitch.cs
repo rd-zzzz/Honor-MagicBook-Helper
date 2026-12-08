@@ -39,18 +39,17 @@ internal sealed class FlatSwitch : CheckBox
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal PanelIcon? Icon { get; set; }
 
-    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
-    private int TrackWidth => Scale(34);
-    private int TrackHeight => Scale(18);
-    private int KnobSize => Scale(12);
-    private int IconSize => Scale(16);
-    private int Gap => Scale(8);
+    private int TrackWidth => Metrics.Scale(this, 34);
+    private int TrackHeight => Metrics.Scale(this, Metrics.Space18);
+    private int KnobSize => Metrics.Scale(this, Metrics.Space12);
+    private int IconSize => Metrics.Scale(this, Metrics.IconInline);
+    private int Gap => Metrics.Scale(this, Metrics.Space8);
     private int ContentLeft => Icon is null ? 0 : IconSize + Gap;
 
     public override Size GetPreferredSize(Size proposedSize) => new(
         ContentLeft + TextRenderer.MeasureText(Text, Font).Width + Gap + TrackWidth,
-        Math.Max(Font.Height + Scale(6), TrackHeight + Scale(4)));
+        Math.Max(Font.Height + Metrics.Scale(this, Metrics.Space6), TrackHeight + Metrics.Scale(this, Metrics.Space4)));
 
     protected override void OnMouseEnter(EventArgs eventArgs)
     {

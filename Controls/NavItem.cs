@@ -37,7 +37,6 @@ internal sealed class NavItem : RadioButton
         Cursor = Cursors.Hand;
     }
 
-    private int Scale(int value) => (int)Math.Round(value * DeviceDpi / 96F);
 
     protected override void OnMouseEnter(EventArgs eventArgs)
     {
@@ -99,28 +98,28 @@ internal sealed class NavItem : RadioButton
         if (background != AppTheme.Sidebar)
         {
             var block = new Rectangle(0, 0, Width - 1, Height - 1);
-            using var path = FlatPaint.RoundedRect(block, Scale(4));
+            using var path = FlatPaint.RoundedRect(block, Metrics.Scale(this, Metrics.NavItemRadius));
             using var brush = new SolidBrush(background);
             graphics.FillPath(brush, path);
         }
 
         if (Checked)
         {
-            var width = Math.Max(2, Scale(3));
-            var insetX = Scale(6);
-            var insetY = Scale(10);
+            var width = Math.Max(2, Metrics.Scale(this, Metrics.NavAccentBarWidth));
+            var insetX = Metrics.Scale(this, Metrics.NavAccentBarInsetX);
+            var insetY = Metrics.Scale(this, Metrics.NavAccentBarInsetY);
             var bar = new Rectangle(insetX, insetY, width, Math.Max(width, Height - insetY * 2));
             using var brush = new SolidBrush(AppTheme.Accent);
             using var path = FlatPaint.RoundedRect(bar, width / 2);
             graphics.FillPath(brush, path);
         }
 
-        var left = Scale(16);
+        var left = Metrics.Scale(this, Metrics.Space16);
         var foreground = Enabled ? ForeColor : AppTheme.Muted;
         // The selected entry is the only one whose icon is drawn in the text colour; the
         // rest stay muted so the rail does not compete with the page.
         var iconColor = Checked ? foreground : AppTheme.Muted;
-        var iconSize = Scale(_iconOnly ? 24 : 20);
+        var iconSize = Metrics.Scale(this, _iconOnly ? Metrics.IconRail : Metrics.IconNavLabelled);
         if (_iconOnly)
         {
             // The rail is too narrow for names, so the icon is centred and the name comes
@@ -141,20 +140,20 @@ internal sealed class NavItem : RadioButton
                 _icon,
                 new Rectangle(left, (Height - iconSize) / 2, iconSize, iconSize),
                 iconColor);
-            left += iconSize + Scale(6);
+            left += iconSize + Metrics.Scale(this, Metrics.IconGap);
 
             TextRenderer.DrawText(
                 graphics,
                 Text,
                 Font,
-                new Rectangle(left, 0, Math.Max(0, Width - left - Scale(8)), Height),
+                new Rectangle(left, 0, Math.Max(0, Width - left - Metrics.Scale(this, Metrics.Space8)), Height),
                 foreground,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         if (Focused && ShowFocusCues)
         {
-            var focus = new Rectangle(Scale(4), Scale(3), Math.Max(0, Width - Scale(8)), Math.Max(0, Height - Scale(6)));
+            var focus = new Rectangle(Metrics.Scale(this, Metrics.Space4), Metrics.Scale(this, Metrics.Space3), Math.Max(0, Width - Metrics.Scale(this, Metrics.Space8)), Math.Max(0, Height - Metrics.Scale(this, Metrics.Space6)));
             ControlPaint.DrawFocusRectangle(graphics, focus, foreground, background);
         }
     }

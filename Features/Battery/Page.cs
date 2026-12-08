@@ -64,7 +64,7 @@ internal sealed class BatteryPage : ControlPanelPage
         // in words and "40–70 %" on the axis - two different representations of the same fact.
         _rangeBar = new RangeBar
         {
-            Margin = new Padding(0, Owner.Scale(4), 0, Owner.Scale(2))
+            Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, Owner.Scale(Metrics.Space2))
         };
         section.Controls.Add(_rangeBar);
 

@@ -86,6 +86,10 @@ internal sealed class ControlPanelForm : Form
 
     // Docked panels move as one piece of the screen edge; see SlideIn / SlideOutAndClose.
     private readonly bool _docked;
+    // The stored always-on-top choice, kept apart from Form.TopMost: a docked panel is an
+    // ordinary window while it crosses the taskbar edge. See SuspendTopMost.
+    private bool _topMost;
+    private bool _topMostSuspended;
     private readonly System.Windows.Forms.Timer _slideTimer = new() { Interval = SlideIntervalMilliseconds };
     private Rectangle _dockBounds;
     private SlidePhase _slide;
@@ -141,7 +145,11 @@ internal sealed class ControlPanelForm : Form
         // A window that opens over the work in progress must not hide behind it at
         // once. The choice is remembered: it is switched from the tray menu or the
         // status bar, and the next open should keep it.
-        TopMost = HardwareSettings.ControlPanelTopMost;
+        _topMost = HardwareSettings.ControlPanelTopMost;
+        // A docked panel is created below the working area, already inside the taskbar strip:
+        // it starts as an ordinary window so that even its first frame cannot paint over the
+        // taskbar. The remembered choice returns once the panel has settled above the edge.
+        TopMost = _docked ? false : _topMost;
         Font = AppTheme.BaseFont;
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.Foreground;
@@ -280,6 +288,13 @@ internal sealed class ControlPanelForm : Form
     internal bool IsSliding => _slide != SlidePhase.Idle;
 
     /// <summary>
+    /// The always-on-top choice, including the moment a slide keeps the window itself out
+    /// of the topmost band. Callers that ask what the panel will do once it settles - the
+    /// settings page, the driver window - read this rather than <see cref="Form.TopMost"/>.
+    /// </summary>
+    internal bool TopMostEnabled => _topMost;
+
+    /// <summary>
     /// True while the panel is leaving. A request to open it has to catch it on the way down:
     /// the window is still there, but left alone it would finish the slide and disappear.
     /// </summary>
@@ -298,6 +313,8 @@ internal sealed class ControlPanelForm : Form
         if (!animate || !SystemInformation.UIEffectsEnabled)
         {
             Top = _dockBounds.Top;
+            // In place and clear of the taskbar: the remembered choice applies again.
+            ResumeTopMost();
             return;
         }
 
@@ -364,6 +381,11 @@ internal sealed class ControlPanelForm : Form
 
     private void StartSlide(int targetTop, SlidePhase phase)
     {
+        // Both directions cross the taskbar strip: an arrival rises out of it and a dismissal
+        // sinks back into it. While that happens the panel stays an ordinary window, exactly
+        // like the Start menu - the shell's taskbar is topmost, so a topmost panel would be
+        // painted over it on every frame that overlaps the strip.
+        SuspendTopMost();
         _slideFrom = Top;
         _slideTo = targetTop;
         _slide = phase;
@@ -373,6 +395,41 @@ internal sealed class ControlPanelForm : Form
         // animation appeared to start halfway up.
         _slideStarted = 0;
         _slideTimer.Start();
+    }
+
+    /// <summary>
+    /// Keeps the panel out of the topmost band for the duration of a slide.
+    ///
+    /// The taskbar is a topmost window too, so a topmost panel is drawn over it for every
+    /// frame that overlaps the strip - which is most of both the entrance and the exit. The
+    /// Start menu does not have that problem because it is not topmost at all: the taskbar
+    /// stays above it and the menu looks as if it is being pulled out from behind it.
+    ///
+    /// Dropping the flag also puts the panel above every ordinary window
+    /// (HWND_NOTOPMOST), so it still covers the work in progress while it moves, even when
+    /// Windows refused the foreground to the tray application and Activate did nothing.
+    /// </summary>
+    private void SuspendTopMost()
+    {
+        if (!_docked)
+            return;
+
+        _topMostSuspended = true;
+        if (TopMost)
+            TopMost = false;
+    }
+
+    /// <summary>
+    /// Applies the remembered choice once the panel is back inside the working area, where it
+    /// can no longer overlap the taskbar. Also the path a rebuilt docked window takes: it is
+    /// created non-topmost as well, and <see cref="SlideIn"/> calls this with the window
+    /// already in place.
+    /// </summary>
+    private void ResumeTopMost()
+    {
+        _topMostSuspended = false;
+        if (TopMost != _topMost)
+            TopMost = _topMost;
     }
 
     private void OnSlideTick(object? sender, EventArgs eventArgs)
@@ -416,11 +473,15 @@ internal sealed class ControlPanelForm : Form
         _slideTimer.Stop();
         var finished = _slide;
         _slide = SlidePhase.Idle;
-        if (finished != SlidePhase.Hiding)
+        if (finished == SlidePhase.Hiding)
+        {
+            _closeAllowed = true;
+            Close();
             return;
+        }
 
-        _closeAllowed = true;
-        Close();
+        // The panel is in place and clear of the taskbar: the remembered choice applies again.
+        ResumeTopMost();
     }
 
     /// <summary>
@@ -706,9 +767,9 @@ internal sealed class ControlPanelForm : Form
         _topMostToggle.Dock = DockStyle.Right;
         _topMostToggle.Width = Scale(Metrics.FooterPinWidth);
         _topMostToggle.Margin = Padding.Empty;
-        _topMostToggle.Active = TopMost;
+        _topMostToggle.Active = _topMost;
         _navTooltip.SetToolTip(_topMostToggle, topMostText);
-        _topMostToggle.Click += (_, _) => SetTopMost(!TopMost);
+        _topMostToggle.Click += (_, _) => SetTopMost(!_topMost);
 
         // The settings page lives behind this gear rather than in the rail: nine rail
         // entries did not fit the design height, and the scroll bar that appeared narrowed
@@ -743,14 +804,19 @@ internal sealed class ControlPanelForm : Form
         if (IsDisposed)
             return;
 
-        TopMost = value;
+        _topMost = value;
         HardwareSettings.ControlPanelTopMost = value;
+        // The window itself follows the choice only when it can: a docked panel that is
+        // sliding is deliberately an ordinary window, and the new value is applied when it
+        // settles (ResumeTopMost).
+        if (!_topMostSuspended)
+            TopMost = value;
         _topMostToggle.Active = value;
         // The switch on the settings page shows the same value: it can be changed from
         // here, from the tray menu and from that page, and all three have to agree.
         if (_selected >= 0)
             _pages[_selected]?.RefreshState();
-        if (value)
+        if (value && !_topMostSuspended)
             BringToFront();
     }
 

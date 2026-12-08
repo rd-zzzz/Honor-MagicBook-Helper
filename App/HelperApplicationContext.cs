@@ -511,7 +511,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // a driver download must survive closing the panel.
         var abovePanel = Application.OpenForms
             .OfType<ControlPanelForm>()
-            .Any(panel => panel is { Visible: true, TopMost: true });
+            .Any(panel => panel is { Visible: true, TopMostEnabled: true });
 
         var form = Application.OpenForms.OfType<DriverManagerForm>().FirstOrDefault();
         if (form is null || form.IsDisposed)

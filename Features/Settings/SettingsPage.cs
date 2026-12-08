@@ -269,7 +269,7 @@ internal sealed class SettingsPage : ControlPanelPage
             button.Checked = L.Language == language;
         foreach (var (placement, button) in _placementButtons)
             button.Checked = HardwareSettings.ControlPanelPlacement == placement;
-        _topMost.Checked = Owner.TopMost;
+        _topMost.Checked = Owner.TopMostEnabled;
         _startup.Checked = StartupManager.IsEnabled;
         _notifications.Checked = HardwareSettings.NotificationsEnabled;
         _updating = false;

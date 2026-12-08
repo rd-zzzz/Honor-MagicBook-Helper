@@ -1,3 +1,15 @@
+## Honor MagicBook Helper 2.13.2
+
+Fixed:
+
+- The docked panel no longer covers the taskbar on its way in or out. The window is
+  topmost at rest, so every frame of the slide that crossed the taskbar strip was painted
+  over it - most of the taskbar was hidden for about two tenths of a second in both
+  directions, and the first frame flashed over it before the movement even started. The
+  panel now stays out of the topmost band while it slides and re-enters it once it has
+  settled above the edge. This is the layering the Start menu has: the taskbar stays above
+  the window being revealed, so the panel looks as if it is pulled out from behind it.
+
 ## Honor MagicBook Helper 2.13.1
 
 Fixed:

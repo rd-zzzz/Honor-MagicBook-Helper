@@ -124,6 +124,11 @@ internal sealed class NotificationOverlay : Form
         TopMost = true;
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
+        // A card whose text grew must repaint the whole surface, not only the strip that was
+        // newly exposed: the hairline border is drawn at the current edge, and the previous one
+        // stayed behind inside the wider card. A message one character longer than the last left
+        // a second right edge - the card looked like it had a piece tacked on.
+        SetStyle(ControlStyles.ResizeRedraw, true);
         BackColor = Color.FromArgb(32, 32, 32);
         ForeColor = Color.White;
         // The card is laid out in physical pixels, so the design points need the DPI of the
@@ -283,9 +288,12 @@ internal sealed class NotificationOverlay : Form
     {
         var area = Screen.FromPoint(Cursor.Position).WorkingArea;
         var top = area.Top + (int)Math.Round(area.Height * VerticalBias) - Height / 2;
+        // Max, not a bare subtraction: a card taller than the work area (a long message on a
+        // small screen, or a session whose monitor reports an empty area) made the lower bound
+        // smaller than the upper one, and Math.Clamp throws on that rather than picking an end.
         Location = new Point(
             area.Left + (area.Width - Width) / 2,
-            Math.Clamp(top, area.Top, area.Bottom - Height));
+            Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - Height)));
     }
 
     private void OnHoldTimerTick(object? sender, EventArgs eventArgs)

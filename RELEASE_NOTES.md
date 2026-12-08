@@ -9,6 +9,11 @@ Fixed:
   and a card is laid out while it is still hidden, so the icon always measured as absent:
   no gutter was reserved for it and it was never positioned, so it stayed where it had
   been left, at the window origin.
+- A notification card that gets wider for a longer message shows one right edge instead of
+  two. Only the strip that the resize exposed was repainted, so the border drawn at the
+  previous width stayed inside the new card and the card looked as if a piece had been
+  tacked onto its right side. The same could leave an extra horizontal edge under a message
+  that wrapped and made the card taller.
 
 ## Honor MagicBook Helper 2.12.0
 

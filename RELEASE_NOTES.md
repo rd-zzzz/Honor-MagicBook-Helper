@@ -1,3 +1,18 @@
+## Honor MagicBook Helper 2.13.3
+
+Changed:
+
+- The centered panel is a narrow, tall column (620x690) instead of a wide strip (760x470).
+  It is summoned against the bottom edge like the Start menu, whose own shape is a column,
+  and its pages are read top to bottom: the column shows more of a long page before the
+  scroll bar appears. The floating window keeps the wide 760x470 layout.
+
+Fixed:
+
+- A floating window remembers the size it was resized to. The restored size used to be
+  capped by the design size (470 points high), so a window the person had made taller came
+  back at 470 on the next open. The working area is the only bound now.
+
 ## Honor MagicBook Helper 2.13.2
 
 Fixed:

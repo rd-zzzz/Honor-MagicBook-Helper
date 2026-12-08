@@ -95,8 +95,15 @@ internal static class Metrics
     internal const int NavItemRadius = 4;
 
     // ---- Windows --------------------------------------------------------------
-    internal const int PanelWidth = 760;
-    internal const int PanelHeight = 470;
+    // The centered panel is the Start-menu shape: a narrow column, centred against the bottom
+    // edge. Its pages are read top to bottom, and the column shows more of a long page before
+    // the scroll bar appears.
+    internal const int PanelWidth = 620;
+    internal const int PanelHeight = 690;
+    // A floating window is a work surface and keeps the wide layout. It can be resized, and
+    // the size is remembered.
+    internal const int FloatingPanelWidth = 760;
+    internal const int FloatingPanelHeight = 470;
     internal const int PanelMinWidth = 600;
     internal const int PanelMinHeight = 400;
     internal const int PanelMargin = 12;

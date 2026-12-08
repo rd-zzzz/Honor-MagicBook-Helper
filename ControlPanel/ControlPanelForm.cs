@@ -129,8 +129,12 @@ internal sealed class ControlPanelForm : Form
         // may use the whole working area - it does not need a gap to be dragged by.
         var edge = _docked ? 0 : Scale(Metrics.WorkAreaMargin);
         var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var width = Math.Min(Scale(Metrics.PanelWidth), workingArea.Width - edge);
-        var height = Math.Min(Scale(Metrics.PanelHeight), workingArea.Height - edge);
+        // The centered panel is the Start-menu shape: a narrow column against the bottom edge,
+        // read top to bottom. A floating window is a work surface and keeps the wide layout.
+        var designWidth = _docked ? Metrics.PanelWidth : Metrics.FloatingPanelWidth;
+        var designHeight = _docked ? Metrics.PanelHeight : Metrics.FloatingPanelHeight;
+        var width = Math.Min(Scale(designWidth), workingArea.Width - edge);
+        var height = Math.Min(Scale(designHeight), workingArea.Height - edge);
         MinimumSize = new Size(Math.Min(Scale(Metrics.PanelMinWidth), width), Math.Min(Scale(Metrics.PanelMinHeight), height));
         // A docked panel is a fixed piece of the screen edge. The resize frame would offer
         // a size the panel ignores, and the title bar would offer a drag that ends where it
@@ -178,9 +182,11 @@ internal sealed class ControlPanelForm : Form
         {
             StartPosition = FormStartPosition.Manual;
             Location = restored.Location;
-            // A size remembered by an older build must not bring the big window back:
-            // the panel is a popup now, so the new design size is the ceiling.
-            Size = new Size(Math.Min(restored.Width, width), Math.Min(restored.Height, height));
+            // The remembered size belongs to the person: it used to be capped by the design
+            // size, which quietly snapped a floating window made taller than 470 back to 470
+            // on the next open. RestoreSavedBounds has already pulled it inside the working
+            // area, and MinimumSize still guards the lower bound.
+            Size = restored.Size;
         }
         else
         {

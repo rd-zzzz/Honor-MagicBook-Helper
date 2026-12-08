@@ -55,7 +55,7 @@ dotnet build
 
 这些是从现有代码里观察到的、而不是我们新发明的规则——新代码应该和它们保持一致：
 
-- **按功能分文件夹，命名空间保持单一**：仓库 2026-12 起按 `App/`、`Hardware/`、`Privileged/`、`State/`、`Features/<功能>/`、`ControlPanel/`、`Controls/`、`Infrastructure/` 分目录（见 README 的"项目结构"）；新增功能时在 `Features/` 下建对应子目录，文件仍按 `*Controller.cs` 读写硬件、`*Service.cs` 轮询或订阅事件、`*Menu.cs` 托盘菜单呈现、`*Page.cs` 控制面板页面的命名模式区分。**所有类型仍在根命名空间 `HonorMagicBookHelper` 下，没有按文件夹拆成子命名空间**——这是因为分层命名空间需要给每个跨文件夹引用补 `using`，而这里没有编译器可用来验证有没有漏改，所以分层只停在文件系统层面，不动命名空间。移动或新增文件时沿用这个约定，不要自己引入 `HonorMagicBookHelper.Features.Xxx` 之类的子命名空间。
+- **按功能分文件夹，命名空间保持单一**：仓库 2026-12 起按 `App/`、`Hardware/`、`Privileged/`、`State/`、`Features/<功能>/`、`ControlPanel/`、`Controls/`、`Infrastructure/` 分目录（见 README 的"项目结构"）；新增功能时在 `Features/` 下建对应子目录，文件仍按 `*Controller.cs` 读写硬件、`*Service.cs` 轮询或订阅事件、`*Menu.cs` 托盘菜单呈现、`*Page.cs` 控制面板页面的命名模式区分。**所有类型仍在根命名空间 `HonorMagicBookHelper` 下，没有按文件夹拆成子命名空间**——这是刻意的：分层命名空间需要给每个跨文件夹引用补 `using`，而所有类型同处一个命名空间时移动文件不会改变任何引用，重组因此保持零编译风险。分层只停在文件系统层面，不动命名空间。移动或新增文件时沿用这个约定，不要自己引入 `HonorMagicBookHelper.Features.Xxx` 之类的子命名空间。
 - **可见性默认 `internal sealed`**：这是单体可执行文件，没有对外的公共 API，不要把类型标成 `public` 除非确有跨程序集的理由。
 - **拥抱 C# 新语法**：`switch` 表达式做枚举映射（见 `BatteryProtectionController.Thresholds`/`FromThresholds`），异常类型用主构造函数简写（如 `internal sealed class XxxException(string message) : InvalidOperationException(message);`），file-scoped namespace，`Nullable` 已开启——新代码不要引入可空警告。
 - **注释解释"为什么"，不解释"做什么"**：仓库里大量 XML 文档注释和行内注释记录的是设计取舍和踩过的坑（例如 `AppLog.cs` 里为什么保留三份轮转日志、`PrivilegedHardware.cs` 里超时时间为什么是 15 秒）。新增非显而易见的逻辑时照此风格写注释，描述原因而不是复述代码。
@@ -108,4 +108,4 @@ dotnet build
 | 任何用户能感知到的变化 | `RELEASE_NOTES.md` 顶部新增一条（英文，归到 Added/Fixed/Changed 三类之一），版本号同步改 `HonorMagicBookHelper.csproj` 里的 `<Version>` |
 | 发现新的编码约定、踩坑经验、或协议/第三方代码的处置规则 | 本文件（`AGENTS.md`）对应小节——这份文档描述的是约定本身，约定变了就要改这里，不要只心里记住、留给下一个人重新踩一遍 |
 
-仓库没有 CI，提交前的底线是 `dotnet build` 通过。
+仓库的 CI（[`.github/workflows/build.yml`](.github/workflows/build.yml)）只做构建、校验 tag 与 `<Version>` 一致并发布 Release，**不跑测试**；提交前的底线仍是 `dotnet build` 通过。

@@ -837,3 +837,93 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 | 检查更新 | 真实请求 GitHub，得到「发现新版本 2.11.0，当前为 1.0.0。」并启用立即更新 |
 
 **未验证**：真实点击切换语言/主题后的重建（探针直接改字段，没有走 `RebuildForAppearanceChange` 的完整链路）、100% / 125% / 150% 缩放、通知卡片关闭后的按键行为。
+
+---
+
+## 30. 第十四轮：居中贴底与滑入滑出
+
+这一轮只改窗口本身的行为，**没有任何硬件路径参与**：读写的是 `HKCU\Software\HonorMagicBookHelper\ControlPanelPlacement`，不经过特权任务，也没有 UAC。
+
+### 30.1 两种放置方式
+
+| 值 | 位置 | 尺寸 | 移动 | 记忆 |
+|---|---|---|---|---|
+| `Docked`（默认） | 工作区底边、水平居中 | 设计尺寸（760×470），屏幕更小时按工作区裁剪 | 不能拖动、不能拉伸 | 不写 `ControlPanelBounds`，位置每次重算 |
+| `Floating` | 上次的位置，没有则右下角 | 上次的尺寸 | 自由拖动、拉伸 | 关闭时写 `ControlPanelBounds` |
+
+`Docked` 成为默认，是因为「一个键呼出的面板应该出现在一个可预期的位置」。`Floating` 保留全部旧行为，两个值互不覆盖：docked 期间不写 bounds，切回 floating 时窗口回到它原来的地方。
+
+### 30.2 居中模式的几何
+
+```
+left = area.Left + (area.Width - width) / 2
+top  = area.Bottom - height          // 贴着工作区底边，不留在任务栏上
+```
+
+构造时窗口就已经放在 `top = area.Bottom`（完全在工作区下方），`Show()` 之后才滑上来：如果先显示在设计位置再往回跳，会先闪一下再下坠。
+
+`FormBorderStyle` 在构造时定死：docked → `FixedSingle`，floating → `Sizable`。不能运行时改边框——换样式会重建句柄，正在显示的窗口会闪。`FixedSingle` 留下标题栏和关闭按钮，去掉拉伸边框。
+
+### 30.3 「不能拖动」是怎么做到的
+
+| 入口 | 消息 | 处理 |
+|---|---|---|
+| 标题栏拖动、Alt+Space → 移动 | `WM_SYSCOMMAND` / `SC_MOVE` | 不交给 `DefWindowProc`，移动循环根本不会开始 |
+| 边框拉伸 | `WM_SYSCOMMAND` / `SC_SIZE` | 同上；`FixedSingle` 本来也没有拉伸边框 |
+| Aero Snap、Win+方向键 | `WM_MOVING` | 把系统建议的矩形（lParam 指向 `RECT`）改写成 dock 矩形并返回 TRUE |
+
+`Rectangle` 的内存布局是 Left/Top/Width/Height，`RECT` 是 Left/Top/Right/Bottom，不能直接 `StructureToPtr`——所以有一个私有的 `WindowRect` 结构体专门给这条消息用。
+
+动画本身走的是 `Top` 赋值（`SetWindowPos`），不经过移动循环，不会被 `WM_MOVING` 拦下。
+
+### 30.4 动画
+
+| 项 | 值 | 原因 |
+|---|---|---|
+| 时长 | 220 ms | 足够读成一次移动，又不至于等它 |
+| 曲线 | ease-out（`1-(1-t)³`） | 线性位移像被机器推着走 |
+| 帧间隔 | 15 ms | Windows 定时器精度就是 ~15.6 ms，更短只会让间隔不稳定 |
+| 时钟起点 | **第一个 tick**，不是 `StartSlide` | 刚 Show 出来的窗口首帧绘制还排在队列里，定时器要等 60–90 ms 才轮得到；从调用时刻计时，第一帧就会跳掉八成距离 |
+| 单帧上限 | 全程的 1/10 | 迟到的帧只损失速度，不会让面板瞬移；`SlideSteps = 10` |
+| 兜底 | 600 ms 后强制到位 | 消息队列长期繁忙时不能让滑动无限延长 |
+| 系统动画关闭 | `SystemInformation.UIEffectsEnabled == false` → 直接到位 | 尊重「在 Windows 中显示动画」 |
+
+三处状态：`Idle / Showing / Hiding`。F10 在滑动中途再按一次要**掉头**，不是排队播第二段动画：`ReverseSlide()` 把 Showing 转成 SlideOutAndClose、把 Hiding 转成 SlideIn。托盘菜单的「打开控制面板」在一个正在下降的窗口上调用时，走 `IsHiding → SlideIn()` 把它接住，而不是让它滑完消失。
+
+### 30.5 关闭只有一个漏斗
+
+`FormClosing` 是唯一的出口：
+
+```
+SaveBounds()                       // docked 直接返回
+if (!docked || _closeAllowed || CloseReason != UserClosing) → 正常关闭
+e.Cancel = true; SlideOutAndClose();
+```
+
+- `_closeAllowed` 只在两个地方置位：滑动结束时自己调用 `Close()`，以及重建时显式调用 `CloseWithoutAnimation()`。
+- **按 CloseReason 过滤**，不是只看标志位：`Application.ExitThread` 用 `ApplicationExitCall` 关闭窗体，如果那次也被拦下来改成动画，退出会被取消、程序挂在托盘里。
+- 语言/主题/放置方式的重建必须走 `CloseWithoutAnimation()`：那两个调用点关闭后立刻新建窗口，中间插一段 220 ms 的下滑会变成「关掉又重新滑出来」。
+
+### 30.6 设置项与重建
+
+「窗口与启动」卡片最上面一行：`面板` + `居中滑出` / `浮动窗口`，下面一行说明两者差别。切换写注册表后调用 `Owner.RebuildForAppearanceChange()`——边框样式、尺寸、位置都是构造时决定的，没有第二条应用路径；重建后的窗口 `SlideIn(animate: false)`，直接出现在设计位置。
+
+「重置窗口位置」的文案改成只对浮动窗口生效（`浮动窗口将在右下角打开`），因为它清的是 `ControlPanelBounds`。
+
+### 30.7 验证范围
+
+`dotnet build` 0 警告 0 错误。探针（仓库外，链接源码，直接构造真实的 `ControlPanelForm`）在这块 3120×1972、225% 的屏幕上测得：
+
+| 检查项 | 结果 |
+|---|---|
+| 构造后位置 | `(705,1972)`，正好在工作区下边界；`dock=(705,914)`，左右各 705，居中 |
+| 边框样式 | docked=`FixedSingle`，floating=`Sizable` |
+| 滑动轨迹 | `1972 → 1867 → 1657 → … → 925 → 914`，单调不回退，落到 `dock.Top` |
+| 单帧位移 | 约 105 px（全程 1058 的 1/10），没有跳变 |
+| `WM_MOVING` | 送进去的 `(40,40)` 矩形被改写成 `(705,914,2415,1972)`，窗口没动 |
+| 关闭 | `Close()` 返回时窗口还在；随后 914 → 1019 → … → 1969，230 ms 后销毁 |
+| 中途反向 | 进入 40 ms 后调 `ReverseSlide()`，240 ms 后关闭 |
+| 浮动模式 | `Sizable`、不滑动、`Close()` 立即销毁并记住位置 |
+| 设置页三语 | 新行文案齐全，俄文说明两行内换行，无断词、无截断 |
+
+**未验证**：真实按 F10 / 点托盘图标的完整链路（探针直接调 `SlideIn`/`ReverseSlide`）、125% / 150% 缩放、任务栏放在屏幕左右两侧时的贴边效果、关掉系统动画后的直接出现。

@@ -1,3 +1,23 @@
+## Honor MagicBook Helper 2.13.0
+
+Added:
+
+- The panel is docked: centred against the bottom edge of the screen, sliding up when it is
+  summoned with F10, a click on the tray icon or the control-center gesture, and sliding back
+  down when the same action dismisses it. A docked panel is a fixed size and cannot be moved -
+  the title bar drag, Alt+Space and Aero Snap are all refused - so it always comes back to the
+  same place. The animation is skipped when Windows animations are turned off.
+- The settings page chooses between that placement and the floating window, which can be
+  dragged, resized and remembers where it was. The switch applies immediately: the border
+  style, the size and the position are decided while the window is built, so it is rebuilt
+  the same way a language or theme change rebuilds it.
+
+Changed:
+
+- A panel that has never been positioned opens docked instead of in the bottom-right corner.
+  The stored floating position is kept while the panel is docked, so switching back returns
+  it to the place it used to have.
+
 ## Honor MagicBook Helper 2.12.1
 
 Fixed:

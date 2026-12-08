@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace HonorMagicBookHelper;
 
 internal sealed class TouchpadBrightnessService : IDisposable
@@ -5,22 +7,37 @@ internal sealed class TouchpadBrightnessService : IDisposable
     private const byte DirectionUp = 0x01;
     private const byte DirectionDown = 0x02;
     private const int RepeatSuppressMilliseconds = 150;
+    // A corner press is a discrete click, not a continuous swipe: the window is
+    // minimized or closed once, and a repeated report of the same press must not close
+    // the next window that happens to come to the foreground in the meantime. A second
+    // deliberate press still gets through, so the window is shorter than a double click
+    // of a person but longer than the report burst.
+    private const int CornerSuppressMilliseconds = 400;
+    private const int UnknownReportLogIntervalMilliseconds = 1_000;
     // Step of the WmiSetBrightness fallback path: finer than the firmware's 10%,
     // so that movement along the touchpad edge changes brightness smoothly.
     private const int BrightnessStepPercent = 3;
 
     private readonly Action<string> _reportError;
     private readonly Action? _toggleControlPanel;
+    private readonly Action<TouchpadWindowCorner>? _handleCorner;
     private readonly Lock _actionLock = new();
     private readonly Lock _lifecycleLock = new();
     private CancellationTokenSource _cancellation = new();
     private (byte Type, byte Direction, long Time) _lastGesture;
+    private (byte Type, byte Direction, long Time) _lastCorner;
+    private long _lastUnknownReport;
+    private readonly Dictionary<byte, long> _lastForeignReport = new();
     private bool _disposed;
 
-    internal TouchpadBrightnessService(Action<string> reportError, Action? toggleControlPanel = null)
+    internal TouchpadBrightnessService(
+        Action<string> reportError,
+        Action? toggleControlPanel = null,
+        Action<TouchpadWindowCorner>? handleCorner = null)
     {
         _reportError = reportError;
         _toggleControlPanel = toggleControlPanel;
+        _handleCorner = handleCorner;
     }
 
     // Checks by the device interface path (WM_DEVICECHANGE) whether it belongs
@@ -98,7 +115,16 @@ internal sealed class TouchpadBrightnessService : IDisposable
     {
         using var handle = device.OpenForReading();
         if (handle.IsInvalid)
+        {
+            // A collection that cannot be opened produces no events at all, which looks
+            // exactly like firmware that reports nothing. The corner gesture was
+            // investigated once without this line, and the two cases were indistinguishable.
+            AppLog.Error($"Touchpad reader could not open [{device.UsagePage:X4}:{device.Usage:X4}] " +
+                $"(error {Marshal.GetLastWin32Error()})");
             return;
+        }
+
+        AppLog.Info($"Touchpad reader started for [{device.UsagePage:X4}:{device.Usage:X4}]");
 
         try
         {
@@ -112,7 +138,9 @@ internal sealed class TouchpadBrightnessService : IDisposable
                 if (count == 0)
                     break;
                 if (count >= 3 && buffer[0] == TouchpadVendorLink.ReportId)
-                    ProcessGesture(buffer[1], buffer[2]);
+                    ProcessGesture(buffer, count);
+                else
+                    LogForeignReport(buffer, count, device);
             }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -129,19 +157,43 @@ internal sealed class TouchpadBrightnessService : IDisposable
         }
     }
 
-    private void ProcessGesture(byte type, byte direction)
+    private void ProcessGesture(byte[] report, int count)
     {
-        if (type == TouchpadVendorLink.ControlCenterEventCommand
-            && direction == TouchpadVendorLink.ControlCenterEventValue)
+        var type = report[1];
+        var value = report[2];
+
+        if (value == TouchpadVendorLink.CornerEventValue)
         {
-            lock (_actionLock)
+            var corner = type switch
             {
-                var now = Environment.TickCount64;
-                if (_lastGesture.Type == type && _lastGesture.Direction == direction
-                    && now - _lastGesture.Time < RepeatSuppressMilliseconds)
+                TouchpadVendorLink.TopLeftCornerEventCommand => TouchpadWindowCorner.TopLeft,
+                TouchpadVendorLink.TopRightCornerEventCommand => TouchpadWindowCorner.TopRight,
+                _ => (TouchpadWindowCorner?)null
+            };
+
+            if (corner is not null)
+            {
+                if (IsRepeat(ref _lastCorner, type, value, CornerSuppressMilliseconds))
                     return;
-                _lastGesture = (type, direction, now);
+
+                // The firmware only reports the press - the window operation is ours:
+                // PC Manager performs it in its own plugin, which is not running here.
+                AppLog.Info($"Touchpad corner press: {corner}");
+                _handleCorner?.Invoke(corner.Value);
+                return;
             }
+        }
+
+        if (type == TouchpadVendorLink.ControlCenterEventCommand)
+        {
+            if (value != TouchpadVendorLink.ControlCenterEventValue)
+            {
+                LogUnknownReport(report, count, "corner");
+                return;
+            }
+
+            if (IsRepeat(ref _lastGesture, type, value, RepeatSuppressMilliseconds))
+                return;
 
             // The firmware flag only opens the event source: PC Manager's own action
             // is disabled by TouchpadGesturesController while the helper owns the gesture.
@@ -150,20 +202,25 @@ internal sealed class TouchpadBrightnessService : IDisposable
         }
 
         if (type != TouchpadVendorLink.GestureEventCommand
-            || direction is not (DirectionUp or DirectionDown))
+            || value is not (DirectionUp or DirectionDown))
+        {
+            // Silence here would make a changed firmware report unexplainable: this is how
+            // the corner mapping was left unverified in the first place.
+            LogUnknownReport(report, count, "edge");
             return;
+        }
 
         lock (_actionLock)
         {
             var now = Environment.TickCount64;
-            if (_lastGesture.Type == type && _lastGesture.Direction == direction
+            if (_lastGesture.Type == type && _lastGesture.Direction == value
                 && now - _lastGesture.Time < RepeatSuppressMilliseconds)
                 return;
-            _lastGesture = (type, direction, now);
+            _lastGesture = (type, value, now);
 
             try
             {
-                var up = direction == DirectionUp;
+                var up = value == DirectionUp;
                 // Same order as in PC Manager: Honor ACPI-WMI first - the firmware makes the step,
                 // Windows draws the standard OSD itself. The fallback is WmiSetBrightness:
                 // the brightness changes, but there will be no OSD.
@@ -178,5 +235,60 @@ internal sealed class TouchpadBrightnessService : IDisposable
                     $"无法调整亮度：{exception.Message}"));
             }
         }
+    }
+
+    /// <summary>
+    /// True when the same report arrived within the suppression window. The decision and
+    /// the timestamp update happen under one lock: the reader has one thread per HID
+    /// collection, and two collections can report the same gesture.
+    /// </summary>
+    private bool IsRepeat(ref (byte Type, byte Direction, long Time) last, byte type, byte value, int window)
+    {
+        lock (_actionLock)
+        {
+            var now = Environment.TickCount64;
+            if (last.Type == type && last.Direction == value && now - last.Time < window)
+                return true;
+            last = (type, value, now);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A report from a vendor collection that is not the 0x0E control channel. Logged
+    /// because a gesture can arrive under another report ID, and until that is ruled out
+    /// "the firmware reports nothing" cannot be told apart from "we listen on one channel
+    /// only". Throttled per report ID: some collections stream continuously.
+    /// </summary>
+    private void LogForeignReport(byte[] report, int count, HidDeviceInfo device)
+    {
+        if (count < 1)
+            return;
+
+        lock (_actionLock)
+        {
+            var now = Environment.TickCount64;
+            if (_lastForeignReport.TryGetValue(report[0], out var last)
+                && now - last < UnknownReportLogIntervalMilliseconds * 5)
+                return;
+            _lastForeignReport[report[0]] = now;
+        }
+
+        AppLog.Info($"Touchpad report id 0x{report[0]:X2} on [{device.UsagePage:X4}:{device.Usage:X4}] " +
+            $"is not handled: {Convert.ToHexString(report, 0, count)}");
+    }
+
+    /// <summary>
+    /// A vendor report that no handler claims. Throttled to one line per second: a firmware
+    /// that keeps sending the same report must not turn the log into a stream of identical
+    /// lines, while the first press of an unknown gesture always reaches the log.
+    /// </summary>
+    private void LogUnknownReport(byte[] report, int count, string source)
+    {
+        var now = Environment.TickCount64;
+        if (now - _lastUnknownReport < UnknownReportLogIntervalMilliseconds)
+            return;
+        _lastUnknownReport = now;
+        AppLog.Info($"Unhandled touchpad {source} report: {Convert.ToHexString(report, 0, count)}");
     }
 }

@@ -15,6 +15,9 @@ internal enum TouchpadEdgeGesture : byte
     /// <summary>
     /// Press the top-left corner to minimize and the top-right corner to close the window.
     /// One firmware flag enables both corners. PC Manager registry: EdgeGestureCloesOrMinWnd.
+    ///
+    /// The firmware only reports the press; the window operation is performed by
+    /// <see cref="WindowCornerActions"/>, the way PC Manager does it in its own plugin.
     /// </summary>
     WindowCorners = TouchpadVendorLink.WindowCornerCommand
 }
@@ -60,7 +63,13 @@ internal static class TouchpadGesturesController
     /// if the device is not found or the report could not be written.
     /// </summary>
     internal static void SetEnabled(TouchpadEdgeGesture gesture, bool enabled)
-        => TouchpadVendorLink.Send((byte)gesture, enabled ? (byte)1 : (byte)0);
+    {
+        // Logged because the write succeeding and the firmware acting on it are different
+        // things: without this line "the flag was never written" and "the flag was written
+        // but the gesture still reports nothing" look the same in the log.
+        AppLog.Info($"Touchpad edge gesture {gesture} = {(enabled ? "on" : "off")} (0x{(byte)gesture:X2})");
+        TouchpadVendorLink.Send((byte)gesture, enabled ? (byte)1 : (byte)0);
+    }
 
     internal static bool IsEnabled(TouchpadEdgeGesture gesture)
         => HardwareSettings.GetTouchpadEdgeGesture(gesture) ?? true;

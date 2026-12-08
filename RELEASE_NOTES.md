@@ -1,3 +1,28 @@
+## Honor MagicBook Helper 2.10.2
+
+Fixed:
+
+- The touchpad corner gesture now minimizes the top-left press and closes the
+  top-right press of the foreground window. 2.10.0 only enabled the firmware flag
+  (`0E 0A 01`) and its release note said the firmware performs the action, which is
+  wrong for two reasons. First, the firmware only reports the press: HONOR PC Manager
+  performs the window operation itself in `MagicTouchPadPlugin.dll` (`ULOpermpl.cpp`:
+  `GetForegroundWindow`, `IsMainWindow`, `IsMinimizeChildWindows`, `ShowWindow`,
+  `PostMessageW`), so with the PC Manager services disabled - the state this helper
+  recommends and which the reporter was running - nothing acted on the event. Second,
+  the press does not arrive as a `0x0A` event at all: it is reported as `0E 08 00` for
+  the top-left corner and `0E 09 00` for the top-right one, captured on a live device
+  and identical in every press. The old handler only looked at `0E 0A` and dropped
+  these reports as unrecognized.
+  The helper now posts `WM_SYSCOMMAND / SC_MINIMIZE` or `WM_CLOSE` itself. Only a
+  visible, unowned top-level window with a minimize box is touched, the same filter the
+  PC Manager plugin applies, so dialogs, gadgets, the desktop and the helper's own panel
+  are left alone.
+- Unclassified vendor reports (`0E …`), vendor reports under another report ID and
+  collections whose read handle cannot be opened are now written to the log, throttled.
+  Without these lines "the firmware reports nothing" and "we listen on the wrong channel"
+  could not be told apart, which is exactly how the corner gesture stayed broken.
+
 ## Honor MagicBook Helper 2.10.1
 
 Fixed:

@@ -53,6 +53,22 @@ internal static class TouchpadVendorLink
     internal const byte ControlCenterEventCommand = 0x0A;
     internal const byte ControlCenterEventValue = 0x03;
 
+    /// <summary>
+    /// Incoming reports for the corner press, captured on a live device (MagicBook Pro 14,
+    /// Goodix HID, COL07): a press in the top-left corner arrives as <c>0E 08 00</c>, a press
+    /// in the top-right corner as <c>0E 09 00</c>. One press produces exactly one report, and
+    /// the third byte stayed 0x00 in every press of the test run.
+    ///
+    /// The press therefore does NOT arrive as a 0x0A event, although 0x0A is the subcommand
+    /// that enables the gesture. 0x0A with the value 0x03 is the two-finger Control Center
+    /// swipe. The incoming numbering overlaps the output subcommands (0x08 disables the volume
+    /// gesture, 0x09 the Control Center event source), but the two directions are told apart by
+    /// the report direction: this helper writes those values and reads these reports.
+    /// </summary>
+    internal const byte TopLeftCornerEventCommand = 0x08;
+    internal const byte TopRightCornerEventCommand = 0x09;
+    internal const byte CornerEventValue = 0x00;
+
     private const int DefaultReportLength = 9;
     private const ushort VendorUsagePage = 0xFF00;
     private const ushort VendorUsage = 0x0001;

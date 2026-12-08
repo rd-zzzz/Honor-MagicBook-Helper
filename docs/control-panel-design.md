@@ -186,11 +186,11 @@
 | 左侧边缘：亮度 | 用一根手指沿左边缘垂直滑动。 |
 | 右侧边缘：音量 | 用一根手指沿右边缘垂直滑动。 |
 | 右侧边缘：打开面板 | 用两根手指从右边缘向左滑动，切换本程序的控制面板。 |
-| 角落：关闭 / 最小化 | 按压左上角最小化窗口，右上角关闭窗口。 |
+| 角落：关闭 / 最小化 | 按压左上角最小化窗口，右上角关闭窗口。动作由本程序执行（固件只上报按压），作用于当前前台主窗口。 |
 
 `GetTouchpadEdgeGesture` 返回 null 表示固件默认（开启）。开关显示为「开」，下方只显示**一行**共享提示「未拨动过的开关沿用固件默认（开启）。」；不要在每个开关下面重复一行，否则四个开关会把页面撑高一倍。用户拨动后才写入明确值——不要把 null 主动写成 true，那会破坏「未设置就跟随固件」的原设计。
 
-四个开关的写入路径完全相同（`0x09` 打开面板、`0x0A` 角落按压，见 §26）。右边缘双指左滑的 `0E 0A 03` 报告由 `TouchpadBrightnessService` 接收并切到 UI 线程切换面板。荣耀电脑管家的 `MBAMessageCenter.exe` 会响应同一个事件，因此使用该手势时电脑管家的服务应保持关闭（荣耀服务页可一键关闭）。
+四个开关的写入路径完全相同（`0x09` 打开面板、`0x0A` 角落按压，见 §26）。右边缘双指左滑的 `0E 0A 03` 报告由 `TouchpadBrightnessService` 接收并切到 UI 线程切换面板。按键与角落按压的**动作都在本程序里**：固件只上报事件，荣耀电脑管家是在自己的 `MagicTouchPadPlugin.dll` 里执行窗口操作的。荣耀电脑管家的 `MBAMessageCenter.exe` 会响应同一个事件，因此使用这两项手势时电脑管家的服务应保持关闭（荣耀服务页可一键关闭），否则同一个按压会执行两次。
 
 ### 6.4 触控屏
 仅当 `TouchscreenController.IsSupported()` 为真时渲染整块（含标题），否则整块不出现、不留空白。判断只在窗口打开时做一次：该方法枚举 HID 设备，放进每次刷新会有可见延迟。
@@ -670,7 +670,7 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 |---|---|
 | 按压灵敏度 | `TouchpadPressureController` + `TouchpadPressureSensitivity`（Low=0 / High=1），持久化键 `TouchpadPressureSensitivity`；子命令 `0x01` |
 | 打开面板 | `TouchpadEdgeGesture.ControlCenter` = `0x09`，持久化键 `TouchpadEdgeGesture.ControlCenter`；`0x09=1` 只打开固件事件源，实际动作由 `TouchpadBrightnessService` 收到 `0E 0A 03` 后切换本程序面板 |
-| 角落关闭/最小化 | `TouchpadEdgeGesture.WindowCorners` = `0x0A`，持久化键 `TouchpadEdgeGesture.WindowCorners`；一个开关同时启用左上角最小化和右上角关闭 |
+| 角落关闭/最小化 | `TouchpadEdgeGesture.WindowCorners` = `0x0A`，持久化键 `TouchpadEdgeGesture.WindowCorners`；一个开关同时启用左上角最小化和右上角关闭，动作由 `WindowCornerActions` 执行（2.10.2 起） |
 | 页面 | 「触控板手感」一组内放按压灵敏度 2 档 + 振动 3 档；「边缘与角落手势」四个开关；null 值只显示一行共享的「固件默认」提示，不主动写成 true |
 | 图标 | 新增 `PanelIcon.Pressure`（手指按在表面）、`ControlCenter`（带两条滑杆的面板）、`WindowCorner`（窗口加角落箭头），共 43 个 |
 | 重应用 | 启动、`HidDeviceChange` 重连、`PowerModeChanged` 唤醒三处都调用 `TouchpadPressureController.Reapply()`；手势仍由 `TouchpadGesturesController.Reapply()` 统一处理四个子命令；`ControlCenter` 在从未设置时默认发 `0x09=1`，保证事件源开启 |
@@ -680,3 +680,7 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 2.10.1 的修正：`0x09=1` 本身不会打开任何窗口，固件只在双指右边缘左滑时上报 `0E 0A 03`；`TouchpadBrightnessService` 收到后切到 UI 线程，调用与托盘图标 / F10 相同的 `ToggleControlPanel()`。荣耀电脑管家的 `MBAMessageCenter.exe` 也会响应同一个事件，所以该手势要求电脑管家服务未运行；本程序不通过结束进程或挂钩 `MessageCenterUI.exe` 来强行改变原版行为。
 
 验证范围：`dotnet build` 0 警告 0 错误；225% 深色主题实机截图核对触控板页；用 UI Automation 拨动控制中心开关和按压灵敏度低/高，注册表分别写入 `0/1`、`Low/High`，日志无写入错误；`0x09/0x0A/0x01` 的 HID 写入均被设备接受。2.10.1 在实机上抓到 `0E 0A 03`，并确认手势切换的是本程序面板；角落按压仍未用真实手指验证，浅色主题、100% / 125% / 150% 也未实机确认。
+
+2.10.2 的修正：2.10.0 把角落按压写成「固件执行动作」，实机上按压无任何反应。核对 `MagicTouchPadPlugin.dll` 的符号后确认执行者是管家的用户态插件（`ULOpermpl.cpp`：`GetForegroundWindow` / `IsMainWindow` / `IsMinimizeChildWindows` / `MINIMIZE_WINDOWS_ORDER` / `CLOSE_WINDOWS_ORDER` / `ShowWindow` / `PostMessageW`），固件只上报事件；而案发机器上管家的四个服务全部处于禁用状态，因此没有任何进程执行窗口操作。现在由 `WindowCornerActions` 补上：只处理可见、无 owner、带 `WS_MINIMIZEBOX` 的顶层窗口（与插件的 `IsMainWindow` 一致），左上 `WM_SYSCOMMAND / SC_MINIMIZE`、右上 `WM_CLOSE`，都用 `PostMessage` 投递以免阻塞 HID 读线程。
+
+角落按压的报告在真机上已抓到（2026-12-08，MagicBook Pro 14，Goodix HID COL07）：左上角 `0E 08 00`，右上角 `0E 09 00`，一次按压一条，第三字节恒为 `0x00`。**它不是 `0x0A` 事件**——2.10.0/2.10.1 只认 `0E 0A` 加上当时对取值 `0x01/0x02` 的猜测，于是这些报告被当成无关字节丢弃，这也是「按了没反应」的直接原因之一。`TouchpadBrightnessService` 现在按 `0x08` / `0x09` 两个子命令分派角落动作，`0E 0A 03` 仍单独对应双指左滑；任何无法归类的 `0E` 报告（每秒最多一行）与非 `0E` 报告（每个 report id 每 5 秒一行）都会写进日志。

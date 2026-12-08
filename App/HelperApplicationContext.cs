@@ -116,7 +116,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _deviceChangeTimer = new System.Windows.Forms.Timer { Interval = 1_000 };
         _deviceChangeTimer.Tick += OnDeviceChangeTimerTick;
 
-        _touchpadService = new TouchpadBrightnessService(ShowError, ToggleControlPanelFromTouchpad);
+        _touchpadService = new TouchpadBrightnessService(
+            ShowError, ToggleControlPanelFromTouchpad, HandleTouchpadWindowCorner);
         _hidNotification = NativeMethods.RegisterHidDeviceNotification(_window.Handle);
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -900,6 +901,30 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
         catch (InvalidOperationException)
         {
+        }
+    }
+
+    // The corner press arrives on the HID reader thread. It is handled right there
+    // instead of being forwarded like the panel toggle: minimizing and closing act on
+    // another process's window and never touch this application's UI thread.
+    private void HandleTouchpadWindowCorner(TouchpadWindowCorner corner)
+    {
+        if (_disposed)
+            return;
+
+        // The setting is checked here as well: the firmware can keep reporting the press
+        // for a moment after the switch was turned off, and the switch is what the menu
+        // and the panel show.
+        if (!TouchpadGesturesController.IsEnabled(TouchpadEdgeGesture.WindowCorners))
+            return;
+
+        try
+        {
+            WindowCornerActions.Apply(corner);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Touchpad corner gesture {corner} failed", exception);
         }
     }
 

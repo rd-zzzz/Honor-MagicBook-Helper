@@ -447,6 +447,41 @@ internal static partial class NativeMethods
     [DllImport("shell32.dll")]
     internal static extern int SHQueryUserNotificationState(out int state);
 
+    // --- Foreground window ---
+    //
+    // The window behind the touchpad corner press. The touchpad firmware only reports
+    // the press, so the minimize/close operation is performed here, with the same
+    // window checks that HONOR PC Manager's MagicTouchPadPlugin uses.
+
+    internal const int GwlStyle = -16;
+    internal const uint WsChild = 0x40000000;
+    internal const uint WsMinimizeBox = 0x00020000;
+    internal const uint GwOwner = 4;
+    internal const uint WmClose = 0x0010;
+    internal const uint WmSysCommand = 0x0112;
+    internal const int ScMinimize = 0xF020;
+
+    [LibraryImport("user32.dll")]
+    internal static partial IntPtr GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    internal static partial IntPtr GetWindow(IntPtr window, uint command);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    internal static partial IntPtr GetWindowLongPtr(IntPtr window, int index);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool IsWindowVisible(IntPtr window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool IsIconic(IntPtr window);
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
     internal static string GetDevicePath(IntPtr set, ref SpDeviceInterfaceData data)
     {
         SetupDiGetDeviceInterfaceDetailSize(set, ref data, IntPtr.Zero, 0, out var size, IntPtr.Zero);

@@ -43,6 +43,7 @@ internal static class HardwareSettings
     private const string SensorSnapshotValue = "SensorSnapshot";
     private const string ControlPanelBoundsValue = "ControlPanelBounds";
     private const string ControlPanelTopMostValue = "ControlPanelTopMost";
+    private const string ControlPanelPlacementValue = "ControlPanelPlacement";
     private const string InterfaceLanguageValue = "InterfaceLanguage";
     private const string ThemeModeValue = "ThemeMode";
     private const string NotificationsEnabledValue = "NotificationsEnabled";
@@ -147,6 +148,18 @@ internal static class HardwareSettings
     {
         get => ReadInt(ControlPanelTopMostValue) is not { } value || value != 0;
         set => WriteInt(ControlPanelTopMostValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Centred against the bottom edge, or a free window that remembers where it was.
+    /// Docked is the default: a panel summoned by one key belongs to a predictable place,
+    /// not to wherever a drag left it. The stored bounds are kept while the panel is docked,
+    /// so switching back to a floating window returns it to the place it used to have.
+    /// </summary>
+    internal static ControlPanelPlacement ControlPanelPlacement
+    {
+        get => ReadEnum<ControlPanelPlacement>(ControlPanelPlacementValue) ?? ControlPanelPlacement.Docked;
+        set => WriteEnum<ControlPanelPlacement>(ControlPanelPlacementValue, value);
     }
 
     /// <summary>

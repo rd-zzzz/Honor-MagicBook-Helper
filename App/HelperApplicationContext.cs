@@ -396,7 +396,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         return menu;
     }
 
-    private ControlPanelForm ShowControlPanel(int pageIndex = 0)
+    private ControlPanelForm ShowControlPanel(int pageIndex = 0, bool animate = true)
     {
         var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
         if (form is null || form.IsDisposed)
@@ -412,17 +412,25 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 () => _ = _refreshRate.ApplyAsync("panel"),
                 UpdateTrayIcon,
                 // A language or theme change closes the window and rebuilds it from the
-                // same factories, so the new controls read the new strings and colors.
+                // same factories, so the new controls read the new strings and colors. It is
+                // not a dismissal: the replacement appears where the old one stood.
                 index =>
                 {
-                    Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.Close();
-                    ShowControlPanel(index);
+                    Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.CloseWithoutAnimation();
+                    ShowControlPanel(index, animate: false);
                 });
             form.Show();
+            // A docked panel is built below the screen edge: this is what brings it up.
+            form.SlideIn(animate);
             form.SelectPage(pageIndex);
         }
         else
         {
+            // The window may still be sliding out from a previous dismissal: opening it now
+            // means catching it on the way down, not letting it finish and vanish.
+            if (form.IsHiding)
+                form.SlideIn();
+
             if (form.WindowState == FormWindowState.Minimized)
                 form.WindowState = FormWindowState.Normal;
             form.Activate();
@@ -461,6 +469,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (form is null || form.IsDisposed)
         {
             ShowControlPanel();
+            return;
+        }
+
+        // Pressed while the panel is still moving: the same key has to turn it around, not
+        // queue a second animation behind the first.
+        if (form.IsSliding)
+        {
+            form.ReverseSlide();
             return;
         }
 

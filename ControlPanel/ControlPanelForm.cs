@@ -1,6 +1,19 @@
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace HonorMagicBookHelper;
+
+/// <summary>
+/// Where the panel lives between openings. Docked follows the Start menu: centred against
+/// the bottom edge of the working area, sliding up when summoned and back down when
+/// dismissed. Floating keeps the old behaviour - a window the person drags where they want
+/// and whose position is remembered.
+/// </summary>
+internal enum ControlPanelPlacement
+{
+    Docked,
+    Floating
+}
 
 /// <summary>
 /// Control panel: sidebar navigation on the left, page on the right. The tray
@@ -15,6 +28,36 @@ namespace HonorMagicBookHelper;
 internal sealed class ControlPanelForm : Form
 {
     private sealed record NavEntry(string Title, Func<ControlPanelPage> Factory);
+
+    private enum SlidePhase
+    {
+        Idle,
+        Showing,
+        Hiding
+    }
+
+    /// <summary>Long enough to read as a movement, short enough not to wait for it.</summary>
+    private const int SlideDurationMilliseconds = 220;
+
+    /// <summary>
+    /// The frames the full distance is meant to be covered in: no frame moves more than a
+    /// tenth of the way, however late it is.
+    /// </summary>
+    private const int SlideSteps = 10;
+
+    /// <summary>After this the panel is put in place even if frames kept being late.</summary>
+    private const int SlideLimitMilliseconds = 600;
+
+    /// <summary>
+    /// Windows' own timer granularity is ~15 ms: a shorter interval does not buy frames,
+    /// it only makes the interval unreliable.
+    /// </summary>
+    private const int SlideIntervalMilliseconds = 15;
+
+    private const int WmSysCommand = 0x0112;
+    private const int WmMoving = 0x0216;
+    private const int ScSize = 0xF000;
+    private const int ScMove = 0xF010;
 
     private readonly BacklightScheduleService _schedule;
     private readonly Func<DriverManagerForm> _showDriverManager;
@@ -41,6 +84,18 @@ internal sealed class ControlPanelForm : Form
     private bool _reopenPending;
     private readonly float _scale;
 
+    // Docked panels move as one piece of the screen edge; see SlideIn / SlideOutAndClose.
+    private readonly bool _docked;
+    private readonly System.Windows.Forms.Timer _slideTimer = new() { Interval = SlideIntervalMilliseconds };
+    private Rectangle _dockBounds;
+    private SlidePhase _slide;
+    private long _slideStarted;
+    private int _slideFrom;
+    private int _slideTo;
+    // Set only right before the close that must happen without the slide: the animation
+    // itself closes the window at the end, and the rebuild path replaces it at once.
+    private bool _closeAllowed;
+
     internal ControlPanelForm(
         BacklightScheduleService schedule,
         Func<DriverManagerForm> showDriverManager,
@@ -64,12 +119,19 @@ internal sealed class ControlPanelForm : Form
         AutoScaleMode = AutoScaleMode.None;
         using (var graphics = CreateGraphics())
             _scale = Math.Max(1F, graphics.DpiX / 96F);
+        _docked = HardwareSettings.ControlPanelPlacement == ControlPanelPlacement.Docked;
         // On a small screen with a high scale, the design size of 760×470 may not
-        // fit in physical pixels: the window must not open past the edge.
+        // fit in physical pixels: the window must not open past the edge. A docked panel
+        // may use the whole working area - it does not need a gap to be dragged by.
+        var edge = _docked ? 0 : Scale(Metrics.WorkAreaMargin);
         var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
-        var width = Math.Min(Scale(Metrics.PanelWidth), workingArea.Width - Scale(Metrics.WorkAreaMargin));
-        var height = Math.Min(Scale(Metrics.PanelHeight), workingArea.Height - Scale(Metrics.WorkAreaMargin));
+        var width = Math.Min(Scale(Metrics.PanelWidth), workingArea.Width - edge);
+        var height = Math.Min(Scale(Metrics.PanelHeight), workingArea.Height - edge);
         MinimumSize = new Size(Math.Min(Scale(Metrics.PanelMinWidth), width), Math.Min(Scale(Metrics.PanelMinHeight), height));
+        // A docked panel is a fixed piece of the screen edge. The resize frame would offer
+        // a size the panel ignores, and the title bar would offer a drag that ends where it
+        // started; FixedSingle keeps the caption and its close button and drops both.
+        FormBorderStyle = _docked ? FormBorderStyle.FixedSingle : FormBorderStyle.Sizable;
         ShowIcon = false;
         // The panel is summoned with one key and closed with the same key, like a
         // popup: a minimized or maximized state would have no way back. The system
@@ -95,7 +157,16 @@ internal sealed class ControlPanelForm : Form
             Close();
         };
 
-        if (RestoreSavedBounds() is { } restored)
+        if (_docked)
+        {
+            // The panel is shown below the working area and slides up: on the first frame it
+            // is already out of sight, so nothing jumps into place before the movement starts.
+            StartPosition = FormStartPosition.Manual;
+            Size = new Size(width, height);
+            _dockBounds = DockBounds(workingArea, Size);
+            Location = new Point(_dockBounds.Left, workingArea.Bottom);
+        }
+        else if (RestoreSavedBounds() is { } restored)
         {
             StartPosition = FormStartPosition.Manual;
             Location = restored.Location;
@@ -121,11 +192,13 @@ internal sealed class ControlPanelForm : Form
 
         Shown += (_, _) => RefreshCurrentAndOverview();
         Activated += OnActivated;
-        FormClosing += (_, _) => SaveBounds();
+        _slideTimer.Tick += OnSlideTick;
+        FormClosing += OnFormClosing;
         FormClosed += (_, _) =>
         {
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
+            _slideTimer.Dispose();
             _navTooltip.Dispose();
         };
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -178,6 +251,12 @@ internal sealed class ControlPanelForm : Form
 
     private void SaveBounds()
     {
+        // A docked panel has no position of its own to remember: the next open puts it back
+        // against the screen edge. The stored rectangle is left alone, so a switch back to a
+        // floating window returns it to where it used to be.
+        if (_docked)
+            return;
+
         // A maximized or minimized window would restore into the wrong state, and
         // the normal bounds are still the ones worth remembering.
         if (WindowState != FormWindowState.Normal)
@@ -185,6 +264,206 @@ internal sealed class ControlPanelForm : Form
 
         HardwareSettings.ControlPanelBounds = FormattableString.Invariant(
             $"{Left},{Top},{Width},{Height}");
+    }
+
+    /// <summary>
+    /// Where a docked panel sits: horizontally centred, its bottom edge on the bottom of the
+    /// working area - the place the Start menu opens in, and the edge it comes out of.
+    /// </summary>
+    private static Rectangle DockBounds(Rectangle workingArea, Size size) => new(
+        workingArea.Left + (workingArea.Width - size.Width) / 2,
+        workingArea.Bottom - size.Height,
+        size.Width,
+        size.Height);
+
+    /// <summary>True while the panel is on its way in or out.</summary>
+    internal bool IsSliding => _slide != SlidePhase.Idle;
+
+    /// <summary>
+    /// True while the panel is leaving. A request to open it has to catch it on the way down:
+    /// the window is still there, but left alone it would finish the slide and disappear.
+    /// </summary>
+    internal bool IsHiding => _slide == SlidePhase.Hiding;
+
+    /// <summary>
+    /// Starts the entrance of a docked panel that has just been shown. <paramref name="animate"/>
+    /// is false for the second half of a rebuild: the window was already on screen a moment
+    /// ago, and sliding it in again would look like a second opening.
+    /// </summary>
+    internal void SlideIn(bool animate = true)
+    {
+        if (!_docked)
+            return;
+
+        if (!animate || !SystemInformation.UIEffectsEnabled)
+        {
+            Top = _dockBounds.Top;
+            return;
+        }
+
+        StartSlide(_dockBounds.Top, SlidePhase.Showing);
+    }
+
+    /// <summary>
+    /// Turns the panel around in the middle of a slide. A second press of F10 while it is
+    /// leaving has to bring it back, not leave it going out with nothing left to animate.
+    /// </summary>
+    internal void ReverseSlide()
+    {
+        switch (_slide)
+        {
+            case SlidePhase.Showing:
+                SlideOutAndClose();
+                break;
+            case SlidePhase.Hiding:
+                SlideIn();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Closing without the slide, for the one caller that replaces this window instead of
+    /// dismissing it: a language or theme change keeps the panel open, and it must not leave
+    /// and come back for that.
+    /// </summary>
+    internal void CloseWithoutAnimation()
+    {
+        _closeAllowed = true;
+        Close();
+    }
+
+    private void SlideOutAndClose()
+    {
+        if (!_docked || _slide == SlidePhase.Hiding)
+            return;
+
+        if (!Visible || !IsHandleCreated || !SystemInformation.UIEffectsEnabled)
+        {
+            _closeAllowed = true;
+            Close();
+            return;
+        }
+
+        StartSlide(Screen.FromControl(this).WorkingArea.Bottom, SlidePhase.Hiding);
+    }
+
+    /// <summary>
+    /// Any close the person asked for goes through here: the window has to leave the way it
+    /// arrived, down past the screen edge, and only then be destroyed. Escape and the tray
+    /// toggle call <see cref="Close"/> like before - this is the one funnel.
+    /// </summary>
+    private void OnFormClosing(object? sender, FormClosingEventArgs eventArgs)
+    {
+        SaveBounds();
+        if (!_docked || _closeAllowed || eventArgs.CloseReason != CloseReason.UserClosing)
+            return;
+
+        eventArgs.Cancel = true;
+        SlideOutAndClose();
+    }
+
+    private void StartSlide(int targetTop, SlidePhase phase)
+    {
+        _slideFrom = Top;
+        _slideTo = targetTop;
+        _slide = phase;
+        // The clock starts on the first tick rather than here. A freshly shown window still
+        // has its first paint queued, so the timer does not get its turn for another 60-90 ms;
+        // measuring from this moment made that first frame jump most of the distance and the
+        // animation appeared to start halfway up.
+        _slideStarted = 0;
+        _slideTimer.Start();
+    }
+
+    private void OnSlideTick(object? sender, EventArgs eventArgs)
+    {
+        if (IsDisposed)
+        {
+            _slideTimer.Stop();
+            return;
+        }
+
+        if (_slideStarted == 0)
+        {
+            _slideStarted = Environment.TickCount64;
+            Top = _slideFrom;
+            return;
+        }
+
+        var elapsed = Environment.TickCount64 - _slideStarted;
+        var progress = Math.Min(1d, elapsed / (double)SlideDurationMilliseconds);
+        // Ease-out: the window leaves quickly and settles into place. A linear slide reads as
+        // something being pushed by a machine rather than the panel arriving.
+        var eased = 1d - Math.Pow(1d - progress, 3d);
+        var destination = _slideFrom + (int)Math.Round((_slideTo - _slideFrom) * eased);
+
+        // A frame can be late - the first paint of a freshly shown window blocks the message
+        // queue for tens of milliseconds - and a time-based curve would then cover a third of
+        // the screen in one step. The distance is covered in steps instead: a late frame costs
+        // speed, and the slide takes longer rather than teleporting. The deadline below keeps
+        // an overloaded queue from stretching it indefinitely.
+        var step = Math.Max(1, Math.Abs(_slideTo - _slideFrom) / SlideSteps);
+        if (Math.Abs(destination - Top) > step)
+            destination = Top + Math.Sign(destination - Top) * step;
+        if (elapsed >= SlideLimitMilliseconds)
+            destination = _slideTo;
+        if (destination != Top)
+            Top = destination;
+
+        if (Top != _slideTo)
+            return;
+
+        _slideTimer.Stop();
+        var finished = _slide;
+        _slide = SlidePhase.Idle;
+        if (finished != SlidePhase.Hiding)
+            return;
+
+        _closeAllowed = true;
+        Close();
+    }
+
+    /// <summary>
+    /// A docked panel belongs to the screen edge, and everything that would move it starts
+    /// inside the system move loop: the title bar drag, Alt+Space and the size borders. Those
+    /// commands are refused before the loop starts. Aero Snap moves a window without one, so
+    /// the rectangle the system proposes is replaced with the docked one as well - the drag
+    /// then runs its course and the window stays where it is.
+    /// </summary>
+    protected override void WndProc(ref Message message)
+    {
+        if (_docked)
+        {
+            switch (message.Msg)
+            {
+                case WmSysCommand when ((long)message.WParam & 0xFFF0) is ScMove or ScSize:
+                    return;
+                case WmMoving:
+                    Marshal.StructureToPtr(
+                        new WindowRect
+                        {
+                            Left = _dockBounds.Left,
+                            Top = _dockBounds.Top,
+                            Right = _dockBounds.Right,
+                            Bottom = _dockBounds.Bottom
+                        },
+                        message.LParam,
+                        false);
+                    message.Result = new IntPtr(1);
+                    return;
+            }
+        }
+
+        base.WndProc(ref message);
+    }
+
+    /// <summary>The rectangle of the WM_MOVING message. Rectangle's own layout is not one.</summary>
+    private struct WindowRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 
     /// <summary>The backlight schedule is needed by the keyboard page.</summary>

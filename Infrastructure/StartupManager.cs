@@ -32,7 +32,10 @@ internal static class StartupManager
         if (enabled)
         {
             var executable = Environment.ProcessPath
-                ?? throw new InvalidOperationException("Не удалось определить путь приложения.");
+                ?? throw new InvalidOperationException(L.T(
+                    "Не удалось определить путь приложения.",
+                    "Could not determine the application path.",
+                    "无法确定应用程序路径。"));
             key.SetValue(ValueName, $"\"{executable}\"");
         }
         else

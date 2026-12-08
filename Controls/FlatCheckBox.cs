@@ -32,8 +32,6 @@ internal sealed class FlatCheckBox : CheckBox
     internal PanelIcon? Icon { get; set; }
 
 
-    private int Scale(int value) => Math.Max(1, Metrics.Scale(this, value));
-
     private int BoxSize => Metrics.Scale(this, 13);
     private int IconSize => Metrics.Scale(this, Metrics.IconInline);
     private int Gap => Metrics.Scale(this, Metrics.Space8);
@@ -62,8 +60,9 @@ internal sealed class FlatCheckBox : CheckBox
         var top = (Height - box) / 2;
         var boxRect = new Rectangle(ContentLeft, top, box, box);
 
-        var border = Enabled ? AppTheme.Separator : AppTheme.Separator;
-        using (var borderPen = new Pen(border))
+        // The disabled state is carried by the muted icon, text and tick; the border stays
+        // the same shade so that a disabled box still reads as the same control.
+        using (var borderPen = new Pen(AppTheme.Separator))
             paint.Graphics.DrawRectangle(borderPen, boxRect);
 
         if (Checked)
@@ -94,7 +93,10 @@ internal sealed class FlatCheckBox : CheckBox
             Enabled ? ForeColor : AppTheme.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
-        if (Focused)
+        // Keyboard focus only: the focus rectangle is drawn under the keyboard cues rule,
+        // the same way the other flat controls do it. Without the flag a click with the
+        // mouse leaves a dotted frame behind.
+        if (Focused && ShowFocusCues)
         {
             var focusRect = new Rectangle(textLeft - 1, 1, Math.Max(0, Width - textLeft - 1), Height - 3);
             ControlPaint.DrawFocusRectangle(paint.Graphics, focusRect, ForeColor, BackColor);

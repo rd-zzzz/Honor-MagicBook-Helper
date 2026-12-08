@@ -204,6 +204,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 $"无法注册 Fn+P 监听：{exception.Message}"));
         }
 
+        // The application could have been closed while the services were starting up,
+        // and this watcher disposes its cancellation source: starting it afterwards
+        // would throw ObjectDisposedException from a task nobody observes.
+        if (_disposed)
+            return;
+
         _applicationUpdates.Start();
 
         // Write permission for the camera switch is granted in advance and aside from
@@ -358,7 +364,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             L.T("Частота экрана при работе от батареи и от сети.",
                 "Display refresh rate on battery and on AC power.",
                 "设置电池供电和接通电源时的刷新率。"));
-        RefreshRateMenu.Build(displaySub, () => _ = _refreshRate.ApplyAsync("menu"));
+        RefreshRateMenu.Build(displaySub, () => _ = _refreshRate.ApplyAsync("menu", force: true));
 
         if (ApplicationUpdateWatcher.Available is { } applicationUpdate)
         {
@@ -409,7 +415,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _backlightSchedule,
                 ShowDriverManager,
                 InstallApplicationUpdate,
-                () => _ = _refreshRate.ApplyAsync("panel"),
+                () => _refreshRate.ApplyAsync("panel", force: true),
                 UpdateTrayIcon,
                 // A language or theme change closes the window and rebuilds it from the
                 // same factories, so the new controls read the new strings and colors. It is

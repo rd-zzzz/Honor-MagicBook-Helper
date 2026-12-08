@@ -6,7 +6,7 @@
 
 **Honor MagicBook Helper** 直接调用荣耀笔记本 BIOS 的 WMI 接口，在托盘和一个可选的控制面板里管理硬件：充电阈值、键盘背光、性能模式、屏幕刷新率、触控板按压灵敏度、振动与边缘/角落手势、触摸屏开关、麦克风/摄像头功能键，以及荣耀官方目录的驱动更新。**不需要安装或运行荣耀电脑管家**，本身也没有后台服务、没有遥测。
 
-> 最近一次更新：**2.13.3** — 居中滑出的面板改为 620 × 690 的竖版（更接近开始菜单的形态）；浮动窗口保持 760 × 470 的宽版，并真正记住你调整过的尺寸。完整版本历史见 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)。
+> 最近一次更新：**2.13.4** — 修复一批"设置看似成功、实际没有生效"的问题：荣耀服务命令不再被 30 秒超时误判并重复提权，残留的硬件命令槽位会在启动时清理，ACPI 直调权限失败后可以重试，面板与驱动窗口的状态提示改为如实反映结果。完整版本历史见 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)。
 
 - **免安装**：单文件便携版 `HonorMagicBookHelper.exe`，约 49 MB，自包含，不依赖 .NET 运行时。
 - **没有常驻服务**：只有托盘图标和一个按需打开的窗口；关闭窗口即销毁，不留后台进程。
@@ -168,7 +168,7 @@
 | 开机自启动项 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorMagicBookHelper` |
 | 摄像头状态 | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
 | 日志（1 MB，轮转为 `.1`–`.3`） | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
-| 下载文件（下次启动时删除） | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`、`…\AppUpdates` |
+| 下载暂存文件（保存后即删除，残留下次启动时清理） | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`、`…\AppUpdates` |
 | 特权计划任务 | 任务计划程序 → `Honor MagicBook Helper Privileged Hardware` |
 
 充电阈值和背光熄灭时间由固件保存，本程序不保存。

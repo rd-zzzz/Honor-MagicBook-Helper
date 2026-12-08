@@ -791,11 +791,13 @@ internal sealed class ControlPanelForm : Form
         _settingsButton.Click += (_, _) => SelectPage(_settingsIndex);
 
         footer.Controls.Add(version);
-        // Docking order: the first added right-docked control sits at the very edge, so the
-        // gear is rightmost, then the pin, then the update link.
-        footer.Controls.Add(_settingsButton);
-        footer.Controls.Add(_topMostToggle);
+        // Docking is resolved from the last added control backwards, so a right-docked
+        // control added later sits closer to the edge. The gear is therefore added last
+        // and is rightmost, then the pin, then the update link. The separator is
+        // top-docked and comes after them so that it spans the whole footer.
         footer.Controls.Add(_footerUpdate);
+        footer.Controls.Add(_topMostToggle);
+        footer.Controls.Add(_settingsButton);
         footer.Controls.Add(separator);
         UpdateFooter();
         return footer;
@@ -909,8 +911,7 @@ internal sealed class ControlPanelForm : Form
                 // already open window: we report it and keep the previous one.
                 AppLog.Error($"Could not build control panel page {_entries[index].Title}", exception);
                 MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                if (_selected >= 0 && _navButtons[_selected] is { } previous)
-                    previous.Checked = true;
+                RestoreSelection();
                 return;
             }
 
@@ -944,6 +945,27 @@ internal sealed class ControlPanelForm : Form
         // selected, but after an action on another page it must be fresh.
         if (index != 0)
             RefreshOverview();
+    }
+
+    /// <summary>
+    /// Puts the navigation back in step with the page that is actually on screen after a
+    /// page failed to build. The settings page has no rail entry, so re-checking "the
+    /// previous item" does not cover it: the failed item would stay lit while the
+    /// settings page was still shown, and clicking it again would do nothing because it
+    /// is already checked.
+    /// </summary>
+    private void RestoreSelection()
+    {
+        if (_selected >= 0 && _navButtons[_selected] is { } previous)
+        {
+            previous.Checked = true;
+            return;
+        }
+
+        foreach (var button in _navButtons)
+            if (button is not null)
+                button.Checked = false;
+        _settingsButton.Active = _selected == _settingsIndex;
     }
 
     private void RefreshCurrentAndOverview()

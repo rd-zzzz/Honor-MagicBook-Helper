@@ -178,11 +178,27 @@ internal static class Program
     /// </summary>
     private static HardwareAction AlsoRegister(HardwareAction action) => value =>
     {
-        if (!action(value))
-            return false;
-
-        PrivilegedHardware.EnsureRegistered();
-        return true;
+        try
+        {
+            return action(value);
+        }
+        finally
+        {
+            // The process already has administrator rights, and this is the only moment
+            // the background task can be installed without a second UAC prompt. The
+            // command succeeding is not a precondition: a hardware refusal must not
+            // cost every later attempt another prompt.
+            try
+            {
+                PrivilegedHardware.EnsureRegistered();
+            }
+            catch (Exception exception)
+            {
+                // Registration is a side benefit of this run: an unelevated launch or a
+                // read-only installation must not turn a working command into a failure.
+                AppLog.Error("Could not register the privileged hardware task", exception);
+            }
+        }
     };
 
     private static bool SetBatteryMode(string? value)

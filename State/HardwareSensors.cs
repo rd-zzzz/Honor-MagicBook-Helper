@@ -25,7 +25,14 @@ internal readonly record struct HardwareSensorSnapshot(
         snapshot = default;
         var parts = value?.Split('|');
         // Previous versions write nine fields: the background task may still point at an old file.
-        if (parts is not { Length: 9 or 12 } || !long.TryParse(parts[1], out var ticks))
+        if (parts is not { Length: 9 or 12 }
+            || !long.TryParse(parts[1], out var ticks)
+            // long.TryParse accepts values a DateTime cannot hold: without this range
+            // check the constructor below throws out of a method whose contract is to
+            // return false, and the exception reaches the tooltip path, which has no
+            // handler for it.
+            || ticks < DateTime.MinValue.Ticks
+            || ticks > DateTime.MaxValue.Ticks)
             return false;
 
         var extended = parts.Length == 12;
@@ -121,7 +128,7 @@ internal static class HardwareSensorController
     {
         try
         {
-            var output = session.Call(PerformanceModeGetCommand);
+            var output = session.Call(PerformanceModeGetCommand, logFailure: false);
             return output.Length > 1 ? output[1] : null;
         }
         catch (HonorWmiCommandException)

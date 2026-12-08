@@ -52,7 +52,7 @@ internal sealed class HonorWmiSession : IDisposable
                 "未找到荣耀 BIOS 的 WMI 接口。"));
     }
 
-    internal byte[] Call(ulong command)
+    internal byte[] Call(ulong command, bool logFailure = true)
     {
         Exception? lastError = null;
 
@@ -106,7 +106,12 @@ internal sealed class HonorWmiSession : IDisposable
             "Команда BIOS не выполнена.",
             "BIOS command was not executed.",
             "BIOS 命令未执行。"));
-        AppLog.Error($"HONOR WMI command 0x{command:X} failed", finalError);
+        // Expected refusals (a model that does not have the command) pass logFailure:
+        // false - otherwise the caller's own catch cannot keep the log quiet, and the
+        // entry repeats on every sensor poll until it pushes the real failure out of
+        // the rotating log.
+        if (logFailure)
+            AppLog.Error($"HONOR WMI command 0x{command:X} failed", finalError);
         throw finalError;
     }
 

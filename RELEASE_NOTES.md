@@ -1,3 +1,60 @@
+## Honor MagicBook Helper 2.13.4
+
+Fixed:
+
+- Disabling or re-enabling the HONOR services no longer reports a failure it did not
+  have. Four services are stopped with a ten-second wait each and their processes are
+  swept afterwards, so the command can take about a minute, while the caller waited only
+  thirty seconds: it then treated the task as one that never ran, asked for rights again
+  and started a second copy of the same command beside the first. Commands that need
+  longer than a battery or backlight write now have their own result budget, and the
+  scheduled task's own time limit was raised to fit above it.
+- A command left in the single hardware slot by an interrupted run no longer blocks
+  every later setting. Nothing could clear that value, and an occupied slot is reported
+  as "another setting is being applied" rather than falling back to UAC. The slot now
+  carries a timestamp, a value older than two minutes is discarded, it is withdrawn if
+  a failure happens between writing it and starting the task, and the tray clears it
+  once at startup while no other instance can own it.
+- The ACPI direct path retries its one-time permission grant instead of staying closed
+  for the rest of the session after a single failure. A declined or busy grant used to
+  disable the brightness gesture's native OSD and the microphone indicator until the
+  application restarted, although the code promised a retry after a few minutes.
+- Turning the keyboard schedule on, or changing its hours, while another setting was
+  still being applied no longer loses the change. The request is merged and runs as soon
+  as the command in flight finishes; before, the timer stayed off until the next wake-up
+  or another change.
+- The drivers window asks the server again after a cancelled or failed update check. It
+  used to replay the cancelled or faulted task on every opening, which showed "checking…"
+  or "check failed" with an empty list until the refresh button was pressed.
+- The display page builds its two rate rows only when the display reports available
+  rates. With an external monitor or projection active it showed the "On battery" and
+  "On AC power" captions with an empty strip beside them.
+- Choosing a refresh rate in the panel now says what actually happened. A switch that
+  the service skipped (feature off, full-screen application, no single internal display)
+  or that is already in progress is no longer reported as applied, and a click is no
+  longer dropped by the debounce window that exists for power events.
+- The driver download staging directory is removed after the package is saved, and what
+  an interrupted download leaves behind is swept at startup. The README promised that;
+  in practice one package and its extracted tree stayed for every downloaded version.
+- Touchpad settings no longer disappear for the rest of the session when HID enumeration
+  fails once: a failed enumeration is retried rather than cached as "no touchpad", and a
+  device that vanishes in the middle of the enumeration no longer aborts the whole scan.
+- The availability probe for a driver package follows the same host rule as the
+  download itself, so a link that the download would refuse is no longer shown as an
+  available update, and no request goes to a host outside the HONOR domains.
+- A page that fails to build no longer leaves the settings page and a navigation item
+  lit at the same time, and the item can be clicked again to retry.
+- The gear in the panel's status bar is back to the right of the always-on-top icon, as
+  the design describes; the docking comment had the order backwards.
+- Smaller fixes: closing the drivers window while the list is rebuilt after an import no
+  longer touches disposed controls; the backlight schedule no longer writes its own
+  level over a manual choice made while the command was in flight; the sensor snapshot
+  parser accepts only timestamps a `DateTime` can hold; a model without the performance
+  mode command no longer writes an ERROR on every sensor poll; the privileged task is
+  registered even when the first elevated command is refused by the hardware; and the
+  session language is now honoured by the one message that was still hard-coded in
+  Russian.
+
 ## Honor MagicBook Helper 2.13.3
 
 Changed:

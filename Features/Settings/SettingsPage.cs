@@ -44,7 +44,6 @@ internal sealed class SettingsPage : ControlPanelPage
     // Not readonly: the cards are built by the three methods below, and a readonly field
     // cannot be assigned from a method the constructor calls.
     private CheckBox _topMost = null!;
-    private CheckBox _windowsDark = null!;
     private CheckBox _startup = null!;
     private CheckBox _notifications = null!;
     private Label _updateResult = null!;
@@ -98,19 +97,6 @@ internal sealed class SettingsPage : ControlPanelPage
             L.T("Тема", "Theme", "主题"), themeChoices));
 
         section.Controls.Add(CreateRule());
-
-        // Not this application's theme: the switch below repaints Windows itself. It sits
-        // under the same caption on purpose - the two are one word apart in both places, and
-        // a row that says "Windows" is the only cheap way to keep them apart.
-        _windowsDark = CreateSwitch(
-            L.T("Тёмная тема Windows", "Windows dark mode", "Windows 深色模式"), PanelIcon.Moon);
-        _windowsDark.CheckedChanged += (_, _) =>
-        {
-            if (!_updating)
-                ApplyWindowsTheme(_windowsDark.Checked);
-        };
-        section.Controls.Add(_windowsDark);
-        section.Controls.Add(CreateSwitchRule());
 
         var languageChoices = new List<RadioButton>();
         foreach (var (language, name) in Languages)
@@ -303,35 +289,9 @@ internal sealed class SettingsPage : ControlPanelPage
         foreach (var (placement, button) in _placementButtons)
             button.Checked = HardwareSettings.ControlPanelPlacement == placement;
         _topMost.Checked = Owner.TopMostEnabled;
-        _windowsDark.Checked = SystemTheme.IsDark;
         _startup.Checked = StartupManager.IsEnabled;
         _notifications.Checked = HardwareSettings.NotificationsEnabled;
         _updating = false;
-    }
-
-    /// <summary>
-    /// Switches Windows itself, not this window. When the application follows the system, its
-    /// own palette has to follow too - otherwise the switch would repaint everything except
-    /// the window it is in, and the row above would look out of date.
-    /// </summary>
-    private void ApplyWindowsTheme(bool dark)
-    {
-        try
-        {
-            if (SystemTheme.IsDark == dark)
-                return;
-
-            SystemTheme.SetDark(dark);
-            if (AppTheme.Mode == AppThemeMode.System && AppTheme.RefreshFromSystem())
-                Owner.RebuildForAppearanceChange();
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Windows theme switch failed", exception);
-            _updating = true;
-            _windowsDark.Checked = SystemTheme.IsDark;
-            _updating = false;
-        }
     }
 
     private void ApplyTheme(AppThemeMode mode)

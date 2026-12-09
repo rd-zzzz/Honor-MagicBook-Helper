@@ -23,6 +23,10 @@ internal sealed class EyeCarePage : ControlPanelPage
     private readonly HourStepper _offHour;
     private readonly Label _status;
     private readonly Label _scheduleStatus;
+    // Not readonly: the card is built by a method the constructor calls, and a readonly
+    // field cannot be assigned there. It is assigned exactly once.
+    private Label _windowsThemeStatus = null!;
+    private readonly List<(bool Dark, RadioButton Button)> _windowsThemes = [];
     private bool _updating;
 
     internal EyeCarePage(ControlPanelForm owner) : base(owner)
@@ -185,6 +189,76 @@ internal sealed class EyeCarePage : ControlPanelPage
             HardwareSettings.EyeCareOffHour = _offHour.Value;
             ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
         };
+
+        BuildWindowsThemeSection();
+    }
+
+    /// <summary>
+    /// Windows' own light and dark mode - a different setting from this panel's theme.
+    /// It belongs here rather than on the settings page because it is about how the screen
+    /// looks, not about how this application looks. The two buttons mirror the Windows page
+    /// it drives: Settings → Personalization → Colors.
+    /// </summary>
+    private void BuildWindowsThemeSection()
+    {
+        var section = CreateSection(
+            L.T("Тема Windows", "Windows theme", "Windows 主题"),
+            L.T("Меняет оформление самой Windows: панель задач, меню «Пуск» и приложения. На оформление этой панели не влияет.",
+                "Changes Windows itself: the taskbar, the Start menu and the applications. It does not change the look of this panel.",
+                "改变 Windows 本身的外观：任务栏、开始菜单和其它应用。不影响这个面板的外观。"),
+            out var status, PanelIcon.Theme);
+        _windowsThemeStatus = status;
+
+        var choices = new List<RadioButton>();
+        foreach (var (dark, russian, english, chinese, icon) in new[]
+                 {
+                     (true, "Тёмная", "Dark", "深色", PanelIcon.Moon),
+                     (false, "Светлая", "Light", "浅色", PanelIcon.Sun)
+                 })
+        {
+            var button = CreateChoice(L.T(russian, english, chinese), icon: icon);
+            button.CheckedChanged += (_, _) =>
+            {
+                if (_updating || !button.Checked)
+                    return;
+
+                ApplyWindowsTheme(dark);
+            };
+            _windowsThemes.Add((dark, button));
+            choices.Add(button);
+        }
+
+        section.Controls.Add(CreateChoiceGroup(choices));
+    }
+
+    private void ApplyWindowsTheme(bool dark)
+    {
+        try
+        {
+            if (SystemTheme.IsDark == dark)
+                return;
+
+            SystemTheme.SetDark(dark);
+            SetApplied(_windowsThemeStatus);
+
+            // When this panel follows the system, its own palette has to follow too -
+            // otherwise the choice would repaint everything except the window it was made in.
+            if (AppTheme.Mode == AppThemeMode.System && AppTheme.RefreshFromSystem())
+                Owner.RebuildForAppearanceChange();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Windows theme switch failed", exception);
+            SetStatus(_windowsThemeStatus, exception.Message, AppTheme.Warning);
+            RefreshWindowsTheme();
+        }
+    }
+
+    private void RefreshWindowsTheme()
+    {
+        var dark = SystemTheme.IsDark;
+        foreach (var (value, button) in _windowsThemes)
+            button.Checked = value == dark;
     }
 
     internal override void RefreshState()
@@ -209,6 +283,8 @@ internal sealed class EyeCarePage : ControlPanelPage
             _onHour.Value = HardwareSettings.EyeCareOnHour;
             _offHour.Value = HardwareSettings.EyeCareOffHour;
             SetScheduleEditingEnabled(scheduled);
+
+            RefreshWindowsTheme();
         }
         finally
         {

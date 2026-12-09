@@ -40,52 +40,33 @@ internal sealed class AudioPage : ControlPanelPage
             L.T("Динамический подстраивается под содержимое, остальные четыре задают характер звучания.",
                 "Dynamic follows the content, the other four set the character of the sound.",
                 "「动态」会根据内容自动调整，其余四档固定声音风格。"),
-            out var status, PanelIcon.Speaker);
-        _speakerStatus = status;
+            PanelIcon.Speaker);
 
-        var profiles = NahimicAudio.Profiles;
-        var rows = (profiles.Length + 1) / 2;
-        var grid = new TableLayoutPanel
+        var choices = new List<RadioButton>();
+        foreach (var profile in NahimicAudio.Profiles)
         {
-            ColumnCount = 2,
-            RowCount = rows,
-            AutoSize = false,
-            Height = Owner.Scale(Metrics.RowHeight) * rows + Owner.Scale(Metrics.Space8) * (rows - 1),
-            BackColor = AppTheme.Card,
-            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space8)),
-            Padding = Padding.Empty
-        };
-        for (var column = 0; column < 2; column++)
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        for (var row = 0; row < rows; row++)
-            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / rows));
-
-        for (var index = 0; index < profiles.Length; index++)
-        {
-            var profile = profiles[index];
-            var button = CreateChoice(NahimicAudio.Name(profile), null, null, IconFor(profile));
-            button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(
-                0,
-                0,
-                index % 2 == 0 ? Owner.Scale(Metrics.ChoiceGap) : 0,
-                index / 2 == rows - 1 ? 0 : Owner.Scale(Metrics.Space8));
-
+            var value = profile;
+            // No per-option icon: the profile is a name, and the icons this page used to
+            // borrow (display, bolt, gear) described a different page's subject.
+            var button = CreateChoice(NahimicAudio.Name(value));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
-                    _ = ApplyProfileAsync(profile);
+                    _ = ApplyProfileAsync(value);
             };
 
-            _profiles.Add((profile, button));
-            grid.Controls.Add(button, index % 2, index / 2);
+            _profiles.Add((value, button));
+            choices.Add(button);
         }
 
-        card.Controls.Add(grid);
-        card.Controls.Add(Note(L.T(
+        card.Controls.Add(CreateChoiceGrid(choices));
+        card.Controls.Add(CreateDescription(L.T(
             "Переключается профиль Nahimic для приложений без своей настройки; системная громкость и устройство вывода не меняются.",
             "This switches the Nahimic profile used by applications without their own setting; system volume and the output device are not touched.",
             "这里切换的是没有单独设置的应用所用的 Nahimic 配置；系统音量和输出设备不受影响。")));
+
+        _speakerStatus = CreateStatusLabel();
+        card.Controls.Add(_speakerStatus);
     }
 
     private void BuildMicrophoneCard()
@@ -95,14 +76,13 @@ internal sealed class AudioPage : ControlPanelPage
             L.T("Что именно слышит микрофон. Режимы обрабатывает APO захвата, поэтому они действуют для всех приложений сразу.",
                 "What the microphone listens to. The capture APO does the processing, so the mode applies to every application at once.",
                 "选择麦克风拾取的范围。处理由采集 APO 完成，所以对所有应用同时生效。"),
-            out var status, PanelIcon.Microphone);
-        _microphoneStatus = status;
+            PanelIcon.Microphone);
 
         var buttons = new List<RadioButton>();
         foreach (var scene in new[] { MicrophoneScene.Single, MicrophoneScene.Group, MicrophoneScene.Ambient })
         {
-            var button = CreateChoice(MicrophoneSceneController.Name(scene), null, null, null);
             var value = scene;
+            var button = CreateChoice(MicrophoneSceneController.Name(value));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -114,31 +94,14 @@ internal sealed class AudioPage : ControlPanelPage
         }
 
         card.Controls.Add(CreateChoiceGroup(buttons));
-        card.Controls.Add(Note(L.T(
+        card.Controls.Add(CreateDescription(L.T(
             "Значение хранится в хранилище эффектов устройства вывода: его же читает APO.",
             "The value is kept in the effects store of the capture device, which is the one the APO reads.",
             "该值存在采集设备的音频效果存储里，APO 读的正是这里。")));
+
+        _microphoneStatus = CreateStatusLabel();
+        card.Controls.Add(_microphoneStatus);
     }
-
-    private Label Note(string text) => new()
-    {
-        Text = text,
-        Font = AppTheme.LegendFont,
-        ForeColor = AppTheme.Muted,
-        BackColor = AppTheme.Card,
-        AutoSize = false,
-        Height = LineHeight(AppTheme.LegendFont) * 2,
-        Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
-    };
-
-    private static PanelIcon IconFor(AudioProfile profile) => profile switch
-    {
-        AudioProfile.Movie => PanelIcon.Display,
-        AudioProfile.Music => PanelIcon.Speaker,
-        AudioProfile.Game => PanelIcon.Bolt,
-        AudioProfile.Call => PanelIcon.Gear,
-        _ => PanelIcon.Sun
-    };
 
     internal override void RefreshState()
     {

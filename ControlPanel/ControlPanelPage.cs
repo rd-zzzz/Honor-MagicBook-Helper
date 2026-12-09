@@ -373,6 +373,46 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>
+    /// A grid of choices for a list longer than one row: two columns, equal widths, the
+    /// same gap as <see cref="CreateChoiceGroup"/>. Audio used five buttons in a grid of its
+    /// own and colour modes fourteen in another, so the same kind of option stood at two
+    /// different widths and gaps on two pages.
+    /// </summary>
+    protected TableLayoutPanel CreateChoiceGrid(IReadOnlyList<RadioButton> buttons, int columns = 2)
+    {
+        var gap = Owner.Scale(Metrics.ChoiceGap);
+        var rows = (buttons.Count + columns - 1) / columns;
+        var grid = new TableLayoutPanel
+        {
+            ColumnCount = columns,
+            RowCount = rows,
+            AutoSize = false,
+            Height = Owner.Scale(Metrics.RowHeight) * rows + gap * (rows - 1),
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space8)),
+            Padding = Padding.Empty
+        };
+        for (var column = 0; column < columns; column++)
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / columns));
+        for (var row = 0; row < rows; row++)
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / rows));
+
+        for (var index = 0; index < buttons.Count; index++)
+        {
+            var button = buttons[index];
+            button.Dock = DockStyle.Fill;
+            button.Margin = new Padding(
+                0,
+                0,
+                index % columns == columns - 1 ? 0 : gap,
+                index / columns == rows - 1 ? 0 : gap);
+            grid.Controls.Add(button, index % columns, index / columns);
+        }
+
+        return grid;
+    }
+
+    /// <summary>
     /// The same group behind a caption, for rows that belong to a scale: the caption keeps a
     /// fixed column so that several rows line up, the options share the rest. The optional
     /// icon stands in front of the caption, which is what tells two such rows apart when
@@ -496,20 +536,6 @@ internal abstract class ControlPanelPage : Panel
         };
         control.Width = control.GetPreferredSize(Size.Empty).Width;
         return control;
-    }
-
-    protected CheckBox CreateCheckBox(string text, PanelIcon? icon = null)
-    {
-        var check = new FlatCheckBox
-        {
-            Text = text,
-            Icon = icon,
-            AutoSize = false,
-            Height = LineHeight(AppTheme.BaseFont),
-            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space2))
-        };
-        check.Width = check.GetPreferredSize(Size.Empty).Width;
-        return check;
     }
 
     /// <summary>A subtle divider line inside the page.</summary>

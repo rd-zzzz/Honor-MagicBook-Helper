@@ -17,11 +17,6 @@ using System.Globalization;
 /// </summary>
 internal sealed class OverviewPage : ControlPanelPage
 {
-    private const int BatteryPageIndex = 1;
-    private const int KeyboardPageIndex = 2;
-    private const int DisplayPageIndex = 4;
-    private const int PerformancePageIndex = 5;
-
     // Once a second: it is the interval at which a load or a network figure reads as live,
     // and it costs two system calls, one drive query and one enumeration of the adapters.
     private const int SystemSampleIntervalMilliseconds = 1_000;
@@ -47,6 +42,7 @@ internal sealed class OverviewPage : ControlPanelPage
     private Label _memoryValue = null!;
     private Label _diskValue = null!;
     private Label _networkValue = null!;
+    private Label _sensorStale = null!;
     private readonly System.Windows.Forms.Timer _systemTimer = new() { Interval = SystemSampleIntervalMilliseconds };
     // The last firmware snapshot: the strip mixes it with the fresh system values, so it
     // has to be kept between ticks.
@@ -97,7 +93,11 @@ internal sealed class OverviewPage : ControlPanelPage
             UpdateSensorValues();
         };
 
-        var card = CreateCard();
+        var card = CreateSection(
+            L.T("Быстрый доступ", "Quick access", "快捷入口"),
+            null,
+            out _,
+            PanelIcon.Overview);
         var grid = new TableLayoutPanel
         {
             ColumnCount = 2,
@@ -113,16 +113,16 @@ internal sealed class OverviewPage : ControlPanelPage
 
         (_batteryValue, _batterySub, _batteryMeter) = AddTile(grid, 0, 0,
             L.T("Батарея", "Battery", "电池"), PanelIcon.Battery, TileMeter.MeterKind.Range,
-            () => Owner.SelectPage(BatteryPageIndex));
+            () => Owner.SelectPage(PanelPageKind.Power));
         (_backlightValue, _backlightSub, _backlightMeter) = AddTile(grid, 1, 0,
             L.T("Подсветка", "Backlight", "键盘背光"), PanelIcon.Backlight, TileMeter.MeterKind.Segments,
-            () => Owner.SelectPage(KeyboardPageIndex));
+            () => Owner.SelectPage(PanelPageKind.Keyboard));
         (_displayValue, _displaySub, _displayMeter) = AddTile(grid, 0, 1,
             L.T("Частота обновления", "Refresh rate", "刷新率"), PanelIcon.Display, TileMeter.MeterKind.Segments,
-            () => Owner.SelectPage(DisplayPageIndex));
+            () => Owner.SelectPage(PanelPageKind.Display));
         (_performanceValue, _performanceSub, _performanceMeter) = AddTile(grid, 1, 1,
             L.T("Режим", "Mode", "性能模式"), PanelIcon.Bolt, TileMeter.MeterKind.Segments,
-            () => Owner.SelectPage(PerformancePageIndex));
+            () => Owner.SelectPage(PanelPageKind.Power));
 
         card.Controls.Add(grid);
         FitChildren(card);
@@ -145,14 +145,21 @@ internal sealed class OverviewPage : ControlPanelPage
     /// </summary>
     private void BuildSensorCard()
     {
-        var card = CreateCard();
+        // The two cards get their own captions: the page subtitle calls the lower one a
+        // shortcut, and an untitled pair above it read as one long panel.
+        var card = CreateSection(
+            L.T("Состояние", "State", "系统状态"),
+            null,
+            out _,
+            PanelIcon.Thermometer);
         var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
         var strip = new TableLayoutPanel
         {
             ColumnCount = 3,
-            RowCount = 2,
-            // The extra Space12 is the gap between the two rows: without it the value of
-            // the first row sits right on top of the caption of the second one.
+            RowCount = 3,
+            // Two rows of cells with a hairline between them: the first row is what the
+            // firmware reports, the second what the system reports, and without the line
+            // the two ran together as one six-value block.
             Height = rowHeight * 2 + Owner.Scale(Metrics.Space12),
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
@@ -160,23 +167,46 @@ internal sealed class OverviewPage : ControlPanelPage
         for (var column = 0; column < 3; column++)
             strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        strip.RowStyles.Add(new RowStyle(SizeType.Absolute, 1));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        strip.Controls.Add(new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = AppTheme.Separator,
+            Margin = Padding.Empty
+        }, 0, 1);
+        strip.SetColumnSpan(strip.GetControlFromPosition(0, 1)!, 3);
 
         _cpuValue = AddSensor(strip, 0, 0, L.T("Процессор", "CPU", "处理器"), PanelIcon.Thermometer);
         _fanValue = AddSensor(strip, 1, 0, L.T("Вентиляторы", "Fans", "风扇"), PanelIcon.Fan);
         _batteryTempValue = AddSensor(strip, 2, 0, L.T("Батарея", "Battery", "电池温度"), PanelIcon.Thermometer);
-        _memoryValue = AddSensor(strip, 0, 1, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
+        _memoryValue = AddSensor(strip, 0, 2, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
         // The drive is named rather than described: "free space" alone does not say where,
         // and the system volume is the only one the application has an opinion about.
         var systemRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
         var drive = systemRoot.TrimEnd('\\').TrimEnd(':');
         _diskValue = AddSensor(
-            strip, 1, 1,
+            strip, 1, 2,
             L.T($"Свободно на {drive}:", $"{drive}: free", $"{drive}盘可用空间"),
             PanelIcon.Disk);
-        _networkValue = AddSensor(strip, 2, 1, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
+        _networkValue = AddSensor(strip, 2, 2, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
 
         card.Controls.Add(strip);
+
+        // One sentence for all three firmware cells: they go stale together, and a row of
+        // three "—" with one "sensors not refreshed" in the CPU cell read as if only the
+        // CPU had stopped answering.
+        _sensorStale = new Label
+        {
+            Text = string.Empty,
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Warning,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendFont),
+            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, 0)
+        };
+        card.Controls.Add(_sensorStale);
         FitChildren(card);
     }
 
@@ -447,7 +477,11 @@ internal sealed class OverviewPage : ControlPanelPage
                 ? L.T("Fn+P выключает", "Fn+P turns it off", "Fn+P 可关闭")
                 : L.T("Fn+P включает", "Fn+P turns it on", "Fn+P 可开启");
         }
-        _performanceMeter.SetSegments(2, state.PerformanceModeActive || state.HunterModeActive ? 1 : 0);
+        // HUNTER is not one of the two segments the switch offers: the meter shows "not
+        // selectable here" rather than lighting the performance segment as if the panel
+        // had turned it on.
+        _performanceMeter.SetSegments(2,
+            state.HunterModeActive ? null : state.PerformanceModeActive ? 1 : 0);
 
         // Opening or switching to the page is also what starts the one-second sampling;
         // the first sample only establishes the CPU and network baselines.
@@ -503,12 +537,16 @@ internal sealed class OverviewPage : ControlPanelPage
             _cpuValue.Text = FormatCpu(_state.CpuTemperature, system.CpuLoadPercent);
             _fanValue.Text = FormatFans(_state.Fan1Rpm, _state.Fan2Rpm);
             _batteryTempValue.Text = _state.BatteryTemperature is { } battery ? $"{battery} °C" : "—";
+            _sensorStale.Text = string.Empty;
         }
         else
         {
-            _cpuValue.Text = SensorsStale;
+            // The three firmware cells blank together and the reason is written once below
+            // the strip, instead of in the first cell only.
+            _cpuValue.Text = "—";
             _fanValue.Text = "—";
             _batteryTempValue.Text = "—";
+            _sensorStale.Text = SensorsStale;
         }
 
         _memoryValue.Text = system is { MemoryUsedBytes: { } used, MemoryTotalBytes: { } total }

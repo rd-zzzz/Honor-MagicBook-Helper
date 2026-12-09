@@ -1,3 +1,54 @@
+## Honor MagicBook Helper 2.17.0
+
+Added:
+
+- The settings page now owns Windows' dark and light mode, as two buttons under the
+  appearance card. They change the taskbar, the Start menu and the other applications,
+  which is not what the eye comfort page is about; the panel's own theme stays in the
+  same card, one row above.
+- A drivers card on the settings page opens the BIOS and driver window, and the last
+  operation of the HONOR services page has a card of its own instead of a result box
+  inside the services card that also reported the security component.
+- HDR and automatic colour management are now detected while the eye comfort page is
+  open: the page says the gamma curve will be ignored instead of leaving a switch that
+  appears to do nothing.
+
+Changed:
+
+- The rail has nine entries at most: the performance mode became the second card of the
+  battery page, colour management became the second card of the display page, and the
+  drivers page is gone because it only held an entry button. Both pages were split by
+  the order features arrived, not by what a person is trying to do.
+- Every card reports its result in the status line at the bottom: "applied" fades after
+  two and a half seconds and failures stay with a warning badge. The title value is
+  reserved for live state, such as the battery percentage or the refresh rate.
+- The settings page is ordered appearance, window, startup and notifications, drivers,
+  about. The version appears only in the about card, and resetting the window position
+  sits next to the placement choice it belongs to.
+- Option rows share one grid: five or more choices use equal two-column rows with the
+  same gap everywhere. Icons are no longer borrowed from unrelated pages to tell
+  options apart (colour modes and audio profiles lost theirs), and the check-for-updates
+  button uses a check icon instead of the refresh-rate monitor.
+- The floating window cannot be made shorter than the rail: its minimum height was 400
+  points and the last entries were cut off without a scroll bar.
+
+Fixed:
+
+- The performance tile on the overview opened eye comfort, because the tile held the
+  rail position as a number and a page had been inserted before it. Tiles now ask for a
+  page by name.
+- The display page computed whether refresh-rate switching was possible only when it was
+  built, so plugging in an external display left the switch enabled and the title saying
+  the internal screen was missing.
+- Disabling the HONOR services or the security component now asks for confirmation: a
+  single click really terminates processes, and the button sat next to "re-enable" at
+  the same size.
+- The colour, audio and eye comfort pages no longer leave "applied" in the card title
+  forever, and the keyboard page no longer shows the timeout next to the backlight
+  level that the next group below already reports.
+- The touchscreen has its own card instead of being the third group under the touchpad's
+  gestures, and the empty firmware-default hints no longer occupy a row.
+
 ## Honor MagicBook Helper 2.16.0
 
 Added:

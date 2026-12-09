@@ -16,6 +16,25 @@ internal enum ControlPanelPlacement
 }
 
 /// <summary>
+/// The pages of the control panel. The overview tiles navigate by this name rather than by
+/// a position: page indices moved as soon as one page was merged into another, and a tile
+/// that was written against a number silently opened the wrong page (the performance tile
+/// opened eye comfort).
+/// </summary>
+internal enum PanelPageKind
+{
+    Overview,
+    Power,
+    Keyboard,
+    Touchpad,
+    Display,
+    EyeCare,
+    Audio,
+    HonorServices,
+    Settings
+}
+
+/// <summary>
 /// Control panel: sidebar navigation on the left, page on the right. The tray
 /// menu stays the quick single-entry route; the window is for when seeing
 /// the state and changing several settings in a row matters.
@@ -69,17 +88,17 @@ internal sealed class ControlPanelForm : Form
     private readonly Panel _host = new();
     private readonly FlowLayoutPanel _sidebar = new();
     private readonly List<NavEntry> _entries = [];
-    // One entry per page, but only the hardware pages have an entry in the rail: the
-    // settings page is opened from the status bar, so its slot stays null.
-    private readonly List<NavItem?> _navButtons = [];
+    // Every page has an entry in the rail: the settings page used to hang off a gear in the
+    // status bar, which made a second place to look for one page.
+    private readonly List<NavItem> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
+    private readonly Dictionary<PanelPageKind, int> _pageIndices = [];
     private readonly Button _footerUpdate = new();
     private readonly FlatActionButton _topMostToggle = new();
     // The rail shows icons only, so the name of a page has to come from somewhere:
     // a tooltip is the smallest place that still says it in all three languages.
     private readonly ToolTip _navTooltip = new() { InitialDelay = 350, AutoPopDelay = 8000 };
     private int _selected = -1;
-    private int _settingsIndex = -1;
     private bool _reopenPending;
     private bool _fittingRail;
     private readonly float _scale;
@@ -562,11 +581,12 @@ internal sealed class ControlPanelForm : Form
     /// </summary>
     internal void InstallApplicationUpdate(ApplicationUpdate update)
     {
-        if (IsDisposed || _settingsIndex < 0)
+        var index = PageIndex(PanelPageKind.Settings);
+        if (IsDisposed || index < 0)
             return;
 
-        SelectPage(_settingsIndex);
-        if (_pages[_settingsIndex] is SettingsPage settings)
+        SelectPage(index);
+        if (_pages[index] is SettingsPage settings)
             settings.StartUpdate(update);
     }
 
@@ -590,19 +610,24 @@ internal sealed class ControlPanelForm : Form
         if (index < 0 || index >= _entries.Count)
             return;
 
-        // The settings page has no rail entry: it is opened directly by the gear, and
-        // there is no checked state to toggle first.
-        if (_navButtons[index] is not { } button)
-        {
-            ShowPage(index);
-            return;
-        }
-
+        var button = _navButtons[index];
         if (!button.Checked)
             button.Checked = true;
         else
             ShowPage(index);
     }
+
+    /// <summary>Switches to a page by name, for callers that must not depend on rail order.</summary>
+    internal void SelectPage(PanelPageKind kind)
+    {
+        var index = PageIndex(kind);
+        if (index >= 0)
+            SelectPage(index);
+    }
+
+    /// <summary>The rail position of a page, or -1 when the page is not built on this machine.</summary>
+    internal int PageIndex(PanelPageKind kind)
+        => _pageIndices.TryGetValue(kind, out var index) ? index : -1;
 
     /// <summary>
     /// Called from the UI thread after a successful sensor poll:
@@ -620,39 +645,32 @@ internal sealed class ControlPanelForm : Form
 
     private void AddNavigation()
     {
-        AddGroupSeparator();
-        AddNav("Обзор", "Overview", "概览", PanelIcon.Overview, () => new OverviewPage(this));
-        AddNav("Батарея", "Battery", "电池", PanelIcon.Battery, () => new BatteryPage(this));
-        AddNav("Клавиатура", "Keyboard", "键盘", PanelIcon.Keyboard, () => new KeyboardPage(this));
-        AddNav("Тачпад и экран", "Touchpad & screen", "触控板 / 触控屏",
+        AddNav(PanelPageKind.Overview, "Обзор", "Overview", "概览",
+            PanelIcon.Overview, () => new OverviewPage(this));
+        AddNav(PanelPageKind.Power, "Батарея и производительность", "Battery & performance", "电池与性能",
+            PanelIcon.Battery, () => new BatteryPage(this));
+        AddNav(PanelPageKind.Keyboard, "Клавиатура", "Keyboard", "键盘",
+            PanelIcon.Keyboard, () => new KeyboardPage(this));
+        AddNav(PanelPageKind.Touchpad, "Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板与触摸屏",
             PanelIcon.Touchpad, () => new TouchpadPage(this));
-        AddNav("Дисплей", "Display", "显示", PanelIcon.Display, () => new DisplayPage(this));
-        AddNav("Экран и зрение", "Display & eye comfort", "屏幕与护眼",
+        AddNav(PanelPageKind.Display, "Дисплей и цвет", "Display & colour", "显示与色彩",
+            PanelIcon.Display, () => new DisplayPage(this));
+        AddNav(PanelPageKind.EyeCare, "Экран и зрение", "Eye comfort", "屏幕与护眼",
             PanelIcon.Sun, () => new EyeCarePage(this));
-        // The colour modes need the panel measurement and the Intel 3D LUT; without either
-        // the page cannot reproduce anything, so it is not built rather than shown empty.
-        if (ColorModeController.IsColorSpaceAvailable())
-        {
-            AddNav("Управление цветом", "Colour management", "色彩管理",
-                PanelIcon.Palette, () => new ColorManagementPage(this));
-        }
         // The speaker presets are Nahimic profiles: without that settings key there is
-        // nothing to switch, so the page is not built rather than shown empty.
+        // nothing to switch, so the page is not built rather than shown empty. It sits
+        // after the hardware pages and before the system group, so hiding it only moves
+        // the two entries at the end of the rail.
         if (AudioController.IsSupported)
         {
-            AddNav("Звук", "Audio", "音频",
+            AddNav(PanelPageKind.Audio, "Звук", "Audio", "音频",
                 PanelIcon.Speaker, () => new AudioPage(this));
         }
-        AddNav("Производительность", "Performance", "性能模式",
-            PanelIcon.Bolt, () => new PerformancePage(this));
         AddGroupSeparator();
-        AddNav("Службы HONOR", "HONOR services", "荣耀服务", PanelIcon.Gear,
-            () => new HonorServicesPage(this));
-        AddNav("Драйверы и обновления", "Drivers & updates", "驱动与更新",
-            PanelIcon.Chip, () => new DriversPage(this));
-        AddNav("Настройки", "Settings", "设置",
+        AddNav(PanelPageKind.HonorServices, "Службы HONOR", "HONOR services", "荣耀服务",
+            PanelIcon.Gear, () => new HonorServicesPage(this));
+        AddNav(PanelPageKind.Settings, "Настройки", "Settings", "设置",
             PanelIcon.Settings, () => new SettingsPage(this));
-        _settingsIndex = _entries.Count - 1;
     }
 
     /// <summary>
@@ -667,23 +685,28 @@ internal sealed class ControlPanelForm : Form
             Height = 1,
             Width = Scale(Metrics.NavSeparatorWidth),
             BackColor = AppTheme.Separator,
-            Margin = new Padding(Scale(Metrics.Space10), Scale(Metrics.NavSeparatorGap), 0, Scale(Metrics.NavSeparatorGap))
+            Margin = new Padding(Scale(Metrics.NavRailPadding), Scale(Metrics.NavSeparatorGap), 0, Scale(Metrics.NavSeparatorGap))
         });
     }
 
     /// <summary>
-    /// Registers a page and its rail entry. Every page has one now, the settings page
-    /// included: it used to hang off a gear in the status bar, where it was the second
-    /// icon competing for the end of a narrow row. The icon-only rail holds nine entries
-    /// (2.13.7) without scrolling, which is what made the move possible.
+    /// Registers a page and its rail entry. Every page has one: the settings page used to
+    /// hang off a gear in the status bar, where it competed with the update link for the
+    /// narrow end of the footer.
+    ///
+    /// The rail holds at most nine entries (the eight fixed pages plus audio), which fits
+    /// both the 620x690 panel and the shorter 470-point floating window. The pages that
+    /// have no rail entry are the ones that were merged away: performance is the second
+    /// card of the power page, colour modes are the second card of the display page.
     /// </summary>
     private void AddNav(
-        string russian, string english, string chinese, PanelIcon icon,
+        PanelPageKind kind, string russian, string english, string chinese, PanelIcon icon,
         Func<ControlPanelPage> factory)
     {
         var index = _entries.Count;
         _entries.Add(new NavEntry(L.T(russian, english, chinese), factory));
         _pages.Add(null);
+        _pageIndices[kind] = index;
 
         var button = new NavItem(_entries[index].Title, icon, iconOnly: true)
         {
@@ -712,9 +735,10 @@ internal sealed class ControlPanelForm : Form
         _sidebar.AutoScroll = false;
         _sidebar.Padding = new Padding(Scale(Metrics.NavRailPadding), Scale(Metrics.NavRailPadding), Scale(Metrics.NavRailPadding), Scale(Metrics.Space8));
         _sidebar.BackColor = AppTheme.Sidebar;
-        // Nine entries fit the 620x690 panel at the design height; the floating window is
+        // Nine entries at the design height fit the 620x690 panel; the floating window is
         // shorter (470), so the rail gives back some of each entry instead of scrolling and
-        // clipping the icons the way a scroll bar used to.
+        // clipping the icons the way a scroll bar used to. The window's minimum height is
+        // set from the same arithmetic so the rail can never be cut off.
         _sidebar.SizeChanged += (_, _) => FitRail();
 
         var sidebarPanel = new Panel
@@ -753,7 +777,7 @@ internal sealed class ControlPanelForm : Form
         if (_fittingRail || _sidebar.IsDisposed)
             return;
 
-        var items = _navButtons.Where(button => button is not null).Cast<Control>().ToList();
+        var items = _navButtons.Cast<Control>().ToList();
         if (items.Count == 0)
             return;
 
@@ -785,9 +809,9 @@ internal sealed class ControlPanelForm : Form
     }
 
     /// <summary>
-    /// A status bar with the version and, when there is one, the available update.
-    /// The same update is offered on the drivers page; here it is visible without
-    /// going there, which is where a person looks when the tray icon shows a dot.
+    /// A status bar with, when there is one, the available update, and the always-on-top
+    /// pin. The version used to sit on the left; it moved to the about card so the footer
+    /// holds only things that can be acted on.
     /// </summary>
     private Panel BuildFooter()
     {
@@ -796,20 +820,6 @@ internal sealed class ControlPanelForm : Form
             Dock = DockStyle.Bottom,
             Height = Scale(Metrics.FooterHeight),
             BackColor = AppTheme.Background
-        };
-
-        // The version label used to keep a fixed 240 points from the 900-point design,
-        // which now competes with the new switch for the width of a narrowed window.
-        var versionText = $"Honor MagicBook Helper {Application.ProductVersion.Split('+')[0]}";
-        var version = new Label
-        {
-            Dock = DockStyle.Left,
-            Width = TextRenderer.MeasureText(versionText, AppTheme.LegendFont).Width + Scale(Metrics.Space8),
-            TextAlign = ContentAlignment.MiddleLeft,
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            Text = versionText,
-            Margin = Padding.Empty
         };
 
         _footerUpdate.FlatStyle = FlatStyle.Flat;
@@ -865,7 +875,6 @@ internal sealed class ControlPanelForm : Form
         // here was the only way in, and it competed with the update link for the narrow
         // end of the status bar.
 
-        footer.Controls.Add(version);
         // Docking is resolved from the last added control backwards, so a right-docked
         // control added later sits closer to the edge. The pin is added last and is
         // rightmost, then the update link. The separator is top-docked and comes after
@@ -1000,12 +1009,6 @@ internal sealed class ControlPanelForm : Form
         }
 
         _selected = index;
-        // The rail shows which hardware page is open. The settings page is not in it, so
-        // every entry is cleared while it is shown rather than leaving a wrong one lit.
-        if (_navButtons[index] is null)
-            foreach (var button in _navButtons)
-                if (button is not null)
-                    button.Checked = false;
         foreach (Control control in _host.Controls)
             control.Visible = false;
         page.Visible = true;
@@ -1022,22 +1025,13 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>
     /// Puts the navigation back in step with the page that is actually on screen after a
-    /// page failed to build. The settings page has no rail entry, so re-checking "the
-    /// previous item" does not cover it: the failed item would stay lit while the
-    /// settings page was still shown, and clicking it again would do nothing because it
-    /// is already checked.
+    /// page failed to build: the failed item would stay lit while the previous page was
+    /// still shown, and clicking it again would do nothing because it is already checked.
     /// </summary>
     private void RestoreSelection()
     {
-        if (_selected >= 0 && _navButtons[_selected] is { } previous)
-        {
-            previous.Checked = true;
-            return;
-        }
-
-        foreach (var button in _navButtons)
-            if (button is not null)
-                button.Checked = false;
+        if (_selected >= 0 && _selected < _navButtons.Count)
+            _navButtons[_selected].Checked = true;
     }
 
     private void RefreshCurrentAndOverview()

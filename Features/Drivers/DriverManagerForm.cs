@@ -59,7 +59,6 @@ internal sealed class DriverManagerForm : Form
     private IReadOnlyList<DriverComponent> _components = [];
     private bool _initialListRendered;
     private readonly Dictionary<int, DriverRow> _driverRows = [];
-    private LinkLabel? _applicationVersion;
 
     internal DriverManagerForm(Task<IReadOnlyList<DriverComponent>>? initialComponentsTask = null)
     {
@@ -151,7 +150,7 @@ internal sealed class DriverManagerForm : Form
         if (initialTask is not { IsCompletedSuccessfully: true }) return;
         _initialComponentsTask = null;
         _components = initialTask.Result;
-        RenderRows(_components, [], null);
+        RenderRows(_components, []);
         SetCheckingLabel();
         Opacity = 1;
     }
@@ -474,7 +473,7 @@ internal sealed class DriverManagerForm : Form
                 _components = await _service.BuildDeviceListAsync(_transferCancellation.Token);
                 if (IsDisposed)
                     return;
-                RenderRows(_components, [], null);
+                RenderRows(_components, []);
                 if (IsDisposed)
                     return;
                 await ScanAsync(force: true);
@@ -593,7 +592,6 @@ internal sealed class DriverManagerForm : Form
             var check = await attempted.WaitAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
             var result = check.Drivers;
-            var applicationCheck = check.Application;
             if (!result.IsComplete)
             {
                 _updatesLabel.Text = L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后重试");
@@ -601,11 +599,10 @@ internal sealed class DriverManagerForm : Form
                 return;
             }
             _components = result.Components;
-            ApplyUpdates(result.Updates, applicationCheck);
+            ApplyUpdates(result.Updates);
 
             var count = result.Updates.Count(update => update.IsUpdate
-                    && _driverRows.ContainsKey(update.Component.Id))
-                + (applicationCheck?.Update is null ? 0 : 1);
+                && _driverRows.ContainsKey(update.Component.Id));
             _updatesLabel.Text = count == 0
                 ? L.T("Новых обновлений нет", "No new updates", "暂无更新")
                 : L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新");
@@ -720,7 +717,7 @@ internal sealed class DriverManagerForm : Form
             AppLog.Error("Initial driver device inventory failed; retrying", exception);
             _components = await _service.BuildDeviceListAsync();
         }
-        RenderRows(_components, [], null);
+        RenderRows(_components, []);
         SetCheckingLabel();
     }
 
@@ -748,8 +745,7 @@ internal sealed class DriverManagerForm : Form
 
     private void RenderRows(
         IReadOnlyList<DriverComponent> components,
-        IReadOnlyList<DriverUpdate> updates,
-        ApplicationUpdateCheck? applicationCheck)
+        IReadOnlyList<DriverUpdate> updates)
     {
         SuspendLayout();
         try
@@ -759,7 +755,6 @@ internal sealed class DriverManagerForm : Form
             AddHeaderRow(_biosTable);
             AddHeaderRow(_driversTable);
             _driverRows.Clear();
-            _applicationVersion = null;
             var updatesById = updates.GroupBy(update => update.Component.Id)
                 .ToDictionary(group => group.Key, group => group.First());
             var bios = components.FirstOrDefault(component => component.Id == 23);
@@ -770,7 +765,6 @@ internal sealed class DriverManagerForm : Form
                     "BIOS не найден в списке устройств.",
                     "No BIOS entry was found in the device list.",
                     "设备清单中未找到 BIOS 条目。"));
-            AddApplicationRow(_driversTable, applicationCheck);
             foreach (var component in components
                          .Where(c => c.Id > 0 && c.Id != 23 && c.Id is not 87 and not 88)
                          .OrderBy(Category).ThenBy(c => c.DisplayName))
@@ -886,43 +880,7 @@ internal sealed class DriverManagerForm : Form
         _driverRows[component.Id] = new DriverRow(component, date, version);
     }
 
-    private void AddApplicationRow(TableLayoutPanel table, ApplicationUpdateCheck? check)
-    {
-        var row = table.RowCount++;
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(40), Font.Height + Scale(16))));
-        table.Controls.Add(Cell(L.T("Программа", "Software", "软件")), 0, row);
-        table.Controls.Add(Cell("Honor MagicBook Helper"), 1, row);
-        table.Controls.Add(Cell(string.Empty), 2, row);
-
-        var update = check?.Update;
-        var displayedVersion = update?.Version ?? check?.LatestVersion ?? _applicationUpdateService.CurrentVersion;
-        var version = new LinkLabel
-        {
-            Text = displayedVersion.ToString(3),
-            Dock = DockStyle.Fill,
-            AutoEllipsis = true,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(Scale(2), Scale(3), Scale(3), Scale(2)),
-            Font = LinkFont,
-            LinkColor = update is null ? _foreground : _turbo,
-            ActiveLinkColor = update is null ? _foreground : _turbo,
-            Cursor = update is null ? Cursors.Default : Cursors.Hand,
-            LinkBehavior = update is null ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline
-        };
-        AddRowSeparator(version);
-        version.Tag = update;
-        version.LinkClicked += async (_, _) =>
-        {
-            if (version.Tag is ApplicationUpdate applicationUpdate)
-                await DownloadApplicationUpdateAsync(applicationUpdate, version);
-        };
-        table.Controls.Add(version, 4, row);
-        _applicationVersion = version;
-    }
-
-    private void ApplyUpdates(
-        IReadOnlyList<DriverUpdate> updates,
-        ApplicationUpdateCheck? applicationCheck)
+    private void ApplyUpdates(IReadOnlyList<DriverUpdate> updates)
     {
         _biosTable.SuspendLayout();
         _driversTable.SuspendLayout();
@@ -962,68 +920,11 @@ internal sealed class DriverManagerForm : Form
                 row.Version.Tag = null;
                 _toolTip.SetToolTip(row.Version, string.Empty);
             }
-
-            if (_applicationVersion is null) return;
-            var applicationUpdate = applicationCheck?.Update;
-            var displayedVersion = applicationUpdate?.Version ?? applicationCheck?.LatestVersion
-                ?? _applicationUpdateService.CurrentVersion;
-            _applicationVersion.Text = displayedVersion.ToString(3);
-            _applicationVersion.LinkColor = applicationUpdate is null ? _foreground : _turbo;
-            _applicationVersion.ActiveLinkColor = _applicationVersion.LinkColor;
-            _applicationVersion.Cursor = applicationUpdate is null ? Cursors.Default : Cursors.Hand;
-            _applicationVersion.LinkBehavior = applicationUpdate is null
-                ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline;
-            _applicationVersion.Tag = applicationUpdate;
-            _toolTip.SetToolTip(_applicationVersion, applicationUpdate is null
-                ? string.Empty
-                : L.T(
-                    $"Нажмите, чтобы скачать и установить Honor MagicBook Helper {applicationUpdate.Version}.",
-                    $"Click to download and install Honor MagicBook Helper {applicationUpdate.Version}.",
-                    $"点击下载并安装 Honor MagicBook Helper {applicationUpdate.Version}。"));
         }
         finally
         {
             _driversTable.ResumeLayout(true);
             _biosTable.ResumeLayout(true);
-        }
-    }
-
-    private async Task DownloadApplicationUpdateAsync(ApplicationUpdate update, LinkLabel link)
-    {
-        var versionText = link.Text;
-        link.Enabled = false;
-        link.Text = L.T("Подключение...", "Connecting...", "正在连接…");
-        _progress.Style = ProgressBarStyle.Continuous;
-        _progress.Value = 0;
-        _progress.Visible = true;
-        try
-        {
-            await _applicationUpdateService.DownloadAndRestartAsync(
-                update, new Progress<ApplicationUpdateProgress>(state =>
-                {
-                    if (IsDisposed)
-                        return;
-                    _progress.Value = Math.Clamp(state.Percent, _progress.Minimum, _progress.Maximum);
-                    link.Text = state.Caption();
-                }));
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception exception)
-        {
-            AppLog.Error("Application update download failed", exception);
-            if (!IsDisposed)
-                MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            // After a successful update the form is already closing together with the application.
-            if (!IsDisposed)
-            {
-                _progress.Visible = false;
-                _progress.Style = ProgressBarStyle.Marquee;
-                link.Text = versionText;
-                link.Enabled = true;
-            }
         }
     }
 

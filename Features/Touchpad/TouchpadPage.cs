@@ -28,35 +28,31 @@ internal sealed class TouchpadPage : ControlPanelPage
     internal TouchpadPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板 / 触控屏"),
+            L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板与触摸屏"),
             L.T("Отклик на нажатие, жесты по краям и сенсорный экран.",
                 "Press feedback, edge gestures and the touchscreen.",
                 "按压反馈、边缘手势与触摸屏。"));
 
         var hasTouchpad = TouchpadHapticsController.IsSupported();
-        // One card, several groups: the page has up to three settings blocks and the
-        // popup is short, so each extra card would cost a border, a padding and a title row.
-        var groups = new List<Action<Card>>();
+        var hasTouchscreen = TouchscreenController.IsSupported();
+
         if (hasTouchpad)
         {
-            groups.Add(BuildFeelSection);
-            groups.Add(BuildGestureSection);
-        }
-
-        if (TouchscreenController.IsSupported())
-            groups.Add(BuildTouchscreenSection);
-
-        if (groups.Count > 0)
-        {
+            // One card, two groups: press feedback and the edge gestures belong to the
+            // same device and to the same register block, so a rule separates them
+            // instead of a second border.
             var card = CreateCard();
-            for (var index = 0; index < groups.Count; index++)
-            {
-                if (index > 0)
-                    card.Controls.Add(CreateRule());
-                groups[index](card);
-            }
+            BuildFeelSection(card);
+            card.Controls.Add(CreateRule());
+            BuildGestureSection(card);
         }
-        else
+
+        // A different device with its own controller and its own on/off switch: it gets
+        // its own card, not a third group under the touchpad's gestures.
+        if (hasTouchscreen)
+            BuildTouchscreenSection();
+
+        if (!hasTouchpad && !hasTouchscreen)
         {
             AddToStack(new Label
             {
@@ -215,17 +211,17 @@ internal sealed class TouchpadPage : ControlPanelPage
         return check;
     }
 
-    private void BuildTouchscreenSection(Card card)
+    private void BuildTouchscreenSection()
     {
-        AddSectionHeader(card,
+        var card = CreateSection(
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
             L.T("Отключает контроллер сенсорного экрана - так же, как это делает диспетчер устройств.",
                 "Turns the touchscreen controller off the way Device Manager does.",
                 "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"),
-            out _, PanelIcon.Touchscreen);
+            PanelIcon.Touchscreen);
 
         _touchscreen = CreateSwitch(
-            L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏开启"), PanelIcon.Touchscreen);
+            L.T("Включить сенсорный экран", "Enable touchscreen", "启用触摸屏"), PanelIcon.Touchscreen);
         _touchscreen.CheckedChanged += (_, _) =>
         {
             if (!_updating)
@@ -239,8 +235,9 @@ internal sealed class TouchpadPage : ControlPanelPage
             Height = LineHeight(AppTheme.LegendFont),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, 0)
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, 0),
+            Visible = false
         };
         card.Controls.Add(_touchscreenNote);
 
@@ -269,6 +266,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                     "An unselected value follows the firmware default.",
                     "未选择的一项沿用固件默认。")
                 : string.Empty;
+            _feelDefault.Visible = _feelDefault.Text.Length > 0;
         }
         var gestureDefault = false;
         gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.Brightness, _brightnessGesture);
@@ -282,6 +280,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                     "Gestures that were not changed stay on by firmware default.",
                     "未拨动过的开关沿用固件默认（开启）。")
                 : string.Empty;
+            _gestureDefault.Visible = _gestureDefault.Text.Length > 0;
         }
 
         if (_touchscreen is not null)
@@ -292,14 +291,20 @@ internal sealed class TouchpadPage : ControlPanelPage
                 _touchscreen.Checked = false;
                 _touchscreen.Enabled = false;
                 if (_touchscreenNote is not null)
+                {
                     _touchscreenNote.Text = L.T("Состояние неизвестно.", "State is unknown.", "状态未知。");
+                    _touchscreenNote.Visible = true;
+                }
             }
             else
             {
                 _touchscreen.Enabled = true;
                 _touchscreen.Checked = enabled.Value;
                 if (_touchscreenNote is not null)
+                {
                     _touchscreenNote.Text = string.Empty;
+                    _touchscreenNote.Visible = false;
+                }
             }
         }
 

@@ -19,6 +19,8 @@ internal sealed class KeyboardPage : ControlPanelPage
     private CheckBox _scheduleEnabled = null!;
     private HourStepper _onHour = null!;
     private HourStepper _offHour = null!;
+    private FlowLayoutPanel _scheduleTimes = null!;
+    private TableLayoutPanel _scheduleLevelGroup = null!;
     private Label _backlightTitleStatus = null!;
     private Label _levelStatus = null!;
     private Label _timeoutStatus = null!;
@@ -120,7 +122,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             out _, PanelIcon.Calendar);
 
         _scheduleEnabled = CreateSwitch(
-            L.T("Включить расписание", "Enable schedule", "启用定时排程"), PanelIcon.Calendar);
+            L.T("Включить расписание", "Enable schedule", "启用定时排程"));
         _scheduleEnabled.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -133,12 +135,13 @@ internal sealed class KeyboardPage : ControlPanelPage
         card.Controls.Add(CreateSwitchRule());
 
         var times = CreateRow();
+        _scheduleTimes = times;
         _onHour = CreateHourInput();
         _offHour = CreateHourInput();
         times.Controls.Add(CreateTimeIcon(PanelIcon.Sun));
         times.Controls.Add(CreateInlineLabel(L.T("Включать в", "Turn on at", "开启时间")));
         times.Controls.Add(_onHour);
-        times.Controls.Add(CreateSpacer(28));
+        times.Controls.Add(CreateSpacer(Metrics.TimeFieldsGap));
         times.Controls.Add(CreateTimeIcon(PanelIcon.Moon));
         times.Controls.Add(CreateInlineLabel(L.T("Выключать в", "Turn off at", "关闭时间")));
         times.Controls.Add(_offHour);
@@ -177,8 +180,9 @@ internal sealed class KeyboardPage : ControlPanelPage
             _scheduleLevelButtons.Add((level, button));
             levelChoices.Add(button);
         }
-        card.Controls.Add(CreateLabeledChoiceGroup(
-            L.T("Уровень", "Level", "排程档位"), levelChoices));
+        _scheduleLevelGroup = CreateLabeledChoiceGroup(
+            L.T("Уровень", "Level", "排程档位"), levelChoices);
+        card.Controls.Add(_scheduleLevelGroup);
 
         _scheduleStatus = CreateStatusLabel();
         card.Controls.Add(_scheduleStatus);
@@ -198,16 +202,11 @@ internal sealed class KeyboardPage : ControlPanelPage
             L.T("Эти клавиши обрабатывает само приложение, поэтому их действие можно заменить: свои функции и стандартные клавиши Windows - звук, медиа, блокировка. Клавиши, которые выполняет прошивка (яркость, звук, тачпад), сюда не переносятся, но их действия - можно. Если у F10 будет другое действие, панель по-прежнему открывается из меню в трее.",
                 "The application performs these actions itself, so they can be replaced - its own features and the standard Windows keys: volume, media, lock. Keys the firmware performs, such as brightness, cannot be moved here, but their actions can. If F10 is given another action, the panel still opens from the tray menu.",
                 "这些键的动作由本程序执行，可以换成别的：本程序的功能、Windows 的标准按键（音量、媒体、锁屏）都能选。F1/F2 这类由固件执行的键不能挪到这里，但它们的动作可以分配过来。F10 换成别的动作后，仍可从托盘菜单打开面板。"),
-            out _hotkeyStatus,
             PanelIcon.Keyboard);
 
-        var captions = HotkeyBindings.Actions.Select(HotkeyActionName).ToArray();
-        var buttonWidth = ActionButtonWidth(captions);
-
-        // One table for all rows, not a flow of rows: the caption column has to line up, and
-        // a FlowLayoutPanel whose children have a width of their own reports its preferred
-        // height from the width it had before the card fitted it, which came out as two
-        // lines per row.
+        // The button fills the second column instead of shrinking to the longest action
+        // caption: a 150-point button at the left of a 439-point column left a ragged
+        // empty half-row under every key.
         var rowHeight = Metrics.RowHeight + Metrics.Space2;
         var table = new TableLayoutPanel
         {
@@ -239,10 +238,10 @@ internal sealed class KeyboardPage : ControlPanelPage
             }, 0, row);
 
             var button = (FlatActionButton)CreateActionButton(
-                HotkeyActionName(HotkeyBindings.Resolve(key)), buttonWidth, Metrics.RowHeight,
-                icon: PanelIcon.ChevronDown);
-            button.Anchor = AnchorStyles.Left;
-            button.Margin = new Padding(0, 0, 0, 0);
+                HotkeyActionName(HotkeyBindings.Resolve(key)), Metrics.ActionButtonMinWidth,
+                Metrics.RowHeight, icon: PanelIcon.ChevronDown);
+            button.Dock = DockStyle.Fill;
+            button.Margin = Padding.Empty;
             button.Click += (_, _) => OpenHotkeyMenu(key, button);
             _hotkeyButtons.Add((key, button));
             table.Controls.Add(button, 1, row);
@@ -261,6 +260,9 @@ internal sealed class KeyboardPage : ControlPanelPage
             SetApplied(_hotkeyStatus);
         };
         section.Controls.Add(reset);
+
+        _hotkeyStatus = CreateStatusLabel();
+        section.Controls.Add(_hotkeyStatus);
     }
 
     /// <summary>
@@ -417,7 +419,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         var timeout = HardwareSettings.KeyboardBacklightTimeout;
         foreach (var (seconds, button) in _timeoutButtons)
             button.Checked = seconds == timeout;
-        _backlightTitleStatus.Text = $"{BacklightName(state.Backlight)} · {TimeoutName(timeout)}";
+        _backlightTitleStatus.Text = BacklightName(state.Backlight);
 
         var scheduleEnabled = HardwareSettings.BacklightScheduleEnabled;
         _scheduleEnabled.Checked = scheduleEnabled;
@@ -434,10 +436,10 @@ internal sealed class KeyboardPage : ControlPanelPage
 
     private void SetScheduleEditingEnabled(bool enabled)
     {
-        _onHour.Enabled = enabled;
-        _offHour.Enabled = enabled;
-        foreach (var (_, button) in _scheduleLevelButtons)
-            button.Enabled = enabled;
+        // The whole row is disabled, not only the steppers: the labels and the sun/moon
+        // icons used to stay at full contrast next to controls that could not be used.
+        _scheduleTimes.Enabled = enabled;
+        _scheduleLevelGroup.Enabled = enabled;
     }
 
     private async Task ApplyLevelAsync(KeyboardBacklightLevel level)

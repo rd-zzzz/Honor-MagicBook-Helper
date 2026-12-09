@@ -4,12 +4,13 @@ using System.Diagnostics;
 using System.Globalization;
 
 /// <summary>
-/// Battery: four charge limit modes. The labels show the actual
-/// range written to the EC, not just the upper bound: otherwise it is easy
-/// to decide that charging will start from any percentage below the limit.
+/// Power: the four charge limit modes and the high performance mode.
 ///
-/// The condition card is the one number that changes over months rather than minutes:
-/// the share of the design capacity a full charge still holds.
+/// The charge limit is the setting that stays in the controller; performance mode is the
+/// other power decision on this machine, and it has the same AC/battery constraints, so it
+/// is the second card here instead of a page of its own. The condition card is the one
+/// number that changes over months rather than minutes: the share of the design capacity a
+/// full charge still holds.
 /// </summary>
 internal sealed class BatteryPage : ControlPanelPage
 {
@@ -39,17 +40,22 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly Label _reportStatus;
     private readonly Button _reportButton;
     private readonly Button _enableDiagnosticsButton;
+    private Label _performanceHint = null!;
+    private Label _performanceStatus = null!;
+    private Label _performanceTitleStatus = null!;
+    private CheckBox _performanceSwitch = null!;
     private bool _reportBusy;
+    private bool _performanceBusy;
     private bool _updating;
     private bool _busy;
 
     internal BatteryPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Батарея", "Battery", "电池"),
-            L.T("Пределы заряда, записанные в контроллер питания.",
-                "The charge limits written to the power controller.",
-                "写入电源控制器的充电阈值。"));
+            L.T("Батарея и производительность", "Battery & performance", "电池与性能"),
+            L.T("Пределы заряда в контроллере питания и предел мощности процессора.",
+                "The charge limits written to the power controller, and the processor power limit.",
+                "写入电源控制器的充电阈值，以及处理器功耗上限。"));
 
         var section = CreateSection(
             L.T("Диапазон заряда", "Charge range", "充电范围"),
@@ -86,8 +92,15 @@ internal sealed class BatteryPage : ControlPanelPage
         _status = CreateStatusLabel();
         section.Controls.Add(_status);
 
-        // The condition of the battery is not a setting and not a live value: it belongs
-        // between the charge range and the note about where the thresholds live.
+        // Where the thresholds live is a note about the card, not a card of its own: a
+        // single sentence alone in a bordered box was reading as a third status line.
+        section.Controls.Add(CreateDescription(L.T(
+            "Пороги хранит контроллер питания: они действуют и после перезагрузки, и без запущенного приложения.",
+            "The thresholds live in the power controller: they survive a restart and work without the app running.",
+            "阈值保存在电源控制器中：重启后仍然有效，程序未运行时同样生效。")));
+
+        // The condition of the battery is not a setting and not a live value: it is the other
+        // fact about the battery, the one that changes over months, so it follows the range.
         var condition = CreateSection(
             L.T("Состояние батареи", "Battery condition", "电池健康"),
             null,
@@ -113,8 +126,13 @@ internal sealed class BatteryPage : ControlPanelPage
         // button on the settings page because this is where a person looks when they care
         // about the battery.
         var reportText = L.T("Выгрузить отчёт", "Export report", "导出报告");
+        var enableText = L.T("Включить DPS и повторить", "Enable DPS and retry", "启用诊断策略服务并重试");
+        // The repair button only appears after a failed export, but it is created with the
+        // same width as the export button: two widths in one card read as an accident.
+        var actionWidth = ActionButtonWidth(reportText, enableText);
+
         var reportRow = CreateRow();
-        _reportButton = CreateActionButton(reportText, ActionButtonWidth(reportText), icon: PanelIcon.Download);
+        _reportButton = CreateActionButton(reportText, actionWidth, icon: PanelIcon.Download);
         _reportButton.Click += async (_, _) => await ExportReportAsync();
         reportRow.Controls.Add(_reportButton);
         condition.Controls.Add(reportRow);
@@ -127,25 +145,55 @@ internal sealed class BatteryPage : ControlPanelPage
         // fails with 0x422. The button is hidden until that state is read, and the change it
         // makes is spelled out in its confirmation - the application does not touch system
         // services on its own.
-        var enableText = L.T("Включить DPS и повторить", "Enable DPS and retry", "启用诊断策略服务并重试");
-        _enableDiagnosticsButton = CreateActionButton(
-            enableText, ActionButtonWidth(enableText), icon: PanelIcon.Restore);
+        _enableDiagnosticsButton = CreateActionButton(enableText, actionWidth, icon: PanelIcon.Restore);
         _enableDiagnosticsButton.Margin = new Padding(
             0, Owner.Scale(Metrics.Space4), Owner.Scale(Metrics.ActionButtonGap), 0);
         _enableDiagnosticsButton.Visible = false;
         _enableDiagnosticsButton.Click += async (_, _) => await EnableDiagnosticsAndRetryAsync();
         condition.Controls.Add(_enableDiagnosticsButton);
 
-        // The note is not about the range: it says where the thresholds live. Inside the
-        // card it read as a third line of the same grey as the conclusion and the status
-        // line, so the three could not be told apart. It has its own card now.
-        var noteCard = CreateCard();
-        noteCard.Controls.Add(CreateDescription(L.T(
-            "Пороги хранит контроллер питания: они действуют и после перезагрузки, и без запущенного приложения.",
-            "The thresholds live in the power controller: they survive a restart and work without the app running.",
-            "阈值保存在电源控制器中：重启后仍然有效，程序未运行时同样生效。")));
+        BuildPerformanceCard();
 
         RefreshState();
+    }
+
+    /// <summary>
+    /// High performance mode. It used to be a page with one switch; it is the other half
+    /// of the power decision, and it shares the page's AC and charge constraints.
+    /// </summary>
+    private void BuildPerformanceCard()
+    {
+        var section = CreateSection(
+            L.T("Высокая производительность", "High performance", "高性能模式"),
+            L.T("Доступно только от сети и при заряде не ниже 20 %. Режим поднимает лимит мощности процессора и шумит сильнее.",
+                "Available only on AC power with at least 20% charge. The mode raises the processor power limit and is louder.",
+                "仅在接通电源且电量不低于 20% 时可用；提升处理器功耗上限，风扇也更响。"),
+            out _performanceTitleStatus,
+            PanelIcon.Bolt);
+
+        _performanceSwitch = CreateSwitch(
+            L.T("Включить высокую производительность", "Enable high performance", "开启高性能模式"),
+            PanelIcon.Bolt);
+        _performanceSwitch.CheckedChanged += (_, _) =>
+        {
+            if (!_updating)
+                _ = ApplyPerformanceAsync(_performanceSwitch.Checked);
+        };
+        section.Controls.Add(_performanceSwitch);
+
+        _performanceHint = new Label
+        {
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendFont),
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, 0)
+        };
+        section.Controls.Add(_performanceHint);
+
+        _performanceStatus = CreateStatusLabel();
+        section.Controls.Add(_performanceStatus);
     }
 
     /// <summary>
@@ -168,6 +216,9 @@ internal sealed class BatteryPage : ControlPanelPage
 
         UpdateDiagnosticsButton();
         var state = DeviceState.Read();
+        // Performance first: the charge block below returns early when the controller does
+        // not answer, and the performance switch must still show its own state.
+        RefreshPerformance(state);
         _updating = true;
         foreach (var (mode, button) in _buttons)
             button.Checked = state.BatteryMode == mode;
@@ -207,13 +258,90 @@ internal sealed class BatteryPage : ControlPanelPage
         _conclusion.BarColor = TintFor(state.BatteryMode.Value) ?? AppTheme.Accent;
 
         var text = string.Format(
-            L.T("Сейчас: {0} · заряд до {1}% · батарея {2}",
-                "Current: {0} · charge stops at {1}% · battery {2}",
-                "当前：{0} · 充至 {1}% 停止 · 电池 {2}"),
-            ModeName(state.BatteryMode), range.End, percent);
+            L.T("Сейчас: {0} · заряд до {1}%",
+                "Current: {0} · charge stops at {1}%",
+                "当前：{0} · 充至 {1}% 停止"),
+            ModeName(state.BatteryMode), range.End);
         if (range.Nominal)
             text += L.T(" (номинал)", " (nominal)", "（标称）");
         _conclusion.SetText(text);
+    }
+
+    /// <summary>
+    /// The switch, its hint and its title value in one place: HUNTER mode is owned by
+    /// PC Manager, so the switch is shown but cannot be operated.
+    /// </summary>
+    private void RefreshPerformance(DeviceState state)
+    {
+        _updating = true;
+        if (state.HunterModeActive)
+        {
+            _performanceSwitch.Checked = false;
+            _performanceSwitch.Enabled = false;
+            _performanceTitleStatus.Text = "HUNTER";
+            _performanceHint.Text = L.T(
+                "Включён HUNTER: режимом управляет HONOR PC Manager.",
+                "HUNTER is active: the mode is controlled by HONOR PC Manager.",
+                "已进入 HUNTER 模式，由荣耀电脑管家控制。");
+        }
+        else
+        {
+            _performanceSwitch.Enabled = true;
+            _performanceSwitch.Checked = state.PerformanceModeActive;
+            _performanceTitleStatus.Text = state.PerformanceModeActive
+                ? L.T("Высокая", "High", "高性能")
+                : L.T("Обычный", "Standard", "标准");
+            _performanceHint.Text = L.T(
+                "Также переключается клавишами Fn+P.",
+                "Also toggled with Fn+P.",
+                "也可按 Fn+P 切换。");
+        }
+        _updating = false;
+    }
+
+    private async Task ApplyPerformanceAsync(bool enabled)
+    {
+        if (_performanceBusy)
+            return;
+
+        if (enabled && !PerformanceModePolicy.CanEnable(out var reason))
+        {
+            // The tray menu shows a dialog here because a menu cannot hold a line of text;
+            // the card has room, so the reason stays inline and the layout does not move.
+            _updating = true;
+            _performanceSwitch.Checked = false;
+            _updating = false;
+            SetStatus(_performanceStatus, reason, AppTheme.Warning);
+            return;
+        }
+
+        _performanceBusy = true;
+        SetBusy(_performanceStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        _performanceSwitch.Enabled = false;
+        var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+            () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(enabled),
+            "--set-power-unlock",
+            enabled.ToString());
+        _performanceBusy = false;
+
+        if (IsDisposed)
+            return;
+
+        if (outcome == HardwareApplyOutcome.Applied)
+        {
+            HardwareSettings.PerformanceModeActive = enabled;
+            SetApplied(_performanceStatus);
+            Owner.NotifyPerformanceModeChanged();
+            RefreshState();
+            return;
+        }
+
+        SetStatus(_performanceStatus, DescribeOutcome(outcome, error),
+            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+        _updating = true;
+        _performanceSwitch.Checked = HardwareSettings.PerformanceModeActive;
+        _updating = false;
+        _performanceSwitch.Enabled = true;
     }
 
     /// <summary>

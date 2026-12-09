@@ -67,6 +67,8 @@ internal enum PanelIcon
     Info,
     Log,
     Palette,
+    UpdateCheck,
+    Window,
 }
 
 /// <summary>
@@ -180,7 +182,26 @@ internal static class PanelIcons
             case PanelIcon.Notifications: Notifications(stroke, fill); break;
             case PanelIcon.Info: Info(stroke, fill); break;
             case PanelIcon.Log: Log(stroke, fill); break;
+            case PanelIcon.UpdateCheck: UpdateCheck(stroke, fill); break;
+            case PanelIcon.Window: Window(stroke, fill); break;
         }
+    }
+
+    /// <summary>
+    /// A check inside a circle: "check for updates" is a verification, and the refresh-rate
+    /// icon (a monitor with two arrows) read as a display setting for a network action.
+    /// </summary>
+    private static void UpdateCheck(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Circle(stroke, 8, 8, 5.8F);
+        Polyline(stroke, 5.1F, 8.0F, 7.1F, 10.0F, 10.9F, 6.0F);
+    }
+
+    /// <summary>A window with a title bar: the page that places the panel.</summary>
+    private static void Window(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 2, 3, 12, 10, 1.2F);
+        Line(stroke, 2, 6, 14, 6);
     }
 
     private static void Line(GraphicsPath path, float x1, float y1, float x2, float y2)
@@ -515,8 +536,10 @@ internal static class PanelIcons
         // Outer circle with a smaller one cut out of its upper right: both arcs are
         // part of one figure, so the closing line joins them without a stray edge.
         stroke.StartFigure();
-        stroke.AddArc(2, 2, 12, 12, 4.76F, 260.47F);
-        stroke.AddArc(6.74F, -0.14F, 9.4F, 9.4F, 212.93F, -155.86F);
+        // Shifted down by 0.4 units: with the inner circle at -0.14 the top of the moon
+        // fell outside the 16-unit grid and was clipped at grid-sized icons.
+        stroke.AddArc(2, 2.4F, 12, 12, 4.76F, 260.47F);
+        stroke.AddArc(6.74F, 0.26F, 9.4F, 9.4F, 212.93F, -155.86F);
         stroke.CloseFigure();
     }
 

@@ -4,10 +4,14 @@ namespace HonorMagicBookHelper;
 
 /// <summary>
 /// Settings of the application itself rather than of the hardware: language, theme,
-/// window behaviour, autostart, the corner cards and the version with a manual update
-/// check. Nothing here goes through the privileged task - these are registry values of
-/// this application, not EC or BIOS writes - so every switch applies immediately without
-/// a UAC prompt.
+/// window behaviour, autostart, the corner cards, the drivers entry and the version with a
+/// manual update check. Nothing here goes through the privileged task - these are registry
+/// values of this application, not EC or BIOS writes - so every switch applies immediately
+/// without a UAC prompt.
+///
+/// Windows' own dark and light mode lives here as well: it used to sit on the eye comfort
+/// page, where the page title and subtitle were about warming the screen, not about the
+/// look of the taskbar and the Start menu.
 ///
 /// The language and the theme are the two settings that cannot be applied to a window
 /// that already exists: a control reads its caption and its colors once, while it is
@@ -41,16 +45,20 @@ internal sealed class SettingsPage : ControlPanelPage
     private readonly List<(AppThemeMode Mode, RadioButton Button)> _themeButtons = [];
     private readonly List<(AppLanguage Language, RadioButton Button)> _languageButtons = [];
     private readonly List<(ControlPanelPlacement Placement, RadioButton Button)> _placementButtons = [];
-    // Not readonly: the cards are built by the three methods below, and a readonly field
+    private readonly List<(bool Dark, RadioButton Button)> _windowsThemeButtons = [];
+    // Not readonly: the cards are built by the methods below, and a readonly field
     // cannot be assigned from a method the constructor calls.
     private CheckBox _topMost = null!;
     private CheckBox _startup = null!;
     private CheckBox _notifications = null!;
+    private Button _resetPosition = null!;
     private Label _updateResult = null!;
     private FlatProgressBar _updateProgress = null!;
     private Button _checkButton = null!;
     private Button _installButton = null!;
-    private Label _status = null!;
+    private Label _appearanceStatus = null!;
+    private Label _windowStatus = null!;
+    private Label _startupStatus = null!;
     private ApplicationUpdate? _pendingUpdate;
     private bool _updating;
     private bool _checking;
@@ -60,21 +68,22 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         BuildHeader(
             L.T("Настройки", "Settings", "设置"),
-            L.T("Внешний вид, запуск и обновление самой программы.",
-                "The look, the startup and the update of the application itself.",
-                "本程序的外观、启动方式与更新。"));
+            L.T("Внешний вид, окно, автозапуск, драйверы и обновление программы.",
+                "The look, the window, startup, drivers and the application update.",
+                "本程序的外观、窗口、启动方式、驱动入口与更新。"));
 
-        BuildAppearanceSection();
-        // The about card stands above the startup switches: the version and the update
-        // check are looked at from time to time, while the three switches below are set
-        // once. At the design height the page scrolls, and this is what has to stay visible.
-        BuildAboutSection();
-        BuildBehaviourSection();
+        // Ordered by what a person comes here for: the look first, then the shape of the
+        // window, then the switches that apply at sign-in, then the maintenance entries.
+        BuildAppearanceCard();
+        BuildWindowCard();
+        BuildStartupCard();
+        BuildDriversCard();
+        BuildAboutCard();
 
         RefreshState();
     }
 
-    private void BuildAppearanceSection()
+    private void BuildAppearanceCard()
     {
         var section = CreateSection(
             L.T("Внешний вид", "Appearance", "外观"),
@@ -114,20 +123,48 @@ internal sealed class SettingsPage : ControlPanelPage
         }
         section.Controls.Add(CreateLabeledChoiceGroup(
             L.T("Язык", "Language", "语言"), languageChoices));
+
+        section.Controls.Add(CreateRule());
+
+        var windowsChoices = new List<RadioButton>();
+        foreach (var (dark, ru, en, zh, icon) in new[]
+                 {
+                     (true, "Тёмная", "Dark", "深色", PanelIcon.Moon),
+                     (false, "Светлая", "Light", "浅色", PanelIcon.Sun)
+                 })
+        {
+            var button = CreateChoice(L.T(ru, en, zh), icon: icon);
+            button.CheckedChanged += (_, _) =>
+            {
+                if (!_updating && button.Checked)
+                    ApplyWindowsTheme(dark);
+            };
+            _windowsThemeButtons.Add((dark, button));
+            windowsChoices.Add(button);
+        }
+        section.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("Тема Windows", "Windows theme", "Windows 主题"), windowsChoices));
+        section.Controls.Add(CreateDescription(L.T(
+            "Меняет оформление самой Windows: панель задач, меню «Пуск» и приложения. На оформление этой панели не влияет.",
+            "Changes Windows itself: the taskbar, the Start menu and the applications. It does not change the look of this panel.",
+            "改变 Windows 本身的外观：任务栏、开始菜单和其它应用。不影响这个面板的外观。")));
+
+        _appearanceStatus = CreateStatusLabel();
+        section.Controls.Add(_appearanceStatus);
     }
 
-    private void BuildBehaviourSection()
+    private void BuildWindowCard()
     {
         var section = CreateSection(
-            L.T("Окно и запуск", "Window and startup", "窗口与启动"),
-            L.T("Действует сразу, без запроса прав администратора.",
-                "Applies at once, without an administrator prompt.",
-                "立即生效，不需要管理员权限。"),
-            PanelIcon.PinTop);
+            L.T("Окно", "Window", "窗口"),
+            L.T("Как панель открывается и остаётся ли поверх других окон.",
+                "How the panel opens, and whether it stays above other windows.",
+                "面板如何打开，以及是否保持在其他窗口之上。"),
+            PanelIcon.Window);
 
         // The placement comes first in the card: it decides what the window is - a piece of
-        // the screen edge or a window the person positions - and the three switches below
-        // only apply within that choice.
+        // the screen edge or a window the person positions - and the switches below only
+        // apply within that choice.
         var placementChoices = new List<RadioButton>();
         foreach (var (placement, ru, en, zh) in Placements)
         {
@@ -161,6 +198,30 @@ internal sealed class SettingsPage : ControlPanelPage
 
         section.Controls.Add(CreateSwitchRule());
 
+        var resetText = L.T("Сбросить положение", "Reset the position", "重置窗口位置");
+        _resetPosition = CreateActionButton(resetText, ActionButtonWidth(resetText),
+            icon: PanelIcon.Restore);
+        _resetPosition.Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, Owner.Scale(Metrics.Space2));
+        _resetPosition.Click += (_, _) => ResetPanelPosition();
+        section.Controls.Add(_resetPosition);
+        section.Controls.Add(CreateDescription(L.T(
+            "Действует на свободное окно и применяется при следующем открытии панели.",
+            "Applies to a floating window and takes effect the next time the panel opens.",
+            "仅对浮动窗口生效，并在下次打开面板时应用。")));
+
+        _windowStatus = CreateStatusLabel();
+        section.Controls.Add(_windowStatus);
+    }
+
+    private void BuildStartupCard()
+    {
+        var section = CreateSection(
+            L.T("Запуск и уведомления", "Startup and notifications", "启动与通知"),
+            L.T("Действует сразу, без запроса прав администратора.",
+                "Applies at once, without an administrator prompt.",
+                "立即生效，不需要管理员权限。"),
+            PanelIcon.Power);
+
         _startup = CreateSwitch(L.T("Запускать вместе с Windows", "Start with Windows", "开机自启动"),
             PanelIcon.Power);
         _startup.CheckedChanged += (_, _) =>
@@ -176,17 +237,31 @@ internal sealed class SettingsPage : ControlPanelPage
             PanelIcon.Notifications);
         _notifications.CheckedChanged += (_, _) =>
         {
-            if (_updating)
-                return;
-            HardwareSettings.NotificationsEnabled = _notifications.Checked;
+            if (!_updating)
+                HardwareSettings.NotificationsEnabled = _notifications.Checked;
         };
         section.Controls.Add(_notifications);
 
-        _status = CreateStatusLabel();
-        section.Controls.Add(_status);
+        _startupStatus = CreateStatusLabel();
+        section.Controls.Add(_startupStatus);
     }
 
-    private void BuildAboutSection()
+    private void BuildDriversCard()
+    {
+        var section = CreateSection(
+            L.T("Драйверы и BIOS", "Drivers and BIOS", "驱动与 BIOS"),
+            L.T("Список собирается в фоне при запуске: окно открывается уже заполненным.",
+                "The list is collected in the background at startup: the window opens already filled.",
+                "程序启动时会在后台收集设备清单，打开窗口时列表通常已经填好。"),
+            PanelIcon.Chip);
+
+        var openText = L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新");
+        var open = CreateActionButton(openText, ActionButtonWidth(openText), icon: PanelIcon.Open);
+        open.Click += (_, _) => Owner.OpenDriverManager();
+        section.Controls.Add(open);
+    }
+
+    private void BuildAboutCard()
     {
         var section = CreateSection(
             L.T("О программе", "About", "关于"),
@@ -204,24 +279,23 @@ internal sealed class SettingsPage : ControlPanelPage
             Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space4))
         });
 
-        // One width for all four buttons of this card: two rows of different widths read as
-        // a pair that was sized by accident, and the longest caption is what should decide
+        // One width for the three buttons of this card: rows of different widths read as a
+        // pair that was sized by accident, and the longest caption is what should decide
         // how wide they are.
         var checkText = L.T("Проверить обновление", "Check for updates", "检查更新");
         var installText = L.T("Обновить сейчас", "Update now", "立即更新");
         var logText = L.T("Открыть журнал", "Open the log", "打开日志");
-        var resetText = L.T("Сбросить положение", "Reset the position", "重置窗口位置");
-        var actionWidth = ActionButtonWidth(checkText, installText, logText, resetText);
+        var actionWidth = ActionButtonWidth(checkText, installText, logText);
 
         var row = CreateRow();
-        _checkButton = CreateActionButton(checkText, actionWidth, icon: PanelIcon.RefreshRate);
+        _checkButton = CreateActionButton(checkText, actionWidth, icon: PanelIcon.UpdateCheck);
         _checkButton.Click += OnCheckForUpdates;
         row.Controls.Add(_checkButton);
 
         // The install button stays in the row, disabled until a check finds something.
-        // It used to appear out of nowhere, which moved the two tool buttons below it and
-        // left a gap the height of an empty row; a disabled button says the same thing -
-        // there is nothing to install yet - without the layout moving.
+        // It used to appear out of nowhere, which moved the tool button below it and left
+        // a gap the height of an empty row; a disabled button says the same thing - there
+        // is nothing to install yet - without the layout moving.
         _installButton = CreateActionButton(installText, actionWidth, icon: PanelIcon.Download);
         _installButton.Enabled = false;
         _installButton.Click += (_, _) =>
@@ -244,10 +318,8 @@ internal sealed class SettingsPage : ControlPanelPage
         };
         section.Controls.Add(_updateResult);
 
-        // The download happens here, under the line that announced the update: installing
-        // used to switch to the driver window, which is about BIOS and drivers and has
-        // nothing to do with the application's own version. The bar is hidden until there
-        // is something to show, and a hidden child takes no space in the card.
+        // The download happens here, under the line that announced the update. The bar is
+        // hidden until there is something to show.
         _updateProgress = new FlatProgressBar
         {
             Height = Owner.Scale(Metrics.Space6),
@@ -257,23 +329,18 @@ internal sealed class SettingsPage : ControlPanelPage
         };
         section.Controls.Add(_updateProgress);
 
-        // The two buttons have nothing to do with the update check, but they are the
-        // remaining one-off actions of the application and belong next to the version:
-        // this is where a person looks when something is wrong.
+        // The log is the remaining one-off action of the application and belongs next to
+        // the version: this is where a person looks when something is wrong.
         var tools = CreateRow();
         var openLog = CreateActionButton(logText, actionWidth, icon: PanelIcon.Log);
         openLog.Click += (_, _) => OpenLog();
         tools.Controls.Add(openLog);
-
-        var resetBounds = CreateActionButton(resetText, actionWidth);
-        resetBounds.Click += (_, _) => ResetPanelPosition();
-        tools.Controls.Add(resetBounds);
         section.Controls.Add(tools);
 
         section.Controls.Add(CreateDescription(L.T(
-            "Положение свободного окна применяется при следующем открытии панели. Журнал лежит в %LOCALAPPDATA%\\HonorMagicBookHelper.",
-            "The position of a floating window applies the next time the panel opens. The log lives in %LOCALAPPDATA%\\HonorMagicBookHelper.",
-            "浮动窗口的位置在下次打开面板时生效。日志位于 %LOCALAPPDATA%\\HonorMagicBookHelper。")));
+            "Журнал лежит в %LOCALAPPDATA%\\HonorMagicBookHelper.",
+            "The log lives in %LOCALAPPDATA%\\HonorMagicBookHelper.",
+            "日志位于 %LOCALAPPDATA%\\HonorMagicBookHelper。")));
     }
 
     internal override void RefreshState()
@@ -291,6 +358,11 @@ internal sealed class SettingsPage : ControlPanelPage
         _topMost.Checked = Owner.TopMostEnabled;
         _startup.Checked = StartupManager.IsEnabled;
         _notifications.Checked = HardwareSettings.NotificationsEnabled;
+        _resetPosition.Enabled = HardwareSettings.ControlPanelPlacement == ControlPanelPlacement.Floating;
+
+        var dark = SystemTheme.IsDark;
+        foreach (var (value, button) in _windowsThemeButtons)
+            button.Checked = value == dark;
         _updating = false;
     }
 
@@ -317,6 +389,40 @@ internal sealed class SettingsPage : ControlPanelPage
     }
 
     /// <summary>
+    /// Windows' own light and dark mode - a different setting from this panel's theme.
+    /// The two buttons mirror the Windows page it drives: Settings → Personalization → Colors.
+    /// </summary>
+    private void ApplyWindowsTheme(bool dark)
+    {
+        try
+        {
+            if (SystemTheme.IsDark == dark)
+                return;
+
+            SystemTheme.SetDark(dark);
+            SetApplied(_appearanceStatus);
+
+            // When this panel follows the system, its own palette has to follow too -
+            // otherwise the choice would repaint everything except the window it was made in.
+            if (AppTheme.Mode == AppThemeMode.System && AppTheme.RefreshFromSystem())
+                Owner.RebuildForAppearanceChange();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Windows theme switch failed", exception);
+            SetStatus(_appearanceStatus, exception.Message, AppTheme.Warning);
+            RefreshWindowsTheme();
+        }
+    }
+
+    private void RefreshWindowsTheme()
+    {
+        var dark = SystemTheme.IsDark;
+        foreach (var (value, button) in _windowsThemeButtons)
+            button.Checked = value == dark;
+    }
+
+    /// <summary>
     /// The border style, the size and the position of the panel are decided while it is
     /// built, so the choice is applied by rebuilding it - the same path a theme change takes.
     /// The replacement does not slide in: the panel was already open, and an entrance would
@@ -336,7 +442,7 @@ internal sealed class SettingsPage : ControlPanelPage
         try
         {
             StartupManager.SetEnabled(enabled);
-            SetStatus(_status, L.T("Сохранено.", "Saved.", "已保存。"), AppTheme.Accent);
+            SetStatus(_startupStatus, L.T("Сохранено.", "Saved.", "已保存。"), AppTheme.Accent);
         }
         catch (Exception exception)
         {
@@ -345,7 +451,7 @@ internal sealed class SettingsPage : ControlPanelPage
             _updating = true;
             _startup.Checked = StartupManager.IsEnabled;
             _updating = false;
-            SetStatus(_status, L.T("Не удалось изменить автозапуск: ", "Could not change startup: ", "无法修改开机自启动：")
+            SetStatus(_startupStatus, L.T("Не удалось изменить автозапуск: ", "Could not change startup: ", "无法修改开机自启动：")
                 + exception.Message, AppTheme.Warning);
         }
     }
@@ -434,7 +540,8 @@ internal sealed class SettingsPage : ControlPanelPage
     /// Downloads and installs the update on this card. The service replaces the running exe
     /// and starts the new build, and that build removes the previous file at startup, so the
     /// whole update is one click and no window switch. Called by the button here, by the
-    /// tray menu and by the drivers page through <see cref="ControlPanelForm.InstallApplicationUpdate"/>.
+    /// tray menu and by the footer link through
+    /// <see cref="ControlPanelForm.InstallApplicationUpdate"/>.
     /// </summary>
     internal void StartUpdate(ApplicationUpdate update)
     {
@@ -543,14 +650,9 @@ internal sealed class SettingsPage : ControlPanelPage
     private void ResetPanelPosition()
     {
         HardwareSettings.ControlPanelBounds = null;
-        SetStatus(_status, L.T(
+        SetStatus(_windowStatus, L.T(
             "Положение сброшено: свободное окно откроется в правом нижнем углу.",
             "The position is reset: a floating window opens in the bottom-right corner.",
             "已重置：浮动窗口将在右下角打开。"));
-        // The status line is shared with the startup switch; it lives in the other card, so
-        // the sentence is repeated here instead of being invisible above.
-        _updateResult.ForeColor = AppTheme.Muted;
-        _updateResult.Text = L.T(
-            "Положение окна сброшено.", "The window position is reset.", "窗口位置已重置。");
     }
 }

@@ -72,6 +72,8 @@ internal static class Metrics
     internal const int ActionButtonMinWidth = 150;
     internal const int HourStepperWidth = 104;
     internal const int HourStepperHeight = 28;
+    /// <summary>Gap between the "from" and "to" halves of a two-time row.</summary>
+    internal const int TimeFieldsGap = 28;
     internal const int SpacerHeight = 10;
     /// <summary>Indent of a note that belongs to the check box above it: icon, gap, box, gap.</summary>
     internal const int CheckBoxTextIndent = 45;
@@ -110,7 +112,9 @@ internal static class Metrics
     internal const int FloatingPanelWidth = 760;
     internal const int FloatingPanelHeight = 470;
     internal const int PanelMinWidth = 600;
-    internal const int PanelMinHeight = 400;
+    // The rail holds nine entries at 32 points plus the two separators and its padding:
+    // 400 points cut the last entry off, 430 leaves it whole.
+    internal const int PanelMinHeight = 430;
     internal const int PanelMargin = 12;
     internal const int WorkAreaMargin = 24;
     internal const int FooterHeight = 26;

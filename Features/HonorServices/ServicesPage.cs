@@ -46,10 +46,15 @@ internal sealed class HonorServicesPage : ControlPanelPage
         var actionWidth = ActionButtonWidth(disableCoreText, enableCoreText, disableSecurityText);
 
         var coreButtons = CreateRow();
-        // The border carries the warning: these buttons really terminate processes.
+        // The border carries the warning: these buttons really terminate processes, so a
+        // click asks first. The confirmation names what is stopped and what keeps running.
         _disableCore = CreateActionButton(
             disableCoreText, actionWidth, tint: AppTheme.Warning, icon: PanelIcon.Power);
-        _disableCore.Click += async (_, _) => await RunAsync(enable: false, security: false);
+        _disableCore.Click += async (_, _) =>
+        {
+            if (Confirm(true, false))
+                await RunAsync(enable: false, security: false);
+        };
         _enableCore = CreateActionButton(enableCoreText, actionWidth, icon: PanelIcon.Restore);
         _enableCore.Click += async (_, _) => await RunAsync(enable: true, security: false);
         coreButtons.Controls.Add(_disableCore);
@@ -58,19 +63,6 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
         _coreStatus = CreateStatusLabel();
         coreSection.Controls.Add(_coreStatus);
-
-        coreSection.Controls.Add(new Label
-        {
-            Text = L.T("Результат", "Result", "结果"),
-            Font = AppTheme.BoldFont,
-            ForeColor = AppTheme.Foreground,
-            AutoSize = true,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, Owner.Scale(Metrics.Space6), 0, Owner.Scale(Metrics.Space2))
-        });
-
-        (_resultBox, _resultLine, _resultDetail) = CreateResultBox(owner);
-        coreSection.Controls.Add(_resultBox);
 
         coreSection.Controls.Add(new Label
         {
@@ -95,7 +87,11 @@ internal sealed class HonorServicesPage : ControlPanelPage
         var securityButtons = CreateRow();
         _disableSecurity = CreateActionButton(
             disableSecurityText, actionWidth, tint: AppTheme.Warning, icon: PanelIcon.Power);
-        _disableSecurity.Click += async (_, _) => await RunAsync(enable: false, security: true);
+        _disableSecurity.Click += async (_, _) =>
+        {
+            if (Confirm(false, true))
+                await RunAsync(enable: false, security: true);
+        };
         _enableSecurity = CreateActionButton(enableCoreText, actionWidth, icon: PanelIcon.Restore);
         _enableSecurity.Click += async (_, _) => await RunAsync(enable: true, security: true);
         securityButtons.Controls.Add(_disableSecurity);
@@ -105,7 +101,44 @@ internal sealed class HonorServicesPage : ControlPanelPage
         _securityStatus = CreateStatusLabel();
         securitySection.Controls.Add(_securityStatus);
 
+        // The last result is history that belongs to both cards: the old box sat inside the
+        // services card while it also reported the security component's outcome. It has its
+        // own card now, below both, so it cannot be read as part of either.
+        var resultCard = CreateSection(
+            L.T("Последняя операция", "Last operation", "最近一次操作"),
+            L.T("Результат последнего запуска, включая компонент защиты.",
+                "The outcome of the last run, the security component included.",
+                "最近一次执行的结果，包含安全防护组件。"),
+            PanelIcon.Info);
+
+        (_resultBox, _resultLine, _resultDetail) = CreateResultBox(owner);
+        resultCard.Controls.Add(_resultBox);
+
         ShowResult();
+    }
+
+    /// <summary>
+    /// A destructive click asks first. Re-enabling does not: it restores what the system had,
+    /// and a question there would only train people to answer it without reading.
+    /// </summary>
+    private bool Confirm(bool services, bool security)
+    {
+        var text = security
+            ? L.T(
+                "Отключить компонент защиты QiAnXin (QAXDefender.SDK)?\\n\\nОн перестанет проверять файлы и сетевые соединения, пока его снова не включат.",
+                "Disable the QiAnXin security component (QAXDefender.SDK)?\\n\\nIt will stop checking files and network connections until it is enabled again.",
+                "要禁用奇安信实时防护组件（QAXDefender.SDK）吗？\\n\\n在重新启用之前，它将不再检查文件和网络连接。")
+            : L.T(
+                "Остановить и отключить 4 фоновые службы HONOR PC Manager и завершить их процессы?\\n\\nЕсли панель управления HONOR понадобится снова, её можно вернуть этим же окном.",
+                "Stop and disable the 4 HONOR PC Manager background services and end their processes?\\n\\nThey can be brought back from this window.",
+                "要停止并禁用 4 个荣耀电脑管家后台服务、并结束相关进程吗？\\n\\n之后可以在本页重新启用。");
+
+        return MessageBox.Show(
+            Owner,
+            text,
+            "Honor MagicBook Helper",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning) == DialogResult.Yes;
     }
 
     private (TableLayoutPanel Box, Label Line, Label Detail) CreateResultBox(ControlPanelForm owner)

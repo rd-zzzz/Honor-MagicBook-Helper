@@ -1,35 +1,75 @@
 namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Display: switching the refresh rate to follow the power source.
+/// Display: switching the refresh rate to follow the power source, and the colour mode
+/// written to the panel's lookup table.
 ///
-/// If the internal display is not identified (several monitors connected or
-/// projection is active), the section stays in place but is unavailable, and the reason is written
+/// The two were separate pages, and the colour page was a second rail entry that could
+/// disappear: both describe what the panel outputs, so they share one page now and the
+/// colour card is simply not built when the panel measurement or the 3D LUT is missing.
+///
+/// If the internal display is not identified (several monitors connected or projection is
+/// active), the refresh section stays in place but is unavailable, and the reason is written
 /// permanently. In the tray menu the same phrase lives in a tooltip, and it can only be seen
 /// by hovering the pointer; here it does not have to be looked for.
 /// </summary>
 internal sealed class DisplayPage : ControlPanelPage
 {
-    private readonly CheckBox _switch;
-    private readonly CheckBox _skipFullScreen;
-    private readonly Label _titleStatus;
-    private readonly Label _modeLabel;
-    private readonly Label _notice;
+    /// <summary>
+    /// The colour modes in the order the page lists them, grouped by what they are for.
+    /// The enum order mixes gamuts (sRGB, P3) with use cases (cinema, design, games), which
+    /// read as a wall of fourteen equally important buttons.
+    /// </summary>
+    private static readonly (string Ru, string En, string Zh, EyeCareColorSpace[] Spaces)[] ColorGroups =
+    [
+        ("Родной охват", "Native gamut", "原生色域",
+            [EyeCareColorSpace.Native]),
+        ("Стандартные пространства", "Standard spaces", "标准色域",
+            [EyeCareColorSpace.Srgb, EyeCareColorSpace.P3]),
+        ("Кино и видео", "Cinema and video", "影视",
+            [EyeCareColorSpace.CinemaD65, EyeCareColorSpace.CinemaDci,
+             EyeCareColorSpace.Hdtv, EyeCareColorSpace.Sdtv,
+             EyeCareColorSpace.Sdtv9300, EyeCareColorSpace.SdtvPal]),
+        ("Дизайн и печать", "Design and print", "设计与印刷",
+            [EyeCareColorSpace.GraphicDesign, EyeCareColorSpace.PhotographyPrinting]),
+        ("Игры и насыщенность", "Games and vivid", "游戏与鲜艳",
+            [EyeCareColorSpace.GamePro, EyeCareColorSpace.MagicP3, EyeCareColorSpace.MagicVivid])
+    ];
+
+    private readonly EyeCareService _eyeCare;
+    private CheckBox _switch = null!;
+    private CheckBox _skipFullScreen = null!;
+    private Label _titleStatus = null!;
+    private Label _modeLabel = null!;
+    private Label _notice = null!;
     // Created at the end of building the section, while the handlers above already reference it.
     private Label _status = null!;
     private readonly List<(uint Rate, RadioButton Button)> _batteryRates = [];
     private readonly List<(uint Rate, RadioButton Button)> _acRates = [];
-    private readonly Label _savedUnavailable;
+    private Label _savedUnavailable = null!;
+
+    private readonly List<(EyeCareColorSpace Space, RadioButton Button)> _colorButtons = [];
+    private Label? _colorStatus;
+    private Label? _colorTitleStatus;
     private bool _updating;
 
     internal DisplayPage(ControlPanelForm owner) : base(owner)
     {
-        BuildHeader(
-            L.T("Дисплей", "Display", "显示"),
-            L.T("Частота обновления встроенного экрана.",
-                "The refresh rate of the internal display.",
-                "内置屏幕的刷新率。"));
+        _eyeCare = owner.EyeCare;
 
+        BuildHeader(
+            L.T("Дисплей и цвет", "Display & colour", "显示与色彩"),
+            L.T("Частота обновления встроенного экрана и цветовой режим панели.",
+                "The refresh rate of the internal display and the colour mode of the panel.",
+                "内置屏幕的刷新率与面板的色彩模式。"));
+
+        BuildRefreshRateSection();
+        BuildColorSection();
+        RefreshState();
+    }
+
+    private void BuildRefreshRateSection()
+    {
         var mode = RefreshRateController.Query();
         var rates = mode is { } current
             ? RefreshRateController.AvailableRates(current)
@@ -47,12 +87,13 @@ internal sealed class DisplayPage : ControlPanelPage
             Height = LineHeight(AppTheme.LegendFont) * 2,
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Warning,
-            BackColor = AppTheme.Background,
+            BackColor = AppTheme.Card,
             Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
         };
         section.Controls.Add(_notice);
 
-        _switch = CreateSwitch(L.T("Включить", "Enable", "启用"), PanelIcon.RefreshRate);
+        _switch = CreateSwitch(L.T("Следовать за питанием", "Follow the power source", "随电源自动切换"),
+            PanelIcon.RefreshRate);
         _switch.CheckedChanged += async (_, _) =>
         {
             if (_updating)
@@ -77,8 +118,8 @@ internal sealed class DisplayPage : ControlPanelPage
             Height = LineHeight(AppTheme.LegendFont),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space6))
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space6))
         };
         section.Controls.Add(_modeLabel);
 
@@ -102,12 +143,14 @@ internal sealed class DisplayPage : ControlPanelPage
             Height = LineHeight(AppTheme.LegendFont),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space2))
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space2))
         };
         section.Controls.Add(_savedUnavailable);
 
-        _skipFullScreen = CreateCheckBox(
+        // Every boolean on this panel is a switch: the full-screen exception used to be the
+        // only check box in the application, and it sat one row below a switch.
+        _skipFullScreen = CreateSwitch(
             L.T("Не менять в полноэкранном режиме", "Skip in full screen", "全屏时跳过"),
             PanelIcon.Fullscreen);
         _skipFullScreen.CheckedChanged += (_, _) =>
@@ -116,26 +159,117 @@ internal sealed class DisplayPage : ControlPanelPage
                 HardwareSettings.SkipRefreshRateInFullScreen = _skipFullScreen.Checked;
         };
         section.Controls.Add(_skipFullScreen);
-
-        section.Controls.Add(new Label
-        {
-            Text = L.T(
-                "Игры и видео на весь экран сохраняют свою частоту.",
-                "Full-screen games and video keep their refresh rate.",
-                "全屏游戏或播放视频时保持当前刷新率。"),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            // Indented to the label of the check box above it: icon, gap, box, gap.
-            Margin = new Padding(Owner.Scale(Metrics.CheckBoxTextIndent), 0, 0, Owner.Scale(Metrics.Space6))
-        });
+        section.Controls.Add(CreateDescription(L.T(
+            "Игры и видео на весь экран сохраняют свою частоту.",
+            "Full-screen games and video keep their refresh rate.",
+            "全屏游戏或播放视频时保持当前刷新率。")));
 
         _status = CreateStatusLabel();
         section.Controls.Add(_status);
 
         ApplyAvailability(mode, rates);
-        RefreshState();
+    }
+
+    private void BuildColorSection()
+    {
+        if (!ColorModeController.IsColorSpaceAvailable())
+            return;
+
+        var card = CreateSection(
+            L.T("Цветовой режим", "Colour mode", "色彩模式"),
+            L.T("Калиброванные режимы панели; каждому соответствует свой ICC-профиль. Таблица в драйвере и профиль Windows переключаются вместе.",
+                "The panel's calibrated modes, each paired with its ICC profile. The driver table and the Windows profile switch together.",
+                "面板的校准模式，每项对应一个 ICC 文件；驱动里的查表和 Windows 色彩配置会一起切换。"),
+            out _colorTitleStatus,
+            PanelIcon.Palette);
+
+        foreach (var (russian, english, chinese, spaces) in ColorGroups)
+            AddColorGroup(card, L.T(russian, english, chinese), spaces);
+
+        _colorStatus = CreateStatusLabel();
+        card.Controls.Add(_colorStatus);
+    }
+
+    private void AddColorGroup(Card card, string caption, IReadOnlyList<EyeCareColorSpace> spaces)
+    {
+        if (spaces.Count == 0)
+            return;
+
+        card.Controls.Add(new Label
+        {
+            Text = caption,
+            Font = AppTheme.LegendBoldFont,
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendBoldFont),
+            Margin = new Padding(0, Owner.Scale(Metrics.Space8), 0, Owner.Scale(Metrics.Space4))
+        });
+
+        var rows = (spaces.Count + 1) / 2;
+        var gap = Owner.Scale(Metrics.Space8);
+        var grid = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            RowCount = rows,
+            AutoSize = false,
+            Height = Owner.Scale(Metrics.RowHeight) * rows + gap * (rows - 1),
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space2)),
+            Padding = Padding.Empty
+        };
+        for (var column = 0; column < 2; column++)
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        for (var row = 0; row < rows; row++)
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / rows));
+
+        for (var index = 0; index < spaces.Count; index++)
+        {
+            var space = spaces[index];
+            // No icon: the mode is a name and a measured colour space, and the palette
+            // icons this page used to borrow (backlight levels, display) said nothing
+            // about it.
+            var button = CreateChoice(ColorModeController.ModeName(space));
+            button.Dock = DockStyle.Fill;
+            button.Margin = new Padding(
+                0,
+                0,
+                index % 2 == 0 ? Owner.Scale(Metrics.ChoiceGap) : 0,
+                index / 2 == rows - 1 ? 0 : gap);
+
+            var value = space;
+            button.CheckedChanged += (_, _) =>
+            {
+                if (_updating || !button.Checked)
+                    return;
+                ShowColorOutcome(_eyeCare.SetColorSpace(value));
+            };
+
+            _colorButtons.Add((space, button));
+            grid.Controls.Add(button, index % 2, index / 2);
+        }
+
+        card.Controls.Add(grid);
+    }
+
+    private void ShowColorOutcome(EyeCareOutcome outcome)
+    {
+        if (_colorStatus is null)
+            return;
+
+        if (outcome.Error is { } error)
+        {
+            SetStatus(_colorStatus, error, AppTheme.Warning);
+            return;
+        }
+
+        if (outcome.Applied)
+            SetApplied(_colorStatus);
+        else
+            SetStatus(_colorStatus, L.T(
+                "Родной режим восстановлен.",
+                "Native mode restored.",
+                "已恢复原生模式。"));
     }
 
     /// <summary>
@@ -228,6 +362,15 @@ internal sealed class DisplayPage : ControlPanelPage
                 "The display reported no available rates at the current resolution.",
                 "屏幕未报告当前分辨率下可用的刷新率。");
         }
+        else if (_batteryRates.Count == 0)
+        {
+            // The page was built while the display was away, so there are no rows to
+            // populate now. Reopening the panel builds them.
+            _notice.Text = L.T(
+                "Экран снова сообщает частоты. Закройте и откройте панель, чтобы выбрать их.",
+                "The display reports its rates again. Close and reopen the panel to choose one.",
+                "屏幕重新报告了可用刷新率；关闭并重新打开面板后即可选择。");
+        }
         else
         {
             _notice.Text = string.Empty;
@@ -250,17 +393,33 @@ internal sealed class DisplayPage : ControlPanelPage
             button.Checked = rate == battery;
         foreach (var (rate, button) in _acRates)
             button.Checked = rate == ac;
+
+        if (_colorButtons.Count > 0)
+        {
+            var space = HardwareSettings.EyeCareColorSpace;
+            foreach (var (value, button) in _colorButtons)
+                button.Checked = value == space;
+            if (_colorTitleStatus is not null)
+                _colorTitleStatus.Text = ColorModeController.ModeName(space);
+        }
         _updating = false;
 
+        // Availability is re-read on every refresh: plugging in an external display while
+        // the panel is open used to leave the switch enabled and the title saying the
+        // internal screen was missing.
         var mode = RefreshRateController.Query();
+        var rates = mode is { } current ? RefreshRateController.AvailableRates(current) : [];
+        ApplyAvailability(mode, rates);
+
         if (mode is { } display)
         {
             _titleStatus.Text = $"{display.Hertz} Hz";
+            // The hertz figure is in the title; the line below says which panel it is.
             _modeLabel.Text = string.Format(
-                L.T("Встроенный экран {0}×{1}, сейчас {2} Гц",
-                    "Internal display {0}×{1}, currently {2} Hz",
-                    "内置屏幕 {0}×{1}，当前 {2} Hz"),
-                display.Width, display.Height, display.Hertz);
+                L.T("Встроенный экран {0}×{1}",
+                    "Internal display {0}×{1}",
+                    "内置屏幕 {0}×{1}"),
+                display.Width, display.Height);
         }
         else
         {

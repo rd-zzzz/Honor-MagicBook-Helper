@@ -15,18 +15,14 @@ internal sealed class EyeCarePage : ControlPanelPage
     private readonly TableLayoutPanel _temperatureGroup;
     private readonly List<(EyeCareTemperature Temperature, RadioButton Button)> _temperatures = [];
     private readonly CheckBox _naturalLight;
-    private readonly CheckBox? _ebook;
-    private readonly CheckBox? _comfort;
+    private readonly Label _hdrNotice;
+    private readonly List<(EyeCareColorMode Mode, RadioButton Button)> _modeButtons = [];
 
     private readonly CheckBox _scheduleEnabled;
     private readonly HourStepper _onHour;
     private readonly HourStepper _offHour;
-    private readonly Label _status;
-    private readonly Label _scheduleStatus;
-    // Not readonly: the card is built by a method the constructor calls, and a readonly
-    // field cannot be assigned there. It is assigned exactly once.
-    private Label _windowsThemeStatus = null!;
-    private readonly List<(bool Dark, RadioButton Button)> _windowsThemes = [];
+    private Label _status = null!;
+    private Label _scheduleStatus = null!;
     private bool _updating;
 
     internal EyeCarePage(ControlPanelForm owner) : base(owner)
@@ -34,7 +30,7 @@ internal sealed class EyeCarePage : ControlPanelPage
         _eyeCare = owner.EyeCare;
 
         BuildHeader(
-            L.T("Экран и зрение", "Display & eye comfort", "屏幕与护眼"),
+            L.T("Экран и зрение", "Eye comfort", "屏幕与护眼"),
             L.T("Тёплый экран, ритм подсветки и режимы чтения — без драйверов и без прав администратора.",
                 "A warmer screen, a backlight rhythm and reading modes - without extra drivers or administrator rights.",
                 "暖色屏幕、背光律动与阅读模式，无需额外驱动和管理员权限。"));
@@ -44,8 +40,26 @@ internal sealed class EyeCarePage : ControlPanelPage
             L.T("Убирает часть синего и делает картинку теплее. Кривые гаммы выполняет драйвер дисплея: при включённом HDR или автоматическом управлении цветом Windows их игнорирует.",
                 "Removes part of the blue and makes the picture warmer. The display driver applies the curves: with HDR or Windows automatic colour management on, Windows ignores them.",
                 "减少蓝色成分、把画面调暖。曲线由显示驱动执行；开启 HDR 或 Windows 自动色彩管理时，系统会忽略它们。"),
-            out var status, PanelIcon.Sun);
-        _status = status;
+            PanelIcon.Sun);
+
+        // Read once per refresh: the same warning PC Manager shows. It is a line rather
+        // than a disabled control because the curve can still be written, it is just not
+        // composed by Windows.
+        _hdrNotice = new Label
+        {
+            Text = L.T(
+                "Сейчас включены HDR или автоматическое управление цветом: Windows игнорирует кривую, поэтому экран не изменится.",
+                "HDR or automatic colour management is on: Windows ignores the gamma curve, so the screen will not change.",
+                "当前开启了 HDR 或自动色彩管理：Windows 会忽略伽马曲线，屏幕不会变化。"),
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Warning,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendFont) * 2,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4)),
+            Visible = false
+        };
+        section.Controls.Add(_hdrNotice);
 
         var buttons = new List<RadioButton>();
         foreach (var (temperature, russian, english, chinese, tint) in new[]
@@ -100,43 +114,45 @@ internal sealed class EyeCarePage : ControlPanelPage
         section.Controls.Add(_naturalLight);
         AddNaturalLightHint(section);
 
+        _status = CreateStatusLabel();
+        section.Controls.Add(_status);
+
         if (PixelTransformation.IsAvailable())
         {
             var modes = CreateSection(
                 L.T("Режимы экрана", "Screen modes", "显示模式"),
-                L.T("Электронная книга переводит экран в бумажные тона, комфортный показ слегка приглушает цвет. Оба режима меняют одну и ту же таблицу цветов, поэтому включается только один.",
-                    "E-book turns the screen to paper tones, comfort display softens the colour a little. Both program the same colour table, so only one can be on.",
-                    "电子书把画面转成纸质色调，舒视显示略微柔和色彩。两者改写同一张颜色表，因此只能开启其中一个。"),
-                out var modeStatus, PanelIcon.Backlight);
+                L.T("Электронная книга переводит экран в бумажные тона, комфортный показ слегка приглушает цвет. Оба режима меняют одну и ту же таблицу цветов, поэтому это один выбор из трёх, а не два независимых переключателя.",
+                    "E-book turns the screen to paper tones, comfort display softens the colour a little. Both program the same colour table, so this is one choice of three rather than two independent switches.",
+                    "电子书把画面转成纸质色调，舒视显示略微柔和色彩。两者改写同一张颜色表，所以这里是三选一，而不是两个独立开关。"),
+                PanelIcon.Palette);
 
-            _ebook = CreateSwitch(
-                L.T("Режим электронной книги", "E-book mode", "电子书模式"), PanelIcon.BacklightOff);
-            _ebook.CheckedChanged += (_, _) =>
+            var modeChoices = new List<RadioButton>();
+            var modeStatus = CreateStatusLabel();
+            foreach (var (mode, russian, english, chinese) in new[]
+                     {
+                         (EyeCareColorMode.Off, "Выключено", "Off", "关闭"),
+                         (EyeCareColorMode.Ebook, "Электронная книга", "E-book", "电子书"),
+                         (EyeCareColorMode.Comfort, "Комфортный показ", "Comfort display", "舒视显示")
+                     })
             {
-                if (_updating)
-                    return;
+                var value = mode;
+                var button = CreateChoice(L.T(russian, english, chinese));
+                button.CheckedChanged += (_, _) =>
+                {
+                    if (_updating || !button.Checked)
+                        return;
 
-                ShowOutcome(modeStatus,
-                    _eyeCare.SetColorMode(_ebook.Checked ? EyeCareColorMode.Ebook : EyeCareColorMode.Off),
-                    true);
-                SyncColorSwitches();
-            };
-            modes.Controls.Add(_ebook);
+                    ShowOutcome(modeStatus, _eyeCare.SetColorMode(value), true);
+                    SyncColorModes();
+                };
+                _modeButtons.Add((mode, button));
+                modeChoices.Add(button);
+            }
 
-            _comfort = CreateSwitch(
-                L.T("Комфортный показ", "Comfort display", "舒视显示"), PanelIcon.BacklightLow);
-            _comfort.CheckedChanged += (_, _) =>
-            {
-                if (_updating)
-                    return;
-
-                ShowOutcome(modeStatus,
-                    _eyeCare.SetColorMode(_comfort.Checked ? EyeCareColorMode.Comfort : EyeCareColorMode.Off),
-                    true);
-                SyncColorSwitches();
-            };
-            modes.Controls.Add(_comfort);
-
+            // The section title already names the choice; a caption column would only take
+            // width from three labels that are not short in Russian.
+            modes.Controls.Add(CreateChoiceGroup(modeChoices));
+            modes.Controls.Add(modeStatus);
         }
 
         var schedule = CreateSection(
@@ -144,11 +160,10 @@ internal sealed class EyeCarePage : ControlPanelPage
             L.T("Включает защиту зрения в целые часы. Интервал может пересекать полночь; одинаковые часы означают «весь день».",
                 "Turns eye comfort on and off on the hour. The interval may cross midnight; equal hours mean all day.",
                 "在整点自动开启和关闭护眼；区间可以跨越午夜，起止时间相同表示全天。"),
-            out var scheduleStatus, PanelIcon.Calendar);
-        _scheduleStatus = scheduleStatus;
+            PanelIcon.Calendar);
 
         _scheduleEnabled = CreateSwitch(
-            L.T("Включить расписание", "Enable schedule", "启用定时"), PanelIcon.Calendar);
+            L.T("Включить расписание", "Enable schedule", "启用定时"));
         _scheduleEnabled.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -167,7 +182,7 @@ internal sealed class EyeCarePage : ControlPanelPage
         times.Controls.Add(CreateTimeIcon(PanelIcon.Sun));
         times.Controls.Add(CreateInlineLabel(L.T("Включать в", "Turn on at", "开启时间")));
         times.Controls.Add(_onHour);
-        times.Controls.Add(CreateSpacer(28));
+        times.Controls.Add(CreateSpacer(Metrics.TimeFieldsGap));
         times.Controls.Add(CreateTimeIcon(PanelIcon.Moon));
         times.Controls.Add(CreateInlineLabel(L.T("Выключать в", "Turn off at", "关闭时间")));
         times.Controls.Add(_offHour);
@@ -190,75 +205,10 @@ internal sealed class EyeCarePage : ControlPanelPage
             ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
         };
 
-        BuildWindowsThemeSection();
-    }
+        _scheduleStatus = CreateStatusLabel();
+        schedule.Controls.Add(_scheduleStatus);
 
-    /// <summary>
-    /// Windows' own light and dark mode - a different setting from this panel's theme.
-    /// It belongs here rather than on the settings page because it is about how the screen
-    /// looks, not about how this application looks. The two buttons mirror the Windows page
-    /// it drives: Settings → Personalization → Colors.
-    /// </summary>
-    private void BuildWindowsThemeSection()
-    {
-        var section = CreateSection(
-            L.T("Тема Windows", "Windows theme", "Windows 主题"),
-            L.T("Меняет оформление самой Windows: панель задач, меню «Пуск» и приложения. На оформление этой панели не влияет.",
-                "Changes Windows itself: the taskbar, the Start menu and the applications. It does not change the look of this panel.",
-                "改变 Windows 本身的外观：任务栏、开始菜单和其它应用。不影响这个面板的外观。"),
-            out var status, PanelIcon.Theme);
-        _windowsThemeStatus = status;
-
-        var choices = new List<RadioButton>();
-        foreach (var (dark, russian, english, chinese, icon) in new[]
-                 {
-                     (true, "Тёмная", "Dark", "深色", PanelIcon.Moon),
-                     (false, "Светлая", "Light", "浅色", PanelIcon.Sun)
-                 })
-        {
-            var button = CreateChoice(L.T(russian, english, chinese), icon: icon);
-            button.CheckedChanged += (_, _) =>
-            {
-                if (_updating || !button.Checked)
-                    return;
-
-                ApplyWindowsTheme(dark);
-            };
-            _windowsThemes.Add((dark, button));
-            choices.Add(button);
-        }
-
-        section.Controls.Add(CreateChoiceGroup(choices));
-    }
-
-    private void ApplyWindowsTheme(bool dark)
-    {
-        try
-        {
-            if (SystemTheme.IsDark == dark)
-                return;
-
-            SystemTheme.SetDark(dark);
-            SetApplied(_windowsThemeStatus);
-
-            // When this panel follows the system, its own palette has to follow too -
-            // otherwise the choice would repaint everything except the window it was made in.
-            if (AppTheme.Mode == AppThemeMode.System && AppTheme.RefreshFromSystem())
-                Owner.RebuildForAppearanceChange();
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Windows theme switch failed", exception);
-            SetStatus(_windowsThemeStatus, exception.Message, AppTheme.Warning);
-            RefreshWindowsTheme();
-        }
-    }
-
-    private void RefreshWindowsTheme()
-    {
-        var dark = SystemTheme.IsDark;
-        foreach (var (value, button) in _windowsThemes)
-            button.Checked = value == dark;
+        RefreshState();
     }
 
     internal override void RefreshState()
@@ -276,7 +226,7 @@ internal sealed class EyeCarePage : ControlPanelPage
             _temperatureGroup.Enabled = _enabled.Checked;
 
             _naturalLight.Checked = HardwareSettings.EyeCareNaturalLight;
-            SyncColorSwitches();
+            SyncColorModes();
 
             var scheduled = HardwareSettings.EyeCareScheduleEnabled;
             _scheduleEnabled.Checked = scheduled;
@@ -284,7 +234,9 @@ internal sealed class EyeCarePage : ControlPanelPage
             _offHour.Value = HardwareSettings.EyeCareOffHour;
             SetScheduleEditingEnabled(scheduled);
 
-            RefreshWindowsTheme();
+            // Read live so the warning appears exactly while it is true: HDR can be turned
+            // on from the Windows settings while this panel is open.
+            _hdrNotice.Visible = AdvancedColor.IsEnabled();
         }
         finally
         {
@@ -292,20 +244,16 @@ internal sealed class EyeCarePage : ControlPanelPage
         }
     }
 
-    /// <summary>Keeps the two switches showing the one stored value, without re-applying it.</summary>
-    private void SyncColorSwitches()
+    /// <summary>Keeps the three-way choice showing the one stored value, without re-applying it.</summary>
+    private void SyncColorModes()
     {
         var mode = HardwareSettings.EyeCareColorMode;
         var wasUpdating = _updating;
         _updating = true;
         try
         {
-            if (_ebook is not null)
-                _ebook.Checked = mode == EyeCareColorMode.Ebook;
-            if (_comfort is not null)
-                _comfort.Checked = mode == EyeCareColorMode.Comfort;
-
-
+            foreach (var (value, button) in _modeButtons)
+                button.Checked = value == mode;
         }
         finally
         {
@@ -352,9 +300,9 @@ internal sealed class EyeCarePage : ControlPanelPage
 
         if (outcome.Applied)
         {
-            SetStatus(label, colorMode
-                ? L.T("Режим включён.", "Mode on.", "已切换到该模式。")
-                : L.T("Включено.", "On.", "已开启。"), AppTheme.Accent);
+            // The same transient line the rest of the panel uses: a permanent "on" under
+            // every card turned the page into a wall of status text.
+            SetApplied(label);
             return;
         }
 

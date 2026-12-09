@@ -24,7 +24,7 @@
 下面任何一条，没有用户明确同意都不做：
 
 1. 加 LICENSE 文件，或在文档里宣称任何协议（MIT 也不行）。→ [协议与第三方代码](#协议与第三方代码)
-2. 把 `g-helper-main/` 的代码或资源搬进本项目，或者直接修改它。
+2. 把 `g-helper-main/`、`HonorControl-main/` 的代码或资源搬进本项目，或者直接修改它们。
 3. `git push`、打 tag、触发 CI/Release；改写已推送的提交。
 4. 绕开 `HardwareCommand.ApplyAsync` 写入硬件。
 5. 新增常驻服务、遥测，或 README 没写明的网络请求。
@@ -40,6 +40,7 @@
 | --- | --- |
 | 控制面板任意页面 | `docs/control-panel-design.md`（每页的降级状态在这里定义） |
 | 想借鉴 G-Helper | `docs/g-helper-frontend-analysis.md`；要核对细节再翻 `g-helper-main/` |
+| 想借鉴 Honor Control 的显示/护眼实现 | `HonorControl-main/BackendSource/`（非商业许可，只能读，见[协议与第三方代码](#协议与第三方代码)） |
 | 和协议有关的文字 | README [开源协议](README.md#开源协议) |
 
 另外读下方[按区域规则](#按区域规则)里对应的小节。
@@ -167,6 +168,12 @@
   - 可以读它来对照交互思路，但不要把代码或资源搬进本项目。
   - 只读。需要改动它做验证时，复制到仓库外的临时目录再改：这个目录不被版本控制追踪，在原地改了没人会发现，也没人会清理。
   - 已有的分析结论见 `docs/g-helper-frontend-analysis.md`。
+- `HonorControl-main/` 是 [wzk112/HonorControl](https://github.com/wzk112/HonorControl) 的本地参考副本，面向 DRA-XX（MagicBook Pro 16），不是本项目验证过的机型：
+  - 协议是 **Honor Control Personal Research License 1.0**：源码可见（source-available），禁止商用，作者自己写明「不属于 OSI 开源许可」。它比 GPL 更严，所以既不能把代码或数据（`.lut`、ICC、TSV 策略表）搬进本项目，也不要在文档或回复里把它称作「开源项目」。
+  - 已在 `.csproj` 中排除编译（52 个 `.cs` 里有多份 WinUI 入口和它自己的 `App/`，会和本项目的 `App/Program.cs` 撞车），也已加入 `.gitignore`。
+  - 只读。需要改动它做验证时，复制到仓库外的临时目录再改。
+  - 值得读的是 `BackendSource/` 里和显示有关的几份：`DisplayEffects.cs`（护眼旁路增益与电子书按时段的 3×3 矩阵）、`HonorStandalone.cs`（IGCL 3D LUT 的 P/Invoke、读回校验）、`WindowsColor.cs`（HDR/ACM 检测与 ICC 关联）、`BrightnessRhythm.cs` / `ColorWatcher.cs`（周期亮度、显示变化与唤醒后重套）。
+  - 它 P/Invoke `ControlLib.dll` 时用的结构体偏移是逆向得来的，只对作者测过的驱动版本成立；参考这些偏移时必须在本机重新验证，不能当成通用常量。
 
 ### 代码风格
 

@@ -23,10 +23,12 @@
   <!-- g-helper-main/ is a local, reference-only checkout of the G-Helper
        source (GPL-3.0, not ours to ship) kept for design comparison. The SDK
        would otherwise glob its *.cs files into this build and collide with
-       our own App/Program.cs. -->
+       our own App/Program.cs. HonorControl-main/ is the same situation: its
+       own WinUI entry points and namespace would break this build too. -->
   <ItemGroup>
     <Compile Remove="g-helper-main\**\*.cs" />
     <Compile Remove="g-helper-main\**\*.Designer.cs" />
+    <Compile Remove="HonorControl-main\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>

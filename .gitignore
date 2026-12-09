@@ -11,5 +11,9 @@ _scan/
 # Not part of this project; kept locally for design comparison only.
 g-helper-main/
 
+# Reference-only copy of HonorControl (noncommercial source-available license,
+# github.com/wzk112/HonorControl). Read for design comparison, never shipped.
+HonorControl-main/
+
 # One-off mockup used while redrawing the control panel; not part of the app.
 panel-redraw-sample.html

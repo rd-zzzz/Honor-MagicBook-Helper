@@ -1,9 +1,14 @@
 namespace HonorMagicBookHelper;
 
+using System.Globalization;
+
 /// <summary>
 /// Battery: four charge limit modes. The labels show the actual
 /// range written to the EC, not just the upper bound: otherwise it is easy
 /// to decide that charging will start from any percentage below the limit.
+///
+/// The condition card is the one number that changes over months rather than minutes:
+/// the share of the design capacity a full charge still holds.
 /// </summary>
 internal sealed class BatteryPage : ControlPanelPage
 {
@@ -28,6 +33,8 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly RangeBar _rangeBar;
     private readonly InfoRow _conclusion;
     private readonly Label _status;
+    private readonly Label _healthValue;
+    private readonly Label _healthNote;
     private bool _updating;
     private bool _busy;
 
@@ -74,6 +81,28 @@ internal sealed class BatteryPage : ControlPanelPage
         _status = CreateStatusLabel();
         section.Controls.Add(_status);
 
+        // The condition of the battery is not a setting and not a live value: it belongs
+        // between the charge range and the note about where the thresholds live.
+        var condition = CreateSection(
+            L.T("Состояние батареи", "Battery condition", "电池健康"),
+            null,
+            PanelIcon.Battery);
+
+        _healthValue = new Label
+        {
+            Text = "—",
+            Font = AppTheme.ValueFont,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = AppTheme.ValueFont.Height,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space2))
+        };
+        condition.Controls.Add(_healthValue);
+
+        _healthNote = CreateDescription(string.Empty);
+        condition.Controls.Add(_healthNote);
+
         // The note is not about the range: it says where the thresholds live. Inside the
         // card it read as a third line of the same grey as the conclusion and the status
         // line, so the three could not be told apart. It has its own card now.
@@ -118,6 +147,7 @@ internal sealed class BatteryPage : ControlPanelPage
         _rangeBar.SetMarker(power.BatteryLifePercent >= 0
             ? (int)Math.Round(power.BatteryLifePercent * 100)
             : null);
+        RefreshCapacity();
 
         if (state.BatteryMode is null)
         {
@@ -151,6 +181,35 @@ internal sealed class BatteryPage : ControlPanelPage
             text += L.T(" (номинал)", " (nominal)", "（标称）");
         _conclusion.SetText(text);
     }
+
+    /// <summary>
+    /// Wear is derived from two capacity readings, so it is only meaningful when both are
+    /// there. A machine that does not expose them says so in words instead of leaving a
+    /// dash with no explanation.
+    /// </summary>
+    private void RefreshCapacity()
+    {
+        if (BatteryCapacityReader.Read() is { } capacity && capacity.HealthPercent is { } health)
+        {
+            _healthValue.Text = $"{health}%";
+            _healthNote.Text = string.Format(
+                L.T("Полный заряд {0} Вт·ч · проектная ёмкость {1} Вт·ч",
+                    "Full charge {0} Wh · design capacity {1} Wh",
+                    "满充 {0} Wh · 设计容量 {1} Wh"),
+                WattHours(capacity.FullChargeMilliwattHours),
+                WattHours(capacity.DesignMilliwattHours));
+            return;
+        }
+
+        _healthValue.Text = "—";
+        _healthNote.Text = L.T(
+            "Ёмкость батареи не прочитана: прошивка не отдаёт эти классы.",
+            "The battery capacity could not be read: the firmware does not expose these classes.",
+            "未读取到电池容量：固件没有提供这两个类。");
+    }
+
+    private static string WattHours(long milliwattHours)
+        => (milliwattHours / 1000d).ToString("0.0", CultureInfo.CurrentCulture);
 
     private async Task ApplyAsync(BatteryProtectionMode mode)
     {

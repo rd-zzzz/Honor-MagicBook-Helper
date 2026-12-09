@@ -1,3 +1,19 @@
+## Honor MagicBook Helper 2.13.6
+
+Added:
+
+- The overview shows what the machine is doing, not only what the firmware reports.
+  Under the processor and battery temperatures and the fan speeds there is a second row
+  read from the operating system: CPU load (in the same cell as the temperature, because
+  one number without the other says little), memory in use, free space on the system
+  drive and the network rate. All of it is user-mode - no privileged task, no
+  administrator rights - so it keeps updating while the firmware snapshot is stale, and
+  it is sampled once a second only while the overview is on screen.
+- The battery page has a condition card: the share of the design capacity that a full
+  charge still holds, with both capacities in Wh. The two classes behind it are readable
+  without elevation, unlike the ACPI thermal zones and the storage reliability counters,
+  and the result is cached for a minute because it changes over months.
+
 ## Honor MagicBook Helper 2.13.5
 
 Changed:

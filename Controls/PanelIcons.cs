@@ -55,6 +55,9 @@ internal enum PanelIcon
     Chevron,
     Thermometer,
     Fan,
+    Memory,
+    Disk,
+    Network,
     Settings,
     Language,
     Theme,
@@ -162,6 +165,9 @@ internal static class PanelIcons
             case PanelIcon.Chevron: Chevron(stroke, fill); break;
             case PanelIcon.Thermometer: Thermometer(stroke, fill); break;
             case PanelIcon.Fan: Fan(stroke, fill); break;
+            case PanelIcon.Memory: Memory(stroke, fill); break;
+            case PanelIcon.Disk: Disk(stroke, fill); break;
+            case PanelIcon.Network: Network(stroke, fill); break;
             case PanelIcon.Settings: Settings(stroke, fill); break;
             case PanelIcon.Language: Language(stroke, fill); break;
             case PanelIcon.Theme: Theme(stroke, fill); break;
@@ -615,6 +621,42 @@ internal static class PanelIcons
         Arc(stroke, 8, 8, 3.4F, 20, 80);
         Arc(stroke, 8, 8, 3.4F, 140, 80);
         Arc(stroke, 8, 8, 3.4F, 260, 80);
+    }
+
+    /// <summary>
+    /// A memory module: the board with its contacts along the bottom edge. Four contacts
+    /// are enough at 16 pixels - more of them read as a comb.
+    /// </summary>
+    private static void Memory(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 1.6F, 3.6F, 12.8F, 6.4F, 1);
+        Line(stroke, 4.2F, 10, 4.2F, 12.8F);
+        Line(stroke, 6.9F, 10, 6.9F, 12.8F);
+        Line(stroke, 9.6F, 10, 9.6F, 12.8F);
+        Line(stroke, 12.3F, 10, 12.3F, 12.8F);
+    }
+
+    /// <summary>
+    /// A drive seen from the side: the housing, the platter line and the activity dot.
+    /// A stack of disks was the alternative and read as a database at this size.
+    /// </summary>
+    private static void Disk(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 1.8F, 4.6F, 12.4F, 6.8F, 1.2F);
+        Line(stroke, 1.8F, 8, 14.2F, 8);
+        Dot(fill, 12.4F, 9.8F, 0.8F);
+    }
+
+    /// <summary>
+    /// Two arrows, down and up: throughput. A globe was the alternative and at 16 pixels
+    /// it is a circle with two lines - it says "web", not "traffic".
+    /// </summary>
+    private static void Network(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Polyline(stroke, 5.4F, 3.2F, 5.4F, 12.8F);
+        Polyline(stroke, 2.9F, 10.3F, 5.4F, 12.8F, 7.9F, 10.3F);
+        Polyline(stroke, 10.6F, 12.8F, 10.6F, 3.2F);
+        Polyline(stroke, 8.1F, 5.7F, 10.6F, 3.2F, 13.1F, 5.7F);
     }
 
     /// <summary>

@@ -1,9 +1,13 @@
 namespace HonorMagicBookHelper;
 
+using System.Globalization;
+
 /// <summary>
 /// Overview: a strip of live sensor values and four tiles, each leading to its own page.
 /// The values come from the same <see cref="DeviceState"/> as the tray tooltip, so
-/// there can be no discrepancy between the window and the icon.
+/// there can be no discrepancy between the window and the icon. The operating-system
+/// values (load, memory, free space, network) come from <see cref="SystemSensors"/>, which
+/// is sampled while this page is on screen and not at all while it is not.
 ///
 /// The tiles are a 2×2 grid rather than four columns in a row. A quarter of the window
 /// is too narrow for a value with a caption and a meter: the sub-line wrapped into two
@@ -18,6 +22,10 @@ internal sealed class OverviewPage : ControlPanelPage
     private const int DisplayPageIndex = 4;
     private const int PerformancePageIndex = 5;
 
+    // Once a second: it is the interval at which a load or a network figure reads as live,
+    // and it costs two system calls, one drive query and one enumeration of the adapters.
+    private const int SystemSampleIntervalMilliseconds = 1_000;
+
     private readonly Label _batteryValue;
     private readonly Label _batterySub;
     private readonly TileMeter _batteryMeter;
@@ -31,9 +39,18 @@ internal sealed class OverviewPage : ControlPanelPage
     private readonly Label _performanceSub;
     private readonly TileMeter _performanceMeter;
 
-    private readonly Label _cpuValue;
-    private readonly Label _fanValue;
-    private readonly Label _batteryTempValue;
+    // Not readonly: the strip is built by BuildSensorCard, and a readonly field cannot be
+    // assigned from a method the constructor calls.
+    private Label _cpuValue = null!;
+    private Label _fanValue = null!;
+    private Label _batteryTempValue = null!;
+    private Label _memoryValue = null!;
+    private Label _diskValue = null!;
+    private Label _networkValue = null!;
+    private readonly System.Windows.Forms.Timer _systemTimer = new() { Interval = SystemSampleIntervalMilliseconds };
+    // The last firmware snapshot: the strip mixes it with the fresh system values, so it
+    // has to be kept between ticks.
+    private DeviceState _state;
 
     private readonly int _iconSize;
     private readonly int _captionTop;
@@ -68,7 +85,17 @@ internal sealed class OverviewPage : ControlPanelPage
         _meterHeight = Owner.Scale(Metrics.TileMeterHeight);
         _cellHeight = _meterTop + _meterHeight + Owner.Scale(Metrics.TilePaddingBottom);
 
-        BuildSensorCard(out _cpuValue, out _fanValue, out _batteryTempValue);
+        BuildSensorCard();
+
+        // The strip mixes the firmware snapshot with the operating-system values, which
+        // change every second. The timer runs only while this page is actually on screen:
+        // a tray application should not keep a one-second loop alive for a window nobody
+        // is looking at.
+        _systemTimer.Tick += (_, _) =>
+        {
+            SystemSensors.Refresh();
+            UpdateSensorValues();
+        };
 
         var card = CreateCard();
         var grid = new TableLayoutPanel
@@ -105,34 +132,48 @@ internal sealed class OverviewPage : ControlPanelPage
 
     /// <summary>
     /// The live values that no setting on the panel can show: they are read from the
-    /// sensors the tray already polls, so the strip costs no extra work. It used to be
-    /// one line of small text at the right edge of the performance page header, where
-    /// it was read by nobody who was not already on that page.
+    /// sensors the tray already polls and from the operating system, so the strip costs
+    /// no extra work. It used to be one line of small text at the right edge of the
+    /// performance page header, where it was read by nobody who was not already on that
+    /// page.
+    ///
+    /// Two rows of three: the first row is what the firmware reports (temperature, fans),
+    /// the second what the system reports. The CPU cell carries the load after the
+    /// temperature because the pair is what makes either number meaningful - "62 °C" alone
+    /// does not say whether the fan is spinning because of a load or despite there being
+    /// none.
     /// </summary>
-    private void BuildSensorCard(out Label cpu, out Label fan, out Label battery)
+    private void BuildSensorCard()
     {
         var card = CreateCard();
+        var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
         var strip = new TableLayoutPanel
         {
             ColumnCount = 3,
-            RowCount = 1,
-            Height = AppTheme.LegendFont.Height + AppTheme.BaseFont.Height + Owner.Scale(Metrics.Space6),
+            RowCount = 2,
+            // The extra Space12 is the gap between the two rows: without it the value of
+            // the first row sits right on top of the caption of the second one.
+            Height = rowHeight * 2 + Owner.Scale(Metrics.Space12),
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
-        for (var index = 0; index < 3; index++)
+        for (var column = 0; column < 3; column++)
             strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
-        strip.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+        strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
 
-        cpu = AddSensor(strip, 0, L.T("Процессор", "CPU", "处理器"), PanelIcon.Thermometer);
-        fan = AddSensor(strip, 1, L.T("Вентиляторы", "Fans", "风扇"), PanelIcon.Fan);
-        battery = AddSensor(strip, 2, L.T("Батарея", "Battery", "电池温度"), PanelIcon.Thermometer);
+        _cpuValue = AddSensor(strip, 0, 0, L.T("Процессор", "CPU", "处理器"), PanelIcon.Thermometer);
+        _fanValue = AddSensor(strip, 1, 0, L.T("Вентиляторы", "Fans", "风扇"), PanelIcon.Fan);
+        _batteryTempValue = AddSensor(strip, 2, 0, L.T("Батарея", "Battery", "电池温度"), PanelIcon.Thermometer);
+        _memoryValue = AddSensor(strip, 0, 1, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
+        _diskValue = AddSensor(strip, 1, 1, L.T("Свободно", "Free space", "可用空间"), PanelIcon.Disk);
+        _networkValue = AddSensor(strip, 2, 1, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
 
         card.Controls.Add(strip);
         FitChildren(card);
     }
 
-    private Label AddSensor(TableLayoutPanel strip, int column, string caption, PanelIcon icon)
+    private Label AddSensor(TableLayoutPanel strip, int column, int row, string caption, PanelIcon icon)
     {
         var iconSize = Owner.Scale(Metrics.IconInline);
         var cell = new Panel
@@ -185,7 +226,7 @@ internal sealed class OverviewPage : ControlPanelPage
             valueLabel.Width = width;
         };
 
-        strip.Controls.Add(cell, column, 0);
+        strip.Controls.Add(cell, column, row);
         return valueLabel;
     }
 
@@ -335,6 +376,7 @@ internal sealed class OverviewPage : ControlPanelPage
             return;
 
         var state = DeviceState.Read();
+        _state = state;
         var power = SystemInformation.PowerStatus;
         var percent = power.BatteryLifePercent >= 0
             ? (int)Math.Round(power.BatteryLifePercent * 100)
@@ -397,25 +439,112 @@ internal sealed class OverviewPage : ControlPanelPage
         }
         _performanceMeter.SetSegments(2, state.PerformanceModeActive || state.HunterModeActive ? 1 : 0);
 
-        RefreshSensors(state);
+        // Opening or switching to the page is also what starts the one-second sampling;
+        // the first sample only establishes the CPU and network baselines.
+        UpdateSystemSampling();
+        UpdateSensorValues();
     }
 
-    private void RefreshSensors(DeviceState state)
+    /// <summary>
+    /// Starts or stops the one-second sampling with the page's visibility. <c>Visible</c>
+    /// is the effective visibility here, which is exactly the question: the page is only
+    /// on screen while the panel is open and this page is the selected one.
+    /// </summary>
+    private void UpdateSystemSampling()
     {
-        if (!state.HasHardwareState)
+        if (IsDisposed)
+        {
+            _systemTimer.Stop();
+            return;
+        }
+
+        if (!Visible || !Owner.Visible)
+        {
+            _systemTimer.Stop();
+            return;
+        }
+
+        if (_systemTimer.Enabled)
+            return;
+
+        SystemSensors.Refresh();
+        _systemTimer.Start();
+    }
+
+    protected override void OnVisibleChanged(EventArgs eventArgs)
+    {
+        base.OnVisibleChanged(eventArgs);
+        UpdateSystemSampling();
+    }
+
+    /// <summary>
+    /// Paints the six values from the two snapshots: the firmware one (CPU and battery
+    /// temperature, fans) and the operating-system one (load, memory, free space, network).
+    /// A stale firmware snapshot only blanks its own three cells - the system values keep
+    /// updating, because they do not depend on the privileged task at all.
+    /// </summary>
+    private void UpdateSensorValues()
+    {
+        var system = SystemSensors.Current;
+        if (_state.HasHardwareState)
+        {
+            // Temperature and load share the CPU cell: either alone says little - the
+            // same 62 °C means idle next to a stopped fan and busy next to a spinning one.
+            _cpuValue.Text = FormatCpu(_state.CpuTemperature, system.CpuLoadPercent);
+            _fanValue.Text = FormatFans(_state.Fan1Rpm, _state.Fan2Rpm);
+            _batteryTempValue.Text = _state.BatteryTemperature is { } battery ? $"{battery} °C" : "—";
+        }
+        else
         {
             _cpuValue.Text = SensorsStale;
             _fanValue.Text = "—";
             _batteryTempValue.Text = "—";
-            return;
         }
 
-        _cpuValue.Text = state.CpuTemperature is { } cpu ? $"{cpu} °C" : "—";
-        _batteryTempValue.Text = state.BatteryTemperature is { } battery ? $"{battery} °C" : "—";
-        _fanValue.Text = state.Fan1Rpm is { } first && state.Fan2Rpm is { } second
-            ? $"{first} / {second} " + L.T("об/мин", "RPM", "转/分")
-            : (state.Fan1Rpm ?? state.Fan2Rpm) is { } fan
-                ? fan.ToString() + " " + L.T("об/мин", "RPM", "转/分")
+        _memoryValue.Text = system is { MemoryUsedBytes: { } used, MemoryTotalBytes: { } total }
+            ? $"{Gigabytes(used, "0.0")} / {Gigabytes(total, "0")} " + ByteUnit
+            : "—";
+        _diskValue.Text = system.DiskFreeBytes is { } free ? $"{Gigabytes(free, "0")} " + ByteUnit : "—";
+        // Both directions in one cell: the arrows are the only thing that distinguishes
+        // them, and the pair still fits the third of the card.
+        _networkValue.Text = system is { NetworkDownBytesPerSecond: { } down, NetworkUpBytesPerSecond: { } up }
+            ? $"↓{Rate(down)} ↑{Rate(up)}"
+            : "—";
+    }
+
+    private static string FormatCpu(int? temperature, int? load)
+        => (temperature is { } value ? $"{value} °C" : "—")
+            + " · "
+            + (load is { } percent ? $"{percent}%" : "—");
+
+    private string FormatFans(int? first, int? second)
+    {
+        var unit = L.T("об/мин", "RPM", "转/分");
+        return first is { } left && second is { } right
+            ? $"{left} / {right} {unit}"
+            : (first ?? second) is { } fan
+                ? $"{fan} {unit}"
                 : "—";
+    }
+
+    private static string ByteUnit => L.T("ГБ", "GB", "GB");
+
+    private static string Gigabytes(long bytes, string format)
+        => (bytes / 1024d / 1024d / 1024d).ToString(format, CultureInfo.CurrentCulture);
+
+    /// <summary>Megabytes per second above one, kilobytes below it: "0,4 МБ/с" reads worse than "410 КБ/с".</summary>
+    private string Rate(long bytesPerSecond)
+    {
+        var megabytes = bytesPerSecond / (1024d * 1024d);
+        return megabytes >= 1
+            ? megabytes.ToString("0.0", CultureInfo.CurrentCulture) + L.T(" МБ/с", " MB/s", " MB/s")
+            : (bytesPerSecond / 1024d).ToString("0", CultureInfo.CurrentCulture) + L.T(" КБ/с", " KB/s", " KB/s");
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _systemTimer.Dispose();
+        base.Dispose(disposing);
     }
 }

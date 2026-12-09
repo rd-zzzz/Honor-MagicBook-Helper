@@ -130,27 +130,27 @@ internal static class ColorModeController
 
     internal static bool IsSupported() => PixelTransformation.IsAvailable();
 
-    internal static bool IsColorSpaceAvailable() => DisplayColorProfile.IsAvailable();
+    /// <summary>
+    /// The modes need either the OEM factory tables or at least the panel primaries from the
+    /// ICC profile. The tables are absolute and do not need the profile, which is why the
+    /// page survives a machine where only the calibration files were installed.
+    /// </summary>
+    internal static bool IsColorSpaceAvailable() =>
+        FactoryCalibration.For(0) is not null || DisplayColorProfile.IsAvailable();
 
     internal static double[] Build(EyeCareColorSpace space, EyeCareColorMode mode, int localHour)
     {
-        var mapping = Mapping(space);
+        var baseline = Baseline(space);
         var matrix = mode == EyeCareColorMode.Ebook
             ? EbookMatrices[Math.Clamp(localHour, 0, 23) / 6]
             : null;
 
-        var samples = PixelTransformation.SampleCount;
-        var stride = samples - 1.0;
         var values = new double[PixelTransformation.ValueCount];
         for (var index = 0; index < values.Length; index += 3)
         {
-            var cube = index / 3;
-            var r = cube / (samples * samples) / stride;
-            var g = cube / samples % samples / stride;
-            var b = cube % samples / stride;
-
-            if (mapping is { } map)
-                (r, g, b) = ApplyMapping(map.Matrix, r, g, b, map.Gamma);
+            var r = baseline[index];
+            var g = baseline[index + 1];
+            var b = baseline[index + 2];
 
             if (matrix is not null)
             {
@@ -178,6 +178,64 @@ internal static class ColorModeController
         return values;
     }
 
+    /// <summary>The index PC Manager uses for a mode: 0 for sRGB through 12 for Vivid.</summary>
+    internal static int ModeIndex(EyeCareColorSpace space) => (int)space - 1;
+
+    /// <summary>
+    /// The panel's table for the mode: the OEM file when the panel shipped one, the analytic
+    /// mapping otherwise. Native is the identity, so the driver keeps its own table.
+    /// </summary>
+    private static double[] Baseline(EyeCareColorSpace space)
+    {
+        if (space == EyeCareColorSpace.Native)
+            return Identity();
+
+        var index = ModeIndex(space);
+        if (index >= 0 && FactoryCalibration.For(index) is { } factory)
+            return factory;
+
+        return Analytic(space);
+    }
+
+    private static double[] Identity()
+    {
+        var samples = PixelTransformation.SampleCount;
+        var stride = samples - 1.0;
+        var values = new double[PixelTransformation.ValueCount];
+        for (var index = 0; index < values.Length; index += 3)
+        {
+            var cube = index / 3;
+            values[index] = cube / (samples * samples) / stride;
+            values[index + 1] = cube / samples % samples / stride;
+            values[index + 2] = cube % samples / stride;
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// The fallback used only where no factory table exists: a colorimetric mapping from the
+    /// measured primaries. It gets the hue right and cannot know the panel's black level or
+    /// white balance, which is exactly what the OEM table carries.
+    /// </summary>
+    private static double[] Analytic(EyeCareColorSpace space)
+    {
+        var mapping = Mapping(space);
+        var baseline = Identity();
+        if (mapping is not { } map)
+            return baseline;
+
+        var values = new double[baseline.Length];
+        for (var index = 0; index < values.Length; index += 3)
+        {
+            var (r, g, b) = ApplyMapping(map.Matrix, baseline[index], baseline[index + 1], baseline[index + 2], map.Gamma);
+            values[index] = r;
+            values[index + 1] = g;
+            values[index + 2] = b;
+        }
+
+        return values;
+    }
     /// <summary>
     /// Panel^-1 x target: the panel values that make the screen reproduce the target space.
     /// Null for the native space (pass-through) and when the panel measurement is missing.

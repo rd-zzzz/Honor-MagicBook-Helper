@@ -21,11 +21,12 @@ Added:
   and moves the Windows colour profile together; going back to native restores both the
   factory table and the previous association. The page is not built at all without the OEM
   panel measurement or the Intel 3D LUT.
-- Colour space switching maps the wide-gamut panel down to the chosen primaries and applies
-  the mode's own gamma, so the game mode lifts shadows (1.8) and the cinema modes deepen them
-  (2.6). The panel primaries are read from the OEM ICC profile rather than guessed; ICC stores
-  its colorants adapted to D50, so the internal `chad` matrix is undone first - using them as
-  they are would have mapped white to D50 and tinted the whole screen.
+- Colour space switching writes the panel's own factory table, not a computed one: Windows
+  keeps a calibration file per mode in the colour directory (<c>*_display_factory_calibration_N.xml</c>,
+  17x17x17 12-bit values plus the measured white point and primaries of this exact unit), and
+  that is what PC Manager loads. The table is written verbatim and read back against the file.
+  A colorimetric mapping from the ICC primaries stays as a fallback, but it cannot know the
+  panel's black level or white balance - the previous version proved that visibly.
 - The natural-light rhythm drifts the backlight a few percent up and back over a minute, only
   on AC power or above 60 % battery, and adopts a manual brightness change as the new baseline
   instead of fighting it.

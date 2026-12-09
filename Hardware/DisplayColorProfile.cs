@@ -34,6 +34,8 @@ internal static class DisplayColorProfile
 
     internal static string NativeProfilePath => Path.Combine(ColorDirectory, NativeProfile);
 
+    internal static string ColorDirectoryPath => ColorDirectory;
+
     /// <summary>True when the panel measurement is available and a colour space can be mapped.</summary>
     internal static bool IsAvailable()
     {

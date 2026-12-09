@@ -20,7 +20,14 @@ internal abstract class ControlPanelPage : Panel
         BackColor = AppTheme.Background;
         ForeColor = AppTheme.Foreground;
         Font = AppTheme.BaseFont;
-        Padding = new Padding(Owner.Scale(Metrics.PagePaddingX), Owner.Scale(Metrics.PagePaddingY), Owner.Scale(Metrics.PagePaddingX), Owner.Scale(Metrics.PagePaddingY));
+        // The right gutter is held free while the page does not scroll: the scroll bar, when
+        // it appears, takes exactly this width from the client area, and the padding gives it
+        // back, so the cards do not change width when a page starts or stops scrolling.
+        Padding = new Padding(
+            Owner.Scale(Metrics.PagePaddingX),
+            Owner.Scale(Metrics.PagePaddingY),
+            Owner.Scale(Metrics.PagePaddingX) + Owner.Scale(Metrics.ScrollBarGutter),
+            Owner.Scale(Metrics.PagePaddingY));
 
         _stack = new VerticalStack
         {
@@ -34,6 +41,48 @@ internal abstract class ControlPanelPage : Panel
     }
 
     internal ControlPanelForm Owner { get; }
+
+    private bool _adjustingGutter;
+
+    /// <summary>
+    /// Keeps the content width constant whether the page scrolls or not: while the scroll
+    /// bar is hidden its width is part of the padding, and when it appears the padding gives
+    /// that width back. Without this, switching between a short and a long page moved the
+    /// right edge of every card by the width of the bar.
+    /// </summary>
+    protected override void OnLayout(LayoutEventArgs eventArgs)
+    {
+        base.OnLayout(eventArgs);
+        AdjustScrollBarGutter();
+    }
+
+    protected override void OnHandleCreated(EventArgs eventArgs)
+    {
+        base.OnHandleCreated(eventArgs);
+        AdjustScrollBarGutter();
+    }
+
+    private void AdjustScrollBarGutter()
+    {
+        if (_adjustingGutter)
+            return;
+
+        var target = VerticalScroll.Visible
+            ? Padding.Left
+            : Padding.Left + Owner.Scale(Metrics.ScrollBarGutter);
+        if (Padding.Right == target)
+            return;
+
+        _adjustingGutter = true;
+        try
+        {
+            Padding = new Padding(Padding.Left, Padding.Top, target, Padding.Bottom);
+        }
+        finally
+        {
+            _adjustingGutter = false;
+        }
+    }
 
     /// <summary>Re-reads the state without touching the per-action status lines.</summary>
     internal abstract void RefreshState();
@@ -147,7 +196,7 @@ internal abstract class ControlPanelPage : Panel
         // at the right edge. The layout is manual, not table-based: the AutoSize column
         // of TableLayoutPanel did not re-measure after the value text changed,
         // and "Weak · 1 min" was clipped at the card edge.
-        var headerHeight = Math.Max(AppTheme.BoldFont.Height, AppTheme.LegendFont.Height) + Owner.Scale(Metrics.Space2);
+        var headerHeight = Math.Max(AppTheme.SectionFont.Height, AppTheme.LegendFont.Height) + Owner.Scale(Metrics.Space2);
         var header = new Panel
         {
             AutoSize = false,
@@ -173,7 +222,7 @@ internal abstract class ControlPanelPage : Panel
         var titleLabel = new Label
         {
             Text = title,
-            Font = AppTheme.BoldFont,
+            Font = AppTheme.SectionFont,
             AutoSize = true,
             ForeColor = AppTheme.Foreground,
             BackColor = AppTheme.Card,
@@ -424,7 +473,7 @@ internal abstract class ControlPanelPage : Panel
     /// positions depending on which page it was on.
     /// </summary>
     protected TableLayoutPanel CreateLabeledChoiceGroup(
-        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = 132, int height = 36, PanelIcon? icon = null)
+        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = Metrics.LabeledCaptionWidth, int height = 36, PanelIcon? icon = null)
     {
         var row = new TableLayoutPanel
         {

@@ -49,6 +49,12 @@ internal static class Metrics
     internal const int PagePaddingY = 10;
     internal const int HeaderGap = 12;
     internal const int SectionGap = 8;
+    /// <summary>
+    /// Space kept free on the right of a page for the scroll bar. A page reserves it in its
+    /// padding while the bar is hidden and gives it back when the bar appears, so the cards
+    /// keep one width whether the page scrolls or not.
+    /// </summary>
+    internal const int ScrollBarGutter = 17;
 
     // ---- Card -----------------------------------------------------------------
     internal const int CardPaddingX = 12;
@@ -62,7 +68,12 @@ internal static class Metrics
     internal const int SwitchRowHeight = 24;
     internal const int ChoiceDefaultWidth = 96;
     internal const int ChoiceGap = 8;
-    internal const int LabeledCaptionWidth = 132;
+    /// <summary>
+    /// Caption column of a labelled choice row. Wide enough for the longest caption the
+    /// panel has ("Чувствительность нажатия", 167 points at the 9.5 body size); a narrower
+    /// column clipped it, because the caption label has no ellipsis.
+    /// </summary>
+    internal const int LabeledCaptionWidth = 176;
     // Wide enough for "Fn+R" and "YOYO": the function-key rows line up on one column, so
     // the caption width cannot follow the text of each row.
     internal const int HotkeyCaptionWidth = 64;

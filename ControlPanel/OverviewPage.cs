@@ -277,12 +277,13 @@ internal sealed class OverviewPage : ControlPanelPage
         // Manual layout instead of a nested table: rows with known heights are easier to
         // keep in a fixed tile, while a table in AutoSize mode would clip the main value.
         var left = Owner.Scale(Metrics.TilePaddingX);
-        var cell = new Panel
+        var cell = new OverviewTile
         {
             Dock = DockStyle.Fill,
             BackColor = AppTheme.Card,
             Margin = Padding.Empty,
-            Cursor = Cursors.Hand
+            Activate = navigate,
+            AccessibleName = caption
         };
 
         var parts = new List<Control> { cell };
@@ -405,6 +406,11 @@ internal sealed class OverviewPage : ControlPanelPage
             };
             target.MouseUp += (_, _) => Tint(hovered);
         }
+
+        // The pointer and the keyboard share the same "this is a button" cue: the chevron
+        // appears on focus as well, and the focus frame is drawn by OverviewTile itself.
+        cell.GotFocus += (_, _) => Tint(hovered);
+        cell.LostFocus += (_, _) => Tint(normal);
 
         grid.Controls.Add(cell, column, row);
         return (valueLabel, subLabel, meter);

@@ -32,6 +32,16 @@ Changed:
   same gap everywhere. Icons are no longer borrowed from unrelated pages to tell
   options apart (colour modes and audio profiles lost theirs), and the check-for-updates
   button uses a check icon instead of the refresh-rate monitor.
+- Every page keeps one content width. The space a vertical scroll bar needs is held free
+  while the bar is hidden and given back when it appears, so switching between a short and
+  a long page no longer moves the right edge of every card by seventeen points.
+- The type scale has a step between the page title and the body text: card titles are 10
+  point bold, body text and switches 9.5, descriptions and status lines 9, the page title
+  and the value in a tile are unchanged. Previously a card title was the same size as the
+  text inside the card.
+- The four overview tiles can be reached with Tab and activated with Enter or Space. They
+  draw a focus frame, and the arrow that marks a tile as a button appears on focus as well
+  as on hover.
 - The floating window cannot be made shorter than the rail: its minimum height was 400
   points and the last entries were cut off without a scroll bar.
 

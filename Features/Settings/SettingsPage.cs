@@ -20,11 +20,13 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class SettingsPage : ControlPanelPage
 {
-    private static readonly (AppThemeMode Mode, string Ru, string En, string Zh, PanelIcon Icon)[] Themes =
+    // No icons: three labelled options in a 176-point caption column leave about a hundred
+    // points per button, and "Match system" with an icon beside it wrapped inside the row.
+    private static readonly (AppThemeMode Mode, string Ru, string En, string Zh)[] Themes =
     [
-        (AppThemeMode.Dark, "Тёмная", "Dark", "深色", PanelIcon.Moon),
-        (AppThemeMode.Light, "Светлая", "Light", "浅色", PanelIcon.Sun),
-        (AppThemeMode.System, "Как в системе", "Match system", "跟随系统", PanelIcon.Theme)
+        (AppThemeMode.Dark, "Тёмная", "Dark", "深色"),
+        (AppThemeMode.Light, "Светлая", "Light", "浅色"),
+        (AppThemeMode.System, "Как в системе", "Match system", "跟随系统")
     ];
 
     // The three options are written in their own language and are not translated:
@@ -91,9 +93,9 @@ internal sealed class SettingsPage : ControlPanelPage
             PanelIcon.Theme);
 
         var themeChoices = new List<RadioButton>();
-        foreach (var (mode, ru, en, zh, icon) in Themes)
+        foreach (var (mode, ru, en, zh) in Themes)
         {
-            var button = CreateChoice(L.T(ru, en, zh), icon: icon);
+            var button = CreateChoice(L.T(ru, en, zh));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)

@@ -66,6 +66,31 @@ internal static class EyeCareMenu
                 "Слегка приглушает цвет и смягчает контраст. Заменяет режим электронной книги.",
                 "Softens the colour and the contrast a little. Replaces e-book mode.",
                 "略微降低饱和度和对比度。与电子书模式互斥。"));
+
+        if (!ColorModeController.IsColorSpaceAvailable())
+            return;
+
+        var space = HardwareSettings.EyeCareColorSpace;
+        var colorSpace = menu.AddSubMenu(
+            L.T("Цветовое пространство", "Colour space", "色彩空间"),
+            L.T("Ограничивает матрицу экрана до sRGB или P3 и переключает профиль Windows.",
+                "Clamps the panel matrix to sRGB or P3 and switches the Windows profile.",
+                "把屏幕色域限制到 sRGB 或 P3，并同步 Windows 色彩配置。"));
+        AddSpace(colorSpace, eyeCare, EyeCareColorSpace.Native,
+            L.T("Родной", "Native", "原生"), space);
+        AddSpace(colorSpace, eyeCare, EyeCareColorSpace.Srgb, "sRGB", space);
+        AddSpace(colorSpace, eyeCare, EyeCareColorSpace.P3, "P3", space);
+    }
+
+    private static void AddSpace(
+        NativePopupMenu menu, EyeCareService eyeCare, EyeCareColorSpace space, string caption,
+        EyeCareColorSpace selected)
+    {
+        var value = space;
+        menu.AddItem(
+            caption,
+            () => eyeCare.SetColorSpace(value),
+            @checked: selected == space);
     }
 
     private static void AddTemperature(

@@ -1167,7 +1167,7 @@ Size = new Size(Math.Min(restored.Width, width), Math.Min(restored.Height, heigh
 | 区块 | 内容 | 降级 |
 |---|---|---|
 | 护眼模式 | 开关、色温三档（冷 / 标准 / 暖）、类自然光护眼开关 | 读回不一致时状态行说明原因，开关不留在「已开启」 |
-| 显示模式 | 电子书模式、舒视显示两个开关 | 没有可用的 Intel 3D LUT 时**整张卡片不构建**（能力门控，不是禁用） |
+| 显示模式 | 电子书模式、舒视显示两个开关；色彩空间三档（原生 / sRGB / P3） | 没有可用的 Intel 3D LUT 时**整张卡片不构建**；没有面板 ICC 时色域三档不显示 |
 | 定时 | 开关 + 整点起止（`HourStepper` 0–23） | 起止相同表示全天；区间外时状态行说「到时间会自动开启」 |
 
 - 导航栏位置：显示页之后、性能模式之前；图标用已有的 `PanelIcon.Sun`。
@@ -1201,6 +1201,22 @@ Size = new Size(Math.Min(restored.Width, width), Math.Min(restored.Height, heigh
 | 崩溃 | 下次启动先看备份、再决定是否应用，面板不会被留在纸质模式 |
 | 退出程序 | 同关闭 |
 
+#### 34.3.1 色彩空间：色域映射
+
+面板是广色域，Windows 送来的帧缓冲仍是 sRGB。三档的区别就在这里：
+
+| 档位 | LUT 做什么 | Windows 色彩配置 |
+|---|---|---|
+| 原生 | 直通（恒等） | `HonorNative.icc` |
+| sRGB | 解码到线性 → `面板⁻¹ × sRGB` → 重新编码 | `sRGB Color Space Profile.icm` |
+| P3 | 同上，目标换成 P3 | `MagicP3.icc` |
+
+面板原生色域不靠猜：从系统色彩目录里的 `HonorNative.icc` 读 `rXYZ/gXYZ/bXYZ`。ICC 里存的是**适配到 D50** 的三原色，必须先用 `chad` 反算回面板自身的白点——直接使用会让白色映射成 D50，整屏发黄。反算后矩阵三列之和的色度正好是 D65（实测 x=0.3127、y=0.3290），白色映射回 (1,1,1)。
+
+超出面板的色域会在夹紧时丢失，所以映射结果先夹到 [0,1] 再写 LUT：驱动对越界值直接拒绝整张表（实测报错 0.1336，夹紧后 0.0014）。
+
+`ColorProfileSetDisplayDefaultAssociation` 免提权可用（实测设置、读回、还原都成功），因此色域切换会同步 Windows 的默认色彩配置——这一步是给做了色彩管理的软件（修图、视频）看的，它们据此知道屏幕当前在什么色域。
+
 ### 34.4 类自然光护眼
 
 背光按 60 秒一个周期起伏：前 30 秒不动，10 秒升到基线 +5%，再用 20 秒落回（与荣耀的 `IncreaseGradualTime` / `DecreaseGradulaTime` 同构）。基线取开启时的亮度；**人手动改亮度会成为新基线并重置周期**，否则会像滑块被抢走。
@@ -1227,8 +1243,14 @@ Size = new Size(Math.Min(restored.Width, width), Math.Min(restored.Height, heigh
 | 3D LUT 往返 | 写入电子书表 → `Applied`（读回最大误差 0.000484，量化容差 0.002）；再写舒视表 → `Applied`；`RestoreNative` 后读回恢复 `INVALID_DATA`（原生状态） |
 | 离屏渲染 | 三张卡片，页面内容止于 y≈563，620×690 内不出现滚动条；色温三档与两个 `HourStepper`（19:00 / 07:00）对齐 |
 
+| 面板色域读取 | `HonorNative.icc` 反 `chad` 后三列之和为 D65（x 0.3127 / y 0.3290）；白色映射回 (1,1,1) |
+| 色域映射 | 纯红：原生 (1.000, 0, 0)、sRGB (0.875, 0.222, 0.138)、P3 (0.952, 0.098, 0)；P3 比 sRGB 保留更多饱和度 |
+| 越界夹紧 | 未夹紧时驱动拒绝整张表（误差 0.1336）；夹紧后 `Applied`，读回误差 0.0014 |
+| 色彩配置联动 | 关联前 `HonorNative.icc` → 设为 `sRGB Color Space Profile.icm` → 读回一致 → 还原成功，全程免提权 |
 **未验证**：真实点击开关后的状态行文案（离屏探针不写注册表）、真开 HDR 时的读回失败表现、多显示器逐屏应用（本机只有一个活动输出）、类自然光在真实电源切换下的暂停/恢复。
 
-### 34.8 未做：AI 离焦护眼
+### 34.8 未做：AI 离焦护眼与好屏养护
 
 荣耀的实现是一个独立进程（`StartDefocusEyeProcess`，D3D11 全屏合成层），界面自己也提示「会影响性能，增加耗电和发热」。它要求常驻的全屏 overlay、额外的 D3D11 interop，并且和本程序「无常驻服务、不加依赖」的定位直接冲突。要做的话应另立一项，先评估渲染管线和游戏兼容性，不放进这一轮。
+
+**好屏养护**在管家里的唯一功能是专注模式（`MonitorManage.ScreenMaintenancePage` + `FocusMode_Title`），而本机机型是 `ZhuqueC`，其 `BasicDisplay.xml` 写着 `<FocusModel>false</FocusModel>`，管家的 `lcdservice.log` 也记着 `support FocusMode value is:0`——管家自己就不显示这一项。按能力门控的规则，本程序也不构建它；在支持该模式的机型上需要另做调研。

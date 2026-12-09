@@ -41,6 +41,7 @@ internal static class HardwareSettings
     private const string EyeCareOffHourValue = "EyeCareOffHour";
     private const string EyeCareNaturalLightValue = "EyeCareNaturalLight";
     private const string EyeCareColorModeValue = "EyeCareColorMode";
+    private const string EyeCareColorSpaceValue = "EyeCareColorSpace";
     private const uint DefaultBatteryRefreshRate = 60;
     private const uint DefaultAcRefreshRate = 120;
     private const string PendingHardwareCommandValue = "PendingHardwareCommand";
@@ -443,6 +444,16 @@ internal static class HardwareSettings
             ? value
             : EyeCareColorMode.Off;
         set => WriteEnum<EyeCareColorMode>(EyeCareColorModeValue, value);
+    }
+
+    /// <summary>Native, sRGB or P3 - the gamut the panel is asked to reproduce.</summary>
+    internal static EyeCareColorSpace EyeCareColorSpace
+    {
+        get => ReadEnum<EyeCareColorSpace>(EyeCareColorSpaceValue) is { } value
+               && Enum.IsDefined(value)
+            ? value
+            : EyeCareColorSpace.Native;
+        set => WriteEnum<EyeCareColorSpace>(EyeCareColorSpaceValue, value);
     }
 
     internal static TouchpadHapticsLevel? TouchpadHaptics

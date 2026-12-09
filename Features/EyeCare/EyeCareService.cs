@@ -7,9 +7,9 @@ internal readonly record struct EyeCareOutcome(bool Applied, string? Error);
 
 /// <summary>
 /// Keeps the screen in line with the stored settings: the warm gamma curve, the backlight
-/// rhythm and the colour pipeline (e-book / comfort), at startup, on every change from the
-/// page or the tray, inside the schedule window, and again after a display change or wake,
-/// because the driver drops both the curve and the LUT on a mode change.
+/// rhythm and the colour pipeline (colour space, e-book, comfort), at startup, on every change,
+/// inside the schedule window, and again after a display change or wake, because the driver
+/// drops both the curve and the LUT on a mode change.
 ///
 /// Nothing here needs the privileged task - the gamma ramp and the 3D LUT are user-mode driver
 /// settings - so every call completes synchronously and the page shows the real result.
@@ -20,13 +20,17 @@ internal sealed class EyeCareService : IDisposable
     // is enough to land on the boundary and costs nothing while the mode is off.
     private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(30);
 
+    private static readonly string[] P3Profiles = ["MagicP3.icc", "Digital_Cinema_P3-D65.icc"];
+
     private readonly System.Threading.Timer _timer;
     private readonly BrightnessRhythm _rhythm = new();
     private readonly Lock _gate = new();
     private bool _disposed;
     private bool _applied;
-    private EyeCareColorMode _colorApplied = EyeCareColorMode.Off;
-    private int _colorHourBlock = -1;
+    private bool _lutActive;
+    private int _lutHourBlock = -1;
+    private bool _profileCaptured;
+    private string? _previousProfile;
     private string? _error;
 
     internal EyeCareService()
@@ -62,11 +66,11 @@ internal sealed class EyeCareService : IDisposable
         {
             // A LUT left by a crash is put back before anything else looks at the display: the
             // person did not ask for the colour mode to survive a crash, only a clean exit.
-            if (HardwareSettings.EyeCareColorMode == EyeCareColorMode.Off)
+            if (!WantsLut && ColorPipelineBackup.Exists)
                 ColorPipelineBackup.Restore();
 
             SyncLocked("startup");
-            SyncColorLocked("startup");
+            SyncLutLocked("startup");
             if (HardwareSettings.EyeCareNaturalLight)
                 _rhythm.Start();
         }
@@ -109,7 +113,14 @@ internal sealed class EyeCareService : IDisposable
     internal EyeCareOutcome SetColorMode(EyeCareColorMode mode)
     {
         HardwareSettings.EyeCareColorMode = mode;
-        lock (_gate) return SyncColorLocked("toggle");
+        lock (_gate) return SyncLutLocked("mode");
+    }
+
+    /// <summary>The gamut shares the same LUT slot for the same reason.</summary>
+    internal EyeCareOutcome SetColorSpace(EyeCareColorSpace space)
+    {
+        HardwareSettings.EyeCareColorSpace = space;
+        lock (_gate) return SyncLutLocked("colour space");
     }
 
     /// <summary>Wake: the driver is back to its own curve, the person is not.</summary>
@@ -118,7 +129,7 @@ internal sealed class EyeCareService : IDisposable
         lock (_gate)
         {
             SyncLocked("resume");
-            SyncColorLocked("resume");
+            SyncLutLocked("resume");
         }
     }
 
@@ -138,9 +149,8 @@ internal sealed class EyeCareService : IDisposable
                 _applied = false;
             }
 
-            if (_colorApplied != EyeCareColorMode.Off && !ColorPipelineBackup.Restore())
-                PixelTransformation.RestoreNative();
-            _colorApplied = EyeCareColorMode.Off;
+            if (_lutActive)
+                RestoreLutLocked();
         }
 
         _rhythm.Dispose();
@@ -155,7 +165,7 @@ internal sealed class EyeCareService : IDisposable
             lock (_gate)
             {
                 SyncLocked("display change");
-                SyncColorLocked("display change");
+                SyncLutLocked("display change");
             }
         }
         catch (Exception exception)
@@ -175,11 +185,11 @@ internal sealed class EyeCareService : IDisposable
             {
                 // The e-book matrices change every six hours, so the LUT is rebuilt when the
                 // block of the day changes even though nothing was clicked.
-                if (_colorApplied == EyeCareColorMode.Ebook)
+                if (HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook && _lutActive)
                 {
                     var block = DateTime.Now.Hour / 6;
-                    if (block != _colorHourBlock)
-                        ApplyColorLocked("hour block");
+                    if (block != _lutHourBlock)
+                        ApplyLutLocked("hour block");
                 }
 
                 // Outside a schedule there is nothing that changes on its own, so the timer
@@ -195,6 +205,8 @@ internal sealed class EyeCareService : IDisposable
             AppLog.Error("Eye care schedule tick failed", exception);
         }
     }
+
+    // ---- gamma curve -------------------------------------------------------
 
     private EyeCareOutcome SyncLocked(string reason)
     {
@@ -237,68 +249,121 @@ internal sealed class EyeCareService : IDisposable
         return new EyeCareOutcome(false, _error);
     }
 
-    private EyeCareOutcome SyncColorLocked(string reason)
-    {
-        if (_disposed)
-            return new EyeCareOutcome(false, null);
-
-        var wanted = HardwareSettings.EyeCareColorMode;
-        if (wanted == _colorApplied)
-            return new EyeCareOutcome(wanted != EyeCareColorMode.Off, _error);
-
-        if (wanted == EyeCareColorMode.Off)
-        {
-            var restored = ColorPipelineBackup.Restore() || PixelTransformation.RestoreNative();
-            _colorApplied = EyeCareColorMode.Off;
-            _colorHourBlock = -1;
-            if (!restored)
-            {
-                _error = L.T(
-                    "Не удалось вернуть исходный цветовой профиль.",
-                    "The original colour profile could not be restored.",
-                    "无法恢复原来的色彩配置。");
-                AppLog.Error($"Colour mode could not be restored ({reason})");
-                return new EyeCareOutcome(false, _error);
-            }
-
-            AppLog.Info($"Colour mode restored ({reason})");
-            return new EyeCareOutcome(false, null);
-        }
-
-        return ApplyColorLocked(reason);
-    }
-
-    private EyeCareOutcome ApplyColorLocked(string reason)
-    {
-        var mode = HardwareSettings.EyeCareColorMode;
-        ColorPipelineBackup.Capture();
-        var hour = DateTime.Now.Hour;
-        var result = PixelTransformation.Apply(ColorModeController.Build(mode, hour));
-        if (result.Outcome == PixelTransformationOutcome.Applied)
-        {
-            _colorApplied = mode;
-            _colorHourBlock = hour / 6;
-            _error = null;
-            AppLog.Info($"Colour mode {mode} applied ({reason}), error {result.Error:0.000000}");
-            return new EyeCareOutcome(true, null);
-        }
-
-        _colorApplied = EyeCareColorMode.Off;
-        _error = result.Outcome == PixelTransformationOutcome.Unavailable
-            ? L.T(
-                "Дисплей не поддерживает 3D-LUT (нужен Intel).",
-                "This display has no 3D LUT (an Intel GPU is required).",
-                "当前显示器不提供 3D LUT（需要 Intel 显卡）。")
-            : L.T(
-                "Драйвер отклонил цветовую таблицу.",
-                "The driver rejected the colour table.",
-                "驱动拒绝了颜色表。");
-        AppLog.Error($"Colour mode {mode} was not applied ({reason}): {_error}");
-        return new EyeCareOutcome(false, _error);
-    }
-
     private static bool WantsEffect(DateTime now) =>
         HardwareSettings.EyeCareEnabled
         && (!HardwareSettings.EyeCareScheduleEnabled
             || EyeCareSchedule.IsActive(now, HardwareSettings.EyeCareOnHour, HardwareSettings.EyeCareOffHour));
+
+    // ---- colour pipeline ---------------------------------------------------
+
+    private static bool WantsLut =>
+        HardwareSettings.EyeCareColorSpace != EyeCareColorSpace.Native
+        || HardwareSettings.EyeCareColorMode != EyeCareColorMode.Off;
+
+    private EyeCareOutcome SyncLutLocked(string reason)
+    {
+        if (_disposed)
+            return new EyeCareOutcome(false, null);
+
+        var wanted = WantsLut;
+        if (wanted == _lutActive)
+            return new EyeCareOutcome(_lutActive, _error);
+
+        return wanted ? ApplyLutLocked(reason) : RestoreLutLocked();
+    }
+
+    private EyeCareOutcome ApplyLutLocked(string reason)
+    {
+        var space = HardwareSettings.EyeCareColorSpace;
+        var mode = HardwareSettings.EyeCareColorMode;
+        var hour = DateTime.Now.Hour;
+
+        ColorPipelineBackup.Capture();
+        var result = PixelTransformation.Apply(ColorModeController.Build(space, mode, hour));
+        if (result.Outcome != PixelTransformationOutcome.Applied)
+        {
+            _lutActive = false;
+            _error = result.Outcome == PixelTransformationOutcome.Unavailable
+                ? L.T(
+                    "Дисплей не поддерживает 3D-LUT (нужен Intel).",
+                    "This display has no 3D LUT (an Intel GPU is required).",
+                    "当前显示器不提供 3D LUT（需要 Intel 显卡）。")
+                : L.T(
+                    "Драйвер отклонил цветовую таблицу.",
+                    "The driver rejected the colour table.",
+                    "驱动拒绝了颜色表。");
+            AppLog.Error($"Colour pipeline was not applied ({reason}): {_error}");
+            return new EyeCareOutcome(false, _error);
+        }
+
+        _lutActive = true;
+        _lutHourBlock = hour / 6;
+        _error = null;
+        ApplyProfileLocked(space);
+        AppLog.Info($"Colour pipeline applied ({reason}): {space}/{mode}, error {result.Error:0.000000}");
+        return new EyeCareOutcome(true, null);
+    }
+
+    private EyeCareOutcome RestoreLutLocked()
+    {
+        var restored = ColorPipelineBackup.Restore() || PixelTransformation.RestoreNative();
+        RestoreProfileLocked();
+        _lutActive = false;
+        _lutHourBlock = -1;
+        if (!restored)
+        {
+            _error = L.T(
+                "Не удалось вернуть исходный цветовой профиль.",
+                "The original colour profile could not be restored.",
+                "无法恢复原来的色彩配置。");
+            AppLog.Error("Colour pipeline could not be restored");
+            return new EyeCareOutcome(false, _error);
+        }
+
+        _error = null;
+        AppLog.Info("Colour pipeline restored");
+        return new EyeCareOutcome(false, null);
+    }
+
+    /// <summary>
+    /// Keeps the Windows colour profile in step with the LUT: a colour-managed application
+    /// reads that association to know what the screen is doing. The original association is
+    /// remembered once and put back when the pipeline goes back to native.
+    /// </summary>
+    private void ApplyProfileLocked(EyeCareColorSpace space)
+    {
+        var name = space switch
+        {
+            EyeCareColorSpace.Srgb => "sRGB Color Space Profile.icm",
+            EyeCareColorSpace.P3 => P3Profiles.FirstOrDefault(candidate => File.Exists(
+                Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.System),
+                    @"spool\drivers\color",
+                    candidate))),
+            _ => "HonorNative.icc"
+        };
+
+        if (!_profileCaptured)
+        {
+            _previousProfile = DisplayColorProfile.GetAssociated();
+            _profileCaptured = true;
+        }
+
+        if (name is null)
+            return;
+
+        if (!DisplayColorProfile.TryAssociate(name))
+            AppLog.Error($"Could not associate the colour profile {name}");
+    }
+
+    private void RestoreProfileLocked()
+    {
+        if (!_profileCaptured)
+            return;
+
+        _profileCaptured = false;
+        if (_previousProfile is { } previous)
+            DisplayColorProfile.TryAssociate(previous);
+        _previousProfile = null;
+    }
 }

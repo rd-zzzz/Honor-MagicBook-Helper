@@ -17,6 +17,7 @@ internal sealed class EyeCarePage : ControlPanelPage
     private readonly CheckBox _naturalLight;
     private readonly CheckBox? _ebook;
     private readonly CheckBox? _comfort;
+    private readonly List<(EyeCareColorSpace Space, RadioButton Button)> _colorSpaces = [];
     private readonly CheckBox _scheduleEnabled;
     private readonly HourStepper _onHour;
     private readonly HourStepper _offHour;
@@ -131,6 +132,34 @@ internal sealed class EyeCarePage : ControlPanelPage
                 SyncColorSwitches();
             };
             modes.Controls.Add(_comfort);
+
+            // The gamut mapping needs the panel measurement, which lives in the OEM ICC
+            // profile; without it the choice is not offered at all.
+            if (ColorModeController.IsColorSpaceAvailable())
+            {
+                var spaces = new List<RadioButton>();
+                foreach (var (space, russian, english, chinese) in new[]
+                         {
+                             (EyeCareColorSpace.Native, "Родной", "Native", "原生"),
+                             (EyeCareColorSpace.Srgb, "sRGB", "sRGB", "sRGB"),
+                             (EyeCareColorSpace.P3, "P3", "P3", "P3")
+                         })
+                {
+                    var button = CreateChoice(L.T(russian, english, chinese));
+                    button.CheckedChanged += (_, _) =>
+                    {
+                        if (_updating || !button.Checked)
+                            return;
+
+                        ShowOutcome(modeStatus, _eyeCare.SetColorSpace(space), true);
+                    };
+                    _colorSpaces.Add((space, button));
+                    spaces.Add(button);
+                }
+
+                modes.Controls.Add(CreateLabeledChoiceGroup(
+                    L.T("Цветовое пространство", "Colour space", "色彩空间"), spaces));
+            }
         }
 
         var schedule = CreateSection(
@@ -226,6 +255,10 @@ internal sealed class EyeCarePage : ControlPanelPage
                 _ebook.Checked = mode == EyeCareColorMode.Ebook;
             if (_comfort is not null)
                 _comfort.Checked = mode == EyeCareColorMode.Comfort;
+
+            var space = HardwareSettings.EyeCareColorSpace;
+            foreach (var (value, button) in _colorSpaces)
+                button.Checked = value == space;
         }
         finally
         {
@@ -238,14 +271,14 @@ internal sealed class EyeCarePage : ControlPanelPage
         var hint = new Label
         {
             Text = L.T(
-                "Подсветка плавно поднимается и опускается в пределах 5 %, пока включено питание от сети или заряд выше 60 %.",
-                "The backlight drifts a few percent up and back down while on AC power or above 60 % battery.",
-                "在接通电源或电量高于 60% 时，背光会在 5% 以内缓慢起伏。"),
+                "Работает от сети или при заряде выше 60 %.",
+                "Active on AC power or above 60 % battery.",
+                "仅在接通电源或电量高于 60% 时生效。"),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             BackColor = AppTheme.Card,
             AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont) * 2,
+            Height = LineHeight(AppTheme.LegendFont),
             Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space6))
         };
         section.Controls.Add(hint);

@@ -4,8 +4,8 @@ Added:
 
 - A display & eye comfort page that covers the useful half of PC Manager's 智慧显示 module:
   a warm eye-care mode, three colour temperature presets, an e-book mode, a comfort display
-  mode, the natural-light backlight rhythm and a whole-hour schedule. The same choices are in
-  the tray menu.
+  mode, the natural-light backlight rhythm, native/sRGB/P3 colour spaces and a whole-hour
+  schedule. The same choices are in the tray menu.
 - The warm mode writes the display gamma ramp, which every GPU exposes, so it needs neither
   administrator rights nor the privileged task, and the status line shows the driver's real
   answer instead of polling for one. The presets follow PC Manager's own dial: the default
@@ -16,6 +16,12 @@ Added:
   the four time-of-day matrices and the saturation/gamma pair are plain text in its
   configuration. The two are mutually exclusive: they program the same block. Where no Intel
   3D LUT exists, the card is not built at all.
+- Colour space switching (native, sRGB, P3) maps the wide-gamut panel down to the chosen one
+  and moves the Windows colour profile with it, so colour-managed applications see the same
+  thing the screen shows. The panel primaries are read from the OEM ICC profile rather than
+  guessed; without that file the choice is not offered. ICC stores its colorants adapted to
+  D50, so the internal `chad` matrix is undone first - using them as they are would have
+  mapped white to D50 and tinted the whole screen.
 - The natural-light rhythm drifts the backlight a few percent up and back over a minute, only
   on AC power or above 60 % battery, and adopts a manual brightness change as the new baseline
   instead of fighting it.

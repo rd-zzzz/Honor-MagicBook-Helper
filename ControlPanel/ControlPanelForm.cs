@@ -61,7 +61,6 @@ internal sealed class ControlPanelForm : Form
 
     private readonly BacklightScheduleService _schedule;
     private readonly Func<DriverManagerForm> _showDriverManager;
-    private readonly Action<ApplicationUpdate> _installApplicationUpdate;
     private readonly Func<Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
     private readonly Action<int> _reopen;
@@ -103,14 +102,12 @@ internal sealed class ControlPanelForm : Form
     internal ControlPanelForm(
         BacklightScheduleService schedule,
         Func<DriverManagerForm> showDriverManager,
-        Action<ApplicationUpdate> installApplicationUpdate,
         Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
         Action<int> reopen)
     {
         _schedule = schedule;
         _showDriverManager = showDriverManager;
-        _installApplicationUpdate = installApplicationUpdate;
         _applyRefreshRate = applyRefreshRate;
         _performanceModeChanged = performanceModeChanged;
         _reopen = reopen;
@@ -541,7 +538,21 @@ internal sealed class ControlPanelForm : Form
 
     internal void OpenDriverManager() => _showDriverManager();
 
-    internal void InstallApplicationUpdate(ApplicationUpdate update) => _installApplicationUpdate(update);
+    /// <summary>
+    /// Starts an application update on the settings page, which owns its download bar.
+    /// Every entry point - the settings button, the status bar link, the drivers page and
+    /// the tray menu - ends here: the driver window is about BIOS and drivers, and opening
+    /// it for the application's own version was a window switch for something unrelated.
+    /// </summary>
+    internal void InstallApplicationUpdate(ApplicationUpdate update)
+    {
+        if (IsDisposed || _settingsIndex < 0)
+            return;
+
+        SelectPage(_settingsIndex);
+        if (_pages[_settingsIndex] is SettingsPage settings)
+            settings.StartUpdate(update);
+    }
 
     internal Task<RefreshRateApplyOutcome> ApplyRefreshRateSetting() => _applyRefreshRate();
 
@@ -743,7 +754,7 @@ internal sealed class ControlPanelForm : Form
         _footerUpdate.Click += (_, _) =>
         {
             if (ApplicationUpdateWatcher.Available is { } update)
-                _installApplicationUpdate(update);
+                InstallApplicationUpdate(update);
         };
 
         var separator = new Panel

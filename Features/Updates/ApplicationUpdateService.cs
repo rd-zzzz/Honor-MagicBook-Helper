@@ -19,10 +19,80 @@ internal sealed record ApplicationUpdateCheck(
     Version? LatestVersion,
     ApplicationUpdate? Update);
 
+/// <summary>What the update is doing at the moment; the callers turn this into one line of text.</summary>
+internal enum ApplicationUpdatePhase
+{
+    Connecting,
+    Downloading,
+    Verifying,
+    Installing
+}
+
+/// <summary>
+/// One report of the download: the phase, the share of the file that has arrived and the
+/// byte counts behind it. <see cref="Total"/> is zero when the server does not announce a
+/// size, and then only the amount received can be shown.
+/// </summary>
+internal sealed record ApplicationUpdateProgress(
+    ApplicationUpdatePhase Phase,
+    int Percent,
+    long Received,
+    long Total)
+{
+    /// <summary>
+    /// The line the panel and the driver window show while the update runs. The amount of
+    /// data is part of it: a bar that stays at the same percentage for a minute is
+    /// indistinguishable from a bar that stopped moving because the connection died.
+    /// </summary>
+    internal string Caption() => Phase switch
+    {
+        ApplicationUpdatePhase.Connecting => L.T("Подключение…", "Connecting…", "正在连接…"),
+        ApplicationUpdatePhase.Downloading => Total > 0
+            ? string.Format(
+                L.T("Загрузка… {0}% ({1} из {2})", "Downloading… {0}% ({1} of {2})", "正在下载… {0}%（{1} / {2}）"),
+                Percent,
+                Size(Received),
+                Size(Total))
+            : string.Format(
+                L.T("Загрузка… {0}", "Downloading… {0}", "正在下载… {0}"), Size(Received)),
+        ApplicationUpdatePhase.Verifying => L.T("Проверка файла…", "Verifying the file…", "正在校验文件…"),
+        _ => L.T("Установка и перезапуск…", "Installing and restarting…", "正在替换程序并重启…")
+    };
+
+    private static string Size(long bytes)
+        => (bytes / (1024d * 1024d)).ToString("0.0", CultureInfo.CurrentCulture)
+            + L.T(" МБ", " MB", " MB");
+}
+
 internal sealed class ApplicationUpdateService
 {
     /// <summary>Startup argument for the new build: wait for the previous process to exit.</summary>
     internal const string RestartArgument = "--restart-after";
+
+    /// <summary>
+    /// Set while an update is being downloaded and installed. Only one may run: a second
+    /// one would race with the first over the downloaded file, the backup name and the
+    /// restart. The settings page and the driver window can both start it.
+    /// </summary>
+    private static int _applying;
+
+    /// <summary>
+    /// True while another window - or the same window before it was rebuilt by a language
+    /// or theme change - is already downloading the update.
+    /// </summary>
+    internal static bool IsApplying => Volatile.Read(ref _applying) != 0;
+
+    /// <summary>
+    /// The server is considered gone when nothing arrives for this long. The HTTP client's
+    /// own ten-minute budget is far too coarse to tell a slow download from a dead one.
+    /// </summary>
+    private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How long the release file may take to answer the request itself. Without it a
+    /// connection that never answers stays on "Connecting…" for ten minutes.
+    /// </summary>
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(120);
 
     private const string BackupSuffix = ".old";
     private const string TempSuffix = ".new";
@@ -96,40 +166,128 @@ internal sealed class ApplicationUpdateService
         return new ApplicationUpdateCheck(latestVersion, null);
     }
 
+    /// <summary>
+    /// Downloads the release next to the running exe, verifies it, replaces the file and
+    /// starts the new build. Every step is reported through <paramref name="progress"/>,
+    /// including the moment the connection stalls: otherwise the bar would sit at the same
+    /// percentage until the HTTP client's own timeout runs out, with nothing to explain it.
+    /// </summary>
     internal async Task DownloadAndRestartAsync(
         ApplicationUpdate update,
-        IProgress<int>? progress = null,
+        IProgress<ApplicationUpdateProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        var updateDirectory = Path.Combine(UpdateRoot, update.Version.ToString());
-        Directory.CreateDirectory(updateDirectory);
-        var downloadedPath = Path.Combine(updateDirectory, "HonorMagicBookHelper.exe");
+        if (Interlocked.CompareExchange(ref _applying, 1, 0) != 0)
+            throw new InvalidOperationException(L.T(
+                "Обновление уже загружается.",
+                "An update is already being downloaded.",
+                "更新正在下载中。"));
 
-        using (var response = await Http.GetAsync(update.DownloadUrl,
-                   HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+        try
         {
-            response.EnsureSuccessStatusCode();
-            var total = response.Content.Headers.ContentLength ?? update.Size;
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-            await using var destination = new FileStream(
-                downloadedPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
-            var buffer = new byte[81920];
-            long written = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-            {
-                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                written += read;
-                if (total > 0)
-                    progress?.Report((int)Math.Clamp(written * 100 / total, 0, 100));
-            }
-        }
+            var updateDirectory = Path.Combine(UpdateRoot, update.Version.ToString());
+            Directory.CreateDirectory(updateDirectory);
+            var downloadedPath = Path.Combine(updateDirectory, "HonorMagicBookHelper.exe");
 
-        await ValidateDownloadedApplicationAsync(downloadedPath, update, cancellationToken);
-        PreloadReferencedAssemblies();
-        await ApplyUpdateAsync(downloadedPath, cancellationToken);
-        StartUpdatedApplication();
-        Application.Exit();
+            await DownloadFileAsync(update, downloadedPath, progress, cancellationToken);
+            progress?.Report(new ApplicationUpdateProgress(
+                ApplicationUpdatePhase.Verifying, 100, update.Size, update.Size));
+            await ValidateDownloadedApplicationAsync(downloadedPath, update, cancellationToken);
+            PreloadReferencedAssemblies();
+            progress?.Report(new ApplicationUpdateProgress(
+                ApplicationUpdatePhase.Installing, 100, update.Size, update.Size));
+            await ApplyUpdateAsync(downloadedPath, cancellationToken);
+            StartUpdatedApplication();
+            Application.Exit();
+        }
+        finally
+        {
+            Volatile.Write(ref _applying, 0);
+        }
+    }
+
+    /// <summary>
+    /// The transfer alone: connects, writes the file and reports the connecting and
+    /// downloading phases. Kept apart from the installation because this is the part that
+    /// depends on the network - it is the one with the two deadlines - while everything
+    /// after it is local file work.
+    /// </summary>
+    internal async Task DownloadFileAsync(
+        ApplicationUpdate update,
+        string downloadedPath,
+        IProgress<ApplicationUpdateProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        progress?.Report(new ApplicationUpdateProgress(ApplicationUpdatePhase.Connecting, 0, 0, 0));
+        using var response = await ConnectAsync(update.DownloadUrl, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var total = response.Content.Headers.ContentLength ?? update.Size;
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await using var destination = new FileStream(
+            downloadedPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+        // One deadline for the whole transfer, restarted before every read: a read
+        // that returns nothing for a minute is a dead connection, not a slow one.
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var buffer = new byte[81920];
+        long written = 0;
+        var lastPercent = -1;
+        while (true)
+        {
+            stall.CancelAfter(StallTimeout);
+            int read;
+            try
+            {
+                read = await source.ReadAsync(buffer, stall.Token);
+            }
+            catch (OperationCanceledException)
+                when (!cancellationToken.IsCancellationRequested && stall.IsCancellationRequested)
+            {
+                throw new TimeoutException(string.Format(
+                    L.T("Сервер не присылал данные {0} секунд: загрузка остановлена.",
+                        "The server sent nothing for {0} seconds: the download was stopped.",
+                        "服务器 {0} 秒内没有发送数据：下载已中止。"),
+                    (int)StallTimeout.TotalSeconds));
+            }
+
+            if (read == 0)
+                break;
+
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            written += read;
+            var percent = total > 0 ? (int)Math.Clamp(written * 100 / total, 0, 100) : 0;
+            // One report per percentage point rather than per 80 KB: a hundred messages
+            // fill a bar, a thousand of them only flood the UI thread.
+            if (percent == lastPercent && written != total)
+                continue;
+            lastPercent = percent;
+            progress?.Report(new ApplicationUpdateProgress(
+                ApplicationUpdatePhase.Downloading, percent, written, total));
+        }
+    }
+
+    /// <summary>
+    /// The request for the release file, with its own deadline: a connection that never
+    /// answers would otherwise keep the page on "Connecting…" until the HTTP client's own
+    /// ten-minute budget expires. Only the response headers are awaited here; the transfer
+    /// itself has the stall limit in <see cref="DownloadAndRestartAsync"/>.
+    /// </summary>
+    private static async Task<HttpResponseMessage> ConnectAsync(Uri url, CancellationToken cancellationToken)
+    {
+        using var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        connect.CancelAfter(ConnectTimeout);
+        try
+        {
+            return await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, connect.Token);
+        }
+        catch (OperationCanceledException)
+            when (!cancellationToken.IsCancellationRequested && connect.IsCancellationRequested)
+        {
+            throw new TimeoutException(string.Format(
+                L.T("Сервер не ответил за {0} секунд: загрузка не начата.",
+                    "The server did not answer within {0} seconds: the download was not started.",
+                    "服务器 {0} 秒内没有响应：下载未开始。"),
+                (int)ConnectTimeout.TotalSeconds));
+        }
     }
 
     private static async Task ValidateDownloadedApplicationAsync(

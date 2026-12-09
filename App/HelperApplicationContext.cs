@@ -414,7 +414,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
             form = new ControlPanelForm(
                 _backlightSchedule,
                 ShowDriverManager,
-                InstallApplicationUpdate,
                 () => _refreshRate.ApplyAsync("panel", force: true),
                 UpdateTrayIcon,
                 // A language or theme change closes the window and rebuilds it from the
@@ -541,12 +540,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Updating from the tray goes through the driver window: it already has both the application
-    /// row and the download bar, so the menu item opens the window and
-    /// starts the installation right away.
+    /// Updating from the tray opens the settings page, which owns the download bar: the
+    /// check, the progress and the result are one place, and no driver list is involved.
     /// </summary>
     private void InstallApplicationUpdate(ApplicationUpdate update)
-        => ShowDriverManager().RequestApplicationUpdate(update);
+        => ShowControlPanel().InstallApplicationUpdate(update);
 
     private void OnApplicationUpdateChanged()
     {

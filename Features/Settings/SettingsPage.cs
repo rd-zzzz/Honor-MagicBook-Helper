@@ -47,12 +47,14 @@ internal sealed class SettingsPage : ControlPanelPage
     private CheckBox _startup = null!;
     private CheckBox _notifications = null!;
     private Label _updateResult = null!;
+    private FlatProgressBar _updateProgress = null!;
     private Button _checkButton = null!;
     private Button _installButton = null!;
     private Label _status = null!;
     private ApplicationUpdate? _pendingUpdate;
     private bool _updating;
     private bool _checking;
+    private bool _applying;
 
     internal SettingsPage(ControlPanelForm owner) : base(owner)
     {
@@ -219,7 +221,7 @@ internal sealed class SettingsPage : ControlPanelPage
         _installButton.Click += (_, _) =>
         {
             if (_pendingUpdate is { } update)
-                Owner.InstallApplicationUpdate(update);
+                StartUpdate(update);
         };
         row.Controls.Add(_installButton);
         section.Controls.Add(row);
@@ -235,6 +237,19 @@ internal sealed class SettingsPage : ControlPanelPage
             Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
         };
         section.Controls.Add(_updateResult);
+
+        // The download happens here, under the line that announced the update: installing
+        // used to switch to the driver window, which is about BIOS and drivers and has
+        // nothing to do with the application's own version. The bar is hidden until there
+        // is something to show, and a hidden child takes no space in the card.
+        _updateProgress = new FlatProgressBar
+        {
+            Height = Owner.Scale(Metrics.Space6),
+            Style = ProgressBarStyle.Continuous,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space6)),
+            Visible = false
+        };
+        section.Controls.Add(_updateProgress);
 
         // The two buttons have nothing to do with the update check, but they are the
         // remaining one-off actions of the application and belong next to the version:
@@ -333,9 +348,9 @@ internal sealed class SettingsPage : ControlPanelPage
 
     /// <summary>
     /// Asks GitHub for the latest release. The answer is shown in place: the release page
-    /// is not opened and the drivers window is not brought forward, because the question
-    /// "is there a newer version" should not cost a window switch. Installing still goes
-    /// through the existing flow - the drivers window owns the download bar.
+    /// is not opened and no other window is brought forward, because the question
+    /// "is there a newer version" should not cost a window switch. Installing continues
+    /// on this card as well - see <see cref="StartUpdate"/>.
     /// </summary>
     private async void OnCheckForUpdates(object? sender, EventArgs eventArgs)
     {
@@ -409,6 +424,98 @@ internal sealed class SettingsPage : ControlPanelPage
             if (!IsDisposed)
                 _checkButton.Enabled = true;
         }
+    }
+
+    /// <summary>
+    /// Downloads and installs the update on this card. The service replaces the running exe
+    /// and starts the new build, and that build removes the previous file at startup, so the
+    /// whole update is one click and no window switch. Called by the button here, by the
+    /// tray menu and by the drivers page through <see cref="ControlPanelForm.InstallApplicationUpdate"/>.
+    /// </summary>
+    internal void StartUpdate(ApplicationUpdate update)
+    {
+        if (_applying)
+            return;
+
+        // The window is rebuilt when the language or the theme changes, and a download
+        // started on the previous copy would otherwise be started a second time here.
+        if (ApplicationUpdateService.IsApplying)
+        {
+            _updateResult.ForeColor = AppTheme.Muted;
+            _updateResult.Text = L.T(
+                "Обновление уже загружается.", "The update is already being downloaded.",
+                "更新正在下载中。");
+            return;
+        }
+
+        _applying = true;
+        _pendingUpdate = update;
+        _checkButton.Enabled = false;
+        _installButton.Enabled = false;
+        _updateResult.ForeColor = AppTheme.Accent;
+        _updateResult.Text = L.T("Подключение…", "Connecting…", "正在连接…");
+        _updateProgress.Value = 0;
+        _updateProgress.Style = ProgressBarStyle.Continuous;
+        _updateProgress.Visible = true;
+
+        _ = RunUpdateAsync(update);
+    }
+
+    private async Task RunUpdateAsync(ApplicationUpdate update)
+    {
+        try
+        {
+            await new ApplicationUpdateService().DownloadAndRestartAsync(
+                update, new Progress<ApplicationUpdateProgress>(ShowUpdateProgress));
+            // Success ends the process: the new build is already started and the previous
+            // exe has been renamed for removal by it.
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Application update failed", exception);
+            if (IsDisposed)
+                return;
+            _updateProgress.Visible = false;
+            _updateResult.ForeColor = AppTheme.Warning;
+            _updateResult.Text = DescribeUpdateFailure(exception);
+        }
+        finally
+        {
+            _applying = false;
+            // The window can be closed while the download runs: the update itself carries on,
+            // there is simply nothing left to write the outcome into.
+            if (!IsDisposed)
+            {
+                _checkButton.Enabled = true;
+                _installButton.Enabled = _pendingUpdate is not null;
+            }
+        }
+    }
+
+    private void ShowUpdateProgress(ApplicationUpdateProgress progress)
+    {
+        if (IsDisposed || !_updateProgress.Visible)
+            return;
+
+        // Connecting has no share to show yet: the bar stays empty until the first bytes
+        // arrive rather than jumping to full on a phase that has no percentage.
+        if (progress.Phase != ApplicationUpdatePhase.Connecting)
+            _updateProgress.Value = Math.Clamp(progress.Percent, 0, 100);
+
+        _updateResult.Text = progress.Caption();
+    }
+
+    /// <summary>
+    /// One sentence for a failed download. A timeout is named as such: the HTTP client
+    /// reports its own timeout as a cancellation, which says nothing about what happened.
+    /// </summary>
+    private static string DescribeUpdateFailure(Exception exception)
+    {
+        var reason = exception is TaskCanceledException
+            ? L.T("истекло время ожидания.", "the download timed out.", "等待时间过长，已超时。")
+            : exception.Message;
+        return L.T("Не удалось обновить программу: ", "Could not update the application: ", "更新失败：")
+            + reason;
     }
 
     private static void OpenLog()

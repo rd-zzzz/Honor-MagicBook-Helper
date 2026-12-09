@@ -60,7 +60,6 @@ internal sealed class DriverManagerForm : Form
     private bool _initialListRendered;
     private readonly Dictionary<int, DriverRow> _driverRows = [];
     private LinkLabel? _applicationVersion;
-    private ApplicationUpdate? _requestedApplicationUpdate;
 
     internal DriverManagerForm(Task<IReadOnlyList<DriverComponent>>? initialComponentsTask = null)
     {
@@ -781,11 +780,6 @@ internal sealed class DriverManagerForm : Form
             FitWindowToRows();
         }
         finally { ResumeLayout(true); }
-
-        // The launch is deferred until the end of layout: otherwise the progress bar
-        // would appear in a window that is still adjusting its height.
-        if (_requestedApplicationUpdate is not null && IsHandleCreated)
-            BeginInvoke(StartRequestedApplicationUpdate);
     }
 
     /// <summary>
@@ -890,28 +884,6 @@ internal sealed class DriverManagerForm : Form
         };
         table.Controls.Add(version, 4, row);
         _driverRows[component.Id] = new DriverRow(component, date, version);
-    }
-
-    /// <summary>
-    /// An update requested from the tray menu. The application row appears
-    /// only after the first rendering of the list, so the request is either carried out
-    /// at once or waits for it.
-    /// </summary>
-    internal void RequestApplicationUpdate(ApplicationUpdate update)
-    {
-        _requestedApplicationUpdate = update;
-        if (_applicationVersion is not null)
-            StartRequestedApplicationUpdate();
-    }
-
-    private void StartRequestedApplicationUpdate()
-    {
-        var update = _requestedApplicationUpdate;
-        _requestedApplicationUpdate = null;
-        // A disabled link means the download is already in progress.
-        if (update is null || IsDisposed || _applicationVersion is not { Enabled: true } link)
-            return;
-        _ = DownloadApplicationUpdateAsync(update, link);
     }
 
     private void AddApplicationRow(TableLayoutPanel table, ApplicationUpdateCheck? check)
@@ -1020,20 +992,20 @@ internal sealed class DriverManagerForm : Form
     {
         var versionText = link.Text;
         link.Enabled = false;
-        link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载… 0%");
+        link.Text = L.T("Подключение...", "Connecting...", "正在连接…");
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Value = 0;
         _progress.Visible = true;
         try
         {
-            await _applicationUpdateService.DownloadAndRestartAsync(update, new Progress<int>(percent =>
-            {
-                percent = Math.Clamp(percent, _progress.Minimum, _progress.Maximum);
-                _progress.Value = percent;
-                link.Text = percent < 100
-                    ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载… {percent}%")
-                    : L.T("Установка...", "Installing...", "正在安装…");
-            }));
+            await _applicationUpdateService.DownloadAndRestartAsync(
+                update, new Progress<ApplicationUpdateProgress>(state =>
+                {
+                    if (IsDisposed)
+                        return;
+                    _progress.Value = Math.Clamp(state.Percent, _progress.Minimum, _progress.Maximum);
+                    link.Text = state.Caption();
+                }));
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)

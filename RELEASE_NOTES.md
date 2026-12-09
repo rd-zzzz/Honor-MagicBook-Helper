@@ -1,3 +1,20 @@
+## Honor MagicBook Helper 2.13.5
+
+Changed:
+
+- Installing an update no longer switches to the drivers window. The check already
+  answered in place on the settings card, and then the one click that followed it opened
+  a window about BIOS and drivers; the download bar now appears under the same line, with
+  the percentage, the amount received and the phases that follow it - verifying,
+  replacing the file, restarting. The tray menu, the status bar link and the drivers page
+  all lead to that card.
+- A download that stalls says so. The connection has a two-minute limit for the server to
+  answer and the transfer is stopped after a minute without new data, instead of the bar
+  sitting at the same percentage until the HTTP client's own ten-minute budget runs out;
+  the HTTP timeout itself is reported as a timeout rather than as a cancellation. Only
+  one update can run at a time, so a window rebuilt by a language or theme change cannot
+  start a second download over the first one's file.
+
 ## Honor MagicBook Helper 2.13.4
 
 Fixed:

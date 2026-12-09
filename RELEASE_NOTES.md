@@ -36,6 +36,18 @@ Added:
   mode either. With HDR or Windows automatic colour management on, Windows ignores the ramp:
   the page says so and the readback failure is reported instead of a false "applied".
 
+Fixed:
+
+- Switching from one colour mode to another now applies on the click. The driver block keeps
+  whatever table was written last, and the service decided whether to write by comparing an
+  "is the pipeline on" flag: from one gamut to another the flag was already true, so the
+  second click did nothing until native was chosen in between, while the status line still
+  said the mode had been switched. The block's contents are now compared as a pair, the gamut
+  plus the reading mode, and are rewritten whenever either one differs.
+- The curve and the table are written again after wake and after a display change. Both paths
+  asked the same "is it on" question, so the reapply was a no-op exactly when the driver had
+  thrown both away; they now rewrite unconditionally.
+
 Changed:
 
 - Nothing that existed before: the page is new, and no hardware write path was touched.

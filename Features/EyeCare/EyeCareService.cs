@@ -25,7 +25,13 @@ internal sealed class EyeCareService : IDisposable
     private readonly Lock _gate = new();
     private bool _disposed;
     private bool _applied;
+
+    // What the block currently holds. "Active" alone is not enough to answer "is the click a
+    // no-op": switching from one gamut to another keeps the block active and still has to be
+    // programmed, otherwise the second click silently leaves the first table in place.
     private bool _lutActive;
+    private EyeCareColorSpace _lutSpace;
+    private EyeCareColorMode _lutMode;
     private int _lutHourBlock = -1;
     private bool _profileCaptured;
     private string? _previousProfile;
@@ -126,8 +132,8 @@ internal sealed class EyeCareService : IDisposable
     {
         lock (_gate)
         {
-            SyncLocked("resume");
-            SyncLutLocked("resume");
+            SyncLocked("resume", force: true);
+            SyncLutLocked("resume", force: true);
         }
     }
 
@@ -162,8 +168,8 @@ internal sealed class EyeCareService : IDisposable
         {
             lock (_gate)
             {
-                SyncLocked("display change");
-                SyncLutLocked("display change");
+                SyncLocked("display change", force: true);
+                SyncLutLocked("display change", force: true);
             }
         }
         catch (Exception exception)
@@ -206,17 +212,25 @@ internal sealed class EyeCareService : IDisposable
 
     // ---- gamma curve -------------------------------------------------------
 
-    private EyeCareOutcome SyncLocked(string reason)
+    /// <summary>
+    /// Brings the curve in line with the settings. <paramref name="force"/> is for the paths
+    /// where the driver, not the settings, threw the curve away: without it the early return
+    /// below concludes there is nothing to do and the screen stays untinted after a resume.
+    /// </summary>
+    private EyeCareOutcome SyncLocked(string reason, bool force = false)
     {
         if (_disposed)
             return new EyeCareOutcome(false, null);
 
         var wanted = WantsEffect(DateTime.Now);
-        if (wanted == _applied)
+        if (!force && wanted == _applied)
             return new EyeCareOutcome(_applied, _error);
 
         if (wanted)
             return ApplyLocked(reason);
+
+        if (!_applied)
+            return new EyeCareOutcome(false, _error);
 
         GammaRamp.Restore();
         _applied = false;
@@ -258,16 +272,27 @@ internal sealed class EyeCareService : IDisposable
         HardwareSettings.EyeCareColorSpace != EyeCareColorSpace.Native
         || HardwareSettings.EyeCareColorMode != EyeCareColorMode.Off;
 
-    private EyeCareOutcome SyncLutLocked(string reason)
+    /// <summary>
+    /// Brings the block in line with the settings: writes the table for the requested gamut and
+    /// reading mode, restores native when neither is wanted, and does nothing when the block
+    /// already holds exactly that. <paramref name="force"/> skips the last step for a resume or
+    /// a display change, where the driver has dropped the block without any setting changing.
+    /// </summary>
+    private EyeCareOutcome SyncLutLocked(string reason, bool force = false)
     {
         if (_disposed)
             return new EyeCareOutcome(false, null);
 
-        var wanted = WantsLut;
-        if (wanted == _lutActive)
-            return new EyeCareOutcome(_lutActive, _error);
+        if (!WantsLut)
+            return _lutActive ? RestoreLutLocked() : new EyeCareOutcome(false, _error);
 
-        return wanted ? ApplyLutLocked(reason) : RestoreLutLocked();
+        if (!force
+            && _lutActive
+            && _lutSpace == HardwareSettings.EyeCareColorSpace
+            && _lutMode == HardwareSettings.EyeCareColorMode)
+            return new EyeCareOutcome(true, _error);
+
+        return ApplyLutLocked(reason);
     }
 
     private EyeCareOutcome ApplyLutLocked(string reason)
@@ -295,6 +320,8 @@ internal sealed class EyeCareService : IDisposable
         }
 
         _lutActive = true;
+        _lutSpace = space;
+        _lutMode = mode;
         _lutHourBlock = hour / 6;
         _error = null;
         ApplyProfileLocked(space);

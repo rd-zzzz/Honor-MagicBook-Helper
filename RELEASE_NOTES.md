@@ -25,6 +25,9 @@ Changed:
 - The settings page is ordered appearance, window, startup and notifications, drivers,
   about. The version appears only in the about card, and resetting the window position
   sits next to the placement choice it belongs to.
+- The tray menu no longer carries an always-on-top item: the choice was already on the
+  settings page and on the pin in the panel's footer, and it only matters while the panel
+  is open.
 - Option rows share one grid: five or more choices use equal two-column rows with the
   same gap everywhere. Icons are no longer borrowed from unrelated pages to tell
   options apart (colour modes and audio profiles lost theirs), and the check-for-updates

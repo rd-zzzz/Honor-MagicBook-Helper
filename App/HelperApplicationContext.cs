@@ -318,14 +318,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 "Состояние и настройки в одном окне.",
                 "State and settings in one window.",
                 "在一个窗口里查看状态和调整设置。"));
-        menu.AddItem(
-            L.T("Панель поверх окон", "Panel above other windows", "面板置顶"),
-            ToggleControlPanelTopMost,
-            @checked: HardwareSettings.ControlPanelTopMost,
-            tooltip: L.T(
-                "Панель остаётся поверх остальных окон и при следующем открытии.",
-                "The panel stays above other windows, also when it is opened next time.",
-                "面板保持在所有窗口之上，下次打开时仍然生效。"));
         menu.AddSeparator();
 
         var batterySub = menu.AddSubMenu(
@@ -469,20 +461,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
         form.Activate();
         return form;
-    }
-
-    /// <summary>
-    /// The tray entry and the switch in the panel's status bar are two views of one
-    /// value stored in the registry; the panel applies it immediately when it is open.
-    /// </summary>
-    private void ToggleControlPanelTopMost()
-    {
-        var value = !HardwareSettings.ControlPanelTopMost;
-        var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
-        if (form is { IsDisposed: false })
-            form.SetTopMost(value);
-        else
-            HardwareSettings.ControlPanelTopMost = value;
     }
 
     /// <summary>

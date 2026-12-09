@@ -1,3 +1,18 @@
+## Honor MagicBook Helper 2.14.0
+
+Added:
+
+- A display & eye comfort page: an eye-care mode that warms the screen, three colour
+  temperature presets and a whole-hour schedule. It writes the display gamma ramp, which
+  every GPU exposes, so it needs neither administrator rights nor the privileged task and
+  the status line shows the driver's real answer instead of polling for one. The presets
+  follow PC Manager's own dial: the default takes the same 0.91 of blue, the warm end
+  matches its 1, 0.95, 0.86. The same two choices are in the tray menu.
+- The curve is written again after wake and after any display change, because the driver
+  drops it when the mode changes, and it is dropped on exit so a quit does not leave the
+  screen tinted. With HDR or Windows automatic colour management on, Windows ignores the
+  ramp: the page says so and the readback failure is reported instead of a false "applied".
+
 ## Honor MagicBook Helper 2.13.8
 
 Added:

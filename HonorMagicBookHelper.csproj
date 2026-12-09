@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>2.13.8</Version>
+    <Version>2.14.0</Version>
     <AssemblyName>HonorMagicBookHelper</AssemblyName>
     <RootNamespace>HonorMagicBookHelper</RootNamespace>
     <ApplicationIcon>Assets\HonorMagicBookHelper.ico</ApplicationIcon>

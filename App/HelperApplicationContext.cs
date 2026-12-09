@@ -27,6 +27,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly MicMuteService _micMute;
     private readonly CameraMuteService _cameraMute;
     private readonly RefreshRateService _refreshRate;
+    private readonly EyeCareService _eyeCare;
     private readonly ApplicationUpdateWatcher _applicationUpdates;
     private Icon _trayIcon;
     private IntPtr _tooltipText;
@@ -86,6 +87,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _micMute = new MicMuteService();
         _cameraMute = new CameraMuteService();
         _refreshRate = new RefreshRateService();
+        _eyeCare = new EyeCareService();
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
         // A choice made before a separate registry value appeared
@@ -125,6 +127,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _window.Handle, NativeMethods.GuidConsoleDisplayState, NativeMethods.DeviceNotifyWindowHandle);
 
         _backlightSchedule.Start();
+        _eyeCare.Start();
         _ = Task.Delay(DriverInventoryDelay).ContinueWith(
             _ => _disposed ? null : _driverComponents.Value,
             TaskScheduler.Default);
@@ -269,6 +272,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _powerModeEvents?.Dispose();
             _backlightSchedule.Dispose();
             _batteryProtection.Dispose();
+            // Drops the gamma curve: a tinted screen after the tray icon is gone would look
+            // like a bug the person cannot undo.
+            _eyeCare.Dispose();
             _micMute.Dispose();
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
             _applicationUpdates.Dispose();
@@ -366,6 +372,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 "设置电池供电和接通电源时的刷新率。"));
         RefreshRateMenu.Build(displaySub, () => _ = _refreshRate.ApplyAsync("menu", force: true));
 
+        var eyeCareSub = menu.AddSubMenu(
+            L.T("Экран и зрение", "Display & eye comfort", "屏幕与护眼"),
+            L.T("Тёплый экран за счёт кривых гаммы дисплея и расписание.",
+                "A warmer screen through the display gamma curves, and a schedule.",
+                "通过显示伽马曲线把屏幕调暖，并可定时开关。"));
+        EyeCareMenu.Build(eyeCareSub, _eyeCare);
+
         if (ApplicationUpdateWatcher.Available is { } applicationUpdate)
         {
             var version = applicationUpdate.Version.ToString(3);
@@ -413,6 +426,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             AppTheme.RefreshFromSystem();
             form = new ControlPanelForm(
                 _backlightSchedule,
+                _eyeCare,
                 ShowDriverManager,
                 () => _refreshRate.ApplyAsync("panel", force: true),
                 UpdateTrayIcon,
@@ -745,6 +759,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         Interlocked.Exchange(ref _suppressBacklightEventsUntil, now + ResumeSettleMilliseconds);
         _ = _backlightSchedule.RestoreAfterResumeAsync();
         _ = _batteryProtection.RestoreAfterResumeAsync();
+        // The driver drops the gamma curves on wake, so the eye-care mode is written again.
+        _eyeCare.ReapplyAfterResume();
         TouchpadPressureController.Reapply();
         TouchpadHapticsController.Reapply();
         TouchpadGesturesController.Reapply();

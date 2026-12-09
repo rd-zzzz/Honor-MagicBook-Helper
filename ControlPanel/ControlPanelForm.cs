@@ -60,6 +60,7 @@ internal sealed class ControlPanelForm : Form
     private const int ScMove = 0xF010;
 
     private readonly BacklightScheduleService _schedule;
+    private readonly EyeCareService _eyeCare;
     private readonly Func<DriverManagerForm> _showDriverManager;
     private readonly Func<Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
@@ -101,12 +102,14 @@ internal sealed class ControlPanelForm : Form
 
     internal ControlPanelForm(
         BacklightScheduleService schedule,
+        EyeCareService eyeCare,
         Func<DriverManagerForm> showDriverManager,
         Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
         Action<int> reopen)
     {
         _schedule = schedule;
+        _eyeCare = eyeCare;
         _showDriverManager = showDriverManager;
         _applyRefreshRate = applyRefreshRate;
         _performanceModeChanged = performanceModeChanged;
@@ -533,6 +536,9 @@ internal sealed class ControlPanelForm : Form
     /// <summary>The backlight schedule is needed by the keyboard page.</summary>
     internal BacklightScheduleService BacklightSchedule => _schedule;
 
+    /// <summary>The eye-care service is needed by the display &amp; eye comfort page.</summary>
+    internal EyeCareService EyeCare => _eyeCare;
+
     /// <summary>Converts design points (96 dpi) into physical screen pixels.</summary>
     internal int Scale(int value) => (int)Math.Round(value * _scale);
 
@@ -611,6 +617,8 @@ internal sealed class ControlPanelForm : Form
         AddNav("Тачпад и экран", "Touchpad & screen", "触控板 / 触控屏",
             PanelIcon.Touchpad, () => new TouchpadPage(this));
         AddNav("Дисплей", "Display", "显示", PanelIcon.Display, () => new DisplayPage(this));
+        AddNav("Экран и зрение", "Display & eye comfort", "屏幕与护眼",
+            PanelIcon.Sun, () => new EyeCarePage(this));
         AddNav("Производительность", "Performance", "性能模式",
             PanelIcon.Bolt, () => new PerformancePage(this));
         AddGroupSeparator();

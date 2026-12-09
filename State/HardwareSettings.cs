@@ -34,6 +34,11 @@ internal static class HardwareSettings
     private const string BatteryRefreshRateValue = "BatteryRefreshRate";
     private const string AcRefreshRateValue = "AcRefreshRate";
     private const string SkipFullScreenRefreshRateValue = "SkipRefreshRateInFullScreen";
+    private const string EyeCareEnabledValue = "EyeCareEnabled";
+    private const string EyeCareTemperatureValue = "EyeCareTemperature";
+    private const string EyeCareScheduleEnabledValue = "EyeCareScheduleEnabled";
+    private const string EyeCareOnHourValue = "EyeCareOnHour";
+    private const string EyeCareOffHourValue = "EyeCareOffHour";
     private const uint DefaultBatteryRefreshRate = 60;
     private const uint DefaultAcRefreshRate = 120;
     private const string PendingHardwareCommandValue = "PendingHardwareCommand";
@@ -378,6 +383,44 @@ internal static class HardwareSettings
     {
         get => ReadInt(SkipFullScreenRefreshRateValue) is not { } value || value != 0;
         set => WriteInt(SkipFullScreenRefreshRateValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// The eye-care mode. Off by default: a tinted screen is a visible change the application
+    /// must be asked for, not one it applies on first start.
+    /// </summary>
+    internal static bool EyeCareEnabled
+    {
+        get => ReadInt(EyeCareEnabledValue) is { } value && value != 0;
+        set => WriteInt(EyeCareEnabledValue, value ? 1 : 0);
+    }
+
+    /// <summary>Colour temperature preset, see <see cref="EyeCareTemperature"/>.</summary>
+    internal static EyeCareTemperature EyeCareTemperature
+    {
+        get => ReadEnum<EyeCareTemperature>(EyeCareTemperatureValue) is { } value
+               && Enum.IsDefined(value)
+            ? value
+            : EyeCareTemperature.Standard;
+        set => WriteEnum<EyeCareTemperature>(EyeCareTemperatureValue, value);
+    }
+
+    internal static bool EyeCareScheduleEnabled
+    {
+        get => ReadInt(EyeCareScheduleEnabledValue) is { } value && value != 0;
+        set => WriteInt(EyeCareScheduleEnabledValue, value ? 1 : 0);
+    }
+
+    internal static int EyeCareOnHour
+    {
+        get => ReadInt(EyeCareOnHourValue) ?? 19;
+        set => WriteInt(EyeCareOnHourValue, Math.Clamp(value, 0, 23));
+    }
+
+    internal static int EyeCareOffHour
+    {
+        get => ReadInt(EyeCareOffHourValue) ?? 7;
+        set => WriteInt(EyeCareOffHourValue, Math.Clamp(value, 0, 23));
     }
 
     internal static TouchpadHapticsLevel? TouchpadHaptics

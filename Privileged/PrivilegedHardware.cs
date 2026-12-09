@@ -242,6 +242,14 @@ internal static class PrivilegedHardware
         => Task.Run(() => TryRunTask(Elevation.Interactive, BatteryReport.Argument, path,
             LongRunningResultTimeoutMilliseconds));
 
+    /// <summary>
+    /// Turns the Diagnostic Policy Service back on for the battery report. It is a system
+    /// service, so it goes through the same task as powercfg; the value is unused, but the
+    /// command slot always carries three parts.
+    /// </summary>
+    internal static Task<bool> TryRunEnableDiagnosticsTaskAsync()
+        => Task.Run(() => TryRunTask(Elevation.Interactive, BatteryReport.EnableDiagnosticServiceArgument, "1"));
+
     /// <summary>An arbitrary pair of thresholds: level holding writes thresholds to the EC, not a mode.</summary>
     internal static Task<bool> TryRunBatteryThresholdsAsync(int start, int end)
         => Task.Run(() => TryRunTask(Elevation.Interactive, BatteryThresholdsArgument, $"{start},{end}"));
@@ -429,6 +437,9 @@ internal static class PrivilegedHardware
             // file even when the data folder is redirected.
             case BatteryReport.Argument when !string.IsNullOrWhiteSpace(value):
                 BatteryReport.Write(value);
+                return true;
+            case BatteryReport.EnableDiagnosticServiceArgument:
+                BatteryReport.EnableDiagnosticService();
                 return true;
             default:
                 return false;

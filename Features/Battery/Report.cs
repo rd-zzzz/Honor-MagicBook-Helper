@@ -31,6 +31,13 @@ internal static class BatteryReport
     /// <summary>Command-line argument the privileged instance (and the UAC fallback) understands.</summary>
     internal const string Argument = "--write-battery-report";
 
+    /// <summary>
+    /// Command-line argument for the other system tool this card needs: turning the
+    /// Diagnostic Policy Service back on. The value is unused, but the command slot
+    /// always carries three parts.
+    /// </summary>
+    internal const string EnableDiagnosticServiceArgument = "--enable-diagnostic-policy";
+
     /// <summary>14 days of history, the same window powercfg uses by default.</summary>
     private const int DurationDays = 14;
 
@@ -40,19 +47,32 @@ internal static class BatteryReport
     internal static string OutputPath => Path.Combine(Path.GetDirectoryName(AppLog.FilePath)!, FileName);
 
     /// <summary>
+    /// Whether the report is blocked by the one cause the card can repair: the service is
+    /// disabled. A stopped but enabled service is not a problem, because powercfg starts
+    /// it on demand; only a disabled one makes that start impossible.
+    /// </summary>
+    internal static bool DiagnosticServiceDisabled
+    {
+        get
+        {
+            var service = ReadService(DiagnosticService);
+            return service is { } info && info.StartType == ServiceStartMode.Disabled;
+        }
+    }
+
+    /// <summary>
     /// Why the report cannot be generated right now, or null when it can. Checked from the
     /// panel before anything is started: an export that fails only because a service is
     /// disabled should say which service, not reproduce 0x422.
     /// </summary>
     internal static string? UnavailableReason()
     {
-        var diagnostic = ReadService(DiagnosticService);
-        if (diagnostic is { } dps && dps.StartType == ServiceStartMode.Disabled)
+        if (DiagnosticServiceDisabled)
         {
             return L.T(
-                "Отчёт не создаётся: служба «Диагностическая политика» (DPS) отключена. Включите её (тип запуска «Автоматически») и повторите.",
-                "The report cannot be generated: the Diagnostic Policy Service (DPS) is disabled. Set it to Automatic, start it and try again.",
-                "无法生成报告：诊断策略服务（DPS）被禁用。请把它的启动类型改为「自动」并启动，然后重试。");
+                "Отчёт не создаётся: служба «Диагностическая политика» (DPS) отключена.",
+                "The report cannot be generated: the Diagnostic Policy Service (DPS) is disabled.",
+                "无法生成报告：诊断策略服务（DPS）被禁用。");
         }
 
         var power = ReadService(PowerService);
@@ -109,6 +129,89 @@ internal static class BatteryReport
             throw new InvalidOperationException(
                 L.T("powercfg не смог создать отчёт: ", "powercfg could not create the report: ",
                     "powercfg 生成报告失败：") + FirstLine(output));
+    }
+
+    /// <summary>
+    /// Sets the Diagnostic Policy Service back to Automatic and starts it. Called only from
+    /// the privileged instance: the card asks the person first, and the actual change must
+    /// not need a second elevation prompt.
+    /// </summary>
+    internal static void EnableDiagnosticService()
+    {
+        RunSc("config", DiagnosticService, "start=", "auto");
+
+        using var service = new ServiceController(DiagnosticService);
+        service.Refresh();
+        if (service.Status == ServiceControllerStatus.Running)
+            return;
+
+        try
+        {
+            service.Start();
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+        {
+            // Starting a service that is already running is not a failure: check once more
+            // before turning a harmless race into an error message.
+            service.Refresh();
+            if (service.Status == ServiceControllerStatus.Running)
+                return;
+
+            throw new InvalidOperationException(
+                L.T("Не удалось запустить службу: ", "Could not start the service: ",
+                    "无法启动诊断策略服务：")
+                + (exception.InnerException?.Message ?? exception.Message));
+        }
+
+        var deadline = Environment.TickCount64 + 15_000;
+        while (true)
+        {
+            service.Refresh();
+            if (service.Status == ServiceControllerStatus.Running)
+                return;
+
+            if (Environment.TickCount64 >= deadline)
+            {
+                throw new InvalidOperationException(L.T(
+                    "Служба диагностической политики не запустилась за 15 секунд.",
+                    "The Diagnostic Policy Service did not start within 15 seconds.",
+                    "诊断策略服务在 15 秒内没有启动。"));
+            }
+
+            Thread.Sleep(200);
+        }
+    }
+
+    /// <summary>Runs sc.exe and throws with its first output line when the command failed.</summary>
+    private static void RunSc(params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo("sc.exe")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var argument in arguments)
+            startInfo.ArgumentList.Add(argument);
+
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException(L.T(
+                "Не удалось запустить sc.exe.", "Could not start sc.exe.", "无法启动 sc.exe。"));
+        var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+        if (!process.WaitForExit(30_000))
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            throw new System.TimeoutException(L.T(
+                "sc.exe не ответил за 30 секунд.", "sc.exe did not finish within 30 seconds.",
+                "sc.exe 在 30 秒内没有完成。"));
+        }
+
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException(
+                L.T("Не удалось изменить службу: ", "Could not change the service: ",
+                    "无法修改服务配置：")
+                + FirstLine(output));
     }
 
     private static string FirstLine(string output)

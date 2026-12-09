@@ -1,3 +1,15 @@
+## Honor MagicBook Helper 2.13.8
+
+Added:
+
+- The battery card repairs the one Windows service the report needs. A disabled
+  Diagnostic Policy Service makes powercfg fail with 0x422, and the card used to name the
+  service and leave the person in the Services console - where a disabled service greys
+  out "Start" and the startup type cannot be changed without administrator rights. A
+  second button under the export button now asks once, sets the service to Automatic and
+  starts it through the privileged task, then retries the export in the same click. The
+  confirmation says what will change, and nothing is modified without it.
+
 ## Honor MagicBook Helper 2.13.7
 
 Changed:

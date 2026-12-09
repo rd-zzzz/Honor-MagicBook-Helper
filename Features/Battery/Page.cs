@@ -38,6 +38,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly Label _healthNote;
     private readonly Label _reportStatus;
     private readonly Button _reportButton;
+    private readonly Button _enableDiagnosticsButton;
     private bool _reportBusy;
     private bool _updating;
     private bool _busy;
@@ -121,6 +122,20 @@ internal sealed class BatteryPage : ControlPanelPage
         _reportStatus = CreateStatusLabel();
         condition.Controls.Add(_reportStatus);
 
+        // The one thing that stops the export, and the one the card can repair itself: when
+        // the Diagnostic Policy Service is disabled, powercfg cannot start it and the report
+        // fails with 0x422. The button is hidden until that state is read, and the change it
+        // makes is spelled out in its confirmation - the application does not touch system
+        // services on its own.
+        var enableText = L.T("Включить DPS и повторить", "Enable DPS and retry", "启用诊断策略服务并重试");
+        _enableDiagnosticsButton = CreateActionButton(
+            enableText, ActionButtonWidth(enableText), icon: PanelIcon.Restore);
+        _enableDiagnosticsButton.Margin = new Padding(
+            0, Owner.Scale(Metrics.Space4), Owner.Scale(Metrics.ActionButtonGap), 0);
+        _enableDiagnosticsButton.Visible = false;
+        _enableDiagnosticsButton.Click += async (_, _) => await EnableDiagnosticsAndRetryAsync();
+        condition.Controls.Add(_enableDiagnosticsButton);
+
         // The note is not about the range: it says where the thresholds live. Inside the
         // card it read as a third line of the same grey as the conclusion and the status
         // line, so the three could not be told apart. It has its own card now.
@@ -151,6 +166,7 @@ internal sealed class BatteryPage : ControlPanelPage
         if (IsDisposed)
             return;
 
+        UpdateDiagnosticsButton();
         var state = DeviceState.Read();
         _updating = true;
         foreach (var (mode, button) in _buttons)
@@ -245,8 +261,97 @@ internal sealed class BatteryPage : ControlPanelPage
             return;
         }
 
+        await RunReportAsync();
+    }
+
+    /// <summary>
+    /// The repair the card offers when the Diagnostic Policy Service is disabled: the
+    /// person asked for a report, and the service is the only thing between them and the
+    /// file. The confirmation says exactly what will change - the application does not
+    /// modify system services on its own - and the export continues in the same click.
+    /// </summary>
+    private async Task EnableDiagnosticsAndRetryAsync()
+    {
+        if (_reportBusy)
+            return;
+
+        if (!BatteryReport.DiagnosticServiceDisabled)
+        {
+            // Fixed by hand while the card was open: there is nothing to repair.
+            await ExportReportAsync();
+            return;
+        }
+
+        var confirmed = MessageBox.Show(
+            Owner,
+            L.T(
+                "Для отчёта о батарее нужна служба диагностической политики (DPS), сейчас она отключена.\n\n"
+                + "Сделать тип запуска «Автоматически» и запустить её? Это изменит настройку службы Windows.",
+                "The battery report needs the Diagnostic Policy Service (DPS), which is disabled.\n\n"
+                + "Set its startup type to Automatic and start it? This changes a Windows service setting.",
+                "生成电池报告需要诊断策略服务（DPS），它目前被禁用。\n\n"
+                + "要把启动类型改为「自动」并启动它吗？这会修改 Windows 的服务配置。"),
+            "Honor MagicBook Helper",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+        if (confirmed != DialogResult.Yes)
+            return;
+
         _reportBusy = true;
         _reportButton.Enabled = false;
+        _enableDiagnosticsButton.Enabled = false;
+        try
+        {
+            SetBusy(_reportStatus, L.T("Включаю…", "Enabling…", "正在启用诊断策略服务…"));
+            var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+                () => PrivilegedHardware.TryRunEnableDiagnosticsTaskAsync(),
+                BatteryReport.EnableDiagnosticServiceArgument,
+                "1");
+
+            if (IsDisposed)
+                return;
+
+            if (outcome != HardwareApplyOutcome.Applied)
+            {
+                var text = outcome == HardwareApplyOutcome.Failed
+                    ? L.T("Не удалось включить службу: ", "Could not enable the service: ",
+                        "无法启用诊断策略服务：")
+                        + (error ?? L.T("см. журнал", "see the log", "详见日志"))
+                    : DescribeOutcome(outcome, error);
+                SetStatus(_reportStatus, text,
+                    outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+                return;
+            }
+
+            if (BatteryReport.UnavailableReason() is { } reason)
+            {
+                SetStatus(_reportStatus, reason, AppTheme.Warning);
+                return;
+            }
+        }
+        finally
+        {
+            _reportBusy = false;
+            if (!IsDisposed)
+            {
+                _reportButton.Enabled = true;
+                _enableDiagnosticsButton.Enabled = true;
+                UpdateDiagnosticsButton();
+            }
+        }
+
+        if (IsDisposed)
+            return;
+
+        await RunReportAsync();
+    }
+
+    /// <summary>Writes the report; the pre-checks have already passed.</summary>
+    private async Task RunReportAsync()
+    {
+        _reportBusy = true;
+        _reportButton.Enabled = false;
+        _enableDiagnosticsButton.Enabled = false;
         SetBusy(_reportStatus, L.T("Формируется…", "Generating…", "正在生成…"));
         try
         {
@@ -279,8 +384,21 @@ internal sealed class BatteryPage : ControlPanelPage
         {
             _reportBusy = false;
             if (!IsDisposed)
+            {
                 _reportButton.Enabled = true;
+                _enableDiagnosticsButton.Enabled = true;
+            }
         }
+    }
+
+    /// <summary>
+    /// The repair button exists only while there is something to repair: a stopped but
+    /// enabled service starts on demand, so only the disabled state needs an action.
+    /// </summary>
+    private void UpdateDiagnosticsButton()
+    {
+        if (!IsDisposed)
+            _enableDiagnosticsButton.Visible = BatteryReport.DiagnosticServiceDisabled;
     }
 
     /// <summary>

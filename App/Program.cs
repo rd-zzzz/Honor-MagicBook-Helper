@@ -49,6 +49,10 @@ internal static class Program
             // It registers the task on the way out, like every other --set-* command, so the
             // next export does not need the prompt again.
             "--write-battery-report" => Interactive(AlsoRegister(WriteBatteryReport), value),
+            // The UAC fallback of the DPS repair: the privileged task is not installed or
+            // did not answer, so this elevated instance changes the service itself. The
+            // card has already asked the person before the command was sent.
+            "--enable-diagnostic-policy" => Interactive(AlsoRegister(EnableDiagnosticPolicy), value),
             "--apply-power-unlock" => Silent(SetPowerUnlock, value),
             "--apply-keyboard-backlight" => Silent(SetKeyboardBacklight, value),
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
@@ -231,6 +235,16 @@ internal static class Program
     private static bool WriteBatteryReport(string? path)
     {
         BatteryReport.Write(string.IsNullOrWhiteSpace(path) ? BatteryReport.OutputPath : path);
+        return true;
+    }
+
+    /// <summary>
+    /// The DPS repair of the elevated instance: turning the service back on is the whole
+    /// job, and the value carries nothing.
+    /// </summary>
+    private static bool EnableDiagnosticPolicy(string? _)
+    {
+        BatteryReport.EnableDiagnosticService();
         return true;
     }
 

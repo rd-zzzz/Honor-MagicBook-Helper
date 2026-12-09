@@ -44,6 +44,54 @@ internal static class BrightnessController
         return target;
     }
 
+    /// <summary>The current level in percent, or null when the panel does not report one.</summary>
+    internal static int? Read()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (_brightness is null || _methods.Length == 0)
+                    Initialize();
+                if (_brightness is null)
+                    return null;
+
+                _brightness.Get();
+                return Convert.ToInt32(_brightness["CurrentBrightness"]);
+            }
+            catch (ManagementException)
+            {
+                Reset();
+                return null;
+            }
+        }
+    }
+
+    /// <summary>An absolute level, for the brightness rhythm. False when no panel answers.</summary>
+    internal static bool Set(int level)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (_brightness is null || _methods.Length == 0)
+                    Initialize();
+                if (_methods.Length == 0)
+                    return false;
+
+                var target = (byte)Math.Clamp(level, 0, 100);
+                foreach (var monitor in _methods)
+                    monitor.InvokeMethod("WmiSetBrightness", new object[] { 0u, target });
+                return true;
+            }
+            catch (ManagementException)
+            {
+                Reset();
+                return false;
+            }
+        }
+    }
+
     private static void Initialize()
     {
         Reset();

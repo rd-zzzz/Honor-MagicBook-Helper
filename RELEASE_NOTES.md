@@ -2,16 +2,32 @@
 
 Added:
 
-- A display & eye comfort page: an eye-care mode that warms the screen, three colour
-  temperature presets and a whole-hour schedule. It writes the display gamma ramp, which
-  every GPU exposes, so it needs neither administrator rights nor the privileged task and
-  the status line shows the driver's real answer instead of polling for one. The presets
-  follow PC Manager's own dial: the default takes the same 0.91 of blue, the warm end
-  matches its 1, 0.95, 0.86. The same two choices are in the tray menu.
-- The curve is written again after wake and after any display change, because the driver
-  drops it when the mode changes, and it is dropped on exit so a quit does not leave the
-  screen tinted. With HDR or Windows automatic colour management on, Windows ignores the
-  ramp: the page says so and the readback failure is reported instead of a false "applied".
+- A display & eye comfort page that covers the useful half of PC Manager's 智慧显示 module:
+  a warm eye-care mode, three colour temperature presets, an e-book mode, a comfort display
+  mode, the natural-light backlight rhythm and a whole-hour schedule. The same choices are in
+  the tray menu.
+- The warm mode writes the display gamma ramp, which every GPU exposes, so it needs neither
+  administrator rights nor the privileged task, and the status line shows the driver's real
+  answer instead of polling for one. The presets follow PC Manager's own dial: the default
+  takes the same 0.91 of blue, the warm end matches its 1, 0.95, 0.86.
+- E-book and comfort display go one level deeper: they program the Intel pixel-transformation
+  pipeline through the driver's ControlLib.dll, because turning the desktop to paper gray
+  needs a 3D LUT and the gamma ramp cannot mix channels. Both use PC Manager's own numbers -
+  the four time-of-day matrices and the saturation/gamma pair are plain text in its
+  configuration. The two are mutually exclusive: they program the same block. Where no Intel
+  3D LUT exists, the card is not built at all.
+- The natural-light rhythm drifts the backlight a few percent up and back over a minute, only
+  on AC power or above 60 % battery, and adopts a manual brightness change as the new baseline
+  instead of fighting it.
+- The curve and the LUT are written again after wake and after any display change, because the
+  driver drops both when the mode changes. They are dropped on exit, and the LUT that was in
+  the driver before is saved next to the log so that a crash cannot leave the panel in paper
+  mode either. With HDR or Windows automatic colour management on, Windows ignores the ramp:
+  the page says so and the readback failure is reported instead of a false "applied".
+
+Changed:
+
+- Nothing that existed before: the page is new, and no hardware write path was touched.
 
 ## Honor MagicBook Helper 2.13.8
 

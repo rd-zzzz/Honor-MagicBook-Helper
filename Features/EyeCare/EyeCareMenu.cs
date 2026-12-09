@@ -3,8 +3,8 @@ namespace HonorMagicBookHelper;
 internal static class EyeCareMenu
 {
     /// <summary>
-    /// The tray copy of the page: the same two choices, applied immediately. Nothing here
-    /// waits for the privileged task, so the menu can call the service directly.
+    /// The tray copy of the page: the same choices, applied immediately. Nothing here waits
+    /// for the privileged task, so the menu can call the service directly.
     /// </summary>
     internal static void Build(NativePopupMenu menu, EyeCareService eyeCare)
     {
@@ -20,6 +20,15 @@ internal static class EyeCareMenu
                     "A warmer screen through the display gamma curves. Has no effect with HDR or automatic colour management on.",
                     "通过显示伽马曲线把屏幕调暖；开启 HDR 或自动色彩管理时不生效。"));
 
+        menu.AddItem(
+            L.T("Природный свет", "Natural light", "类自然光护眼"),
+            () => eyeCare.SetNaturalLight(!HardwareSettings.EyeCareNaturalLight),
+            @checked: HardwareSettings.EyeCareNaturalLight,
+            tooltip: L.T(
+                "Подсветка плавно меняется в пределах 5 %: от сети или при заряде выше 60 %.",
+                "The backlight drifts within 5 %: on AC power or above 60 % battery.",
+                "背光在 5% 以内缓慢起伏：仅在接通电源或电量高于 60% 时生效。"));
+
         var temperature = menu.AddSubMenu(
             L.T("Цветовая температура", "Colour temperature", "色温"),
             L.T("Насколько тёплым будет экран при включённой защите зрения.",
@@ -31,6 +40,32 @@ internal static class EyeCareMenu
             L.T("Нейтральный", "Neutral", "标准"));
         AddTemperature(temperature, eyeCare, EyeCareTemperature.Warm,
             L.T("Тёплый", "Warm", "暖"));
+
+        // The colour modes need an Intel 3D LUT; on anything else the items are not built at
+        // all, so the menu never offers a switch that cannot do anything.
+        if (!PixelTransformation.IsAvailable())
+            return;
+
+        var mode = HardwareSettings.EyeCareColorMode;
+        menu.AddItem(
+            L.T("Режим электронной книги", "E-book mode", "电子书模式"),
+            () => eyeCare.SetColorMode(
+                mode == EyeCareColorMode.Ebook ? EyeCareColorMode.Off : EyeCareColorMode.Ebook),
+            @checked: mode == EyeCareColorMode.Ebook,
+            tooltip: L.T(
+                "Бумажные тона вместо цвета. Заменяет комфортный показ: оба режима используют одну таблицу цветов.",
+                "Paper tones instead of colour. Replaces comfort display: both use one colour table.",
+                "把画面转成纸质色调。与舒视显示互斥：两者使用同一张颜色表。"));
+
+        menu.AddItem(
+            L.T("Комфортный показ", "Comfort display", "舒视显示"),
+            () => eyeCare.SetColorMode(
+                mode == EyeCareColorMode.Comfort ? EyeCareColorMode.Off : EyeCareColorMode.Comfort),
+            @checked: mode == EyeCareColorMode.Comfort,
+            tooltip: L.T(
+                "Слегка приглушает цвет и смягчает контраст. Заменяет режим электронной книги.",
+                "Softens the colour and the contrast a little. Replaces e-book mode.",
+                "略微降低饱和度和对比度。与电子书模式互斥。"));
     }
 
     private static void AddTemperature(

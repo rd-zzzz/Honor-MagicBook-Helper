@@ -1,12 +1,12 @@
 namespace HonorMagicBookHelper;
 
 /// <summary>
-/// Display and eye comfort: the gamma-ramp warm mode, its colour temperature and the schedule.
+/// Display and eye comfort: the gamma-ramp warm mode, the backlight rhythm, the colour modes
+/// that need a 3D LUT (e-book, comfort display) and the schedule.
 ///
-/// Unlike every other setting in the panel this one needs no privileged task and no UAC, so
-/// the status line reports the driver's answer immediately instead of polling for a result.
-/// With HDR or automatic colour management on, Windows ignores the curve; the section says so
-/// in its description and the status line repeats it when the readback fails.
+/// None of it needs a privileged task, so the status lines report the driver's answer
+/// immediately instead of polling for a result. With HDR or automatic colour management on,
+/// Windows ignores the gamma curve; the cards say so and the readback failure is reported.
 /// </summary>
 internal sealed class EyeCarePage : ControlPanelPage
 {
@@ -14,6 +14,9 @@ internal sealed class EyeCarePage : ControlPanelPage
     private readonly CheckBox _enabled;
     private readonly TableLayoutPanel _temperatureGroup;
     private readonly List<(EyeCareTemperature Temperature, RadioButton Button)> _temperatures = [];
+    private readonly CheckBox _naturalLight;
+    private readonly CheckBox? _ebook;
+    private readonly CheckBox? _comfort;
     private readonly CheckBox _scheduleEnabled;
     private readonly HourStepper _onHour;
     private readonly HourStepper _offHour;
@@ -27,9 +30,9 @@ internal sealed class EyeCarePage : ControlPanelPage
 
         BuildHeader(
             L.T("Экран и зрение", "Display & eye comfort", "屏幕与护眼"),
-            L.T("Тёплый экран без дополнительных драйверов и без прав администратора.",
-                "A warmer screen without extra drivers and without administrator rights.",
-                "无需额外驱动、无需管理员权限，把屏幕调暖。"));
+            L.T("Тёплый экран, ритм подсветки и режимы чтения — без драйверов и без прав администратора.",
+                "A warmer screen, a backlight rhythm and reading modes - without extra drivers or administrator rights.",
+                "暖色屏幕、背光律动与阅读模式，无需额外驱动和管理员权限。"));
 
         var section = CreateSection(
             L.T("Защита зрения", "Eye comfort", "护眼模式"),
@@ -53,7 +56,7 @@ internal sealed class EyeCarePage : ControlPanelPage
                 if (_updating || !button.Checked)
                     return;
 
-                ShowOutcome(_status, _eyeCare.SetTemperature(temperature));
+                ShowOutcome(_status, _eyeCare.SetTemperature(temperature), false);
             };
             _temperatures.Add((temperature, button));
             buttons.Add(button);
@@ -73,11 +76,62 @@ internal sealed class EyeCarePage : ControlPanelPage
 
             var outcome = _eyeCare.SetEnabled(_enabled.Checked);
             _temperatureGroup.Enabled = _enabled.Checked;
-            ShowOutcome(_status, outcome);
+            ShowOutcome(_status, outcome, false);
         };
         section.Controls.Add(_enabled);
         section.Controls.Add(CreateSwitchRule());
         section.Controls.Add(_temperatureGroup);
+        section.Controls.Add(CreateSwitchRule());
+
+        _naturalLight = CreateSwitch(
+            L.T("Природный свет", "Natural light", "类自然光护眼"), PanelIcon.Moon);
+        _naturalLight.CheckedChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            ShowOutcome(_status, _eyeCare.SetNaturalLight(_naturalLight.Checked), false);
+        };
+        section.Controls.Add(_naturalLight);
+        AddNaturalLightHint(section);
+
+        if (PixelTransformation.IsAvailable())
+        {
+            var modes = CreateSection(
+                L.T("Режимы экрана", "Screen modes", "显示模式"),
+                L.T("Электронная книга переводит экран в бумажные тона, комфортный показ слегка приглушает цвет. Оба режима меняют одну и ту же таблицу цветов, поэтому включается только один.",
+                    "E-book turns the screen to paper tones, comfort display softens the colour a little. Both program the same colour table, so only one can be on.",
+                    "电子书把画面转成纸质色调，舒视显示略微柔和色彩。两者改写同一张颜色表，因此只能开启其中一个。"),
+                out var modeStatus, PanelIcon.Backlight);
+
+            _ebook = CreateSwitch(
+                L.T("Режим электронной книги", "E-book mode", "电子书模式"), PanelIcon.BacklightOff);
+            _ebook.CheckedChanged += (_, _) =>
+            {
+                if (_updating)
+                    return;
+
+                ShowOutcome(modeStatus,
+                    _eyeCare.SetColorMode(_ebook.Checked ? EyeCareColorMode.Ebook : EyeCareColorMode.Off),
+                    true);
+                SyncColorSwitches();
+            };
+            modes.Controls.Add(_ebook);
+
+            _comfort = CreateSwitch(
+                L.T("Комфортный показ", "Comfort display", "舒视显示"), PanelIcon.BacklightLow);
+            _comfort.CheckedChanged += (_, _) =>
+            {
+                if (_updating)
+                    return;
+
+                ShowOutcome(modeStatus,
+                    _eyeCare.SetColorMode(_comfort.Checked ? EyeCareColorMode.Comfort : EyeCareColorMode.Off),
+                    true);
+                SyncColorSwitches();
+            };
+            modes.Controls.Add(_comfort);
+        }
 
         var schedule = CreateSection(
             L.T("Расписание", "Schedule", "定时"),
@@ -96,7 +150,7 @@ internal sealed class EyeCarePage : ControlPanelPage
 
             HardwareSettings.EyeCareScheduleEnabled = _scheduleEnabled.Checked;
             SetScheduleEditingEnabled(_scheduleEnabled.Checked);
-            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule());
+            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
         };
         schedule.Controls.Add(_scheduleEnabled);
         schedule.Controls.Add(CreateSwitchRule());
@@ -119,7 +173,7 @@ internal sealed class EyeCarePage : ControlPanelPage
                 return;
 
             HardwareSettings.EyeCareOnHour = _onHour.Value;
-            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule());
+            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
         };
         _offHour.ValueChanged += (_, _) =>
         {
@@ -127,7 +181,7 @@ internal sealed class EyeCarePage : ControlPanelPage
                 return;
 
             HardwareSettings.EyeCareOffHour = _offHour.Value;
-            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule());
+            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
         };
     }
 
@@ -145,6 +199,9 @@ internal sealed class EyeCarePage : ControlPanelPage
                 button.Checked = value == temperature;
             _temperatureGroup.Enabled = _enabled.Checked;
 
+            _naturalLight.Checked = HardwareSettings.EyeCareNaturalLight;
+            SyncColorSwitches();
+
             var scheduled = HardwareSettings.EyeCareScheduleEnabled;
             _scheduleEnabled.Checked = scheduled;
             _onHour.Value = HardwareSettings.EyeCareOnHour;
@@ -157,6 +214,43 @@ internal sealed class EyeCarePage : ControlPanelPage
         }
     }
 
+    /// <summary>Keeps the two switches showing the one stored value, without re-applying it.</summary>
+    private void SyncColorSwitches()
+    {
+        var mode = HardwareSettings.EyeCareColorMode;
+        var wasUpdating = _updating;
+        _updating = true;
+        try
+        {
+            if (_ebook is not null)
+                _ebook.Checked = mode == EyeCareColorMode.Ebook;
+            if (_comfort is not null)
+                _comfort.Checked = mode == EyeCareColorMode.Comfort;
+        }
+        finally
+        {
+            _updating = wasUpdating;
+        }
+    }
+
+    private void AddNaturalLightHint(Card section)
+    {
+        var hint = new Label
+        {
+            Text = L.T(
+                "Подсветка плавно поднимается и опускается в пределах 5 %, пока включено питание от сети или заряд выше 60 %.",
+                "The backlight drifts a few percent up and back down while on AC power or above 60 % battery.",
+                "在接通电源或电量高于 60% 时，背光会在 5% 以内缓慢起伏。"),
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendFont) * 2,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space6))
+        };
+        section.Controls.Add(hint);
+    }
+
     private void SetScheduleEditingEnabled(bool enabled)
     {
         _onHour.Enabled = enabled;
@@ -165,10 +259,10 @@ internal sealed class EyeCarePage : ControlPanelPage
 
     /// <summary>
     /// The driver's own answer, not the stored wish: "on" appears only after the readback of
-    /// the curve matched, which is what keeps a person from hunting a setting that silently
-    /// does nothing in HDR.
+    /// the curve or the LUT matched, which is what keeps a person from hunting a setting that
+    /// silently does nothing in HDR.
     /// </summary>
-    private void ShowOutcome(Label label, EyeCareOutcome outcome)
+    private void ShowOutcome(Label label, EyeCareOutcome outcome, bool colorMode)
     {
         if (outcome.Error is { } error)
         {
@@ -178,7 +272,15 @@ internal sealed class EyeCarePage : ControlPanelPage
 
         if (outcome.Applied)
         {
-            SetStatus(label, L.T("Включено.", "On.", "已开启。"), AppTheme.Accent);
+            SetStatus(label, colorMode
+                ? L.T("Режим включён.", "Mode on.", "已切换到该模式。")
+                : L.T("Включено.", "On.", "已开启。"), AppTheme.Accent);
+            return;
+        }
+
+        if (colorMode)
+        {
+            SetStatus(label, L.T("Режим выключен.", "Mode off.", "已关闭该模式。"));
             return;
         }
 

@@ -39,6 +39,8 @@ internal static class HardwareSettings
     private const string EyeCareScheduleEnabledValue = "EyeCareScheduleEnabled";
     private const string EyeCareOnHourValue = "EyeCareOnHour";
     private const string EyeCareOffHourValue = "EyeCareOffHour";
+    private const string EyeCareNaturalLightValue = "EyeCareNaturalLight";
+    private const string EyeCareColorModeValue = "EyeCareColorMode";
     private const uint DefaultBatteryRefreshRate = 60;
     private const uint DefaultAcRefreshRate = 120;
     private const string PendingHardwareCommandValue = "PendingHardwareCommand";
@@ -421,6 +423,26 @@ internal static class HardwareSettings
     {
         get => ReadInt(EyeCareOffHourValue) ?? 7;
         set => WriteInt(EyeCareOffHourValue, Math.Clamp(value, 0, 23));
+    }
+
+    /// <summary>The backlight rhythm: a flat minute-by-minute variation of the panel brightness.</summary>
+    internal static bool EyeCareNaturalLight
+    {
+        get => ReadInt(EyeCareNaturalLightValue) is { } value && value != 0;
+        set => WriteInt(EyeCareNaturalLightValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// E-book or comfort display, one at a time: both program the same 3D LUT, so a single
+    /// value keeps "two modes on" from ever being representable.
+    /// </summary>
+    internal static EyeCareColorMode EyeCareColorMode
+    {
+        get => ReadEnum<EyeCareColorMode>(EyeCareColorModeValue) is { } value
+               && Enum.IsDefined(value)
+            ? value
+            : EyeCareColorMode.Off;
+        set => WriteEnum<EyeCareColorMode>(EyeCareColorModeValue, value);
     }
 
     internal static TouchpadHapticsLevel? TouchpadHaptics

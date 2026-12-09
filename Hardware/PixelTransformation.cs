@@ -1,0 +1,344 @@
+using System.Runtime.InteropServices;
+
+namespace HonorMagicBookHelper;
+
+internal enum PixelTransformationOutcome
+{
+    Applied,
+    Unavailable,
+    Rejected
+}
+
+internal readonly record struct PixelTransformationResult(
+    PixelTransformationOutcome Outcome, double Error);
+
+/// <summary>
+/// The 3D LUT of the Intel pixel-transformation pipeline, driven through the driver's own
+/// ControlLib.dll (IGCL).
+///
+/// This is the only way to desaturate the whole desktop: the gamma ramp scales each channel
+/// on its own and cannot mix them, so a colour to grayscale conversion needs this block. PC
+/// Manager uses the same one for its ebook and comfort modes.
+///
+/// The memory layout is reverse-engineered, not a published header: verified on this model
+/// (Intel Arc B370, driver 32.0.101.9175) - 17 samples per channel, a 144-byte block whose
+/// type 2 is the 3D LUT, a 272-byte request for reading and a 32-byte one for writing. Every
+/// call checks its result and the caller degrades to "unavailable" rather than guessing.
+/// </summary>
+internal static class PixelTransformation
+{
+    private const string Library = @"C:\Windows\System32\ControlLib.dll";
+    private const int Samples = 17;
+    private const int BlockSize = 144;
+    private const int ReadRequestSize = 272;
+    private const int WriteRequestSize = 32;
+    private const int BlockTypeLut = 2;
+    private const double QuantizationTolerance = 2.0 / 1024.0 + 0.00001;
+
+    // This driver answers 0x4800000F for a block that still holds its factory default.
+    private const uint InvalidData = 0x4800000F;
+
+    private delegate uint Enumerator(IntPtr handle, ref uint count, IntPtr result);
+
+    internal static int SampleCount => Samples;
+    internal static int ValueCount => Samples * Samples * Samples * 3;
+
+    /// <summary>True when an Intel 3D-LUT block is present. False anywhere else, silently.</summary>
+    internal static bool IsAvailable()
+    {
+        try
+        {
+            using var session = Session.Open();
+            return session is not null;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Pixel transformation probe failed", exception);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The LUT currently in the block, or null when the block still holds the driver default.
+    /// The null case is not an error: it is the normal state of a panel that has never been
+    /// reprogrammed, and it is what "restore native" returns to.
+    /// </summary>
+    internal static double[]? Read()
+    {
+        using var session = Session.Open();
+        return session?.Read();
+    }
+
+    internal static bool RestoreNative()
+    {
+        using var session = Session.Open();
+        return session?.RestoreNative() == true;
+    }
+
+    /// <summary>Writes the LUT and reads it back; the readback is what decides "applied".</summary>
+    internal static PixelTransformationResult Apply(double[] lut)
+    {
+        if (lut.Length != ValueCount)
+            throw new ArgumentException("The LUT does not have 17 points per channel.", nameof(lut));
+
+        using var session = Session.Open();
+        if (session is null)
+            return new PixelTransformationResult(PixelTransformationOutcome.Unavailable, double.NaN);
+
+        if (!session.Write(lut))
+            return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
+
+        var readback = session.Read();
+        if (readback is null)
+            return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
+
+        var error = 0.0;
+        for (var i = 0; i < lut.Length; i++)
+            error = Math.Max(error, Math.Abs(readback[i] - lut[i]));
+
+        return error <= QuantizationTolerance
+            ? new PixelTransformationResult(PixelTransformationOutcome.Applied, error)
+            : new PixelTransformationResult(PixelTransformationOutcome.Rejected, error);
+    }
+
+    private sealed class Session : IDisposable
+    {
+        private IntPtr _api;
+        private IntPtr _display;
+        private IntPtr _block;
+
+        private Session(IntPtr api, IntPtr display, IntPtr block)
+        {
+            _api = api;
+            _display = display;
+            _block = block;
+        }
+
+        /// <summary>Opens the driver and finds the one display that carries a 3D-LUT block.</summary>
+        internal static Session? Open()
+        {
+            var init = Alloc(36);
+            IntPtr api = IntPtr.Zero;
+            try
+            {
+                Put(init, 0, 36);
+                Put(init, 8, 0x00010000);
+                if (ctlInit(init, out api) != 0)
+                    return null;
+
+                foreach (var device in Enumerate(ctlEnumerateDevices, api))
+                foreach (var display in Enumerate(ctlEnumerateDisplayOutputs, device))
+                {
+                    var block = FindLutBlock(display);
+                    if (block == IntPtr.Zero)
+                        continue;
+                    return new Session(api, display, block);
+                }
+
+                ctlClose(api);
+                return null;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(init);
+            }
+        }
+
+        private static IntPtr FindLutBlock(IntPtr display)
+        {
+            var request = Alloc(ReadRequestSize);
+            try
+            {
+                Put(request, 0, ReadRequestSize);
+                if (ctlPixelTransformationGetConfig(display, request) != 0)
+                    return IntPtr.Zero;
+
+                var count = Int(request, 256);
+                if (count <= 0 || count > 64)
+                    return IntPtr.Zero;
+
+                var blocks = Alloc(count * BlockSize);
+                try
+                {
+                    for (var index = 0; index < count; index++)
+                        Put(blocks, index * BlockSize, BlockSize);
+                    Marshal.WriteIntPtr(request, 264, blocks);
+                    if (ctlPixelTransformationGetConfig(display, request) != 0)
+                        return IntPtr.Zero;
+
+                    for (var index = 0; index < count; index++)
+                    {
+                        if (Int(blocks, index * BlockSize + 12) != BlockTypeLut)
+                            continue;
+
+                        var block = Alloc(BlockSize);
+                        var bytes = new byte[BlockSize];
+                        Marshal.Copy(IntPtr.Add(blocks, index * BlockSize), bytes, 0, BlockSize);
+                        Marshal.Copy(bytes, 0, block, BlockSize);
+                        return block;
+                    }
+
+                    return IntPtr.Zero;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(blocks);
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(request);
+            }
+        }
+
+        internal double[]? Read()
+        {
+            var data = Alloc(ValueCount * 8);
+            var request = Alloc(ReadRequestSize);
+            try
+            {
+                Put(request, 0, ReadRequestSize);
+                Put(request, 8, 1);
+                Put(request, 256, 1);
+                Marshal.WriteIntPtr(request, 264, _block);
+                PrepareBlock(data);
+                var result = ctlPixelTransformationGetConfig(_display, request);
+                if (result == InvalidData)
+                    return null;
+                if (result != 0)
+                    return null;
+
+                var values = new double[ValueCount];
+                Marshal.Copy(data, values, 0, ValueCount);
+                return values;
+            }
+            finally
+            {
+                Marshal.WriteIntPtr(_block, 32, IntPtr.Zero);
+                Marshal.FreeHGlobal(request);
+                Marshal.FreeHGlobal(data);
+            }
+        }
+
+        internal bool Write(double[] values)
+        {
+            var data = Alloc(values.Length * 8);
+            var request = Alloc(WriteRequestSize);
+            try
+            {
+                Marshal.Copy(values, 0, data, values.Length);
+                PrepareBlock(data);
+                Put(request, 0, WriteRequestSize);
+                Put(request, 8, 2);
+                Put(request, 16, 1);
+                Marshal.WriteIntPtr(request, 24, _block);
+                return ctlPixelTransformationSetConfig(_display, request) == 0;
+            }
+            finally
+            {
+                Marshal.WriteIntPtr(_block, 32, IntPtr.Zero);
+                Marshal.FreeHGlobal(request);
+                Marshal.FreeHGlobal(data);
+            }
+        }
+
+        /// <summary>
+        /// The block descriptor is filled before every call: the driver rewrites parts of it
+        /// during a query, and a stale field makes the next call fail with INVALID_DATA.
+        /// </summary>
+        private void PrepareBlock(IntPtr data)
+        {
+            Put(_block, 0, BlockSize);
+            Put(_block, 16, 24);
+            Put(_block, 24, Samples);
+            Marshal.WriteIntPtr(_block, 32, data);
+        }
+
+        /// <summary>Drops our data and hands the block back to the driver's own table.</summary>
+        internal bool RestoreNative()
+        {
+            var request = Alloc(WriteRequestSize);
+            try
+            {
+                Put(request, 0, WriteRequestSize);
+                Put(request, 8, 1);
+                Put(request, 16, 1);
+                Marshal.WriteIntPtr(request, 24, _block);
+                return ctlPixelTransformationSetConfig(_display, request) == 0;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(request);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_block != IntPtr.Zero)
+            {
+                Marshal.FreeHGlobal(_block);
+                _block = IntPtr.Zero;
+            }
+
+            if (_api != IntPtr.Zero)
+            {
+                ctlClose(_api);
+                _api = IntPtr.Zero;
+            }
+        }
+
+        private static IntPtr Alloc(int size)
+        {
+            var pointer = Marshal.AllocHGlobal(size);
+            Marshal.Copy(new byte[size], 0, pointer, size);
+            return pointer;
+        }
+
+        private static void Put(IntPtr pointer, int offset, int value) =>
+            Marshal.WriteInt32(pointer, offset, value);
+
+        private static int Int(IntPtr pointer, int offset) => Marshal.ReadInt32(pointer, offset);
+    }
+
+    private static List<IntPtr> Enumerate(Enumerator call, IntPtr handle)
+    {
+        uint count = 0;
+        if (call(handle, ref count, IntPtr.Zero) != 0 || count is 0 or > 64)
+            return [];
+
+        var buffer = Marshal.AllocHGlobal((int)count * 8);
+        try
+        {
+            Marshal.Copy(new byte[(int)count * 8], 0, buffer, (int)count * 8);
+            if (call(handle, ref count, buffer) != 0)
+                return [];
+
+            var handles = new List<IntPtr>((int)count);
+            for (var index = 0; index < count; index++)
+                handles.Add(Marshal.ReadIntPtr(buffer, index * 8));
+            return handles;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint ctlInit(IntPtr args, out IntPtr api);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint ctlClose(IntPtr api);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint ctlEnumerateDevices(IntPtr api, ref uint count, IntPtr devices);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint ctlEnumerateDisplayOutputs(IntPtr device, ref uint count, IntPtr displays);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint ctlPixelTransformationGetConfig(IntPtr display, IntPtr config);
+
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint ctlPixelTransformationSetConfig(IntPtr display, IntPtr config);
+}

@@ -10,8 +10,13 @@ Added:
   are the complete profile list under the same key, so the mapping is not a guess. The write
   lives under HKLM, so it goes through the privileged task like the other hardware settings and
   costs no UAC prompt; the tray menu carries the same five entries.
-- The page and the menu are not built when the Nahimic settings key is missing: on such a
-  machine there is nothing to switch.
+- The microphone pickup modes - single person, group and surroundings - are in the same
+  page and menu. The value lives in the effects property store of the capture endpoint, which
+  is the store the capture APO itself opens; it is reached by activating
+  IAudioSystemEffectsPropertyStore with that store's context GUID. Writing it needs no
+  administrator rights, and the three modes read back through the same store.
+- Each half is gated on its own store, so a machine that has only one of them still gets a
+  usable page instead of an empty one.
 
 Changed:
 

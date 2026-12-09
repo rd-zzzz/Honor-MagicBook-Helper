@@ -40,6 +40,7 @@ internal enum PanelIcon
     Sun,
     Moon,
     Speaker,
+    Microphone,
     Plug,
     Home,
     Briefcase,
@@ -152,6 +153,7 @@ internal static class PanelIcons
             case PanelIcon.Moon: Moon(stroke, fill); break;
             case PanelIcon.Palette: Palette(stroke, fill); break;
             case PanelIcon.Speaker: Speaker(stroke, fill); break;
+            case PanelIcon.Microphone: Microphone(stroke, fill); break;
             case PanelIcon.Plug: Plug(stroke, fill); break;
             case PanelIcon.Home: Home(stroke, fill); break;
             case PanelIcon.Briefcase: Briefcase(stroke, fill); break;
@@ -494,6 +496,16 @@ internal static class PanelIcons
         Line(stroke, 11.3F, 11.3F, 12.4F, 12.4F);
         Line(stroke, 3.6F, 12.4F, 4.7F, 11.3F);
         Line(stroke, 11.3F, 4.7F, 12.4F, 3.6F);
+    }
+
+    private static void Microphone(GraphicsPath stroke, GraphicsPath fill)
+    {
+        // A capsule over a stand: the same 16-unit grid as the other icons.
+        RoundedRect(stroke, 6.2F, 2.2F, 3.6F, 7.2F, 1.8F);
+        stroke.StartFigure();
+        stroke.AddArc(3.6F, 5.4F, 8.8F, 8.8F, 0, 180);
+        Line(stroke, 8, 14.2F, 8, 15.4F);
+        Line(stroke, 5.8F, 15.4F, 10.2F, 15.4F);
     }
 
     private static void Moon(GraphicsPath stroke, GraphicsPath fill)

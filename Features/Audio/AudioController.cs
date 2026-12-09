@@ -7,9 +7,16 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal static class AudioController
 {
-    internal static bool IsSupported => NahimicAudio.IsAvailable;
+    /// <summary>
+    /// Either half is enough for the page to exist: the speaker presets need Nahimic, the
+    /// pickup modes need the effects store of the capture endpoint, and a machine may have one
+    /// without the other.
+    /// </summary>
+    internal static bool IsSupported => NahimicAudio.IsAvailable || MicrophoneSceneController.IsAvailable;
 
     internal static AudioProfile? Current => NahimicAudio.Current;
+
+    internal static MicrophoneScene? Microphone => MicrophoneSceneController.Read();
 
     /// <summary>
     /// Writes the profile through the privileged task: the Nahimic settings live under HKLM,

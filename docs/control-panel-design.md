@@ -1341,46 +1341,74 @@ HonorControl 的 `Broker/AudioController.cs` 走的是两套本机不存在的�
 
 ## 36. 第二十轮：音频页（2.15.0）
 
-这一轮只做扬声器的五档。麦克风三档查过、写不通，见 §36.3。
-
 ### 36.1 页面与入口
 
-导航栏在「色彩管理」之后多一项「音频」（`PanelIcon.Speaker`，沿用已有的喇叭图标），托盘菜单多一个同名子菜单。两边都在 `NahimicAudio.IsAvailable` 为真时才构建——没有 Nahimic 设置键就没有可切换的东西。
+导航栏在「色彩管理」之后多一项「音频」（PanelIcon.Speaker），托盘菜单多一个同名子菜单（麦克风是它下面的二级菜单）。两半各自独立门控：扬声器要有 Nahimic 的设置键，麦克风要有能读到档位的音频效果存储；两边都没有时页面不构建。
 
-页面只有一张卡：五档单选（动态 / 电影 / 音乐 / 游戏 / 通话，2 列 3 行），下面是状态行和一句说明。当前档位每次从 Nahimic 的设置里现读，不在本程序里记——管家写的是同一个值，谁最后写谁说了算。
+页面最多两张卡：
 
-### 36.2 数据来源与写入路径
+| 卡 | 内容 | 门控 |
+|---|---|---|
+| 扬声器播放效果 | 五档单选，2 列 3 行 | NahimicAudio.IsAvailable |
+| 麦克风拾音 | 三档单选，一行 | MicrophoneSceneController.IsAvailable |
+
+当前档位每次从驱动侧现读，不在本程序里另外记一份——管家写的是同一个位置，谁最后写谁说了算。
+
+### 36.2 扬声器：写的是 Nahimic 的设置项
 
 | 项 | 值 |
 |---|---|
 | 键 | `HKLM\SOFTWARE\Nahimic\NahimicAPO4\A-Volute.Nahimic\NahimicSettings\Applications\Default` |
-| 值 | `ProfileId`（REG_SZ，一个 GUID） |
+| 值 | `ProfileId`（REG_SZ） |
 | 动态 | `{8AC497F0-3975-4018-A9EF-B08CF31379BD}` |
 | 电影 | `{77F15D11-D6B9-11E7-8F1A-0800200C9A66}` |
 | 音乐 | `{77F15D10-D6B9-11E7-8F1A-0800200C9A66}` |
 | 游戏 | `{77F18421-D6B9-11E7-8F1A-0800200C9A66}` |
 | 通话 | `{77F18420-D6B9-11E7-8F1A-0800200C9A66}` |
 
-这五个 GUID 和 `NahimicSettings\Profiles` 下的五个 profile 子键完全对应，也是管家点一遍就能逐个记录下来的，所以映射不需要猜。
+五个 GUID 与 `NahimicSettings\Profiles` 下的五个 profile 子键一一对应，是管家逐档点击时记录下来的，不需要猜。
 
-读取不需要权限（标准用户可读 HKLM），**写入需要**：普通用户 `OpenSubKey(writable)` 会拿到「拒绝访问」，因此走 `--set-audio-profile` / `--apply-audio-profile` 经已注册的计划任务执行（`PrivilegedHardware.TryRunAudioProfileTaskAsync`），和电池、背光这些同一条管线，实测全程无 UAC。写入后由特权实例自己读回校验，页面再从同一处读一遍。
+普通用户读得到、写不了（`OpenSubKey(writable)` 直接拒绝访问），所以写入走 `--set-audio-profile` / `--apply-audio-profile` 经计划任务执行，和电池、背光同一条管线，实测无 UAC，特权实例写完自己读回校验。
 
-### 36.3 麦克风三档：为什么没做
+**和管家的差别**：管家插件 `AdjustSmartAudioScenes.dll` 静态导入 `NahimicAPI.dll`，后者只导入 `RegOpenKeyExW` / `RegQueryValueExW` / `CoCreateInstance` / `CreateFileW`——**它只读注册表，写是通过 COM 对象交给 Nahimic 服务**（切换时 `NotificationClients\…\ApplicationChanged` 会多出记录，就是服务侧的回执）。我们只写设置项，不发这个通知，所以 APO 会不会重新加载配置不在我们的控制之内。这就是「听感差别很小」的来源，也是这一半和麦克风那一半最大的区别。
 
-入口值确实是 `...\Capture\{bd943890-…}\FxProperties\{16b04f29-43a8-4bf5-81e8-3a2c52be0913},0`（2 单人 / 3 多人 / 19 环境音，随管家的点击逐个记下来的）。但：
+### 36.3 麦克风：音频效果属性存储（第一版走错了地方）
 
-1. **端点 `IPropertyStore` 里没有这个 PKEY**：`GetValue` 返回 `VT_EMPTY`，枚举 104 个属性也没有它；`SetValue` 只写进内存，落不了盘。
-2. **直接写注册表值能写进去**（这个键对 Users 开了 `SetValue`，用 `RegOpenKeyEx(KEY_SET_VALUE)` 可以成功），**但 APO 不认**：它自己在 `FxProperties\{12325c6d-…}\User` 下维护一份镜像，写完之后镜像不动；即使**开一条真实采集流跑一秒**，镜像仍然是旧值。
-3. 那个容器（`{12325c6d-…}` 的 `Default` / `User` / `Volatile` 三个作用域）普通用户打不开，也没有找到任何用户态 API 能写。
+档位值住在**采集端点的音频效果属性存储**里：
 
-结论：麦克风三档需要 A-Volute 那一层的写入接口，本程序拿不到。按能力门控的规则，这一项不做，界面上也不出现——写进去不生效比不做更糟。
+| 项 | 值 |
+|---|---|
+| 属性 | `{16b04f29-43a8-4bf5-81e8-3a2c52be0913},0` |
+| 单人 / 多人 / 环境音 | 2 / 3 / 19 |
 
-### 36.4 验证（2026-12-09，本机）
+拿到它的正确方式是 `IMMDevice::Activate(IID_IAudioSystemEffectsPropertyStore)`，激活参数是**存储容器 GUID**（本机 `{12325c6d-6d93-4ab3-bff6-d04968d361dd}`，在 `FxProperties` 下按容器分目录），然后 `OpenUserPropertyStore(STGM_READWRITE)` → `IPropertyStore::SetValue` → `Commit`。容器 GUID 没有写死：代码从 `FxProperties` 的子键里找「哪个容器的 User/Default/Volatile 里有这个属性」，用它去激活。
+
+**第一版错在哪**：用的是 `IMMDevice::OpenPropertyStore`，那是**设备属性存储**，写到 `…\{id}\Properties`，和 APO 读的效果存储是两个地方。当时观察到的「写进去了但 APO 不动」就是这么来的——值写到 `Properties`、镜像 `{12325c6d}\User` 自然不动。同理，直接 `RegSetValueEx` 写 `FxProperties` 也不行：没有经过 audiosrv，APO 收不到通知。
+
+实测（本机，普通用户权限，未提权）：
 
 | 检查项 | 结果 |
 |---|---|
-| 特权写入 | `--set-audio-profile Movie` → 退出码 0 → 读回 `{77F15D11…}`；再切回 `Smart` 同样成功，全程无 UAC |
-| 映射采集 | 管家逐档点击时快照注册表：五档各对应一个 GUID，且正好是 `Profiles` 下的五个 |
-| 旁证 | 切换过程中 `AUDIODG.EXE` 的 `ProfileId` 与 `Profiles\DefaultProfileID` 都不变（停在音乐），说明这两个不是当前档位的来源 |
-| 听感 | 用户实测：**各档差别很小** |
-| 麦克风 | 见 §36.3，三条路径都试过，APO 不响应 |
+| 激活效果存储 | `Activate → 0x00000000`，user / volatile 作用域都读到 19 |
+| 读 | `Read()` 返回 `Ambient`（19），与管家设置的行一致 |
+| 写 | 单人 → 多人 → 环境音 三档 `Write` 全返回 true，读回一致，最后还原 19 |
+| 落盘 | `FxProperties\{12325c6d}…\User\{16b04f29…}` 与 `Volatile` 同步变化 |
+| 权限 | 不需要管理员：效果存储的 user 作用域接受普通进程写入 |
+
+### 36.4 为什么「效果」不能靠代码自证
+
+两半的差别不在能不能写，而在写完以后谁来兑现：
+
+- **麦克风**：值写进 APO 自己打开的存储，APO 下一次处理采集流就读它——链路是闭合的，写对了就等于生效。
+- **扬声器**：值只是一个设置项，真正换配置的是 Nahimic 服务/APO。管家走 COM 接口，服务和 APO 会一起收到通知；我们只写注册表，Nahimic 是否重新加载、听感差多少，代码里没有可读回的指标。
+
+能读回的只有「设置项现在是什么」，读不回「APO 现在渲染成什么样」。要证明后者要么用耳朵，要么对回环输出做频谱对比（本机没有色度计那样的音频测试设备，也没有稳定的测试信号），所以文档里只写「值是什么」，不写「听起来怎样」。
+
+### 36.5 验证（2026-12-09，本机）
+
+| 检查项 | 结果 |
+|---|---|
+| 特权写入（扬声器） | `--set-audio-profile Movie` → 退出码 0 → 读回 `{77F15D11…}`；`Game` / `Smart` 同样成功，全程无 UAC |
+| 映射采集 | 管家逐档点击时快照注册表：五档各对应一个 GUID，正好是 `Profiles` 下的五个 |
+| 麦克风闭环 | 见 §36.3，Read / Write 三档往返全部通过，最后还原成 19 |
+| 听感 | 扬声器五档差别很小（用户实测）；麦克风链路闭合，未做录音对比 |

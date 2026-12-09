@@ -181,6 +181,42 @@ internal sealed class NativePopupMenu : IDisposable
     }
 
     /// <summary>
+    /// WM_MEASUREITEM and WM_DRAWITEM for a menu of this class.
+    ///
+    /// The system sends both to the window whose handle was passed to <see cref="Show"/>, so
+    /// every window that puts up one of these menus has to answer them here. The tray's hidden
+    /// window did; the control panel, which shows the same menu for the function keys, did not,
+    /// and its popup collapsed to a strip a few pixels wide that nothing could be chosen from.
+    /// </summary>
+    internal static bool TryHandleOwnerDrawMessage(ref Message message)
+    {
+        if (message.Msg == NativeMethods.WmMeasureItem && message.LParam != IntPtr.Zero)
+        {
+            var measure = Marshal.PtrToStructure<NativeMethods.MeasureItemStruct>(message.LParam);
+            if (measure.CtlType != NativeMethods.OdtMenu)
+                return false;
+
+            MeasureItem(ref measure);
+            Marshal.StructureToPtr(measure, message.LParam, false);
+            message.Result = (IntPtr)1;
+            return true;
+        }
+
+        if (message.Msg == NativeMethods.WmDrawItem && message.LParam != IntPtr.Zero)
+        {
+            var draw = Marshal.PtrToStructure<NativeMethods.DrawItemStruct>(message.LParam);
+            if (draw.CtlType != NativeMethods.OdtMenu)
+                return false;
+
+            DrawItem(in draw);
+            message.Result = (IntPtr)1;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// WM_MEASUREITEM: the system asks for the size of an item before the menu is shown.
     /// An unknown item still gets a size, otherwise the menu would collapse around it.
     /// </summary>

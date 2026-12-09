@@ -1444,30 +1444,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // The tray menu is owner-drawn, so the system asks this window for the size of
             // every item and hands it a device context to paint into. Both messages arrive
             // while TrackPopupMenuEx runs its own loop, on this thread.
-            if (message.Msg == NativeMethods.WmMeasureItem && message.LParam != IntPtr.Zero)
-            {
-                var measure = System.Runtime.InteropServices.Marshal
-                    .PtrToStructure<NativeMethods.MeasureItemStruct>(message.LParam);
-                if (measure.CtlType == NativeMethods.OdtMenu)
-                {
-                    NativePopupMenu.MeasureItem(ref measure);
-                    System.Runtime.InteropServices.Marshal.StructureToPtr(measure, message.LParam, false);
-                    message.Result = (IntPtr)1;
-                    return;
-                }
-            }
-
-            if (message.Msg == NativeMethods.WmDrawItem && message.LParam != IntPtr.Zero)
-            {
-                var draw = System.Runtime.InteropServices.Marshal
-                    .PtrToStructure<NativeMethods.DrawItemStruct>(message.LParam);
-                if (draw.CtlType == NativeMethods.OdtMenu)
-                {
-                    NativePopupMenu.DrawItem(in draw);
-                    message.Result = (IntPtr)1;
-                    return;
-                }
-            }
+            if (NativePopupMenu.TryHandleOwnerDrawMessage(ref message))
+                return;
 
             base.WndProc(ref message);
         }

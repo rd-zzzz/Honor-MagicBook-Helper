@@ -499,6 +499,13 @@ internal sealed class ControlPanelForm : Form
     /// </summary>
     protected override void WndProc(ref Message message)
     {
+        // The function-key menu is the tray's own control, and the system asks the window that
+        // owns a menu for its item sizes and for the painting. The tray answers through its
+        // hidden message window; the panel has to answer too, or the popup opens as a strip a
+        // few pixels wide with nothing that can be chosen.
+        if (NativePopupMenu.TryHandleOwnerDrawMessage(ref message))
+            return;
+
         if (_docked)
         {
             switch (message.Msg)
@@ -541,6 +548,9 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>Converts design points (96 dpi) into physical screen pixels.</summary>
     internal int Scale(int value) => (int)Math.Round(value * _scale);
+
+    /// <summary>Device pixels per design point, for the places that measure in pixels.</summary>
+    internal float ScaleFactor => _scale;
 
     internal void OpenDriverManager() => _showDriverManager();
 

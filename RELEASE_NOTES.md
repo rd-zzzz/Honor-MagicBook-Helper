@@ -25,7 +25,16 @@ Changed:
 
 Fixed:
 
-- Nothing that existed before.
+- The function-key buttons could not be clicked: the popup is the tray's own owner-drawn
+  menu, and the system asks the window that owns a menu for its item sizes and for the
+  painting. The tray answers through its hidden message window; the panel did not, so the
+  popup opened as a strip a few pixels wide with nothing that could be chosen. Both windows
+  now go through the same handler.
+- Every action button was scale² wide: the width helper measured the caption in device
+  pixels and the constructor scaled that number once more. On a 225% display a 180-point
+  button came out 911 pixels wide, with its label stranded in the middle of the card. The
+  helper now answers in design points, which also fixes the same oversize on the battery,
+  driver and settings pages.
 
 ## Honor MagicBook Helper 2.15.0
 

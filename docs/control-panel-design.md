@@ -1482,3 +1482,12 @@ HonorControl 的 `Broker/AudioController.cs` 走的是两套本机不存在的�
 | 按钮外观 | 与电池页「导出报告」同一套 `FlatActionButton`，深浅主题一致 |
 | 默认值 | 未写任何注册表值时，F7/F8/F10/F12/Fn+R/YOYO 依次解析为 麦克风/摄像头/控制面板/截图/刷新率/无动作 |
 | 未验证 | 真实按键走查（需要人按）、`0x28B` 在别的机型上是否也上报、100%/150% 缩放下的行高 |
+
+### 37.7 首次实测发现的两个缺陷（同一版本内修掉）
+
+| 缺陷 | 原因 | 修法 |
+|---|---|---|
+| 按钮点不开 | 弹出菜单是托盘那套 owner-draw 菜单，`WM_MEASUREITEM` / `WM_DRAWITEM` 发给**拥有菜单的窗口**。托盘由隐藏消息窗口转发，面板没有转发，于是每个菜单项都被量成几像素宽，弹出的是屏幕中间一条白线，没有可点的项，`TrackPopupMenuEx` 直接返回 0 | 把两段转发抽成 `NativePopupMenu.TryHandleOwnerDrawMessage`，面板的 `WndProc` 也调用它 |
+| 按钮宽到整张卡 | `ActionButtonWidth` 用 `TextRenderer` 量出的是**设备像素**，`CreateActionButton` 又按设计点缩放了第二次。225% 缩放下 180 点的按钮变成 911 像素，文字落在按钮正中，看起来像整行按钮 | `ActionButtonWidth` 改为返回设计点（测量值除以 `ScaleFactor`），缩放只发生一次。同一处也修正了电池页、驱动页和设置页同样过宽的按钮 |
+
+两条都是离屏渲染没有暴露的：探针进程是 DPI 不感知的，渲染时 `_scale` 恒为 1，既看不到二次缩放，也没有真正弹出过菜单。现在的探针会先 `SetHighDpiMode(PerMonitorV2)`，并在真实窗口上弹一次菜单、读它的窗口矩形（240×132，修之前是一条细带）。

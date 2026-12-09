@@ -448,8 +448,10 @@ internal abstract class ControlPanelPage : Panel
     /// </summary>
     protected int ActionButtonWidth(params string[] captions)
     {
-        var icon = Owner.Scale(Metrics.IconInline) + Owner.Scale(Metrics.ActionButtonGap);
-        var inset = Owner.Scale(Metrics.Space16);
+        // The captions come back in device pixels, while CreateActionButton takes design
+        // points and scales them once. Mixing the two made every action button scale² wide:
+        // on a 250% display a 180-point button came out 1125 pixels wide, with its label
+        // stranded in the middle of the card.
         var widest = 0;
         foreach (var caption in captions)
         {
@@ -457,7 +459,9 @@ internal abstract class ControlPanelPage : Panel
                 caption, AppTheme.BaseFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPrefix).Width);
         }
 
-        return Math.Max(Owner.Scale(Metrics.ActionButtonMinWidth), widest + icon + inset);
+        var design = (int)Math.Ceiling(widest / Owner.ScaleFactor)
+            + Metrics.IconInline + Metrics.ActionButtonGap + Metrics.Space16;
+        return Math.Max(Metrics.ActionButtonMinWidth, design);
     }
 
     protected Button CreateActionButton(

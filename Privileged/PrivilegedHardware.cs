@@ -268,6 +268,14 @@ internal static class PrivilegedHardware
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-honor-security-sdk", enabled.ToString(),
             LongRunningResultTimeoutMilliseconds));
 
+    /// <summary>
+    /// The speaker preset is one string under HKLM\SOFTWARE\Nahimic, which a normal user cannot
+    /// write: it goes through the task like the other hardware settings, even though nothing on
+    /// the EC or in the firmware is involved.
+    /// </summary>
+    internal static Task<bool> TryRunAudioProfileTaskAsync(AudioProfile profile)
+        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-audio-profile", profile.ToString()));
+
     internal static Task<bool> TryReadSensorsTaskAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.UnlessDeclined));
 
@@ -422,6 +430,9 @@ internal static class PrivilegedHardware
                         : L.T("Не удалось отключить антивирусный SDK HONOR.",
                             "Could not disable the HONOR antivirus SDK.",
                             "无法禁用荣耀安全防护组件。"));
+                return true;
+            case "--apply-audio-profile" when Enum.TryParse<AudioProfile>(value, true, out var audioProfile):
+                NahimicAudio.Write(audioProfile);
                 return true;
             case "--grant-brightness-access":
                 HonorAcpiDirect.GrantAccess();

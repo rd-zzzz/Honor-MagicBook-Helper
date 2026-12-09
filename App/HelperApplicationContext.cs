@@ -379,6 +379,16 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 "通过显示伽马曲线把屏幕调暖，并可定时开关。"));
         EyeCareMenu.Build(eyeCareSub, _eyeCare);
 
+        if (AudioController.IsSupported)
+        {
+            var audioSub = menu.AddSubMenu(
+                L.T("Звук", "Audio", "音频"),
+                L.T("Звуковой профиль динамика Nahimic.",
+                    "The Nahimic audio profile of the speakers.",
+                    "扬声器的 Nahimic 音频配置。"));
+            AudioMenu.Build(audioSub);
+        }
+
         if (ApplicationUpdateWatcher.Available is { } applicationUpdate)
         {
             var version = applicationUpdate.Version.ToString(3);

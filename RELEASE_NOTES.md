@@ -1,3 +1,27 @@
+## Honor MagicBook Helper 2.15.0
+
+Added:
+
+- An audio page with the five speaker presets PC Manager offers: dynamic, movie, music, game
+  and call. They are Nahimic audio profiles - the page writes the profile id of the "Default"
+  application entry, which is the same value PC Manager writes, and reads that key back
+  instead of assuming the click worked.
+- The five ids were read off the machine while PC Manager switched modes one by one, and they
+  are the complete profile list under the same key, so the mapping is not a guess. The write
+  lives under HKLM, so it goes through the privileged task like the other hardware settings and
+  costs no UAC prompt; the tray menu carries the same five entries.
+- The page and the menu are not built when the Nahimic settings key is missing: on such a
+  machine there is nothing to switch.
+
+Changed:
+
+- What the presets sound like is Nahimics business, not this applications: the difference
+  between them on this model is small, and the page says which value is stored rather than
+  claiming an effect it cannot measure.
+
+Fixed:
+
+- Nothing that existed before.
 ## Honor MagicBook Helper 2.14.0
 
 Added:

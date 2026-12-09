@@ -626,6 +626,13 @@ internal sealed class ControlPanelForm : Form
             AddNav("Управление цветом", "Colour management", "色彩管理",
                 PanelIcon.Palette, () => new ColorManagementPage(this));
         }
+        // The speaker presets are Nahimic profiles: without that settings key there is
+        // nothing to switch, so the page is not built rather than shown empty.
+        if (AudioController.IsSupported)
+        {
+            AddNav("Звук", "Audio", "音频",
+                PanelIcon.Speaker, () => new AudioPage(this));
+        }
         AddNav("Производительность", "Performance", "性能模式",
             PanelIcon.Bolt, () => new PerformancePage(this));
         AddGroupSeparator();

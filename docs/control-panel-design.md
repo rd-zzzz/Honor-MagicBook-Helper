@@ -1336,3 +1336,51 @@ HonorControl 的 `Broker/AudioController.cs` 走的是两套本机不存在的�
 - 麦克风：Fortemedia 的 RPC 客户端（`FMAPOCTL`，`SWC\VEN_1319`），本机的采集 APO 是荣耀自己的 `HONORMICAPO`。
 
 它还写了机型白名单（`SystemProductName == "DRA-XX"` 才允许写）。唯一可以借鉴的是**思路**：先读回再写，写完读回校验——这在 §35.2 的麦克风路径上同样适用。
+
+---
+
+## 36. 第二十轮：音频页（2.15.0）
+
+这一轮只做扬声器的五档。麦克风三档查过、写不通，见 §36.3。
+
+### 36.1 页面与入口
+
+导航栏在「色彩管理」之后多一项「音频」（`PanelIcon.Speaker`，沿用已有的喇叭图标），托盘菜单多一个同名子菜单。两边都在 `NahimicAudio.IsAvailable` 为真时才构建——没有 Nahimic 设置键就没有可切换的东西。
+
+页面只有一张卡：五档单选（动态 / 电影 / 音乐 / 游戏 / 通话，2 列 3 行），下面是状态行和一句说明。当前档位每次从 Nahimic 的设置里现读，不在本程序里记——管家写的是同一个值，谁最后写谁说了算。
+
+### 36.2 数据来源与写入路径
+
+| 项 | 值 |
+|---|---|
+| 键 | `HKLM\SOFTWARE\Nahimic\NahimicAPO4\A-Volute.Nahimic\NahimicSettings\Applications\Default` |
+| 值 | `ProfileId`（REG_SZ，一个 GUID） |
+| 动态 | `{8AC497F0-3975-4018-A9EF-B08CF31379BD}` |
+| 电影 | `{77F15D11-D6B9-11E7-8F1A-0800200C9A66}` |
+| 音乐 | `{77F15D10-D6B9-11E7-8F1A-0800200C9A66}` |
+| 游戏 | `{77F18421-D6B9-11E7-8F1A-0800200C9A66}` |
+| 通话 | `{77F18420-D6B9-11E7-8F1A-0800200C9A66}` |
+
+这五个 GUID 和 `NahimicSettings\Profiles` 下的五个 profile 子键完全对应，也是管家点一遍就能逐个记录下来的，所以映射不需要猜。
+
+读取不需要权限（标准用户可读 HKLM），**写入需要**：普通用户 `OpenSubKey(writable)` 会拿到「拒绝访问」，因此走 `--set-audio-profile` / `--apply-audio-profile` 经已注册的计划任务执行（`PrivilegedHardware.TryRunAudioProfileTaskAsync`），和电池、背光这些同一条管线，实测全程无 UAC。写入后由特权实例自己读回校验，页面再从同一处读一遍。
+
+### 36.3 麦克风三档：为什么没做
+
+入口值确实是 `...\Capture\{bd943890-…}\FxProperties\{16b04f29-43a8-4bf5-81e8-3a2c52be0913},0`（2 单人 / 3 多人 / 19 环境音，随管家的点击逐个记下来的）。但：
+
+1. **端点 `IPropertyStore` 里没有这个 PKEY**：`GetValue` 返回 `VT_EMPTY`，枚举 104 个属性也没有它；`SetValue` 只写进内存，落不了盘。
+2. **直接写注册表值能写进去**（这个键对 Users 开了 `SetValue`，用 `RegOpenKeyEx(KEY_SET_VALUE)` 可以成功），**但 APO 不认**：它自己在 `FxProperties\{12325c6d-…}\User` 下维护一份镜像，写完之后镜像不动；即使**开一条真实采集流跑一秒**，镜像仍然是旧值。
+3. 那个容器（`{12325c6d-…}` 的 `Default` / `User` / `Volatile` 三个作用域）普通用户打不开，也没有找到任何用户态 API 能写。
+
+结论：麦克风三档需要 A-Volute 那一层的写入接口，本程序拿不到。按能力门控的规则，这一项不做，界面上也不出现——写进去不生效比不做更糟。
+
+### 36.4 验证（2026-12-09，本机）
+
+| 检查项 | 结果 |
+|---|---|
+| 特权写入 | `--set-audio-profile Movie` → 退出码 0 → 读回 `{77F15D11…}`；再切回 `Smart` 同样成功，全程无 UAC |
+| 映射采集 | 管家逐档点击时快照注册表：五档各对应一个 GUID，且正好是 `Profiles` 下的五个 |
+| 旁证 | 切换过程中 `AUDIODG.EXE` 的 `ProfileId` 与 `Profiles\DefaultProfileID` 都不变（停在音乐），说明这两个不是当前档位的来源 |
+| 听感 | 用户实测：**各档差别很小** |
+| 麦克风 | 见 §36.3，三条路径都试过，APO 不响应 |

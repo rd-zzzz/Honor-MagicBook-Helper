@@ -40,6 +40,7 @@ internal static class Program
             "--set-touchscreen-off" => Interactive(AlsoRegister(SetTouchscreenOff), value),
             "--set-honor-services" => Interactive(AlsoRegister(SetHonorServices), value),
             "--set-honor-security-sdk" => Interactive(AlsoRegister(SetHonorSecuritySdk), value),
+            "--set-audio-profile" => Interactive(AlsoRegister(SetAudioProfile), value),
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
             "--apply-battery-mode" => Silent(SetBatteryMode, value),
@@ -59,6 +60,9 @@ internal static class Program
             "--apply-honor-services" => Silent(SetHonorServices, value),
             "--apply-camera-off" => Silent(SetCameraOff, value),
             "--apply-honor-security-sdk" => Silent(SetHonorSecuritySdk, value),
+            // The Nahimic settings live under HKLM: the tray reads them by itself, but writing
+            // one needs administrator rights, so the speaker presets go through the task.
+            "--apply-audio-profile" => Silent(SetAudioProfile, value),
 
             // It arrives both with a value (through the background task) and without one,
             // when the task is not installed yet and the application is raised through UAC.
@@ -225,6 +229,16 @@ internal static class Program
             return false;
 
         new BatteryProtectionController().SetThresholds(start, end);
+        return true;
+    }
+
+    /// <summary>The speaker preset: one string in the Nahimic settings, hence the elevation.</summary>
+    private static bool SetAudioProfile(string? value)
+    {
+        if (!Enum.TryParse<AudioProfile>(value, true, out var profile))
+            return false;
+
+        NahimicAudio.Write(profile);
         return true;
     }
 

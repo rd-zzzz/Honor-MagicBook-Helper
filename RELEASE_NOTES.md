@@ -2,6 +2,12 @@
 
 Added:
 
+- A **Windows** dark mode switch on the settings page, under this application's own theme:
+  it writes the two values behind Settings → Personalization → Colors (applications and the
+  shell) and broadcasts the change, so the taskbar, the Start menu and the open windows
+  follow at once instead of at the next sign-in. Writing only the applications value is what
+  Windows itself calls "Custom". No administrator rights, no reboot. The same switch is in
+  the function-key catalogue as "Windows dark mode".
 - The function keys whose action this application performs itself can be given another
   action: F7, F8, F10, F12, Fn+R and the YOYO key, each from a list of twenty - the features
   of this application, the brightness steps, the media keys, lock, screen off, calculator and

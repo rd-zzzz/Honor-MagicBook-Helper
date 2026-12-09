@@ -903,6 +903,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             case HotkeyAction.Calculator:
                 StartCalculator();
                 break;
+            case HotkeyAction.SystemTheme:
+                _ = Task.Run(ToggleSystemTheme);
+                break;
             default:
                 AppLog.Info($"Function key {key} does nothing");
                 break;
@@ -995,6 +998,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
         catch (Exception exception)
         {
             AppLog.Error("Keyboard backlight cycle by a function key failed", exception);
+        }
+    }
+
+    /// <summary>
+    /// The Windows preference, not this window's: it repaints the taskbar, the Start menu and
+    /// every application that follows the system - this one included, on its next activation.
+    /// </summary>
+    private static void ToggleSystemTheme()
+    {
+        try
+        {
+            SystemTheme.SetDark(!SystemTheme.IsDark);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Windows theme toggle by a function key failed", exception);
         }
     }
 

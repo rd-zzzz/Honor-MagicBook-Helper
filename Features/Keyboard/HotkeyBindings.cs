@@ -48,7 +48,8 @@ internal enum HotkeyAction
     PreviousTrack,
     LockScreen,
     ScreenOff,
-    Calculator
+    Calculator,
+    SystemTheme
 }
 
 /// <summary>
@@ -104,7 +105,8 @@ internal static class HotkeyBindings
         [
             HotkeyAction.LockScreen,
             HotkeyAction.ScreenOff,
-            HotkeyAction.Calculator
+            HotkeyAction.Calculator,
+            HotkeyAction.SystemTheme
         ],
         [
             HotkeyAction.None

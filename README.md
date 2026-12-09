@@ -33,7 +33,7 @@
 
 | 功能 | 能做什么 | 在哪里 |
 | --- | --- | --- |
-| 电池 | 充电上限四档（关闭 / 居家 40–70% / 办公 70–90% / 出行 95–100%），查看电池健康度 | 面板、托盘菜单 |
+| 电池 | 充电上限四档（关闭 / 居家 40–70% / 办公 70–90% / 出行 95–100%），查看电池健康度并导出 Windows 原生电池报告 | 面板、托盘菜单 |
 | 键盘 | 背光三档、自动熄灭时间、按时间段自动开关背光 | 面板、托盘菜单、Fn+空格 |
 | 性能 | 高性能模式开关 | 面板、托盘菜单、Fn+P |
 | 显示 | 插拔电源时自动切换 60 / 120 Hz，或手动切换刷新率 | 面板、托盘菜单、Fn+R |
@@ -75,14 +75,14 @@
 | 页面 | 内容 |
 | --- | --- |
 | 概览 | 处理器温度与负载、风扇转速、电池温度、内存、C盘可用空间、网速；电池、背光、刷新率、性能四块状态磁贴，点击跳到对应页面 |
-| 电池 | 充电上限四档；电池健康度（当前满充容量与设计容量之比），以及把健康数据导出一页 HTML 报告的按钮 |
+| 电池 | 充电上限四档；电池健康度（当前满充容量与设计容量之比），以及导出 Windows 原生电池报告的按钮 |
 | 键盘 | 背光档位、熄灭时间、定时开关背光 |
 | 触控板 / 触控屏 | 按压灵敏度、振动强度、各项手势开关、触摸屏开关 |
 | 显示 | 插拔电源时自动切换刷新率，以及全屏时是否跳过切换 |
 | 性能模式 | 高性能模式开关 |
 | 荣耀服务 | 停用或恢复荣耀电脑管家的后台服务和安全防护组件 |
 | 驱动与更新 | 打开驱动与 BIOS 窗口；本程序有新版本时可直接更新 |
-| 设置（状态栏的齿轮图标） | 界面语言、浅色 / 深色 / 跟随系统、窗口置顶、开机自启动、按键提示卡片、检查更新、打开日志、重置窗口位置 |
+| 设置（导航栏最后的设置图标） | 界面语言、浅色 / 深色 / 跟随系统、窗口置顶、开机自启动、按键提示卡片、检查更新、打开日志、重置窗口位置 |
 
 界面支持简体中文、英语和俄语，默认跟随 Windows 显示语言（其他语言会显示为英语），也可以在设置页固定为其中一种。
 
@@ -172,6 +172,15 @@
 </details>
 
 <details>
+<summary><b>导出电池报告时提示「诊断策略服务（DPS）被禁用」或 <code>powercfg</code> 报 0x422</b></summary>
+<br>
+
+Windows 原生的电池报告由 `powercfg /batteryreport` 生成，它需要**诊断策略服务（Diagnostic Policy Service）**正在运行，并且需要管理员权限——两步本程序都会处理（管理员权限走已注册的特权任务，不弹 UAC）。但 DPS 若被「优化/精简」工具设成**禁用**，`powercfg` 会直接返回 0x422（“无法启动服务”），这不是本程序的错误。
+
+修法：按 `Win+R` 输入 `services.msc` → 找到**诊断策略服务** → 属性 → 启动类型改为「自动」→ 启动 → 再回到电池页点**导出报告**。本程序不会替你修改系统服务。
+</details>
+
+<details>
 <summary><b>某个功能键没有反应</b></summary>
 <br>
 
@@ -222,7 +231,7 @@
 | 开机自启动 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorMagicBookHelper` |
 | 摄像头开关状态 | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
 | 日志（最大 1 MB，保留 3 份旧日志） | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
-| 电池健康报告（电池页「导出报告」生成，每次覆盖） | `%LocalAppData%\HonorMagicBookHelper\BatteryReport.html` |
+| 电池报告（电池页「导出报告」生成的 Windows 原生报告，每次覆盖） | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
 | 下载的临时文件（自动清理） | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`、`…\AppUpdates` |
 | 计划任务 | 任务计划程序 → `Honor MagicBook Helper Privileged Hardware` |
 

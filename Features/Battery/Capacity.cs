@@ -12,11 +12,7 @@ namespace HonorMagicBookHelper;
 /// The value changes once a month at most, so it is cached for a minute instead of being
 /// read on every page refresh.
 /// </summary>
-internal readonly record struct BatteryCapacity(
-    long DesignMilliwattHours,
-    long FullChargeMilliwattHours,
-    string? DeviceName,
-    string? Manufacturer)
+internal readonly record struct BatteryCapacity(long DesignMilliwattHours, long FullChargeMilliwattHours)
 {
     /// <summary>The share of the design capacity that a full charge still holds, in percent.</summary>
     internal int? HealthPercent => DesignMilliwattHours > 0
@@ -51,10 +47,10 @@ internal static class BatteryCapacityReader
     {
         try
         {
-            var design = ReadDesign(out var device, out var manufacturer);
+            var design = ReadValue("SELECT DesignedCapacity FROM BatteryStaticData", "DesignedCapacity");
             var full = ReadValue("SELECT FullChargedCapacity FROM BatteryFullChargedCapacity", "FullChargedCapacity");
             return design is > 0 && full is > 0
-                ? new BatteryCapacity(design.Value, full.Value, device, manufacturer)
+                ? new BatteryCapacity(design.Value, full.Value)
                 : null;
         }
         catch (Exception exception)
@@ -65,32 +61,9 @@ internal static class BatteryCapacityReader
     }
 
     /// <summary>
-    /// The design capacity together with the two strings of the same class. They come from
-    /// one query because the report wants all three and a second round trip would only add
-    /// latency to a page that refreshes.
+    /// One value out of one root\WMI class. The classes are keyed by the same instance but
+    /// there is only ever one battery, so the first row is the answer.
     /// </summary>
-    private static long? ReadDesign(out string? device, out string? manufacturer)
-    {
-        device = null;
-        manufacturer = null;
-        using var searcher = new ManagementObjectSearcher(
-            "root\\WMI", "SELECT DesignedCapacity, DeviceName, ManufactureName FROM BatteryStaticData");
-        using var results = searcher.Get();
-        foreach (ManagementBaseObject item in results)
-        {
-            using (item)
-            {
-                device = Convert.ToString(item["DeviceName"], CultureInfo.InvariantCulture);
-                manufacturer = Convert.ToString(item["ManufactureName"], CultureInfo.InvariantCulture);
-                var text = Convert.ToString(item["DesignedCapacity"], CultureInfo.InvariantCulture);
-                if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value > 0)
-                    return value;
-            }
-        }
-
-        return null;
-    }
-
     private static long? ReadValue(string query, string property)
     {
         using var searcher = new ManagementObjectSearcher("root\\WMI", query);

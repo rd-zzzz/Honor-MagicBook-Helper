@@ -85,6 +85,8 @@ internal static class Metrics
     internal const int RailWidth = 60;
     internal const int NavItemWidth = 48;
     internal const int NavItemHeight = 40;
+    /// <summary>The shortest a rail entry may become when the window is not tall enough for all of them.</summary>
+    internal const int NavItemMinHeight = 32;
     internal const int NavItemGap = 2;
     internal const int NavRailPadding = 6;
     internal const int NavSeparatorWidth = 36;

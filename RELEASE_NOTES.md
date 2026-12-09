@@ -2,6 +2,9 @@
 
 Changed:
 
+- The settings page moved from the gear at the end of the status bar into the navigation
+  rail. The icon-only rail holds nine entries without scrolling in the 620×690 panel, and
+  the end of the bar now belongs to the always-on-top pin and the update link.
 - The buttons of one row share one width. The pairs were sized by hand - "check" next to
   "install", "disable HONOR services" next to "re-enable" - so every pair stood at two
   different widths, and the row of two options on the touchpad page ended short of the row
@@ -16,11 +19,11 @@ Changed:
 
 Added:
 
-- The battery card can export a health report: one self-contained HTML file next to the
-  log, with the capacities, health percentage, charge, remaining capacity, voltage, state,
-  charge range, cycles and the battery model, opened in the Explorer once it is written.
-  Everything in it is readable without administrator rights, which is why it does not use
-  powercfg /batteryreport - that one needs them.
+- The battery card exports the native Windows battery report: powercfg /batteryreport
+  writes it next to the log with two weeks of history, and the Explorer opens with the file
+  selected. The command needs administrator rights, so it goes through the privileged task
+  instead of a UAC prompt; it also needs the Diagnostic Policy Service, and when that
+  service is disabled the card names it instead of passing on powercfg's 0x422.
 
 ## Honor MagicBook Helper 2.13.6
 

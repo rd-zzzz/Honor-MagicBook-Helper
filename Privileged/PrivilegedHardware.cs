@@ -232,6 +232,16 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunBatteryTaskAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-battery-mode", mode.ToString()));
 
+    /// <summary>
+    /// The native battery report is written by powercfg, which needs administrator rights;
+    /// the value is the path the caller will look at afterwards. It gets the long budget:
+    /// powercfg walks the battery history, and a report that is still being written must not
+    /// be mistaken for a command that never ran.
+    /// </summary>
+    internal static Task<bool> TryRunBatteryReportTaskAsync(string path)
+        => Task.Run(() => TryRunTask(Elevation.Interactive, BatteryReport.Argument, path,
+            LongRunningResultTimeoutMilliseconds));
+
     /// <summary>An arbitrary pair of thresholds: level holding writes thresholds to the EC, not a mode.</summary>
     internal static Task<bool> TryRunBatteryThresholdsAsync(int start, int end)
         => Task.Run(() => TryRunTask(Elevation.Interactive, BatteryThresholdsArgument, $"{start},{end}"));
@@ -413,6 +423,12 @@ internal static class PrivilegedHardware
                 return true;
             case "--read-sensors":
                 HardwareSensorController.ReadAndStore(value);
+                return true;
+            // powercfg writes the battery report only with administrator rights. The value
+            // is the destination path, so the elevated instance and the caller agree on the
+            // file even when the data folder is redirected.
+            case BatteryReport.Argument when !string.IsNullOrWhiteSpace(value):
+                BatteryReport.Write(value);
                 return true;
             default:
                 return false;

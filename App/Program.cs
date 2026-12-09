@@ -44,6 +44,11 @@ internal static class Program
 
             "--apply-battery-mode" => Silent(SetBatteryMode, value),
             "--apply-battery-thresholds" => Silent(SetBatteryThresholds, value),
+            // The UAC fallback of the battery report: the privileged task is not installed
+            // or did not answer, so this instance was raised elevated and writes it itself.
+            // It registers the task on the way out, like every other --set-* command, so the
+            // next export does not need the prompt again.
+            "--write-battery-report" => Interactive(AlsoRegister(WriteBatteryReport), value),
             "--apply-power-unlock" => Silent(SetPowerUnlock, value),
             "--apply-keyboard-backlight" => Silent(SetKeyboardBacklight, value),
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
@@ -216,6 +221,16 @@ internal static class Program
             return false;
 
         new BatteryProtectionController().SetThresholds(start, end);
+        return true;
+    }
+
+    /// <summary>
+    /// The battery report of the elevated instance: powercfg needs administrator rights, so
+    /// the only reason this process was started is that the privileged task could not do it.
+    /// </summary>
+    private static bool WriteBatteryReport(string? path)
+    {
+        BatteryReport.Write(string.IsNullOrWhiteSpace(path) ? BatteryReport.OutputPath : path);
         return true;
     }
 

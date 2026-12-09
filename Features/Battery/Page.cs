@@ -37,6 +37,8 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly Label _healthValue;
     private readonly Label _healthNote;
     private readonly Label _reportStatus;
+    private readonly Button _reportButton;
+    private bool _reportBusy;
     private bool _updating;
     private bool _busy;
 
@@ -111,9 +113,9 @@ internal sealed class BatteryPage : ControlPanelPage
         // about the battery.
         var reportText = L.T("Выгрузить отчёт", "Export report", "导出报告");
         var reportRow = CreateRow();
-        var report = CreateActionButton(reportText, ActionButtonWidth(reportText), icon: PanelIcon.Download);
-        report.Click += (_, _) => ExportReport();
-        reportRow.Controls.Add(report);
+        _reportButton = CreateActionButton(reportText, ActionButtonWidth(reportText), icon: PanelIcon.Download);
+        _reportButton.Click += async (_, _) => await ExportReportAsync();
+        reportRow.Controls.Add(_reportButton);
         condition.Controls.Add(reportRow);
 
         _reportStatus = CreateStatusLabel();
@@ -228,32 +230,76 @@ internal sealed class BatteryPage : ControlPanelPage
         => (milliwattHours / 1000d).ToString("0.0", CultureInfo.CurrentCulture);
 
     /// <summary>
-    /// Writes the report next to the log and reveals it in the Explorer. The file is
-    /// selected rather than its folder opened: the folder also holds the log, and the
-    /// export is what the click was about.
+    /// Runs powercfg through the privileged task and reveals the file it wrote. The
+    /// pre-check runs here, before anything is elevated: a disabled Diagnostic Policy
+    /// Service is the usual reason the export fails, and powercfg's 0x422 does not say so.
     /// </summary>
-    private void ExportReport()
+    private async Task ExportReportAsync()
+    {
+        if (_reportBusy)
+            return;
+
+        if (BatteryReport.UnavailableReason() is { } reason)
+        {
+            SetStatus(_reportStatus, reason, AppTheme.Warning);
+            return;
+        }
+
+        _reportBusy = true;
+        _reportButton.Enabled = false;
+        SetBusy(_reportStatus, L.T("Формируется…", "Generating…", "正在生成…"));
+        try
+        {
+            var path = BatteryReport.OutputPath;
+            var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+                () => PrivilegedHardware.TryRunBatteryReportTaskAsync(path),
+                BatteryReport.Argument,
+                path);
+
+            if (IsDisposed)
+                return;
+
+            if (outcome == HardwareApplyOutcome.Applied)
+            {
+                RevealInExplorer(path);
+                SetStatus(
+                    _reportStatus,
+                    L.T("Отчёт сохранён: ", "Report saved: ", "报告已保存：") + path,
+                    AppTheme.Accent);
+                return;
+            }
+
+            var text = outcome == HardwareApplyOutcome.Failed
+                ? L.T("Отчёт не создан: ", "The report was not created: ", "报告未生成：")
+                    + (error ?? L.T("см. журнал", "see the log", "详见日志"))
+                : DescribeOutcome(outcome, error);
+            SetStatus(_reportStatus, text, outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+        }
+        finally
+        {
+            _reportBusy = false;
+            if (!IsDisposed)
+                _reportButton.Enabled = true;
+        }
+    }
+
+    /// <summary>
+    /// The file is selected rather than its folder opened: the folder also holds the log,
+    /// and the export is what the click was about.
+    /// </summary>
+    private static void RevealInExplorer(string path)
     {
         try
         {
-            var path = BatteryReport.Write();
             using var _ = Process.Start(new ProcessStartInfo("explorer.exe")
             {
                 Arguments = $"/select,\"{path}\"",
                 UseShellExecute = true
             });
-            SetStatus(
-                _reportStatus,
-                L.T("Отчёт сохранён: ", "Report saved: ", "报告已保存：") + path,
-                AppTheme.Accent);
         }
         catch (Exception exception)
         {
-            AppLog.Error("Could not write the battery report", exception);
-            SetStatus(
-                _reportStatus,
-                L.T("Не удалось сохранить отчёт: ", "Could not save the report: ", "无法保存报告：") + exception.Message,
-                AppTheme.Warning);
+            AppLog.Error("Could not open the battery report in Explorer", exception);
         }
     }
 

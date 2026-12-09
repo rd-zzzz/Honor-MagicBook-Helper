@@ -74,13 +74,13 @@ internal sealed class ControlPanelForm : Form
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Button _footerUpdate = new();
     private readonly FlatActionButton _topMostToggle = new();
-    private readonly FlatActionButton _settingsButton = new();
     // The rail shows icons only, so the name of a page has to come from somewhere:
     // a tooltip is the smallest place that still says it in all three languages.
     private readonly ToolTip _navTooltip = new() { InitialDelay = 350, AutoPopDelay = 8000 };
     private int _selected = -1;
     private int _settingsIndex = -1;
     private bool _reopenPending;
+    private bool _fittingRail;
     private readonly float _scale;
 
     // Docked panels move as one piece of the screen edge; see SlideIn / SlideOutAndClose.
@@ -619,7 +619,7 @@ internal sealed class ControlPanelForm : Form
         AddNav("Драйверы и обновления", "Drivers & updates", "驱动与更新",
             PanelIcon.Chip, () => new DriversPage(this));
         AddNav("Настройки", "Settings", "设置",
-            PanelIcon.Settings, () => new SettingsPage(this), inRail: false);
+            PanelIcon.Settings, () => new SettingsPage(this));
         _settingsIndex = _entries.Count - 1;
     }
 
@@ -640,24 +640,18 @@ internal sealed class ControlPanelForm : Form
     }
 
     /// <summary>
-    /// Registers a page. <paramref name="inRail"/> is false for the settings page: the rail
-    /// holds the hardware pages, and a ninth entry did not fit - it started a scroll bar
-    /// that narrowed the rail and clipped every icon by five points. The settings entry is
-    /// opened from the gear in the status bar instead.
+    /// Registers a page and its rail entry. Every page has one now, the settings page
+    /// included: it used to hang off a gear in the status bar, where it was the second
+    /// icon competing for the end of a narrow row. The icon-only rail holds nine entries
+    /// (2.13.7) without scrolling, which is what made the move possible.
     /// </summary>
     private void AddNav(
         string russian, string english, string chinese, PanelIcon icon,
-        Func<ControlPanelPage> factory, bool inRail = true)
+        Func<ControlPanelPage> factory)
     {
         var index = _entries.Count;
         _entries.Add(new NavEntry(L.T(russian, english, chinese), factory));
         _pages.Add(null);
-
-        if (!inRail)
-        {
-            _navButtons.Add(null);
-            return;
-        }
 
         var button = new NavItem(_entries[index].Title, icon, iconOnly: true)
         {
@@ -686,6 +680,10 @@ internal sealed class ControlPanelForm : Form
         _sidebar.AutoScroll = false;
         _sidebar.Padding = new Padding(Scale(Metrics.NavRailPadding), Scale(Metrics.NavRailPadding), Scale(Metrics.NavRailPadding), Scale(Metrics.Space8));
         _sidebar.BackColor = AppTheme.Sidebar;
+        // Nine entries fit the 620x690 panel at the design height; the floating window is
+        // shorter (470), so the rail gives back some of each entry instead of scrolling and
+        // clipping the icons the way a scroll bar used to.
+        _sidebar.SizeChanged += (_, _) => FitRail();
 
         var sidebarPanel = new Panel
         {
@@ -709,6 +707,49 @@ internal sealed class ControlPanelForm : Form
         Controls.Add(separator);
         Controls.Add(sidebarPanel);
         Controls.Add(BuildFooter());
+    }
+
+    /// <summary>
+    /// Keeps every rail entry at the design height while there is room for it, and shares
+    /// what there is when there is not: the floating window is 470 points tall, which is
+    /// shorter than nine entries at 40 points plus their gaps and the separators. Shrinking
+    /// the entries keeps the icons whole; letting the rail scroll would narrow it and clip
+    /// them, which is what the rail looked like before the centered panel grew taller.
+    /// </summary>
+    private void FitRail()
+    {
+        if (_fittingRail || _sidebar.IsDisposed)
+            return;
+
+        var items = _navButtons.Where(button => button is not null).Cast<Control>().ToList();
+        if (items.Count == 0)
+            return;
+
+        var separators = _sidebar.Controls.Cast<Control>()
+            .Where(control => items.All(item => !ReferenceEquals(item, control)))
+            .Sum(control => control.Height + control.Margin.Vertical);
+        var available = _sidebar.ClientSize.Height - _sidebar.Padding.Vertical - separators;
+        if (available <= 0)
+            return;
+
+        var gap = Scale(Metrics.NavItemGap) * 2;
+        var height = Math.Clamp(
+            available / items.Count - gap,
+            Scale(Metrics.NavItemMinHeight),
+            Scale(Metrics.NavItemHeight));
+        if (items.All(item => item.Height == height))
+            return;
+
+        _fittingRail = true;
+        try
+        {
+            foreach (var item in items)
+                item.Height = height;
+        }
+        finally
+        {
+            _fittingRail = false;
+        }
     }
 
     /// <summary>
@@ -788,27 +829,17 @@ internal sealed class ControlPanelForm : Form
         _navTooltip.SetToolTip(_topMostToggle, topMostText);
         _topMostToggle.Click += (_, _) => SetTopMost(!_topMost);
 
-        // The settings page lives behind this gear rather than in the rail: nine rail
-        // entries did not fit the design height, and the scroll bar that appeared narrowed
-        // the rail and clipped every icon. The gear is where such an entry is expected.
-        var settingsText = L.T("Настройки программы", "Application settings", "程序设置");
-        _settingsButton.Icon = PanelIcon.Settings;
-        _settingsButton.Borderless = true;
-        _settingsButton.BackColor = AppTheme.Background;
-        _settingsButton.Dock = DockStyle.Right;
-        _settingsButton.Width = Scale(Metrics.FooterPinWidth);
-        _settingsButton.Margin = Padding.Empty;
-        _navTooltip.SetToolTip(_settingsButton, settingsText);
-        _settingsButton.Click += (_, _) => SelectPage(_settingsIndex);
+        // The settings page has a rail entry of its own now: the gear that used to sit
+        // here was the only way in, and it competed with the update link for the narrow
+        // end of the status bar.
 
         footer.Controls.Add(version);
         // Docking is resolved from the last added control backwards, so a right-docked
-        // control added later sits closer to the edge. The gear is therefore added last
-        // and is rightmost, then the pin, then the update link. The separator is
-        // top-docked and comes after them so that it spans the whole footer.
+        // control added later sits closer to the edge. The pin is added last and is
+        // rightmost, then the update link. The separator is top-docked and comes after
+        // them so that it spans the whole footer.
         footer.Controls.Add(_footerUpdate);
         footer.Controls.Add(_topMostToggle);
-        footer.Controls.Add(_settingsButton);
         footer.Controls.Add(separator);
         UpdateFooter();
         return footer;
@@ -943,7 +974,6 @@ internal sealed class ControlPanelForm : Form
             foreach (var button in _navButtons)
                 if (button is not null)
                     button.Checked = false;
-        _settingsButton.Active = index == _settingsIndex;
         foreach (Control control in _host.Controls)
             control.Visible = false;
         page.Visible = true;
@@ -976,7 +1006,6 @@ internal sealed class ControlPanelForm : Form
         foreach (var button in _navButtons)
             if (button is not null)
                 button.Checked = false;
-        _settingsButton.Active = _selected == _settingsIndex;
     }
 
     private void RefreshCurrentAndOverview()

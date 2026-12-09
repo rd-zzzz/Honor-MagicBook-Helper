@@ -54,6 +54,7 @@ internal enum PanelIcon
     Open,
     Download,
     Chevron,
+    ChevronDown,
     Thermometer,
     Fan,
     Memory,
@@ -167,6 +168,7 @@ internal static class PanelIcons
             case PanelIcon.Open: Open(stroke, fill); break;
             case PanelIcon.Download: Download(stroke, fill); break;
             case PanelIcon.Chevron: Chevron(stroke, fill); break;
+            case PanelIcon.ChevronDown: ChevronDown(stroke, fill); break;
             case PanelIcon.Thermometer: Thermometer(stroke, fill); break;
             case PanelIcon.Fan: Fan(stroke, fill); break;
             case PanelIcon.Memory: Memory(stroke, fill); break;
@@ -620,6 +622,10 @@ internal static class PanelIcons
 
     private static void Chevron(GraphicsPath stroke, GraphicsPath fill)
         => Polyline(stroke, 6, 4, 10, 8, 6, 12);
+
+    /// <summary>Pointing down, for a control that opens a list rather than another page.</summary>
+    private static void ChevronDown(GraphicsPath stroke, GraphicsPath fill)
+        => Polyline(stroke, 5, 7, 8, 10, 11, 7);
 
     /// <summary>
     /// A thermometer: a tube with a bulb. The outline is one figure - two side lines,

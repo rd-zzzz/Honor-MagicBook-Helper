@@ -63,6 +63,9 @@ internal static class Metrics
     internal const int ChoiceDefaultWidth = 96;
     internal const int ChoiceGap = 8;
     internal const int LabeledCaptionWidth = 132;
+    // Wide enough for "Fn+R" and "YOYO": the function-key rows line up on one column, so
+    // the caption width cannot follow the text of each row.
+    internal const int HotkeyCaptionWidth = 64;
     internal const int ActionButtonHeight = 36;
     internal const int ActionButtonGap = 8;
     /// <summary>The narrowest an action button may become, so a short caption still reads as a button.</summary>

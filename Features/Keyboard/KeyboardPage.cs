@@ -23,6 +23,8 @@ internal sealed class KeyboardPage : ControlPanelPage
     private Label _levelStatus = null!;
     private Label _timeoutStatus = null!;
     private Label _scheduleStatus = null!;
+    private Label _hotkeyStatus = null!;
+    private readonly List<(HotkeyKey Key, FlatActionButton Button)> _hotkeyButtons = [];
     private bool _updating;
     private bool _busy;
     // A schedule change that arrived while another hardware command was in flight.
@@ -48,6 +50,10 @@ internal sealed class KeyboardPage : ControlPanelPage
         BuildTimeoutSection(card);
         card.Controls.Add(CreateRule());
         BuildScheduleSection(card);
+
+        // A card of its own: the function keys have nothing to do with the backlight, and
+        // six more rows inside the first card would push its three groups apart.
+        BuildHotkeySection();
     }
 
     private void BuildLevelSection(Card card)
@@ -179,6 +185,138 @@ internal sealed class KeyboardPage : ControlPanelPage
     }
 
     /// <summary>
+    /// The function keys whose action the application performs itself.
+    ///
+    /// The firmware keys - brightness, volume, the backlight, the touchpad - are absent on
+    /// purpose: the embedded controller changes those values before any software is told
+    /// about the press, so another action cannot be assigned to them.
+    /// </summary>
+    private void BuildHotkeySection()
+    {
+        var section = CreateSection(
+            L.T("Функциональные клавиши", "Function keys", "功能键"),
+            L.T("Эти клавиши обрабатывает само приложение, поэтому их действие можно заменить. Яркость, звук и тачпад меняет прошивка - таких клавиш в списке нет. Если у F10 будет другое действие, панель по-прежнему открывается из меню в трее.",
+                "The application performs these actions itself, so they can be replaced. Brightness, volume and the touchpad are changed by the firmware, so those keys are not listed. If F10 is given another action, the panel still opens from the tray menu.",
+                "这些键的动作由本程序执行，可以换成别的。亮度、音量、触控板由固件更改，这些键不在列表里。F10 换成别的动作后，仍可从托盘菜单打开面板。"),
+            out _hotkeyStatus,
+            PanelIcon.Keyboard);
+
+        var captions = new string[HotkeyBindings.Actions.Length];
+        for (var index = 0; index < captions.Length; index++)
+            captions[index] = HotkeyActionName(HotkeyBindings.Actions[index]);
+        var buttonWidth = ActionButtonWidth(captions);
+
+        // One table for all rows, not a flow of rows: the caption column has to line up, and
+        // a FlowLayoutPanel whose children have a width of their own reports its preferred
+        // height from the width it had before the card fitted it, which came out as two
+        // lines per row.
+        var rowHeight = Metrics.RowHeight + Metrics.Space2;
+        var table = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            RowCount = HotkeyBindings.Keys.Length,
+            AutoSize = false,
+            Height = Owner.Scale(rowHeight) * HotkeyBindings.Keys.Length,
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, 0),
+            Padding = Padding.Empty
+        };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Owner.Scale(Metrics.HotkeyCaptionWidth)));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+
+        var row = 0;
+        foreach (var key in HotkeyBindings.Keys)
+        {
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, Owner.Scale(rowHeight)));
+
+            table.Controls.Add(new Label
+            {
+                Text = HotkeyKeyName(key),
+                Font = AppTheme.BaseFont,
+                ForeColor = AppTheme.Muted,
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = Padding.Empty
+            }, 0, row);
+
+            var button = (FlatActionButton)CreateActionButton(
+                HotkeyActionName(HotkeyBindings.Resolve(key)), buttonWidth, Metrics.RowHeight,
+                icon: PanelIcon.ChevronDown);
+            button.Anchor = AnchorStyles.Left;
+            button.Margin = new Padding(0, 0, 0, 0);
+            button.Click += (_, _) => OpenHotkeyMenu(key, button);
+            _hotkeyButtons.Add((key, button));
+            table.Controls.Add(button, 1, row);
+            row++;
+        }
+
+        section.Controls.Add(table);
+
+        var resetText = L.T("Сбросить", "Reset to defaults", "恢复默认");
+        var reset = CreateActionButton(resetText, ActionButtonWidth(resetText));
+        reset.Margin = new Padding(0, Owner.Scale(Metrics.Space6), 0, 0);
+        reset.Click += (_, _) =>
+        {
+            HotkeyBindings.ResetAll();
+            RefreshHotkeyButtons();
+            SetApplied(_hotkeyStatus);
+        };
+        section.Controls.Add(reset);
+    }
+
+    /// <summary>
+    /// The action list of one key. The menu is the tray menu's own control, so it follows the
+    /// dark theme; the system menu would draw a light popup next to the card.
+    /// </summary>
+    private void OpenHotkeyMenu(HotkeyKey key, FlatActionButton button)
+    {
+        using var menu = new NativePopupMenu();
+        var current = HotkeyBindings.Resolve(key);
+        foreach (var action in HotkeyBindings.Actions)
+        {
+            var chosen = action;
+            menu.AddItem(
+                HotkeyActionName(chosen),
+                () => AssignHotkey(key, chosen, button),
+                @checked: current == chosen);
+        }
+
+        var commandId = menu.Show(Owner.Handle);
+        menu.GetCallback(commandId)?.Invoke();
+    }
+
+    private void AssignHotkey(HotkeyKey key, HotkeyAction action, FlatActionButton button)
+    {
+        HotkeyBindings.Assign(key, action);
+        button.Text = HotkeyActionName(action);
+        SetApplied(_hotkeyStatus);
+    }
+
+    private void RefreshHotkeyButtons()
+    {
+        foreach (var (key, button) in _hotkeyButtons)
+            button.Text = HotkeyActionName(HotkeyBindings.Resolve(key));
+    }
+
+    private static string HotkeyKeyName(HotkeyKey key) => key switch
+    {
+        HotkeyKey.FnR => "Fn+R",
+        HotkeyKey.Yoyo => "YOYO",
+        _ => key.ToString()
+    };
+
+    private static string HotkeyActionName(HotkeyAction action) => action switch
+    {
+        HotkeyAction.MicMute => L.T("Микрофон", "Microphone", "麦克风静音"),
+        HotkeyAction.Camera => L.T("Камера", "Camera", "摄像头"),
+        HotkeyAction.Screenshot => L.T("Снимок экрана", "Screenshot", "截图"),
+        HotkeyAction.ControlPanel => L.T("Панель управления", "Control panel", "控制面板"),
+        HotkeyAction.RefreshRate => L.T("Частота обновления", "Refresh rate", "刷新率"),
+        _ => L.T("Ничего", "Nothing", "无动作")
+    };
+
+    /// <summary>
     /// Border colour of the selected level: grey when the backlight is off, and a
     /// brighter tone the stronger it is. The fill stays neutral in every case.
     /// </summary>
@@ -255,6 +393,8 @@ internal sealed class KeyboardPage : ControlPanelPage
         foreach (var (level, button) in _scheduleLevelButtons)
             button.Checked = HardwareSettings.BacklightScheduleLevel == level;
         SetScheduleEditingEnabled(scheduleEnabled);
+
+        RefreshHotkeyButtons();
 
         _updating = false;
     }

@@ -181,14 +181,15 @@ internal sealed class HelperApplicationContext : ApplicationContext
             var events = new PowerModeEventService(
                 HandlePowerModeKey,
                 HandleKeyboardBacklightChanged,
-                HandleMicMuteKey,
-                HandleCameraKey,
-                HandleScreenshotKey,
+                () => RunHotkey(HotkeyKey.F7),
+                () => RunHotkey(HotkeyKey.F8),
+                () => RunHotkey(HotkeyKey.F12),
                 HandleTouchpadChanged,
-                HandleRefreshRateKey,
-                HandleControlPanelKey,
+                () => RunHotkey(HotkeyKey.FnR),
+                () => RunHotkey(HotkeyKey.F10),
                 ShouldIgnoreBacklightEvent,
-                HandlePowerModeChanged);
+                HandlePowerModeChanged,
+                () => RunHotkey(HotkeyKey.Yoyo));
             events.Start();
             _powerModeEvents = events;
             // The application could have closed while the service was starting up.
@@ -823,9 +824,50 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }, Glyphs.Keyboard);
     }
 
-    // The F7 key. Talking to the audio engine and to the BIOS takes noticeable time,
-    // and the WMI event thread cannot be held: it is shared by all firmware events.
-    private void HandleMicMuteKey()
+    /// <summary>
+    /// The single entry for every remappable function key.
+    ///
+    /// The mapping is read on the WMI event thread: it is one registry value from the key
+    /// that is already open, and everything slower is left to the action itself.
+    /// </summary>
+    private void RunHotkey(HotkeyKey key)
+    {
+        if (_disposed)
+            return;
+
+        var action = HotkeyBindings.Resolve(key);
+        // A key that still does what it always did is not worth a log line on every press.
+        // A remapped one is: that line is what a press behaving unexpectedly is explained by.
+        if (action != HotkeyBindings.Default(key))
+            AppLog.Info($"Function key {key} is mapped to {action}");
+
+        switch (action)
+        {
+            case HotkeyAction.MicMute:
+                ToggleMicrophone();
+                break;
+            case HotkeyAction.Camera:
+                ToggleCamera();
+                break;
+            case HotkeyAction.Screenshot:
+                OpenScreenshot();
+                break;
+            case HotkeyAction.ControlPanel:
+                OpenControlPanel();
+                break;
+            case HotkeyAction.RefreshRate:
+                CycleRefreshRate();
+                break;
+            default:
+                AppLog.Info($"Function key {key} does nothing");
+                break;
+        }
+    }
+
+    // The microphone toggle, the action F7 carries by default. Talking to the audio engine
+    // and to the BIOS takes noticeable time, and the WMI event thread cannot be held: it is
+    // shared by all firmware events.
+    private void ToggleMicrophone()
     {
         if (_disposed)
             return;
@@ -851,9 +893,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
             Glyphs.Mic);
     }
 
-    // The F8 key. Writing to the registry and, on the first press, starting the privileged
-    // task - the WMI event thread must not be held for that.
-    private void HandleCameraKey()
+    // The camera switch, the action F8 carries by default. Writing to the registry and, on
+    // the first press, starting the privileged task - the WMI event thread must not be held
+    // for that.
+    private void ToggleCamera()
     {
         if (_disposed)
             return;
@@ -894,10 +937,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
             Glyphs.Laptop);
     }
 
-    // The Fn+R key. While Honor PC Manager was installed, the rate was switched by
-    // its OSD; after its removal the key is silent, so the rate choice is repeated
-    // here: the next supported rate in the current resolution, cyclically.
-    private void HandleRefreshRateKey()
+    // The refresh rate cycle, the action Fn+R carries by default. While Honor PC Manager was
+    // installed, the rate was switched by its OSD; after its removal the key is silent, so
+    // the rate choice is repeated here: the next supported rate in the current resolution,
+    // cyclically.
+    private void CycleRefreshRate()
     {
         if (_disposed)
             return;
@@ -919,11 +963,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
                 if (!RefreshRateController.TrySet(mode, next))
                 {
-                    AppLog.Error($"Refresh rate switch to {next} Hz by Fn+R failed at {mode.Width}x{mode.Height}");
+                    AppLog.Error($"Refresh rate switch to {next} Hz by a function key failed at {mode.Width}x{mode.Height}");
                     return;
                 }
 
-                AppLog.Info($"Refresh rate {mode.Hertz} -> {next} Hz at {mode.Width}x{mode.Height} (Fn+R)");
+                AppLog.Info($"Refresh rate {mode.Hertz} -> {next} Hz at {mode.Width}x{mode.Height} (function key)");
                 ShowNotification(L.T(
                     $"Частота обновления: {next} Гц",
                     $"Refresh rate: {next} Hz",
@@ -931,7 +975,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             }
             catch (Exception exception)
             {
-                AppLog.Error("Refresh rate switch by Fn+R failed", exception);
+                AppLog.Error("Refresh rate switch by a function key failed", exception);
             }
         });
     }
@@ -978,14 +1022,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
     }
 
-    // The F10 key. Opening a window is a UI-thread operation, so the WMI event
-    // thread only forwards the request.
-    private void HandleControlPanelKey()
+    // Opening the panel, the action F10 carries by default. Opening a window is a UI-thread
+    // operation, so the WMI event thread only forwards the request.
+    private void OpenControlPanel()
     {
         if (_disposed || _uiDispatcher.IsDisposed)
             return;
 
-        AppLog.Info("Control panel toggled by F10 key");
+        AppLog.Info("Control panel toggled by a function key");
         try
         {
             _uiDispatcher.BeginInvoke(ToggleControlPanel);
@@ -995,9 +1039,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
     }
 
-    // The F12 key. Opens screen area selection - the same as Win+Shift+S.
+    // Screen area selection, the action F12 carries by default - the same as Win+Shift+S.
     // Launching through the shell can take time, so it is not done on the WMI event thread.
-    private void HandleScreenshotKey()
+    private void OpenScreenshot()
     {
         if (_disposed)
             return;

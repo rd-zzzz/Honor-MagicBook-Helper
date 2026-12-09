@@ -1,3 +1,32 @@
+## Honor MagicBook Helper 2.16.0
+
+Added:
+
+- The function keys whose action this application performs itself can be given another
+  action: F7, F8, F10, F12, Fn+R and the YOYO key. Each one picks from microphone mute,
+  camera, screenshot, control panel, refresh rate or nothing, on the keyboard page, and the
+  choice applies to the next press without a restart. A key that was not changed keeps
+  exactly the action it had before, so an upgrade changes nothing until someone chooses.
+- The YOYO key used to do nothing once PC Manager was removed - the firmware reports
+  `OemWMIEvent 0x28B` and no software handled it. It is in the same list with "nothing" as its
+  default, so the key can be given a purpose without losing that.
+- Picking a key's own default again clears the stored value instead of writing it, so a key
+  goes back to following the application rather than freezing today's default.
+
+Changed:
+
+- The keys whose values the firmware changes on its own are deliberately absent from the
+  list: brightness (F1/F2), volume, the backlight and the touchpad (F3). The embedded
+  controller applies those before any software is told about the press, so only a keyboard
+  filter driver could intercept them, and this application installs no drivers. The page says
+  so instead of leaving the gap unexplained.
+- The action catalogue is a fixed list rather than "run any program": a launcher would need
+  path handling, quoting and failure reporting, which is a feature of its own.
+
+Fixed:
+
+- Nothing that existed before.
+
 ## Honor MagicBook Helper 2.15.0
 
 Added:

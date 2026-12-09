@@ -1412,3 +1412,73 @@ HonorControl 的 `Broker/AudioController.cs` 走的是两套本机不存在的�
 | 映射采集 | 管家逐档点击时快照注册表：五档各对应一个 GUID，正好是 `Profiles` 下的五个 |
 | 麦克风闭环 | 见 §36.3，Read / Write 三档往返全部通过，最后还原成 19 |
 | 听感 | 扬声器五档差别很小（用户实测）；麦克风链路闭合，未做录音对比 |
+---
+
+## 37. 第二十一轮：功能键动作映射（2.16.0）
+
+这一轮没有任何硬件写入：映射只读写 `HKCU\Software\HonorMagicBookHelper\Hotkey.*`，动作本身用的都是已有的路径（音频静音、摄像头、`ms-screenclip:`、面板开关、刷新率切换），所以不经过特权任务，也不会弹 UAC。
+
+### 37.1 哪些键能改，为什么只有这些
+
+| 键 | 事件码 | 动作执行者 | 可重映射 |
+|---|---|---|---|
+| F1 / F2 亮度 | `0x281` / `0x282` | 固件（EC） | 否 |
+| F3 触控板 | `0x2A3` / `0x283` | 固件 | 否 |
+| Fn+空格 背光 | `0x2B1`~`0x2B3` | 固件 | 否 |
+| F7 麦克风 | `0x287` | 本程序 | 是 |
+| F8 摄像头 | `0x288` | 本程序 | 是 |
+| F10 控制面板 | `0x28A` | 本程序 | 是 |
+| F12 截图 | `0x28E` | 本程序 | 是 |
+| Fn+R 刷新率 | `0x2A7` | 本程序 | 是 |
+| YOYO | `0x28B` | 无人处理 | 是（默认无动作） |
+
+分界线是**动作由谁执行**，不是键在哪一行。亮度键的 ACPI 事件只是事后通知：`HonorAcpiBrightness` 走 `06 35` 让 EC 改值、由 Windows 画原生 OSD（见 §34），说明亮度实体在 EC 里；`huawei-wmi` 的 `report_brightness` 默认把这两个事件吞掉，也是同一个原因。要拦截只能装键盘过滤驱动，撞红线 5。
+
+### 37.2 数据模型
+
+`Features/Keyboard/HotkeyBindings.cs` 是纯逻辑（`HotkeyKey` / `HotkeyAction` / `Default` / `Resolve` / `Assign` / `ResetAll`），存储走 `HardwareSettings.GetHotkeyBinding` / `SetHotkeyBinding`：
+
+- 值名 `Hotkey.F7`、`Hotkey.FnR`、`Hotkey.Yoyo`…，值是枚举名（REG_SZ），**值不存在 = 用默认动作**；
+- `Assign` 发现选的就是默认动作时删除该值而不是写入，默认动作以后变了这个键也跟着变；
+- 值读不出来（手改注册表写错）时 `ReadEnum` 返回 null，同样回落默认动作，不会让键变哑。
+
+### 37.3 分发
+
+`PowerModeEventService` 只加了一个码（`0x28B`）和一个可选回调，其余不动。`HelperApplicationContext.RunHotkey(key)` 在 WMI 事件线程上读一次映射（注册表键常开，一条值），然后调用已有的动作方法：
+
+| 动作 | 方法 | 线程 |
+|---|---|---|
+| 麦克风静音 | `ToggleMicrophone` | `Task.Run` |
+| 摄像头 | `ToggleCamera` | `Task.Run` |
+| 截图 | `OpenScreenshot` | `Task.Run` |
+| 控制面板 | `OpenControlPanel` | `_uiDispatcher.BeginInvoke` |
+| 刷新率 | `CycleRefreshRate` | `Task.Run` |
+| 无动作 | — | 只记一行日志 |
+
+默认动作以外的映射会在日志里留一行 `Function key … is mapped to …`，默认动作不留——正常按 F7 不应该每次都写日志。
+
+### 37.4 页面
+
+键盘页第二张卡片「功能键」：一张 `TableLayoutPanel`（64 点标题列 + 百分百动作列，行高 36+2），每行一个 `FlatActionButton`（`PanelIcon.ChevronDown`）弹出 `NativePopupMenu`，和托盘菜单同一套绘制，深色主题下不会冒出白色系统菜单。选择立即生效，状态行显示「已应用」；底部「恢复默认」清空全部映射。
+
+**为什么不是 FlowLayoutPanel 一行一个**：第一版就是那样，渲染出来每行高 72 点而不是 36——`FlowLayoutPanel` 的 `AutoSize` 用它被卡片定宽之前的宽度算首选高度，把两个子控件算成两行，垂直居中后整行高一倍。表格的行高是显式给的，不受这个影响。
+
+### 37.5 降级
+
+| 情况 | 行为 |
+|---|---|
+| WMI 事件服务没起来 | 卡片照常显示，按键无反应（和今天一致） |
+| 机型没有 YOYO 键 | 该行留着无害，`0x28B` 永不出现 |
+| F10 被改走 | 托盘图标和菜单仍能打开面板，卡片描述里写明 |
+| F7 被改走 | 指示灯仍由 `MicMuteService.Sync()` 跟随真实静音状态，不会变成孤儿灯 |
+| 注册表值损坏 | 回落默认动作 |
+
+### 37.6 验证（2026-12-09，本机）
+
+| 检查项 | 结果 |
+|---|---|
+| 编译 | `dotnet build` 0 警告 0 错误 |
+| 离屏渲染 | 临时探针链接本仓库源码，620×1500 渲染键盘页：功能键卡片 588×346，6 行各 40 点（36 按钮 + 4 间距），标题列对齐，说明文字 2 行不截断 |
+| 按钮外观 | 与电池页「导出报告」同一套 `FlatActionButton`，深浅主题一致 |
+| 默认值 | 未写任何注册表值时，F7/F8/F10/F12/Fn+R/YOYO 依次解析为 麦克风/摄像头/控制面板/截图/刷新率/无动作 |
+| 未验证 | 真实按键走查（需要人按）、`0x28B` 在别的机型上是否也上报、100%/150% 缩放下的行高 |

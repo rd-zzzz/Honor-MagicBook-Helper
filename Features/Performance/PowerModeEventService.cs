@@ -34,6 +34,11 @@ internal sealed class PowerModeEventService : IDisposable
     // and the HONOR share key), and with the manager removed nothing handles it.
     private const uint ControlPanelKeyCode = 0x28A;
 
+    // The HONOR YOYO key. huawei-wmi maps it to KEY_NOTIFICATION_CENTER: Honor PC Manager
+    // opened its own message centre, and with the manager removed the key does nothing at
+    // all. It is a software action like F7, so it can be given to the mapping as well.
+    private const uint YoyoKeyCode = 0x28B;
+
     // The key toggles state, so an extra event would be expensive.
     // On the machine tested, one press produces exactly one event, but with other
     // firmware this is not guaranteed. The threshold is suppressing - the countdown is extended
@@ -53,6 +58,7 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action<bool> _onTouchpadChanged;
     private readonly Action _onRefreshRateKey;
     private readonly Action _onControlPanelKey;
+    private readonly Action? _onYoyoKey;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private ManagementEventWatcher? _watcher;
     private long _lastEventTime = -500;
@@ -65,6 +71,7 @@ internal sealed class PowerModeEventService : IDisposable
     private long _lastTouchpadKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastRefreshRateKeyTime = -HotkeyDebounceMilliseconds;
     private long _lastControlPanelKeyTime = -HotkeyDebounceMilliseconds;
+    private long _lastYoyoKeyTime = -HotkeyDebounceMilliseconds;
     // Codes that reach the application without a handler are written to the log once:
     // this is how a key that does nothing on a particular model can be reported.
     private readonly ConcurrentDictionary<uint, byte> _reportedUnknownCodes = new();
@@ -79,7 +86,8 @@ internal sealed class PowerModeEventService : IDisposable
         Action onRefreshRateKey,
         Action onControlPanelKey,
         Func<bool>? shouldIgnoreBacklightEvent = null,
-        Action<bool>? onModeChangedSilent = null)
+        Action<bool>? onModeChangedSilent = null,
+        Action? onYoyoKey = null)
     {
         _onModeChanged = onModeChanged;
         _onModeChangedSilent = onModeChangedSilent;
@@ -90,6 +98,7 @@ internal sealed class PowerModeEventService : IDisposable
         _onTouchpadChanged = onTouchpadChanged;
         _onRefreshRateKey = onRefreshRateKey;
         _onControlPanelKey = onControlPanelKey;
+        _onYoyoKey = onYoyoKey;
         _shouldIgnoreBacklightEvent = shouldIgnoreBacklightEvent;
     }
 
@@ -178,6 +187,13 @@ internal sealed class PowerModeEventService : IDisposable
         {
             if (Accept(ref _lastControlPanelKeyTime))
                 _onControlPanelKey();
+            return;
+        }
+
+        if (code == YoyoKeyCode)
+        {
+            if (Accept(ref _lastYoyoKeyTime))
+                _onYoyoKey?.Invoke();
             return;
         }
 

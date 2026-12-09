@@ -29,6 +29,7 @@ internal static class HardwareSettings
     private const string TouchpadHapticsValue = "TouchpadHapticsLevel";
     private const string TouchpadPressureValue = "TouchpadPressureSensitivity";
     private const string TouchpadEdgeGesturePrefix = "TouchpadEdgeGesture.";
+    private const string HotkeyBindingPrefix = "Hotkey.";
     private const string TouchscreenControllerValue = "TouchscreenControllerId";
     private const string RefreshRateSwitchValue = "RefreshRateSwitch";
     private const string BatteryRefreshRateValue = "BatteryRefreshRate";
@@ -471,6 +472,17 @@ internal static class HardwareSettings
         get => ReadEnum<TouchpadPressureSensitivity>(TouchpadPressureValue);
         set => WriteEnum(TouchpadPressureValue, value);
     }
+
+    /// <summary>
+    /// The action a function key was given. null - the key still does what it did before
+    /// the mapping existed; an unreadable value falls back to the same default instead of
+    /// leaving the key dead.
+    /// </summary>
+    internal static HotkeyAction? GetHotkeyBinding(HotkeyKey key)
+        => ReadEnum<HotkeyAction>(HotkeyBindingPrefix + key);
+
+    internal static void SetHotkeyBinding(HotkeyKey key, HotkeyAction? action)
+        => WriteEnum(HotkeyBindingPrefix + key, action);
 
     /// <summary>
     /// Touchscreen controller identifier (the parent I2C HID node,

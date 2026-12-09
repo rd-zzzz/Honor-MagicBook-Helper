@@ -16,12 +16,16 @@ Added:
   the four time-of-day matrices and the saturation/gamma pair are plain text in its
   configuration. The two are mutually exclusive: they program the same block. Where no Intel
   3D LUT exists, the card is not built at all.
-- Colour space switching (native, sRGB, P3) maps the wide-gamut panel down to the chosen one
-  and moves the Windows colour profile with it, so colour-managed applications see the same
-  thing the screen shows. The panel primaries are read from the OEM ICC profile rather than
-  guessed; without that file the choice is not offered. ICC stores its colorants adapted to
-  D50, so the internal `chad` matrix is undone first - using them as they are would have
-  mapped white to D50 and tinted the whole screen.
+- A colour management page with all thirteen calibrated modes PC Manager offers plus the
+  panel's own gamut, each paired with its ICC profile. Switching rewrites the hardware LUT
+  and moves the Windows colour profile together; going back to native restores both the
+  factory table and the previous association. The page is not built at all without the OEM
+  panel measurement or the Intel 3D LUT.
+- Colour space switching maps the wide-gamut panel down to the chosen primaries and applies
+  the mode's own gamma, so the game mode lifts shadows (1.8) and the cinema modes deepen them
+  (2.6). The panel primaries are read from the OEM ICC profile rather than guessed; ICC stores
+  its colorants adapted to D50, so the internal `chad` matrix is undone first - using them as
+  they are would have mapped white to D50 and tinted the whole screen.
 - The natural-light rhythm drifts the backlight a few percent up and back over a minute, only
   on AC power or above 60 % battery, and adopts a manual brightness change as the new baseline
   instead of fighting it.

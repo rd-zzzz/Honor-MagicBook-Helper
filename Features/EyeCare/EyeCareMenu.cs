@@ -73,24 +73,19 @@ internal static class EyeCareMenu
         var space = HardwareSettings.EyeCareColorSpace;
         var colorSpace = menu.AddSubMenu(
             L.T("Цветовое пространство", "Colour space", "色彩空间"),
-            L.T("Ограничивает матрицу экрана до sRGB или P3 и переключает профиль Windows.",
-                "Clamps the panel matrix to sRGB or P3 and switches the Windows profile.",
-                "把屏幕色域限制到 sRGB 或 P3，并同步 Windows 色彩配置。"));
-        AddSpace(colorSpace, eyeCare, EyeCareColorSpace.Native,
-            L.T("Родной", "Native", "原生"), space);
-        AddSpace(colorSpace, eyeCare, EyeCareColorSpace.Srgb, "sRGB", space);
-        AddSpace(colorSpace, eyeCare, EyeCareColorSpace.P3, "P3", space);
-    }
-
-    private static void AddSpace(
-        NativePopupMenu menu, EyeCareService eyeCare, EyeCareColorSpace space, string caption,
-        EyeCareColorSpace selected)
-    {
-        var value = space;
-        menu.AddItem(
-            caption,
-            () => eyeCare.SetColorSpace(value),
-            @checked: selected == space);
+            L.T("Ограничивает матрицу экрана до выбранного пространства и переключает профиль Windows.",
+                "Clamps the panel matrix to the chosen space and switches the Windows profile.",
+                "把屏幕色域限制到所选空间，并同步 Windows 色彩配置。"));
+        foreach (var entry in ColorModeController.Modes.Prepend(
+                     new ColorSpaceMode(EyeCareColorSpace.Native, "HonorNative.icc",
+                         0, 0, 0, 0, 0, 0, 0, 0, 2.2)))
+        {
+            var value = entry.Space;
+            menu.AddItem(
+                ColorModeController.ModeName(value),
+                () => eyeCare.SetColorSpace(value),
+                @checked: space == value);
+        }
     }
 
     private static void AddTemperature(

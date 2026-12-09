@@ -5,8 +5,34 @@ internal enum EyeCareColorSpace
 {
     Native = 0,
     Srgb = 1,
-    P3 = 2
+    P3 = 2,
+    CinemaD65 = 3,
+    CinemaDci = 4,
+    GraphicDesign = 5,
+    Hdtv = 6,
+    Sdtv = 7,
+    Sdtv9300 = 8,
+    SdtvPal = 9,
+    PhotographyPrinting = 10,
+    GamePro = 11,
+    MagicP3 = 12,
+    MagicVivid = 13
 }
+
+/// <summary>
+/// One of the colour modes PC Manager offers, with the numbers it is defined by: the target
+/// primaries, the white point and the gamma, all taken from its own BasicDisplay.xml. The ICC
+/// name is the profile it associates with that mode, which is also the file that is already
+/// installed in the Windows colour directory.
+/// </summary>
+internal readonly record struct ColorSpaceMode(
+    EyeCareColorSpace Space,
+    string Icc,
+    double RedX, double RedY,
+    double GreenX, double GreenY,
+    double BlueX, double BlueY,
+    double WhiteX, double WhiteY,
+    double Gamma);
 
 internal enum EyeCareColorMode
 {
@@ -46,6 +72,62 @@ internal static class ColorModeController
 
     private static readonly double[] ComfortGains = [1.0, 0.99, 0.985];
 
+    // The thirteen calibrated modes PC Manager ships, in its own order. Native is the
+    // panel's own gamut and is not in the table: it maps to the identity.
+    internal static readonly ColorSpaceMode[] Modes =
+    [
+        new(EyeCareColorSpace.Srgb, "Internet_and_Web.icc",
+            0.640, 0.330, 0.300, 0.600, 0.150, 0.060, 0.3127, 0.3290, 2.2),
+        new(EyeCareColorSpace.P3, "Photography.icc",
+            0.680, 0.320, 0.265, 0.690, 0.150, 0.060, 0.3127, 0.3290, 2.2),
+        new(EyeCareColorSpace.CinemaD65, "Digital_Cinema_P3-D65.icc",
+            0.680, 0.320, 0.265, 0.690, 0.150, 0.060, 0.3127, 0.3290, 2.6),
+        new(EyeCareColorSpace.CinemaDci, "Digital_Cinema_P3-DCI.icc",
+            0.680, 0.320, 0.265, 0.690, 0.150, 0.060, 0.3140, 0.3510, 2.6),
+        new(EyeCareColorSpace.GraphicDesign, "Graphic_Design.icc",
+            0.680, 0.320, 0.265, 0.690, 0.150, 0.060, 0.3456, 0.3585, 2.2),
+        new(EyeCareColorSpace.Hdtv, "HDTV.icc",
+            0.640, 0.330, 0.300, 0.600, 0.150, 0.060, 0.3127, 0.3290, 2.4),
+        new(EyeCareColorSpace.Sdtv, "SDTV_NTSC_Video.icc",
+            0.630, 0.340, 0.310, 0.595, 0.155, 0.070, 0.3127, 0.3290, 2.2),
+        new(EyeCareColorSpace.Sdtv9300, "SDTV_NTSC_Video(9300K).icc",
+            0.630, 0.340, 0.310, 0.595, 0.155, 0.070, 0.2831, 0.2971, 2.2),
+        new(EyeCareColorSpace.SdtvPal, "SDTV_PAL_Video.icc",
+            0.640, 0.330, 0.290, 0.600, 0.150, 0.060, 0.3127, 0.3290, 2.2),
+        new(EyeCareColorSpace.PhotographyPrinting, "Photography_and_Printing.icc",
+            0.640, 0.330, 0.210, 0.710, 0.150, 0.060, 0.3127, 0.3290, 2.2),
+        new(EyeCareColorSpace.GamePro, "Game_Pro.icc",
+            0.680, 0.320, 0.265, 0.690, 0.150, 0.060, 0.3127, 0.3290, 1.8),
+        new(EyeCareColorSpace.MagicP3, "MagicP3.icc",
+            0.6790, 0.3179, 0.2735, 0.6914, 0.1492, 0.0597, 0.3123, 0.3267, 2.2),
+        new(EyeCareColorSpace.MagicVivid, "MagicVivid.icc",
+            0.6766, 0.3217, 0.2603, 0.7021, 0.1417, 0.0553, 0.3080, 0.3277, 2.2)
+    ];
+
+    internal static ColorSpaceMode? Find(EyeCareColorSpace space) =>
+        Modes.FirstOrDefault(mode => mode.Space == space) is { Icc: not null } found ? found : null;
+
+    internal static string ProfileName(EyeCareColorSpace space) =>
+        space == EyeCareColorSpace.Native ? "HonorNative.icc" : Find(space)?.Icc ?? "HonorNative.icc";
+
+    internal static string ModeName(EyeCareColorSpace space) => space switch
+    {
+        EyeCareColorSpace.Native => L.T("Родной", "Native", "原生"),
+        EyeCareColorSpace.Srgb => L.T("Веб и офис", "Web & office", "网页与办公"),
+        EyeCareColorSpace.P3 => L.T("Фотография", "Photography", "摄影"),
+        EyeCareColorSpace.CinemaD65 => L.T("Кино D65", "Cinema D65", "影院 D65"),
+        EyeCareColorSpace.CinemaDci => L.T("Кино DCI", "Cinema DCI", "影院 DCI"),
+        EyeCareColorSpace.GraphicDesign => L.T("Дизайн", "Graphic design", "平面设计"),
+        EyeCareColorSpace.Hdtv => L.T("HDTV", "HDTV", "HDTV"),
+        EyeCareColorSpace.Sdtv => L.T("SDTV NTSC", "SDTV NTSC", "SDTV NTSC"),
+        EyeCareColorSpace.Sdtv9300 => L.T("SDTV 9300K", "SDTV 9300K", "SDTV 9300K"),
+        EyeCareColorSpace.SdtvPal => L.T("SDTV PAL", "SDTV PAL", "SDTV PAL"),
+        EyeCareColorSpace.PhotographyPrinting => L.T("Печать", "Printing", "摄影印刷"),
+        EyeCareColorSpace.GamePro => L.T("Игра", "Game", "游戏"),
+        EyeCareColorSpace.MagicP3 => L.T("MagicP3", "MagicP3", "MagicP3"),
+        _ => L.T("Яркий", "Vivid", "鲜艳")
+    };
+
     internal static bool IsSupported() => PixelTransformation.IsAvailable();
 
     internal static bool IsColorSpaceAvailable() => DisplayColorProfile.IsAvailable();
@@ -67,8 +149,8 @@ internal static class ColorModeController
             var g = cube / samples % samples / stride;
             var b = cube % samples / stride;
 
-            if (mapping is not null)
-                (r, g, b) = ApplyMapping(mapping, r, g, b);
+            if (mapping is { } map)
+                (r, g, b) = ApplyMapping(map.Matrix, r, g, b, map.Gamma);
 
             if (matrix is not null)
             {
@@ -100,25 +182,26 @@ internal static class ColorModeController
     /// Panel^-1 x target: the panel values that make the screen reproduce the target space.
     /// Null for the native space (pass-through) and when the panel measurement is missing.
     /// </summary>
-    private static double[,]? Mapping(EyeCareColorSpace space)
+    private static (double[,] Matrix, double Gamma)? Mapping(EyeCareColorSpace space)
     {
         if (space == EyeCareColorSpace.Native)
             return null;
 
         var panel = DisplayColorProfile.Primaries();
-        if (panel is null)
+        if (panel is null || Find(space) is not { } target)
             return null;
 
-        var target = space == EyeCareColorSpace.Srgb
-            ? FromChromaticities(
-                (0.640, 0.330), (0.300, 0.600), (0.150, 0.060), (0.3127, 0.3290))
-            : FromChromaticities(
-                (0.680, 0.320), (0.265, 0.690), (0.150, 0.060), (0.3127, 0.3290));
+        var primaries = FromChromaticities(
+            (target.RedX, target.RedY),
+            (target.GreenX, target.GreenY),
+            (target.BlueX, target.BlueY),
+            (target.WhiteX, target.WhiteY));
 
-        return Multiply(Invert(panel), target);
+        return (Multiply(Invert(panel), primaries), target.Gamma);
     }
 
-    private static (double R, double G, double B) ApplyMapping(double[,] mapping, double r, double g, double b)
+    private static (double R, double G, double B) ApplyMapping(
+        double[,] mapping, double r, double g, double b, double gamma)
     {
         var lr = ToLinear(r);
         var lg = ToLinear(g);
@@ -126,10 +209,22 @@ internal static class ColorModeController
         var x = mapping[0, 0] * lr + mapping[0, 1] * lg + mapping[0, 2] * lb;
         var y = mapping[1, 0] * lr + mapping[1, 1] * lg + mapping[1, 2] * lb;
         var z = mapping[2, 0] * lr + mapping[2, 1] * lg + mapping[2, 2] * lb;
+
         // A target wider than the panel produces values above one; the driver rejects the
         // table outright, and on screen it would be clipping anyway.
-        return (ToEncoded(Math.Clamp(x, 0, 1)), ToEncoded(Math.Clamp(y, 0, 1)), ToEncoded(Math.Clamp(z, 0, 1)));
+        var exponent = gamma / PanelGamma;
+        return (Adjust(ToEncoded(Math.Clamp(x, 0, 1)), exponent),
+                Adjust(ToEncoded(Math.Clamp(y, 0, 1)), exponent),
+                Adjust(ToEncoded(Math.Clamp(z, 0, 1)), exponent));
     }
+
+    /// <summary>
+    /// The target gamma is a property of the mode, not of the panel: a 1.8 game mode should
+    /// lift the shadows and a 2.6 cinema mode should deepen them, so the encoded value is
+    /// scaled by gamma/2.2. That reading is ours - the configuration only states the number.
+    /// </summary>
+    private static double Adjust(double encoded, double exponent) =>
+        Math.Abs(exponent - 1) < 1e-9 ? encoded : Math.Pow(encoded, exponent);
 
     private static double ToLinear(double value) =>
         value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4);

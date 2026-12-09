@@ -619,6 +619,13 @@ internal sealed class ControlPanelForm : Form
         AddNav("Дисплей", "Display", "显示", PanelIcon.Display, () => new DisplayPage(this));
         AddNav("Экран и зрение", "Display & eye comfort", "屏幕与护眼",
             PanelIcon.Sun, () => new EyeCarePage(this));
+        // The colour modes need the panel measurement and the Intel 3D LUT; without either
+        // the page cannot reproduce anything, so it is not built rather than shown empty.
+        if (ColorModeController.IsColorSpaceAvailable())
+        {
+            AddNav("Управление цветом", "Colour management", "色彩管理",
+                PanelIcon.Palette, () => new ColorManagementPage(this));
+        }
         AddNav("Производительность", "Performance", "性能模式",
             PanelIcon.Bolt, () => new PerformancePage(this));
         AddGroupSeparator();

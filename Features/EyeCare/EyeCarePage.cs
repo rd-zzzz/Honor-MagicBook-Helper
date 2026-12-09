@@ -17,7 +17,7 @@ internal sealed class EyeCarePage : ControlPanelPage
     private readonly CheckBox _naturalLight;
     private readonly CheckBox? _ebook;
     private readonly CheckBox? _comfort;
-    private readonly List<(EyeCareColorSpace Space, RadioButton Button)> _colorSpaces = [];
+
     private readonly CheckBox _scheduleEnabled;
     private readonly HourStepper _onHour;
     private readonly HourStepper _offHour;
@@ -133,33 +133,6 @@ internal sealed class EyeCarePage : ControlPanelPage
             };
             modes.Controls.Add(_comfort);
 
-            // The gamut mapping needs the panel measurement, which lives in the OEM ICC
-            // profile; without it the choice is not offered at all.
-            if (ColorModeController.IsColorSpaceAvailable())
-            {
-                var spaces = new List<RadioButton>();
-                foreach (var (space, russian, english, chinese) in new[]
-                         {
-                             (EyeCareColorSpace.Native, "Родной", "Native", "原生"),
-                             (EyeCareColorSpace.Srgb, "sRGB", "sRGB", "sRGB"),
-                             (EyeCareColorSpace.P3, "P3", "P3", "P3")
-                         })
-                {
-                    var button = CreateChoice(L.T(russian, english, chinese));
-                    button.CheckedChanged += (_, _) =>
-                    {
-                        if (_updating || !button.Checked)
-                            return;
-
-                        ShowOutcome(modeStatus, _eyeCare.SetColorSpace(space), true);
-                    };
-                    _colorSpaces.Add((space, button));
-                    spaces.Add(button);
-                }
-
-                modes.Controls.Add(CreateLabeledChoiceGroup(
-                    L.T("Цветовое пространство", "Colour space", "色彩空间"), spaces));
-            }
         }
 
         var schedule = CreateSection(
@@ -256,9 +229,7 @@ internal sealed class EyeCarePage : ControlPanelPage
             if (_comfort is not null)
                 _comfort.Checked = mode == EyeCareColorMode.Comfort;
 
-            var space = HardwareSettings.EyeCareColorSpace;
-            foreach (var (value, button) in _colorSpaces)
-                button.Checked = value == space;
+
         }
         finally
         {

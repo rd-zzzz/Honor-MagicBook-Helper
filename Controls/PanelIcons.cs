@@ -64,6 +64,7 @@ internal enum PanelIcon
     Notifications,
     Info,
     Log,
+    Palette,
 }
 
 /// <summary>
@@ -149,6 +150,7 @@ internal static class PanelIcons
             case PanelIcon.Shield: Shield(stroke, fill); break;
             case PanelIcon.Sun: Sun(stroke, fill); break;
             case PanelIcon.Moon: Moon(stroke, fill); break;
+            case PanelIcon.Palette: Palette(stroke, fill); break;
             case PanelIcon.Speaker: Speaker(stroke, fill); break;
             case PanelIcon.Plug: Plug(stroke, fill); break;
             case PanelIcon.Home: Home(stroke, fill); break;
@@ -465,6 +467,20 @@ internal static class PanelIcons
         stroke.AddBezier(8, 14.2F, 5.2F, 13.1F, 3, 11, 3, 8.1F);
         stroke.AddLine(3, 8.1F, 3, 3.9F);
         stroke.CloseFigure();
+    }
+
+    /// <summary>
+    /// Three overlapping dots - the three channels a colour space is made of. Drawn on the
+    /// same 16-unit grid as the rest, so it sits next to them without redrawing.
+    /// </summary>
+    private static void Palette(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Circle(stroke, 6.2F, 6.4F, 2.3F);
+        Circle(stroke, 9.8F, 6.4F, 2.3F);
+        Circle(stroke, 8.0F, 9.7F, 2.3F);
+        fill.AddEllipse(5.5F, 5.7F, 1.4F, 1.4F);
+        fill.AddEllipse(9.1F, 5.7F, 1.4F, 1.4F);
+        fill.AddEllipse(7.3F, 9.0F, 1.4F, 1.4F);
     }
 
     private static void Sun(GraphicsPath stroke, GraphicsPath fill)

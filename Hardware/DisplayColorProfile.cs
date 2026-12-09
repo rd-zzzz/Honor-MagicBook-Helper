@@ -241,9 +241,11 @@ internal static class DisplayColorProfile
         }
     }
 
+    internal static bool IsProfileInstalled(string profileName) =>
+        File.Exists(Path.Combine(ColorDirectory, profileName));
+
     internal static bool TryAssociate(string profileName)
-    {
-        if (!File.Exists(Path.Combine(ColorDirectory, profileName)))
+    {        if (!File.Exists(Path.Combine(ColorDirectory, profileName)))
             return false;
         if (!TryGetIdentity(out var adapter, out var source))
             return false;

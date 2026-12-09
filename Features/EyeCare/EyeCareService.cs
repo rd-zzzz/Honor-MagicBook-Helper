@@ -20,8 +20,6 @@ internal sealed class EyeCareService : IDisposable
     // is enough to land on the boundary and costs nothing while the mode is off.
     private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(30);
 
-    private static readonly string[] P3Profiles = ["MagicP3.icc", "Digital_Cinema_P3-D65.icc"];
-
     private readonly System.Threading.Timer _timer;
     private readonly BrightnessRhythm _rhythm = new();
     private readonly Lock _gate = new();
@@ -332,25 +330,20 @@ internal sealed class EyeCareService : IDisposable
     /// </summary>
     private void ApplyProfileLocked(EyeCareColorSpace space)
     {
-        var name = space switch
+        var name = ColorModeController.ProfileName(space);
+        if (!DisplayColorProfile.IsProfileInstalled(name))
         {
-            EyeCareColorSpace.Srgb => "sRGB Color Space Profile.icm",
-            EyeCareColorSpace.P3 => P3Profiles.FirstOrDefault(candidate => File.Exists(
-                Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.System),
-                    @"spool\drivers\color",
-                    candidate))),
-            _ => "HonorNative.icc"
-        };
+            // The LUT is what changes the picture; the profile only tells colour-managed
+            // software what the screen is doing. Missing it downgrades, it does not fail.
+            AppLog.Error($"Colour profile {name} is not installed; the screen colour stays unmanaged");
+            return;
+        }
 
         if (!_profileCaptured)
         {
             _previousProfile = DisplayColorProfile.GetAssociated();
             _profileCaptured = true;
         }
-
-        if (name is null)
-            return;
 
         if (!DisplayColorProfile.TryAssociate(name))
             AppLog.Error($"Could not associate the colour profile {name}");

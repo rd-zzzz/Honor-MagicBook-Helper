@@ -29,7 +29,8 @@ internal static class PowerUnlockMenu
                 "勾选为高性能模式，取消勾选为智能模式；也可按 Fn+P 切换。"));
     }
 
-    private static Task ApplyModeAsync(Action modeChanged)
+    /// <summary>The tray item and the function-key action share one switch.</summary>
+    internal static Task ApplyModeAsync(Action modeChanged)
     {
         // The menu may have stayed open while PC Manager was enabling HUNTER.
         if (HardwareSettings.HunterModeActive)

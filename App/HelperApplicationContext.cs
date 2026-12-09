@@ -858,9 +858,155 @@ internal sealed class HelperApplicationContext : ApplicationContext
             case HotkeyAction.RefreshRate:
                 CycleRefreshRate();
                 break;
+            case HotkeyAction.PerformanceMode:
+                TogglePerformanceMode();
+                break;
+            case HotkeyAction.EyeCare:
+                ToggleEyeCare();
+                break;
+            case HotkeyAction.BrightnessUp:
+                _ = Task.Run(() => StepBrightness(up: true));
+                break;
+            case HotkeyAction.BrightnessDown:
+                _ = Task.Run(() => StepBrightness(up: false));
+                break;
+            case HotkeyAction.BacklightCycle:
+                _ = Task.Run(CycleBacklightAsync);
+                break;
+            case HotkeyAction.Touchscreen:
+                ToggleTouchscreen();
+                break;
+            case HotkeyAction.VolumeUp:
+                SystemKeys.Press(Keys.VolumeUp);
+                break;
+            case HotkeyAction.VolumeDown:
+                SystemKeys.Press(Keys.VolumeDown);
+                break;
+            case HotkeyAction.VolumeMute:
+                SystemKeys.Press(Keys.VolumeMute);
+                break;
+            case HotkeyAction.PlayPause:
+                SystemKeys.Press(Keys.MediaPlayPause);
+                break;
+            case HotkeyAction.NextTrack:
+                SystemKeys.Press(Keys.MediaNextTrack);
+                break;
+            case HotkeyAction.PreviousTrack:
+                SystemKeys.Press(Keys.MediaPreviousTrack);
+                break;
+            case HotkeyAction.LockScreen:
+                SystemKeys.LockScreen();
+                break;
+            case HotkeyAction.ScreenOff:
+                SystemKeys.TurnOffScreen();
+                break;
+            case HotkeyAction.Calculator:
+                StartCalculator();
+                break;
             default:
                 AppLog.Info($"Function key {key} does nothing");
                 break;
+        }
+    }
+
+    /// <summary>
+    /// The same switch the tray menu uses, on the UI thread: a policy refusal turns into a
+    /// dialog there, and the tray icon is a control.
+    /// </summary>
+    private void TogglePerformanceMode()
+    {
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+
+        try
+        {
+            _uiDispatcher.BeginInvoke(() => _ = PowerUnlockMenu.ApplyModeAsync(UpdateTrayIcon));
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// The eye comfort curve is written by the display driver, so it needs neither the
+    /// privileged task nor the UI thread - only a thread that is not the firmware's.
+    /// </summary>
+    private void ToggleEyeCare()
+    {
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _eyeCare.SetEnabled(!HardwareSettings.EyeCareEnabled);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Eye comfort toggle by a function key failed", exception);
+            }
+        });
+    }
+
+    // Same order as PC Manager: the firmware makes the step and Windows draws the standard
+    // OSD. The WMI fallback changes the value without an OSD, which is still better than a
+    // dead key.
+    private static void StepBrightness(bool up)
+    {
+        try
+        {
+            if (!HonorAcpiBrightness.TryStep(up))
+                BrightnessController.Change(up ? 10 : -10);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Brightness step by a function key failed", exception);
+        }
+    }
+
+    /// <summary>
+    /// Fn+Space is handled by the firmware and only reported to us; a key mapped to the
+    /// backlight has to do the cycle itself. The level comes from the stored value, which the
+    /// firmware events keep in step with the real one.
+    /// </summary>
+    private async Task CycleBacklightAsync()
+    {
+        var next = HardwareSettings.KeyboardBacklight switch
+        {
+            KeyboardBacklightLevel.Off => KeyboardBacklightLevel.Low,
+            KeyboardBacklightLevel.Low => KeyboardBacklightLevel.High,
+            _ => KeyboardBacklightLevel.Off
+        };
+
+        try
+        {
+            await HardwareCommand.ApplyAsync(
+                () => PrivilegedHardware.TryRunBacklightTaskAsync(next),
+                "--set-keyboard-backlight",
+                next.ToString(),
+                L.T("Не удалось изменить подсветку клавиатуры.",
+                    "Could not change the keyboard backlight.",
+                    "无法更改键盘背光。"),
+                () =>
+                {
+                    HardwareSettings.KeyboardBacklight = next;
+                    _backlightSchedule.SetManualOverride();
+                    ShowBacklightNotification(next);
+                });
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Keyboard backlight cycle by a function key failed", exception);
+        }
+    }
+
+    private static void StartCalculator()
+    {
+        try
+        {
+            SystemKeys.OpenCalculator();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Calculator launch by a function key failed", exception);
         }
     }
 

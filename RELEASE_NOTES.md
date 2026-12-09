@@ -3,10 +3,16 @@
 Added:
 
 - The function keys whose action this application performs itself can be given another
-  action: F7, F8, F10, F12, Fn+R and the YOYO key. Each one picks from microphone mute,
-  camera, screenshot, control panel, refresh rate or nothing, on the keyboard page, and the
-  choice applies to the next press without a restart. A key that was not changed keeps
-  exactly the action it had before, so an upgrade changes nothing until someone chooses.
+  action: F7, F8, F10, F12, Fn+R and the YOYO key, each from a list of twenty - the features
+  of this application, the brightness steps, the media keys, lock, screen off, calculator and
+  "nothing". The choice applies to the next press without a restart. A key that was not
+  changed keeps exactly the action it had before, so an upgrade changes nothing until
+  someone chooses.
+- Half of that list is not implemented here at all: the volume, media, lock and screen-off
+  actions only synthesize the standard Windows key or command and let the system do the
+  work. G-Helper does the same, and it is why its action list is longer than its feature
+  list. The brightness steps go through the same Honor ACPI command the firmware uses, so
+  Windows draws its usual on-screen indicator.
 - The YOYO key used to do nothing once PC Manager was removed - the firmware reports
   `OemWMIEvent 0x28B` and no software handled it. It is in the same list with "nothing" as its
   default, so the key can be given a purpose without losing that.
@@ -15,11 +21,11 @@ Added:
 
 Changed:
 
-- The keys whose values the firmware changes on its own are deliberately absent from the
-  list: brightness (F1/F2), volume, the backlight and the touchpad (F3). The embedded
-  controller applies those before any software is told about the press, so only a keyboard
-  filter driver could intercept them, and this application installs no drivers. The page says
-  so instead of leaving the gap unexplained.
+- The keys whose values the firmware changes on its own are still absent from the key list:
+  brightness (F1/F2), volume, the backlight and the touchpad (F3). The embedded controller
+  applies those before any software is told about the press, so only a keyboard filter
+  driver could intercept them, and this application installs no drivers. Their actions moved
+  into the catalogue instead - that direction only needs the same call the firmware makes.
 - The action catalogue is a fixed list rather than "run any program": a launcher would need
   path handling, quoting and failure reporting, which is a feature of its own.
 

@@ -5,7 +5,9 @@ namespace HonorMagicBookHelper;
 ///
 /// Brightness, volume, the backlight and the touchpad are absent on purpose: the embedded
 /// controller changes those values before any software is told about the press, so another
-/// action cannot be assigned to them without a keyboard filter driver.
+/// action cannot be assigned to them without a keyboard filter driver. Their <em>actions</em>
+/// can still be given to these keys - that direction only needs the application to call the
+/// same channel.
 /// </summary>
 internal enum HotkeyKey
 {
@@ -17,7 +19,13 @@ internal enum HotkeyKey
     Yoyo
 }
 
-/// <summary>What a remappable key does. <see cref="None"/> keeps the press silent.</summary>
+/// <summary>
+/// What a remappable key does. <see cref="None"/> keeps the press silent.
+///
+/// Three kinds live here: the actions this application implements (microphone, camera,
+/// backlight...), the ones Windows implements and only needs the standard key for (volume,
+/// media, lock), and <see cref="Calculator"/>, which just starts a program.
+/// </summary>
 internal enum HotkeyAction
 {
     None,
@@ -25,7 +33,22 @@ internal enum HotkeyAction
     Camera,
     Screenshot,
     ControlPanel,
-    RefreshRate
+    RefreshRate,
+    PerformanceMode,
+    EyeCare,
+    BrightnessUp,
+    BrightnessDown,
+    BacklightCycle,
+    Touchscreen,
+    VolumeUp,
+    VolumeDown,
+    VolumeMute,
+    PlayPause,
+    NextTrack,
+    PreviousTrack,
+    LockScreen,
+    ScreenOff,
+    Calculator
 }
 
 /// <summary>
@@ -49,16 +72,47 @@ internal static class HotkeyBindings
         HotkeyKey.Yoyo
     ];
 
-    /// <summary>The actions in the order the menu lists them.</summary>
-    internal static readonly HotkeyAction[] Actions =
+    /// <summary>
+    /// The actions in the order the menu lists them, grouped by where the work happens.
+    /// The separators are not decoration: twenty entries in one column read as a wall.
+    /// </summary>
+    internal static readonly HotkeyAction[][] ActionGroups =
     [
-        HotkeyAction.MicMute,
-        HotkeyAction.Camera,
-        HotkeyAction.Screenshot,
-        HotkeyAction.ControlPanel,
-        HotkeyAction.RefreshRate,
-        HotkeyAction.None
+        [
+            HotkeyAction.MicMute,
+            HotkeyAction.Camera,
+            HotkeyAction.Screenshot,
+            HotkeyAction.ControlPanel,
+            HotkeyAction.RefreshRate,
+            HotkeyAction.PerformanceMode,
+            HotkeyAction.EyeCare
+        ],
+        [
+            HotkeyAction.BrightnessUp,
+            HotkeyAction.BrightnessDown,
+            HotkeyAction.BacklightCycle,
+            HotkeyAction.Touchscreen
+        ],
+        [
+            HotkeyAction.VolumeUp,
+            HotkeyAction.VolumeDown,
+            HotkeyAction.VolumeMute,
+            HotkeyAction.PlayPause,
+            HotkeyAction.NextTrack,
+            HotkeyAction.PreviousTrack
+        ],
+        [
+            HotkeyAction.LockScreen,
+            HotkeyAction.ScreenOff,
+            HotkeyAction.Calculator
+        ],
+        [
+            HotkeyAction.None
+        ]
     ];
+
+    /// <summary>Every action once, for the width of the button that opens the list.</summary>
+    internal static IEnumerable<HotkeyAction> Actions => ActionGroups.SelectMany(group => group);
 
     /// <summary>The action a key keeps while no other one is chosen.</summary>
     internal static HotkeyAction Default(HotkeyKey key) => key switch

@@ -195,15 +195,13 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Функциональные клавиши", "Function keys", "功能键"),
-            L.T("Эти клавиши обрабатывает само приложение, поэтому их действие можно заменить. Яркость, звук и тачпад меняет прошивка - таких клавиш в списке нет. Если у F10 будет другое действие, панель по-прежнему открывается из меню в трее.",
-                "The application performs these actions itself, so they can be replaced. Brightness, volume and the touchpad are changed by the firmware, so those keys are not listed. If F10 is given another action, the panel still opens from the tray menu.",
-                "这些键的动作由本程序执行，可以换成别的。亮度、音量、触控板由固件更改，这些键不在列表里。F10 换成别的动作后，仍可从托盘菜单打开面板。"),
+            L.T("Эти клавиши обрабатывает само приложение, поэтому их действие можно заменить: свои функции и стандартные клавиши Windows - звук, медиа, блокировка. Клавиши, которые выполняет прошивка (яркость, звук, тачпад), сюда не переносятся, но их действия - можно. Если у F10 будет другое действие, панель по-прежнему открывается из меню в трее.",
+                "The application performs these actions itself, so they can be replaced - its own features and the standard Windows keys: volume, media, lock. Keys the firmware performs, such as brightness, cannot be moved here, but their actions can. If F10 is given another action, the panel still opens from the tray menu.",
+                "这些键的动作由本程序执行，可以换成别的：本程序的功能、Windows 的标准按键（音量、媒体、锁屏）都能选。F1/F2 这类由固件执行的键不能挪到这里，但它们的动作可以分配过来。F10 换成别的动作后，仍可从托盘菜单打开面板。"),
             out _hotkeyStatus,
             PanelIcon.Keyboard);
 
-        var captions = new string[HotkeyBindings.Actions.Length];
-        for (var index = 0; index < captions.Length; index++)
-            captions[index] = HotkeyActionName(HotkeyBindings.Actions[index]);
+        var captions = HotkeyBindings.Actions.Select(HotkeyActionName).ToArray();
         var buttonWidth = ActionButtonWidth(captions);
 
         // One table for all rows, not a flow of rows: the caption column has to line up, and
@@ -273,18 +271,37 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         using var menu = new NativePopupMenu();
         var current = HotkeyBindings.Resolve(key);
-        foreach (var action in HotkeyBindings.Actions)
+        var first = true;
+        foreach (var group in HotkeyBindings.ActionGroups)
         {
-            var chosen = action;
-            menu.AddItem(
-                HotkeyActionName(chosen),
-                () => AssignHotkey(key, chosen, button),
-                @checked: current == chosen);
+            var available = group.Where(IsActionAvailable).ToArray();
+            if (available.Length == 0)
+                continue;
+            if (!first)
+                menu.AddSeparator();
+            first = false;
+
+            foreach (var action in available)
+            {
+                var chosen = action;
+                menu.AddItem(
+                    HotkeyActionName(chosen),
+                    () => AssignHotkey(key, chosen, button),
+                    @checked: current == chosen);
+            }
         }
 
         var commandId = menu.Show(Owner.Handle);
         menu.GetCallback(commandId)?.Invoke();
     }
+
+    /// <summary>
+    /// The touchscreen action is only offered where there is a touchscreen; the rest work on
+    /// every machine this application runs on, including the ones that only forward the
+    /// standard keys to Windows.
+    /// </summary>
+    private static bool IsActionAvailable(HotkeyAction action)
+        => action != HotkeyAction.Touchscreen || TouchscreenController.IsSupported();
 
     private void AssignHotkey(HotkeyKey key, HotkeyAction action, FlatActionButton button)
     {
@@ -313,6 +330,21 @@ internal sealed class KeyboardPage : ControlPanelPage
         HotkeyAction.Screenshot => L.T("Снимок экрана", "Screenshot", "截图"),
         HotkeyAction.ControlPanel => L.T("Панель управления", "Control panel", "控制面板"),
         HotkeyAction.RefreshRate => L.T("Частота обновления", "Refresh rate", "刷新率"),
+        HotkeyAction.PerformanceMode => L.T("Производительный режим", "Performance mode", "高性能模式"),
+        HotkeyAction.EyeCare => L.T("Защита зрения", "Eye comfort", "护眼模式"),
+        HotkeyAction.BrightnessUp => L.T("Ярче", "Brightness up", "亮度 +"),
+        HotkeyAction.BrightnessDown => L.T("Темнее", "Brightness down", "亮度 −"),
+        HotkeyAction.BacklightCycle => L.T("Подсветка клавиатуры", "Keyboard backlight", "键盘背光"),
+        HotkeyAction.Touchscreen => L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
+        HotkeyAction.VolumeUp => L.T("Громче", "Volume up", "音量 +"),
+        HotkeyAction.VolumeDown => L.T("Тише", "Volume down", "音量 −"),
+        HotkeyAction.VolumeMute => L.T("Выключить звук", "Mute", "静音"),
+        HotkeyAction.PlayPause => L.T("Пауза", "Play/pause", "播放 / 暂停"),
+        HotkeyAction.NextTrack => L.T("Следующий трек", "Next track", "下一曲"),
+        HotkeyAction.PreviousTrack => L.T("Предыдущий трек", "Previous track", "上一曲"),
+        HotkeyAction.LockScreen => L.T("Блокировка", "Lock", "锁屏"),
+        HotkeyAction.ScreenOff => L.T("Погасить экран", "Screen off", "关闭屏幕"),
+        HotkeyAction.Calculator => L.T("Калькулятор", "Calculator", "计算器"),
         _ => L.T("Ничего", "Nothing", "无动作")
     };
 

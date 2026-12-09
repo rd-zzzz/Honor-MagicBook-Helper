@@ -340,8 +340,13 @@ internal abstract class ControlPanelPage : Panel
     /// Fixed-width buttons used to wrap into 3+1 as soon as the window was narrower than the
     /// design size or the display scale went up, and they left the right half of the card empty.
     /// The buttons stay in one container, so they remain one radio group.
+    ///
+    /// The group always takes the whole width it is given. It used to be capped at a fixed
+    /// number of points per button, which made a row of two options end short of a row of
+    /// three: the two rows under one caption column then had different right edges, and the
+    /// pair looked unaligned rather than deliberately sized.
     /// </summary>
-    protected TableLayoutPanel CreateChoiceGroup(IReadOnlyList<RadioButton> buttons, int height = 36, int maxButtonWidth = 168)
+    protected TableLayoutPanel CreateChoiceGroup(IReadOnlyList<RadioButton> buttons, int height = 36)
     {
         var gap = Owner.Scale(Metrics.ChoiceGap);
         var group = new TableLayoutPanel
@@ -364,14 +369,6 @@ internal abstract class ControlPanelPage : Panel
             group.Controls.Add(button, index, 0);
         }
 
-        // On a maximized window the same percentages would stretch every option to a
-        // third of the screen; the cap keeps them at a readable size. The height must be
-        // int.MaxValue rather than 0: 0 is taken as a real maximum and collapses the group.
-        // An empty list yields a zero-width cap instead of a negative one - a negative
-        // width makes the control clamp itself to nothing at layout time.
-        var widthCap = Owner.Scale(maxButtonWidth) * buttons.Count
-            + gap * Math.Max(0, buttons.Count - 1);
-        group.MaximumSize = new Size(Math.Max(0, widthCap), int.MaxValue);
         return group;
     }
 
@@ -432,11 +429,35 @@ internal abstract class ControlPanelPage : Panel
             });
         row.Controls.Add(captionHost, 0, 0);
 
-        var group = CreateChoiceGroup(buttons, height, maxButtonWidth: 120);
+        var group = CreateChoiceGroup(buttons, height);
         group.Dock = DockStyle.Fill;
         group.Margin = Padding.Empty;
         row.Controls.Add(group, 1, 0);
         return row;
+    }
+
+    /// <summary>
+    /// The width every button of one row shares. Buttons of different widths side by side
+    /// read as an accident - that is what the hand-tuned sizes had become ("check" 190 next
+    /// to "install" 150, "disable" 200 next to "re-enable" 140). The caption decides: the
+    /// longest one gets room for its text, the icon, the gap between them and a small inset,
+    /// and the shorter buttons take the same width so the pair lines up.
+    ///
+    /// The captions are passed in rather than measured inside <see cref="CreateActionButton"/>
+    /// because a row has to agree on one number before any of its buttons is created.
+    /// </summary>
+    protected int ActionButtonWidth(params string[] captions)
+    {
+        var icon = Owner.Scale(Metrics.IconInline) + Owner.Scale(Metrics.ActionButtonGap);
+        var inset = Owner.Scale(Metrics.Space16);
+        var widest = 0;
+        foreach (var caption in captions)
+        {
+            widest = Math.Max(widest, TextRenderer.MeasureText(
+                caption, AppTheme.BaseFont, new Size(int.MaxValue, 0), TextFormatFlags.NoPrefix).Width);
+        }
+
+        return Math.Max(Owner.Scale(Metrics.ActionButtonMinWidth), widest + icon + inset);
     }
 
     protected Button CreateActionButton(

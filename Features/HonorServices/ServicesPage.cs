@@ -37,14 +37,20 @@ internal sealed class HonorServicesPage : ControlPanelPage
                 "停止并禁用 4 个服务，并结束荣耀安装目录下仍在运行的后台进程（托盘、通知中心、决策引擎等）。这是真实的进程终止，不只是改设置。"),
             PanelIcon.Gear);
 
+        // The pairs in the two cards share one width: the longer caption of each pair used
+        // to get its own size, so "disable" and "re-enable" stood next to each other at two
+        // different widths in both cards.
+        var disableCoreText = L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务");
+        var enableCoreText = L.T("Включить обратно", "Re-enable", "重新启用");
+        var disableSecurityText = L.T("Отключить защиту", "Disable protection", "禁用防护组件");
+        var actionWidth = ActionButtonWidth(disableCoreText, enableCoreText, disableSecurityText);
+
         var coreButtons = CreateRow();
         // The border carries the warning: these buttons really terminate processes.
         _disableCore = CreateActionButton(
-            L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务"),
-            200, tint: AppTheme.Warning, icon: PanelIcon.Power);
+            disableCoreText, actionWidth, tint: AppTheme.Warning, icon: PanelIcon.Power);
         _disableCore.Click += async (_, _) => await RunAsync(enable: false, security: false);
-        _enableCore = CreateActionButton(
-            L.T("Включить обратно", "Re-enable", "重新启用"), 140, icon: PanelIcon.Restore);
+        _enableCore = CreateActionButton(enableCoreText, actionWidth, icon: PanelIcon.Restore);
         _enableCore.Click += async (_, _) => await RunAsync(enable: true, security: false);
         coreButtons.Controls.Add(_disableCore);
         coreButtons.Controls.Add(_enableCore);
@@ -88,11 +94,9 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
         var securityButtons = CreateRow();
         _disableSecurity = CreateActionButton(
-            L.T("Отключить защиту", "Disable protection", "禁用防护组件"),
-            180, tint: AppTheme.Warning, icon: PanelIcon.Power);
+            disableSecurityText, actionWidth, tint: AppTheme.Warning, icon: PanelIcon.Power);
         _disableSecurity.Click += async (_, _) => await RunAsync(enable: false, security: true);
-        _enableSecurity = CreateActionButton(
-            L.T("Включить обратно", "Re-enable", "重新启用"), 140, icon: PanelIcon.Restore);
+        _enableSecurity = CreateActionButton(enableCoreText, actionWidth, icon: PanelIcon.Restore);
         _enableSecurity.Click += async (_, _) => await RunAsync(enable: true, security: true);
         securityButtons.Controls.Add(_disableSecurity);
         securityButtons.Controls.Add(_enableSecurity);

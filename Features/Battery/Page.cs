@@ -1,5 +1,6 @@
 namespace HonorMagicBookHelper;
 
+using System.Diagnostics;
 using System.Globalization;
 
 /// <summary>
@@ -35,6 +36,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly Label _status;
     private readonly Label _healthValue;
     private readonly Label _healthNote;
+    private readonly Label _reportStatus;
     private bool _updating;
     private bool _busy;
 
@@ -102,6 +104,20 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _healthNote = CreateDescription(string.Empty);
         condition.Controls.Add(_healthNote);
+
+        // The report is an export of this card: same numbers, plus the ones the card has
+        // no room for (cycles, voltage, model). It sits here rather than next to the log
+        // button on the settings page because this is where a person looks when they care
+        // about the battery.
+        var reportText = L.T("Выгрузить отчёт", "Export report", "导出报告");
+        var reportRow = CreateRow();
+        var report = CreateActionButton(reportText, ActionButtonWidth(reportText), icon: PanelIcon.Download);
+        report.Click += (_, _) => ExportReport();
+        reportRow.Controls.Add(report);
+        condition.Controls.Add(reportRow);
+
+        _reportStatus = CreateStatusLabel();
+        condition.Controls.Add(_reportStatus);
 
         // The note is not about the range: it says where the thresholds live. Inside the
         // card it read as a third line of the same grey as the conclusion and the status
@@ -210,6 +226,36 @@ internal sealed class BatteryPage : ControlPanelPage
 
     private static string WattHours(long milliwattHours)
         => (milliwattHours / 1000d).ToString("0.0", CultureInfo.CurrentCulture);
+
+    /// <summary>
+    /// Writes the report next to the log and reveals it in the Explorer. The file is
+    /// selected rather than its folder opened: the folder also holds the log, and the
+    /// export is what the click was about.
+    /// </summary>
+    private void ExportReport()
+    {
+        try
+        {
+            var path = BatteryReport.Write();
+            using var _ = Process.Start(new ProcessStartInfo("explorer.exe")
+            {
+                Arguments = $"/select,\"{path}\"",
+                UseShellExecute = true
+            });
+            SetStatus(
+                _reportStatus,
+                L.T("Отчёт сохранён: ", "Report saved: ", "报告已保存：") + path,
+                AppTheme.Accent);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not write the battery report", exception);
+            SetStatus(
+                _reportStatus,
+                L.T("Не удалось сохранить отчёт: ", "Could not save the report: ", "无法保存报告：") + exception.Message,
+                AppTheme.Warning);
+        }
+    }
 
     private async Task ApplyAsync(BatteryProtectionMode mode)
     {

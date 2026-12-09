@@ -1,3 +1,27 @@
+## Honor MagicBook Helper 2.13.7
+
+Changed:
+
+- The buttons of one row share one width. The pairs were sized by hand - "check" next to
+  "install", "disable HONOR services" next to "re-enable" - so every pair stood at two
+  different widths, and the row of two options on the touchpad page ended short of the row
+  of three above it. The longest caption now decides the width of a row, and a group of
+  options fills the column it sits in, so the rows under one caption end on the same edge.
+- The sensor strip no longer blinks on every refresh. Its values were drawn with the fade
+  the tiles use, and that fade starts by painting the text in the background colour: at one
+  refresh per second it is a flicker, so the strip now writes the numbers straight in. The
+  tiles keep the fade, they only change when a setting changes.
+- The free-space cell names its drive - "C盘可用空间" instead of "可用空间" - because the
+  number only helps when it says which volume it belongs to.
+
+Added:
+
+- The battery card can export a health report: one self-contained HTML file next to the
+  log, with the capacities, health percentage, charge, remaining capacity, voltage, state,
+  charge range, cycles and the battery model, opened in the Explorer once it is written.
+  Everything in it is readable without administrator rights, which is why it does not use
+  powercfg /batteryreport - that one needs them.
+
 ## Honor MagicBook Helper 2.13.6
 
 Added:

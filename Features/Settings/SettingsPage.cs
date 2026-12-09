@@ -204,10 +204,17 @@ internal sealed class SettingsPage : ControlPanelPage
             Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space4))
         });
 
+        // One width for all four buttons of this card: two rows of different widths read as
+        // a pair that was sized by accident, and the longest caption is what should decide
+        // how wide they are.
+        var checkText = L.T("Проверить обновление", "Check for updates", "检查更新");
+        var installText = L.T("Обновить сейчас", "Update now", "立即更新");
+        var logText = L.T("Открыть журнал", "Open the log", "打开日志");
+        var resetText = L.T("Сбросить положение", "Reset the position", "重置窗口位置");
+        var actionWidth = ActionButtonWidth(checkText, installText, logText, resetText);
+
         var row = CreateRow();
-        _checkButton = CreateActionButton(
-            L.T("Проверить обновление", "Check for updates", "检查更新"),
-            190, icon: PanelIcon.RefreshRate);
+        _checkButton = CreateActionButton(checkText, actionWidth, icon: PanelIcon.RefreshRate);
         _checkButton.Click += OnCheckForUpdates;
         row.Controls.Add(_checkButton);
 
@@ -215,8 +222,7 @@ internal sealed class SettingsPage : ControlPanelPage
         // It used to appear out of nowhere, which moved the two tool buttons below it and
         // left a gap the height of an empty row; a disabled button says the same thing -
         // there is nothing to install yet - without the layout moving.
-        _installButton = CreateActionButton(
-            L.T("Обновить сейчас", "Update now", "立即更新"), 150, icon: PanelIcon.Download);
+        _installButton = CreateActionButton(installText, actionWidth, icon: PanelIcon.Download);
         _installButton.Enabled = false;
         _installButton.Click += (_, _) =>
         {
@@ -255,13 +261,11 @@ internal sealed class SettingsPage : ControlPanelPage
         // remaining one-off actions of the application and belong next to the version:
         // this is where a person looks when something is wrong.
         var tools = CreateRow();
-        var openLog = CreateActionButton(
-            L.T("Открыть журнал", "Open the log", "打开日志"), 160, icon: PanelIcon.Log);
+        var openLog = CreateActionButton(logText, actionWidth, icon: PanelIcon.Log);
         openLog.Click += (_, _) => OpenLog();
         tools.Controls.Add(openLog);
 
-        var resetBounds = CreateActionButton(
-            L.T("Сбросить положение", "Reset the position", "重置窗口位置"), 180);
+        var resetBounds = CreateActionButton(resetText, actionWidth);
         resetBounds.Click += (_, _) => ResetPanelPosition();
         tools.Controls.Add(resetBounds);
         section.Controls.Add(tools);

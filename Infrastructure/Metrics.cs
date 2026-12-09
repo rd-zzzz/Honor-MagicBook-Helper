@@ -62,11 +62,11 @@ internal static class Metrics
     internal const int SwitchRowHeight = 24;
     internal const int ChoiceDefaultWidth = 96;
     internal const int ChoiceGap = 8;
-    internal const int ChoiceMaxWidth = 168;
-    internal const int LabeledChoiceMaxWidth = 120;
     internal const int LabeledCaptionWidth = 132;
     internal const int ActionButtonHeight = 36;
     internal const int ActionButtonGap = 8;
+    /// <summary>The narrowest an action button may become, so a short caption still reads as a button.</summary>
+    internal const int ActionButtonMinWidth = 150;
     internal const int HourStepperWidth = 104;
     internal const int HourStepperHeight = 28;
     internal const int SpacerHeight = 10;

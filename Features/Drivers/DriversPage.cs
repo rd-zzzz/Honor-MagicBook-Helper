@@ -26,10 +26,14 @@ internal sealed class DriversPage : ControlPanelPage
                 "程序启动时会在后台收集设备清单，打开窗口时列表通常已经填好。"),
             PanelIcon.Chip);
 
+        // Both actions sit under each other in this card, so they share one width; the
+        // longer caption - "open drivers and BIOS" - decides what that width is.
+        var openText = L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新");
+        var updateText = L.T("Обновить сейчас", "Update now", "立即更新");
+        var actionWidth = ActionButtonWidth(openText, updateText);
+
         var buttons = CreateRow();
-        var open = CreateActionButton(
-            L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新"),
-            220, icon: PanelIcon.Open);
+        var open = CreateActionButton(openText, actionWidth, icon: PanelIcon.Open);
         open.Click += (_, _) => Owner.OpenDriverManager();
         buttons.Controls.Add(open);
         section.Controls.Add(buttons);
@@ -56,8 +60,7 @@ internal sealed class DriversPage : ControlPanelPage
         };
         section.Controls.Add(_updateLabel);
 
-        _updateButton = CreateActionButton(
-            L.T("Обновить сейчас", "Update now", "立即更新"), 150, icon: PanelIcon.Download);
+        _updateButton = CreateActionButton(updateText, actionWidth, icon: PanelIcon.Download);
         _updateButton.Visible = false;
         _updateButton.Click += (_, _) =>
         {

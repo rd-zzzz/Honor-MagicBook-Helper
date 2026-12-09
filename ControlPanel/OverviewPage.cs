@@ -166,7 +166,14 @@ internal sealed class OverviewPage : ControlPanelPage
         _fanValue = AddSensor(strip, 1, 0, L.T("Вентиляторы", "Fans", "风扇"), PanelIcon.Fan);
         _batteryTempValue = AddSensor(strip, 2, 0, L.T("Батарея", "Battery", "电池温度"), PanelIcon.Thermometer);
         _memoryValue = AddSensor(strip, 0, 1, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
-        _diskValue = AddSensor(strip, 1, 1, L.T("Свободно", "Free space", "可用空间"), PanelIcon.Disk);
+        // The drive is named rather than described: "free space" alone does not say where,
+        // and the system volume is the only one the application has an opinion about.
+        var systemRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
+        var drive = systemRoot.TrimEnd('\\').TrimEnd(':');
+        _diskValue = AddSensor(
+            strip, 1, 1,
+            L.T($"Свободно на {drive}:", $"{drive}: free", $"{drive}盘可用空间"),
+            PanelIcon.Disk);
         _networkValue = AddSensor(strip, 2, 1, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
 
         card.Controls.Add(strip);
@@ -203,7 +210,10 @@ internal sealed class OverviewPage : ControlPanelPage
             AutoEllipsis = true,
             Margin = Padding.Empty
         };
-        var valueLabel = new FadingLabel
+        // A plain label, not a FadingLabel: the strip is repainted once a second, and the
+        // fade starts by painting the text in the background colour. At a five-second
+        // sensor poll that was a soft highlight; at one second per value it is a flicker.
+        var valueLabel = new Label
         {
             Text = "—",
             Font = AppTheme.BaseFont,

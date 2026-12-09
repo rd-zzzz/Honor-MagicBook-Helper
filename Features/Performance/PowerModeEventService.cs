@@ -211,6 +211,10 @@ internal sealed class PowerModeEventService : IDisposable
                 _ => KeyboardBacklightLevel.High
             };
             HardwareSettings.KeyboardBacklight = level;
+            // The firmware changed the level; the cached snapshot still holds the previous
+            // one and is preferred while fresh, so the panel and the tooltip would show the
+            // old level until the next sensor read.
+            HardwareSensorController.NoteWrittenBacklight(level);
             _onBacklightChanged(level);
             return;
         }

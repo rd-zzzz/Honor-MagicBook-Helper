@@ -44,6 +44,9 @@ internal sealed class BatteryProtectionController
         }
 
         SetThresholds(session, thresholds.Start, thresholds.End);
+        // The cached sensor snapshot still holds the previous thresholds and is preferred
+        // while fresh; without this the page that just wrote a mode reads the old one back.
+        HardwareSensorController.NoteWrittenBatteryThresholds(thresholds.Start, thresholds.End);
     }
 
     /// <summary>
@@ -54,6 +57,7 @@ internal sealed class BatteryProtectionController
     {
         using var session = new HonorWmiSession();
         SetThresholds(session, start, end);
+        HardwareSensorController.NoteWrittenBatteryThresholds(start, end);
     }
 
     /// <summary>Value of a command-line argument such as "40,80".</summary>

@@ -21,6 +21,7 @@ internal sealed class KeyboardBacklightController
     {
         using var session = new HonorWmiSession();
         SetLevel(session, level);
+        HardwareSensorController.NoteWrittenBacklight(level);
     }
 
     /// <summary>Level and timeout within a single connection to the BIOS.</summary>
@@ -29,6 +30,7 @@ internal sealed class KeyboardBacklightController
         using var session = new HonorWmiSession();
         SetLevel(session, level);
         session.Call(SetTimeoutCommand | ((ulong)timeoutSeconds << 16));
+        HardwareSensorController.NoteWrittenBacklight(level);
     }
 
     private static void SetLevel(HonorWmiSession session, KeyboardBacklightLevel level)

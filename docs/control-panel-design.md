@@ -1609,7 +1609,7 @@ SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE,
 
 - **结果只在卡底 `StatusLine`**：进行中带转圈，成功「已应用」2.5 秒后淡出，失败常驻并带警告色徽标。卡片标题右侧只放实时值（电量、Hz、模式名），不再承担动作结果。护眼、音频、色彩、功能键四处从标题槽改回卡底，功能键的「已应用」也不再永久驻留。
 - **布尔项一律 `FlatSwitch`**：「全屏时跳过」从全仓唯一的 `FlatCheckBox` 改成开关，`FlatCheckBox` 控件已删除。
-- **选项组**：2–4 项用 `CreateChoiceGroup`；5 项以上用新增的 `CreateChoiceGrid`（等宽两列、`ChoiceGap` 间距），音频 5 档和色彩模式都走这一条，不再各写一套网格。
+- **选项组**：2–4 项用 `CreateChoiceGroup`；5 项以上用新增的 `CreateChoiceGrid`（等宽两列、`ChoiceGap` 间距），音频 5 档走这一条。色彩模式的 14 项在**同一个** `TableLayoutPanel` 里，分组标题是跨两列的行：每个分组一张表会让每组各保留一个选中项（RadioButton 的互斥范围是父容器），切换一次就同时亮好几个。
 - **动作按钮**：同一张卡的按钮共用 `ActionButtonWidth`；检查更新用新的 `UpdateCheck` 图标（圆圈对勾），不再借用「刷新率」的显示器图标；重置位置用 `Restore` 并补上图标。
 - **选项图标只编码档位**：色彩模式、音频档位、触摸屏开关不再借背光/显示器/齿轮图标；分区标题图标描述分区（窗口分区用新增的 `Window` 图标，不再用「置顶」）。
 - **导航栏**：去掉概览上方的孤立分隔线；分隔线左边缘和导航项中心对齐（6 + 36/2 = 30）；浮动窗口最小高度 430，保证 9 项在 `NavItemMinHeight` 下不被裁掉。
@@ -1618,13 +1618,18 @@ SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE,
 - **滚动条不再改变内容宽度**：页面的右内边距默认留出 `ScrollBarGutter`（17pt），`VerticalScroll.Visible` 为真时把这段还给内容区。滚动条出现/消失时客户区与内边距同步一减一加，卡片宽度不变；短页和长页之间切换也不会横跳。
 - **概览磁贴可聚焦**：磁贴是 `OverviewTile`（`Controls/OverviewTile.cs`），`TabStop` + `Enter/Space` 激活，绘制焦点虚线框，获得焦点时也显示右侧箭头。鼠标路径不变（整块热区 + 悬停着色）。
 
-### 39.4 降级与空态
+### 39.4 状态回填与单选组
+
+- **写入成功后回填快照**：`DeviceState` 在快照 30 秒内优先用快照，而快照是写入前读的。控制器写完硬件后（`BatteryProtectionController.SetMode/SetThresholds`、`KeyboardBacklightController.SetLevel/SetState`）调用 `HardwareSensorController.NoteWrittenBatteryThresholds/NoteWrittenBacklight`，只替换快照里的充电阈值或背光档位，保留 `requestId` 和采样时间。否则页面会在成功回调里读回旧值，把刚点中的按钮改回旧项；概览磁贴和托盘 tooltip 也会滞后。Fn+空格由固件改档，`PowerModeEventService` 收到事件后同样回填。
+- **色彩模式是一个单选组**：14 个按钮全部挂在同一个表格里，分组标题只是跨列的行。分成 5 张表时，每张表各自有一个选中项，`ShowColorOutcome` 又不会整体重设，于是旧分组的高亮留了下来。`RefreshState` 始终按已存色域重设全部按钮。
+
+### 39.5 降级与空态
 
 - 颜色卡和显示模式卡仍是「整块不构建」，不是置灰；护眼页在 HDR / 自动色彩管理开启时多一行警告（`AdvancedColor.IsEnabled()` 每次刷新读一次）。
 - 刷新率可用性每次 `RefreshState` 重新计算：外接屏插拔后开关会跟着禁用/启用，并写明原因。
 - 触控板的「固件默认」提示、触摸屏「状态未知」只在有内容时占位。
 
-### 39.5 验证范围
+### 39.6 验证范围
 
 - `dotnet build` 0 警告 0 错误（本机）。
-- 没有在真机上打开面板做视觉回归：这一轮只改构造与布局代码，未改任何硬件写入路径；页面构建异常会被 `ShowPage` 捕获并记录到日志（`Could not build control panel page …`）。
+- 状态回填与单选组修复后再次构建通过；没有在真机上打开面板做视觉回归，硬件写入命令码与特权路径未改动。

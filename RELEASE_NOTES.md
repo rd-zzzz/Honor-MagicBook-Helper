@@ -61,6 +61,16 @@ Fixed:
   level that the next group below already reports.
 - The touchscreen has its own card instead of being the third group under the touchpad's
   gestures, and the empty firmware-default hints no longer occupy a row.
+- Changing the charge limit or the backlight level left the previous button selected:
+  after a successful write the page re-read the cached firmware snapshot, which was still
+  the pre-write one and was preferred while fresh, and moved the highlight back. A
+  successful write now updates the cached charge thresholds or backlight level, so the
+  page, the overview tiles and the tray tooltip agree immediately. A backlight change made
+  by the firmware (Fn+Space) is recorded the same way.
+- Colour modes could show several buttons selected at once: the captions were separate
+  tables and a radio button is only unchecked by the group inside its own container, so
+  each group kept its own selection. All modes share one table again; the captions are
+  rows that span both columns.
 
 ## Honor MagicBook Helper 2.16.0
 

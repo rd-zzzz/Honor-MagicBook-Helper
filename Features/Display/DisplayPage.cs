@@ -183,73 +183,105 @@ internal sealed class DisplayPage : ControlPanelPage
             out _colorTitleStatus,
             PanelIcon.Palette);
 
-        foreach (var (russian, english, chinese, spaces) in ColorGroups)
-            AddColorGroup(card, L.T(russian, english, chinese), spaces);
+        card.Controls.Add(CreateColorGrid());
 
         _colorStatus = CreateStatusLabel();
         card.Controls.Add(_colorStatus);
     }
 
-    private void AddColorGroup(Card card, string caption, IReadOnlyList<EyeCareColorSpace> spaces)
+    /// <summary>
+    /// All colour modes live in one grid, not one table per group: a RadioButton is
+    /// unchecked by the group of its own container, so a separate TableLayoutPanel per
+    /// caption let one button stay lit in every group at the same time. The captions are
+    /// rows of the same table, spanning both columns, so the visible grouping is unchanged
+    /// while the whole page holds one radio group.
+    /// </summary>
+    private TableLayoutPanel CreateColorGrid()
     {
-        if (spaces.Count == 0)
-            return;
-
-        card.Controls.Add(new Label
-        {
-            Text = caption,
-            Font = AppTheme.LegendBoldFont,
-            ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Card,
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendBoldFont),
-            Margin = new Padding(0, Owner.Scale(Metrics.Space8), 0, Owner.Scale(Metrics.Space4))
-        });
-
-        var rows = (spaces.Count + 1) / 2;
-        var gap = Owner.Scale(Metrics.Space8);
         var grid = new TableLayoutPanel
         {
             ColumnCount = 2,
-            RowCount = rows,
+            RowCount = 0,
             AutoSize = false,
-            Height = Owner.Scale(Metrics.RowHeight) * rows + gap * (rows - 1),
             BackColor = AppTheme.Card,
             Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space2)),
             Padding = Padding.Empty
         };
-        for (var column = 0; column < 2; column++)
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        for (var row = 0; row < rows; row++)
-            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / rows));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
 
-        for (var index = 0; index < spaces.Count; index++)
+        var gap = Owner.Scale(Metrics.ChoiceGap);
+        var rowHeight = Owner.Scale(Metrics.RowHeight);
+        var captionHeight = LineHeight(AppTheme.LegendBoldFont);
+        var groupGap = Owner.Scale(Metrics.Space8);
+        var height = 0;
+        var rowIndex = 0;
+        var firstGroup = true;
+
+        foreach (var (russian, english, chinese, spaces) in ColorGroups)
         {
-            var space = spaces[index];
-            // No icon: the mode is a name and a measured colour space, and the palette
-            // icons this page used to borrow (backlight levels, display) said nothing
-            // about it.
-            var button = CreateChoice(ColorModeController.ModeName(space));
-            button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(
-                0,
-                0,
-                index % 2 == 0 ? Owner.Scale(Metrics.ChoiceGap) : 0,
-                index / 2 == rows - 1 ? 0 : gap);
+            if (spaces.Length == 0)
+                continue;
 
-            var value = space;
-            button.CheckedChanged += (_, _) =>
+            var captionRow = captionHeight + (firstGroup ? 0 : Owner.Scale(Metrics.Space6));
+            grid.RowCount = rowIndex + 1;
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, captionRow));
+            var caption = new Label
             {
-                if (_updating || !button.Checked)
-                    return;
-                ShowColorOutcome(_eyeCare.SetColorSpace(value));
+                Text = L.T(russian, english, chinese),
+                Font = AppTheme.LegendBoldFont,
+                ForeColor = AppTheme.Muted,
+                BackColor = AppTheme.Card,
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, firstGroup ? 0 : Owner.Scale(Metrics.Space6), 0, 0)
             };
+            grid.Controls.Add(caption, 0, rowIndex);
+            grid.SetColumnSpan(caption, 2);
+            height += captionRow;
+            rowIndex++;
+            firstGroup = false;
 
-            _colorButtons.Add((space, button));
-            grid.Controls.Add(button, index % 2, index / 2);
+            var rows = (spaces.Length + 1) / 2;
+            for (var row = 0; row < rows; row++)
+            {
+                var rowGap = row == rows - 1 ? groupGap : gap;
+                grid.RowCount = rowIndex + 1;
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight + rowGap));
+                height += rowHeight + rowGap;
+
+                for (var column = 0; column < 2; column++)
+                {
+                    var index = row * 2 + column;
+                    if (index >= spaces.Length)
+                        break;
+
+                    var space = spaces[index];
+                    // No icon: the mode is a name and a measured colour space, and the
+                    // palette icons this page used to borrow said nothing about it.
+                    var button = CreateChoice(ColorModeController.ModeName(space));
+                    button.Dock = DockStyle.Fill;
+                    button.Margin = new Padding(0, 0, column == 0 ? gap : 0, rowGap);
+
+                    var value = space;
+                    button.CheckedChanged += (_, _) =>
+                    {
+                        if (_updating || !button.Checked)
+                            return;
+                        ShowColorOutcome(_eyeCare.SetColorSpace(value));
+                    };
+
+                    _colorButtons.Add((space, button));
+                    grid.Controls.Add(button, column, rowIndex);
+                }
+
+                rowIndex++;
+            }
         }
 
-        card.Controls.Add(grid);
+        grid.Height = height;
+        return grid;
     }
 
     private void ShowColorOutcome(EyeCareOutcome outcome)

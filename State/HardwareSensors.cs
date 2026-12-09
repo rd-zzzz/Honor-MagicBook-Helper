@@ -107,6 +107,48 @@ internal static class HardwareSensorController
             ?? HardwareSettings.BatteryProtection;
     }
 
+    /// <summary>
+    /// Rewrites the charge thresholds of the cached snapshot after a write that the task
+    /// reported as applied.
+    ///
+    /// The snapshot is fresh for thirty seconds after a read, and <see cref="DeviceState"/>
+    /// prefers it over the registry. Without this, a page that had just written a mode read
+    /// the old thresholds straight back and moved its selection to the previous one, while
+    /// the hardware was already on the new mode. The sample time is kept: the temperature
+    /// and fan fields in the same snapshot are still as old as they were.
+    /// </summary>
+    internal static void NoteWrittenBatteryThresholds(int start, int end)
+        => RewriteSnapshot(snapshot => snapshot with { ChargeStart = start, ChargeEnd = end });
+
+    /// <summary>Rewrites the backlight level of the cached snapshot; see the thresholds overload.</summary>
+    internal static void NoteWrittenBacklight(KeyboardBacklightLevel level)
+    {
+        var mode = level switch
+        {
+            KeyboardBacklightLevel.Off => 0x02,
+            KeyboardBacklightLevel.Low => 0x03,
+            KeyboardBacklightLevel.High => 0x04,
+            _ => (int?)null
+        };
+        if (mode is { } value)
+            RewriteSnapshot(snapshot => snapshot with { KeyboardBacklightMode = value });
+    }
+
+    private static void RewriteSnapshot(Func<HardwareSensorSnapshot, HardwareSensorSnapshot> change)
+    {
+        var raw = HardwareSettings.SensorSnapshot;
+        var parts = raw?.Split('|');
+        // The first field is the request ID of the read that wrote this snapshot; the task
+        // that produced it is matched by that ID, so it has to survive the rewrite.
+        if (parts is not { Length: >= 2 } || string.IsNullOrEmpty(parts[0]))
+            return;
+
+        if (!HardwareSensorSnapshot.TryParse(raw, out var snapshot) || !snapshot.IsFresh)
+            return;
+
+        HardwareSettings.SensorSnapshot = change(snapshot).Serialize(parts[0]);
+    }
+
     // Response 02 08: bytes 1-2 are the actual speed, 3-4 the target the firmware is driving toward.
     private static (int? Actual, int? Target) ReadFan(HonorWmiSession session, byte index)
     {

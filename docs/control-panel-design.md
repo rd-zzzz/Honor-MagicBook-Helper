@@ -1281,3 +1281,58 @@ Size = new Size(Math.Min(restored.Width, width), Math.Min(restored.Height, heigh
 荣耀的实现是一个独立进程（`StartDefocusEyeProcess`，D3D11 全屏合成层），界面自己也提示「会影响性能，增加耗电和发热」。它要求常驻的全屏 overlay、额外的 D3D11 interop，并且和本程序「无常驻服务、不加依赖」的定位直接冲突。要做的话应另立一项，先评估渲染管线和游戏兼容性，不放进这一轮。
 
 **好屏养护**在管家里的唯一功能是专注模式（`MonitorManage.ScreenMaintenancePage` + `FocusMode_Title`），而本机机型是 `ZhuqueC`，其 `BasicDisplay.xml` 写着 `<FocusModel>false</FocusModel>`，管家的 `lcdservice.log` 也记着 `support FocusMode value is:0`——管家自己就不显示这一项。按能力门控的规则，本程序也不构建它；在支持该模式的机型上需要另做调研。
+
+---
+
+## 35. 第十九轮：智慧音频调研（尚未实现）
+
+这一节只记录查证结果，**没有代码落地**。目标是先弄清管家「智慧音频」四项功能分别落在哪个组件上，再判断哪些能由本程序直接控制。
+
+### 35.1 这台机器的音频链路（实测）
+
+| 端点 | APO 链 | 归属 |
+|---|---|---|
+| 扬声器 `{c7f6e22e-4ff3-45de-9091-f11012aa1855}`（Realtek(R) Audio） | `REALTEKAPO` + `AVOLUTE_NH4APO` | Realtek 编解码器 + **Nahimic（A-Volute）APO4** |
+| 麦克风 `{bd943890-2f97-416f-a71b-1f99b348d6bc}`（麦克风阵列） | `REALTEKINTAPO` + `HONORMICAPO` | Realtek + **荣耀自己的采集 APO**（`C:\Windows\System32\Honor\CaptureAPO\MicSoundR.dll`，驱动 `Honor MicSound Effects` 7.6.1.1） |
+
+本机没有 DTS（`HKLM\SOFTWARE\DTS` 不存在）、没有 Fortemedia（`HKLM\SOFTWARE\Fortemedia` 不存在）、也没有 `HKLM\SOFTWARE\HonorAPO`。麦克风 APO 目录里带的是 OpenVINO 运行时和三份模型（`model_jz2` 降噪、`model_sw2`、`model_CRNNST`）加 `PcVprn2.0.dll`（声纹），也就是说**拾音效果和声纹降噪都是在本机 NPU/CPU 上跑神经网络**，不是简单的一层滤波。
+
+### 35.2 四项功能各自的落点
+
+| 功能 | 界面 | 机制 | 能否由本程序直接做 |
+|---|---|---|---|
+| 扬声器播放效果 | 动态 / 电影 / 音乐 / 游戏 / 通话 | 换算成 Nahimic 的音频配置：管家插件 `plugins\AdjustSmartAudioScenes.dll` **静态导入** `NahimicAPI.dll`，用 `CreateControl` 拿 `INahimicAPIControl` 再调虚函数 | 需要一个私有接口，见 §35.3 |
+| 麦克风拾音效果 | 单人 / 多人 / 周围环境音 | 写 `HKCU\SOFTWARE\HONOR\PCManager\SmartAudio\AiVoiceprintNoise\HonorVoiceprintAPO` 下的 `honorAlgoMode`（DWORD）；`MicSoundR.dll` 用 `RegNotifyChangeKeyValue` 监听，改了立刻生效 | 可以，免提权 |
+| 通话对端降噪 | 一个开关 | 每台设备一条 `CallNoiseStatus`，加 `SetCurrentDeviceCallNoiseReductionEnable` | 待查 |
+| AI 声纹降噪 | 开关 + 声纹管理 | `...\AiVoiceprintNoise\HonorVoiceprint` 下的 `VoiceprintSwitchEnable` / `VoiceprintVOIPEnable` / `NotifyVoiceprintVOIPEnable`；算法在 APO 内 | 只能切开关；算法不可能复刻 |
+
+界面上的四组控件都是简单开关或单选卡（`res/layout/SmartAudioMain.xml`、`MicrophonePickupEffect.xml`、`CallEndNoiseReduction.xml`、`AiVoiceprintNoiseReduction.xml`），没有滑块或均衡器。
+
+### 35.3 扬声器档位：为什么不是一条注册表
+
+- 管家的 `SpatialForManagerApi.dll`（x64）导出 `SwsGetSpeakerMode` / `SwsSetSpeakerMode` / `SwsGetHpMode` / `SwsSetHpMode` / `SwsSetModeFromOSTurbo`，看起来正好够用。**实测在本机全部返回 `0xffffffff`**，放进 STA 线程、逐个试 0–5 也一样。它是别的平台的实现，本机用不上。
+- `AwinicAPOUser.dll` 的 `AwGetSpeakerMode` 按「无参、返回 int」调用会直接访问违例，签名不是这样（它是给 Awinic 智能功放的机型用的）。
+- 真正在用的通道是 `NahimicAPI.dll`：导出只有 `CreateControl` / `DeleteControl`（`void NahimicAPI::CreateControl(INahimicAPIControl*&)`），对象内部再转 `NahimicAPO4API.dll`（系统级 COM 组件，CLSID `{7e4ef2c1-2862-11e9-b56e-0800200c9a66}` / `{b64ac411-…}`）。**探针实测 `CreateControl` 成功**并返回一个 vtable 落在 `NahimicAPI.dll` 里的活对象，前 12 个槽位可读——对象是通的，缺的只是「第几个槽位对应哪个操作」。
+
+两条路：
+
+1. **依赖管家的 `NahimicAPI.dll`**：文件在就启用这一项，不在就按能力门控隐藏。实现简单，代价是把「装了管家」变成扬声器档位的前提。
+2. **直接逆向 `INahimicAPIControl` 虚表**，绕开管家直连 `NahimicAPO4API.dll`：不依赖管家，但接口无任何文档、随 APO 版本漂移，和 AGENTS「逆向偏移必须在本机重新验证」的前提冲突，风险高。
+
+### 35.4 还没定下来的数据
+
+- `honorAlgoMode` 的取值：单人 / 多人 / 周围环境音分别是几。
+- `HKCU\...\SmartAudio\MicScene` 的字符串取值（当前是 `ByPass`，对应「周围环境音」），`SpeakerSoundEffect` 当前是 `Smart`（对应「动态」）。
+- 换档时是否还写了别的键（例如同时写字符串设置和自己的 APO 参数）。
+- 通话对端降噪到底写到哪个设备属性。
+
+这些都可以用一次对照实验补齐：在管家页面点一遍，前后各拍一次注册表快照。
+
+### 35.5 和 HonorControl 的差别
+
+HonorControl 的 `Broker/AudioController.cs` 走的是两套本机不存在的东西，照搬没有意义：
+
+- 扬声器：`HKLM\SOFTWARE\HonorAPO` 的 `HonorAlgoMode`（DWORD），那是荣耀 Histen 渲染 APO 的设置项，本机没有这个键，也没有对应的渲染 APO。
+- 麦克风：Fortemedia 的 RPC 客户端（`FMAPOCTL`，`SWC\VEN_1319`），本机的采集 APO 是荣耀自己的 `HONORMICAPO`。
+
+它还写了机型白名单（`SystemProductName == "DRA-XX"` 才允许写）。唯一可以借鉴的是**思路**：先读回再写，写完读回校验——这在 §35.2 的麦克风路径上同样适用。

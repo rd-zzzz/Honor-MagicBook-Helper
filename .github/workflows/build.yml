@@ -62,8 +62,36 @@ jobs:
       # The release description comes from RELEASE_NOTES.md: the file lives next
       # to the code, is edited in the same commit, and does not depend on how CI
       # checked out the tag.
+      #
+      # Only the first section is published. The file keeps the whole history, and
+      # the release page shows its body in full - by 2.17.4 that was 63,000 characters
+      # of every past version against a limit of 125,000 for a release body, so the
+      # publishing step would eventually fail. The section is taken by position, not
+      # by an exact heading: the version in the csproj must appear in it, which is what
+      # keeps a forgotten rename from publishing the notes of the wrong version.
+      - name: Take the section of this version
+        shell: pwsh
+        run: |
+          $project = [xml](Get-Content HonorMagicBookHelper.csproj)
+          $version = [string]$project.Project.PropertyGroup.Version
+          $lines = Get-Content RELEASE_NOTES.md
+          $start = -1
+          $end = $lines.Count
+          for ($index = 0; $index -lt $lines.Count; $index++) {
+            if ($lines[$index].StartsWith('## ')) {
+              if ($start -lt 0) { $start = $index } else { $end = $index; break }
+            }
+          }
+          if ($start -lt 0) { throw "RELEASE_NOTES.md has no '## ' section" }
+          if (-not $lines[$start].Contains($version)) {
+            throw "The first section of RELEASE_NOTES.md is '$($lines[$start])', which does not name $version"
+          }
+          $body = (@($lines[$start..($end - 1)]) -join "`n").TrimEnd()
+          Set-Content -Path release-body.md -Value $body -Encoding utf8
+          Write-Host "Release body: $($body.Length) characters"
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/HonorMagicBookHelper.exe
-          body_path: RELEASE_NOTES.md
+          body_path: release-body.md

@@ -5,9 +5,12 @@ namespace HonorMagicBookHelper;
 internal sealed class HelperApplicationContext : ApplicationContext
 {
     private const int SensorRefreshIntervalMilliseconds = 5_000;
-    // The pointer over the icon does not need polling every five seconds: each poll
-    // starts a privileged instance. Ten seconds is enough.
-    private const int TrayHoverIntervalMilliseconds = 10_000;
+    // The pointer has to rest on the icon before the sensors are read: crossing it on the way
+    // to something else used to start a privileged instance for a tooltip nobody looked at.
+    private const int TrayHoverSettleMilliseconds = 400;
+    // And while it rests there, the snapshot is only useful for thirty seconds anyway - the
+    // window's own freshness rule - so ten seconds of polling was three times the need.
+    private const int TrayHoverIntervalMilliseconds = 30_000;
     // The mouse over the tray icon generates a stream of events, and building the tooltip reads
     // the registry and WMI - so the refresh is rate-limited.
     private const int TooltipMinIntervalMilliseconds = 750;
@@ -19,6 +22,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly Control _uiDispatcher;
     private readonly NotifyIcon _notifyIcon;
     private readonly System.Windows.Forms.Timer _trayHoverTimer;
+    private readonly System.Windows.Forms.Timer _trayHoverSettleTimer;
     private readonly IntPtr _tooltipHandle;
     private readonly TouchpadBrightnessService _touchpadService;
     private PowerModeEventService? _powerModeEvents;
@@ -115,6 +119,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
             Interval = TrayHoverIntervalMilliseconds
         };
         _trayHoverTimer.Tick += OnTrayHoverTimerTick;
+        _trayHoverSettleTimer = new System.Windows.Forms.Timer
+        {
+            Interval = TrayHoverSettleMilliseconds
+        };
+        _trayHoverSettleTimer.Tick += OnTrayHoverSettleTick;
         _deviceChangeTimer = new System.Windows.Forms.Timer { Interval = 1_000 };
         _deviceChangeTimer.Tick += OnDeviceChangeTimerTick;
 
@@ -129,7 +138,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _backlightSchedule.Start();
         _eyeCare.Start();
         _ = Task.Delay(DriverInventoryDelay).ContinueWith(
-            _ => _disposed ? null : _driverComponents.Value,
+            _ =>
+            {
+                // The inventory is the heaviest WMI query in the application - it keeps the
+                // WMI provider busy for seconds - and it is only useful once the driver window
+                // is opened. On battery it waits for that window instead of spending the
+                // budget on a list nobody asked for; on mains it is ready when the window is.
+                if (_disposed || SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online)
+                    return;
+
+                _ = _driverComponents.Value;
+            },
             TaskScheduler.Default);
         _ = Task.Run(StartHardwareServices);
     }
@@ -297,6 +316,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             NotificationOverlay.Shutdown();
             _uiDispatcher.Dispose();
             _trayHoverTimer.Dispose();
+            _trayHoverSettleTimer.Dispose();
             _deviceChangeTimer.Dispose();
             _notifyIcon.Visible = false;
             _notifyIcon.Dispose();
@@ -1254,13 +1274,26 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _lastTrayMousePosition = Control.MousePosition;
             if (!_trayHoverTimer.Enabled)
                 _trayHoverTimer.Start();
+
+            // Restarted on every move, so it only fires once the pointer has settled on the
+            // icon: a pointer that is merely crossing it never starts a read.
+            _trayHoverSettleTimer.Stop();
+            _trayHoverSettleTimer.Start();
             UpdateTrayTooltip();
-            _ = RefreshSensorsAsync();
         }
         catch (Exception exception)
         {
             AppLog.Error("Tray tooltip update failed", exception);
         }
+    }
+
+    private void OnTrayHoverSettleTick(object? sender, EventArgs eventArgs)
+    {
+        _trayHoverSettleTimer.Stop();
+        if (_disposed || Control.MousePosition != _lastTrayMousePosition)
+            return;
+
+        _ = RefreshSensorsAsync();
     }
 
     private void OnTrayHoverTimerTick(object? sender, EventArgs eventArgs)

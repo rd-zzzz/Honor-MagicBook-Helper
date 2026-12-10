@@ -19,11 +19,19 @@ internal sealed class BrightnessRhythm : IDisposable
     private const int MinBatteryPercent = 60;
     private const int CycleSeconds = 60;
 
+    /// <summary>
+    /// How often the slider is read back. It is a WMI round trip, and at one second it was
+    /// 3,600 of them an hour for a value only a person can change; five seconds still
+    /// notices a manual move well inside the minute-long cycle.
+    /// </summary>
+    private const int ReadIntervalMilliseconds = 5_000;
+
     private readonly System.Threading.Timer _timer;
     private readonly Lock _gate = new();
     private int _baseline;
     private int _written;
     private long _cycleStart;
+    private long _lastRead;
     private bool _active;
     private bool _driving;
     private bool _disposed;
@@ -52,6 +60,8 @@ internal sealed class BrightnessRhythm : IDisposable
             _baseline = level;
             _written = level;
             _cycleStart = Environment.TickCount64;
+            // The read above was taken a moment ago: the first tick must not repeat it.
+            _lastRead = Environment.TickCount64;
             _active = true;
             _timer.Change(0, 1000);
             AppLog.Info($"Brightness rhythm started at {level} %");
@@ -101,25 +111,32 @@ internal sealed class BrightnessRhythm : IDisposable
                 return;
             }
 
-            var current = BrightnessController.Read();
-            if (current is not { } level)
-                return;
-
-            // Somebody moved the slider: the new level becomes the baseline and the cycle
-            // restarts, instead of the rhythm yanking the value back a second later.
-            if (level != _written)
+            var now = Environment.TickCount64;
+            if (now - _lastRead >= ReadIntervalMilliseconds)
             {
-                _baseline = level;
-                _written = level;
-                _cycleStart = Environment.TickCount64;
+                _lastRead = now;
+                var current = BrightnessController.Read();
+                if (current is not { } level)
+                    return;
+
+                // Somebody moved the slider: the new level becomes the baseline and the cycle
+                // restarts, instead of the rhythm yanking the value back a second later.
+                if (level != _written)
+                {
+                    _baseline = level;
+                    _written = level;
+                    _cycleStart = now;
+                }
             }
 
             if (_baseline < Minimum || _baseline >= Maximum)
             {
                 if (_driving)
                 {
+                    // Nothing was written while the baseline is out of range, so the level
+                    // that is on screen is still the last one read.
                     _driving = false;
-                    _written = level;
+                    _written = _baseline;
                 }
 
                 return;

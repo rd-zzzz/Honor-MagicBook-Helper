@@ -18,7 +18,11 @@ internal sealed class EyeCareService : IDisposable
 {
     // The schedule is evaluated on a one-minute grid (hours are whole), so a half-minute tick
     // is enough to land on the boundary and costs nothing while the mode is off.
-    private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// The shortest gap the schedule timer will arm for. A change that lands exactly on the
+    /// boundary would otherwise leave a sub-millisecond delay and fire in a tight loop.
+    /// </summary>
+    private const int MinimumTimerDelayMilliseconds = 1_000;
 
     private readonly System.Threading.Timer _timer;
     private readonly BrightnessRhythm _rhythm = new();
@@ -77,15 +81,22 @@ internal sealed class EyeCareService : IDisposable
             SyncLutLocked("startup");
             if (HardwareSettings.EyeCareNaturalLight)
                 _rhythm.Start();
-        }
 
-        _timer.Change(TickInterval, TickInterval);
+            // Nothing changes by itself until the next whole hour or the next six-hour block,
+            // so the timer is armed for that moment instead of ticking every half minute.
+            ArmLocked();
+        }
     }
 
     internal EyeCareOutcome SetEnabled(bool enabled)
     {
         HardwareSettings.EyeCareEnabled = enabled;
-        lock (_gate) return SyncLocked("toggle");
+        lock (_gate)
+        {
+            var outcome = SyncLocked("toggle");
+            ArmLocked();
+            return outcome;
+        }
     }
 
     internal EyeCareOutcome SetTemperature(EyeCareTemperature temperature)
@@ -97,7 +108,13 @@ internal sealed class EyeCareService : IDisposable
     /// <summary>Re-reads the schedule settings and applies whatever they mean right now.</summary>
     internal EyeCareOutcome RefreshSchedule()
     {
-        lock (_gate) return SyncLocked("schedule settings");
+        lock (_gate)
+        {
+            var outcome = SyncLocked("schedule settings");
+            // The page writes the hours before asking, so the next boundary may have moved.
+            ArmLocked();
+            return outcome;
+        }
     }
 
     internal EyeCareOutcome SetNaturalLight(bool enabled)
@@ -117,14 +134,26 @@ internal sealed class EyeCareService : IDisposable
     internal EyeCareOutcome SetColorMode(EyeCareColorMode mode)
     {
         HardwareSettings.EyeCareColorMode = mode;
-        lock (_gate) return SyncLutLocked("mode");
+        lock (_gate)
+        {
+            var outcome = SyncLutLocked("mode");
+            // E-book is the only mode whose matrix changes by itself, so entering or leaving
+            // it changes whether the six-hour boundary matters.
+            ArmLocked();
+            return outcome;
+        }
     }
 
     /// <summary>The gamut shares the same LUT slot for the same reason.</summary>
     internal EyeCareOutcome SetColorSpace(EyeCareColorSpace space)
     {
         HardwareSettings.EyeCareColorSpace = space;
-        lock (_gate) return SyncLutLocked("colour space");
+        lock (_gate)
+        {
+            var outcome = SyncLutLocked("colour space");
+            ArmLocked();
+            return outcome;
+        }
     }
 
     /// <summary>Wake: the driver is back to its own curve, the person is not.</summary>
@@ -134,6 +163,7 @@ internal sealed class EyeCareService : IDisposable
         {
             SyncLocked("resume", force: true);
             SyncLutLocked("resume", force: true);
+            ArmLocked();
         }
     }
 
@@ -170,6 +200,9 @@ internal sealed class EyeCareService : IDisposable
             {
                 SyncLocked("display change", force: true);
                 SyncLutLocked("display change", force: true);
+                // The LUT may have just been applied or dropped, which decides whether the
+                // six-hour boundary is still a reason to wake.
+                ArmLocked();
             }
         }
         catch (Exception exception)
@@ -187,27 +220,84 @@ internal sealed class EyeCareService : IDisposable
         {
             lock (_gate)
             {
-                // The e-book matrices change every six hours, so the LUT is rebuilt when the
-                // block of the day changes even though nothing was clicked.
-                if (HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook && _lutActive)
-                {
-                    var block = DateTime.Now.Hour / 6;
-                    if (block != _lutHourBlock)
-                        ApplyLutLocked("hour block");
-                }
-
-                // Outside a schedule there is nothing that changes on its own, so the timer
-                // does not touch the driver at all.
-                if (!HardwareSettings.EyeCareEnabled || !HardwareSettings.EyeCareScheduleEnabled)
+                if (_disposed)
                     return;
 
-                SyncLocked("schedule");
+                try
+                {
+                    TickLocked();
+                }
+                finally
+                {
+                    // Re-armed even when the work threw: a timer that is never re-armed would
+                    // silently stop following the schedule until the next restart.
+                    if (!_disposed)
+                        ArmLocked();
+                }
             }
         }
         catch (Exception exception)
         {
             AppLog.Error("Eye care schedule tick failed", exception);
         }
+    }
+
+    private void TickLocked()
+    {
+        // The e-book matrices change every six hours, so the LUT is rebuilt when the
+        // block of the day changes even though nothing was clicked.
+        if (HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook && _lutActive)
+        {
+            var block = DateTime.Now.Hour / 6;
+            if (block != _lutHourBlock)
+                ApplyLutLocked("hour block");
+        }
+
+        // Outside a schedule there is nothing that changes on its own, so the timer
+        // does not touch the driver at all.
+        if (!HardwareSettings.EyeCareEnabled || !HardwareSettings.EyeCareScheduleEnabled)
+            return;
+
+        SyncLocked("schedule");
+    }
+
+    /// <summary>
+    /// Arms the timer for the next moment something changes by itself. The fixed half-minute
+    /// tick woke the process 2,880 times a day to find nothing to do; the only boundaries are
+    /// a whole hour for the schedule and every six hours for the e-book block.
+    /// </summary>
+    private void ArmLocked()
+    {
+        var now = DateTime.Now;
+        if (NextChangeLocked(now) is not { } next)
+        {
+            _timer.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+
+        // Half a second past the boundary: a timer that fires on the microsecond before it
+        // would take the old hour and arm for the same moment again.
+        var delay = (int)Math.Max(MinimumTimerDelayMilliseconds, (next - now).TotalMilliseconds + 500);
+        _timer.Change(delay, Timeout.Infinite);
+    }
+
+    private DateTime? NextChangeLocked(DateTime now)
+    {
+        DateTime? next = null;
+        if (HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook && _lutActive)
+            next = now.Date.AddHours((now.Hour / 6 + 1) * 6);
+
+        // Equal hours mean "all day": the schedule never flips, so it is not a reason to wake.
+        if (HardwareSettings.EyeCareEnabled
+            && HardwareSettings.EyeCareScheduleEnabled
+            && HardwareSettings.EyeCareOnHour != HardwareSettings.EyeCareOffHour)
+        {
+            var hour = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0).AddHours(1);
+            if (next is not { } candidate || hour < candidate)
+                next = hour;
+        }
+
+        return next;
     }
 
     // ---- gamma curve -------------------------------------------------------

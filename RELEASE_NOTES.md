@@ -1,3 +1,19 @@
+## Honor MagicBook Helper 2.17.3
+
+Changed:
+
+- The tray no longer reads the sensors the moment the pointer crosses its icon. The read
+  waits until the pointer has rested there for 400 ms, and then repeats every 30 seconds
+  instead of every 10. Each read starts a privileged instance, and crossing the icon on the
+  way to something else was starting one for a tooltip nobody looked at.
+- Eye comfort waits for the next whole hour, or for the next six-hour e-book block, instead
+  of waking every 30 seconds: 2,880 wake-ups a day became a handful, and with no schedule
+  it does not wake at all.
+- The natural-light rhythm reads the brightness slider over WMI every five seconds instead
+  of every second. It still writes only when the computed level changes.
+- The driver inventory - the heaviest WMI query in the application - is prefetched on mains
+  power only. On battery it waits until the driver window is opened.
+
 ## Honor MagicBook Helper 2.17.2
 
 Changed:

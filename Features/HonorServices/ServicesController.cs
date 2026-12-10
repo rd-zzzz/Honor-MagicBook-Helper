@@ -306,12 +306,12 @@ internal static partial class HonorServicesController
                 ? EnableAll([SecuritySdkServiceName], observeComponents: false)
                 : DisableSecuritySdk();
             Record("security", enabled, outcome, outcome.Ok ? null : enabled
-                ? L.T("Не удалось включить антивирусный SDK HONOR. Подробности в журнале.",
-                    "Could not re-enable the HONOR antivirus SDK. See the log for details.",
-                    "未能恢复荣耀安全防护组件，详情见日志。")
-                : L.T("Не удалось отключить антивирусный SDK HONOR. Подробности в журнале.",
-                    "Could not disable the HONOR antivirus SDK. See the log for details.",
-                    "未能禁用荣耀安全防护组件，详情见日志。"));
+                ? L.T("Не удалось включить защиту QiAnXin. Подробности в журнале.",
+                    "Could not re-enable QiAnXin protection. See the log for details.",
+                    "未能恢复奇安信防护，详情见日志。")
+                : L.T("Не удалось отключить защиту QiAnXin. Подробности в журнале.",
+                    "Could not disable QiAnXin protection. See the log for details.",
+                    "未能禁用奇安信防护，详情见日志。"));
             return outcome.Ok;
         }
         catch (Exception exception)

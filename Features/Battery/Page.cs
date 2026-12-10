@@ -52,16 +52,13 @@ internal sealed class BatteryPage : ControlPanelPage
     internal BatteryPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Батарея и производительность", "Battery & performance", "电池与性能"),
-            L.T("Пределы заряда в контроллере питания и предел мощности процессора.",
-                "The charge limits written to the power controller, and the processor power limit.",
-                "写入电源控制器的充电阈值，以及处理器功耗上限。"));
+            L.T("Батарея и производительность", "Battery & performance", "电池与性能"));
 
         var section = CreateSection(
             L.T("Диапазон заряда", "Charge range", "充电范围"),
-            L.T("Ограничение диапазона заряда продлевает срок службы батареи.",
-                "Limiting the charge range extends battery lifespan.",
-                "限制充电上限，延长电池循环寿命。"),
+            L.T("Ограничение заряда продлевает срок службы батареи.",
+                "Limiting the charge extends battery lifespan.",
+                "限制充电上限，延长电池寿命。"),
             out _titleStatus, PanelIcon.Range);
 
         var choices = new List<RadioButton>();
@@ -95,9 +92,9 @@ internal sealed class BatteryPage : ControlPanelPage
         // Where the thresholds live is a note about the card, not a card of its own: a
         // single sentence alone in a bordered box was reading as a third status line.
         section.Controls.Add(CreateDescription(L.T(
-            "Пороги хранит контроллер питания: они действуют и после перезагрузки, и без запущенного приложения.",
-            "The thresholds live in the power controller: they survive a restart and work without the app running.",
-            "阈值保存在电源控制器中：重启后仍然有效，程序未运行时同样生效。")));
+            "Действует и после перезагрузки, и когда приложение закрыто.",
+            "Stays in effect after a restart and while the app is closed.",
+            "关闭程序或重启后仍然有效。")));
 
         // The condition of the battery is not a setting and not a live value: it is the other
         // fact about the battery, the one that changes over months, so it follows the range.
@@ -165,9 +162,9 @@ internal sealed class BatteryPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Высокая производительность", "High performance", "高性能模式"),
-            L.T("Доступно только от сети и при заряде не ниже 20 %. Режим поднимает лимит мощности процессора и шумит сильнее.",
-                "Available only on AC power with at least 20% charge. The mode raises the processor power limit and is louder.",
-                "仅在接通电源且电量不低于 20% 时可用；提升处理器功耗上限，风扇也更响。"),
+            L.T("Выше мощность процессора, громче вентиляторы. Нужны питание от сети и заряд от 20 %.",
+                "More processor power, louder fans. Needs AC power and at least 20% charge.",
+                "性能更强，风扇更响。需接通电源且电量不低于 20%。"),
             out _performanceTitleStatus,
             PanelIcon.Bolt);
 
@@ -365,9 +362,9 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _healthValue.Text = "—";
         _healthNote.Text = L.T(
-            "Ёмкость батареи не прочитана: прошивка не отдаёт эти классы.",
-            "The battery capacity could not be read: the firmware does not expose these classes.",
-            "未读取到电池容量：固件没有提供这两个类。");
+            "Ёмкость батареи не прочитана: прошивка её не сообщает.",
+            "The battery capacity could not be read: the firmware does not report it.",
+            "未读取到电池容量，固件未提供这项数据。");
     }
 
     private static string WattHours(long milliwattHours)
@@ -413,12 +410,9 @@ internal sealed class BatteryPage : ControlPanelPage
         var confirmed = MessageBox.Show(
             Owner,
             L.T(
-                "Для отчёта о батарее нужна служба диагностической политики (DPS), сейчас она отключена.\n\n"
-                + "Сделать тип запуска «Автоматически» и запустить её? Это изменит настройку службы Windows.",
-                "The battery report needs the Diagnostic Policy Service (DPS), which is disabled.\n\n"
-                + "Set its startup type to Automatic and start it? This changes a Windows service setting.",
-                "生成电池报告需要诊断策略服务（DPS），它目前被禁用。\n\n"
-                + "要把启动类型改为「自动」并启动它吗？这会修改 Windows 的服务配置。"),
+                "Для отчёта о батарее нужна служба диагностической политики, сейчас она отключена.\n\nВключить её? Вернуть настройку можно в службах Windows.",
+                "The battery report needs the Diagnostic Policy Service, which is disabled.\n\nTurn it on? You can change it back in Windows Services.",
+                "生成电池报告需要「诊断策略服务」，它目前已被禁用。\n\n要启用它吗？之后可在 Windows 服务中改回。"),
             "Honor MagicBook Helper",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Warning);

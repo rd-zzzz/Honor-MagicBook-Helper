@@ -20,9 +20,9 @@ internal static class TouchpadGesturesMenu
 
         AddGesture(menu,
             L.T("Открыть панель (справа)", "Open panel (right)", "打开面板（右侧）"),
-            L.T("Проведите двумя пальцами от правого края влево, чтобы открыть или закрыть панель программы.",
-                "Swipe left from the right edge with two fingers to open or close this app's panel.",
-                "双指从右边缘向左滑动，打开或关闭本程序的控制面板。"),
+            L.T("Двумя пальцами от правого края влево: открыть или закрыть панель.",
+                "Swipe left from the right edge with two fingers to open or close the panel.",
+                "双指从右边缘向左滑，打开或关闭面板。"),
             TouchpadEdgeGesture.ControlCenter);
 
         AddGesture(menu,

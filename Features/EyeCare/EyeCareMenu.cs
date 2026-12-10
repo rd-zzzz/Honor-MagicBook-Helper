@@ -16,24 +16,21 @@ internal static class EyeCareMenu
             tooltip: eyeCare.Error is { } error
                 ? error
                 : L.T(
-                    "Тёплый экран за счёт кривых гаммы дисплея. Не действует при включённом HDR или автоматическом управлении цветом.",
-                    "A warmer screen through the display gamma curves. Has no effect with HDR or automatic colour management on.",
-                    "通过显示伽马曲线把屏幕调暖；开启 HDR 或自动色彩管理时不生效。"));
+                    "Убирает часть синего, экран становится теплее.",
+                    "Cuts some of the blue for a warmer screen.",
+                    "降低蓝光，让屏幕偏暖。"));
 
         menu.AddItem(
             L.T("Природный свет", "Natural light", "类自然光护眼"),
             () => eyeCare.SetNaturalLight(!HardwareSettings.EyeCareNaturalLight),
             @checked: HardwareSettings.EyeCareNaturalLight,
             tooltip: L.T(
-                "Подсветка плавно меняется в пределах 5 %: от сети или при заряде выше 60 %.",
-                "The backlight drifts within 5 %: on AC power or above 60 % battery.",
-                "背光在 5% 以内缓慢起伏：仅在接通电源或电量高于 60% 时生效。"));
+                "Подсветка слегка плавает. Работает от сети или при заряде выше 60 %.",
+                "The backlight drifts slightly. Active on AC power or above 60 % battery.",
+                "背光轻微起伏。接通电源或电量高于 60% 时生效。"));
 
         var temperature = menu.AddSubMenu(
-            L.T("Цветовая температура", "Colour temperature", "色温"),
-            L.T("Насколько тёплым будет экран при включённой защите зрения.",
-                "How warm the screen gets while eye comfort is on.",
-                "护眼模式开启时屏幕的暖色程度。"));
+            L.T("Цветовая температура", "Colour temperature", "色温"));
         AddTemperature(temperature, eyeCare, EyeCareTemperature.Cool,
             L.T("Холодный", "Cool", "冷"));
         AddTemperature(temperature, eyeCare, EyeCareTemperature.Standard,
@@ -53,9 +50,9 @@ internal static class EyeCareMenu
                 mode == EyeCareColorMode.Ebook ? EyeCareColorMode.Off : EyeCareColorMode.Ebook),
             @checked: mode == EyeCareColorMode.Ebook,
             tooltip: L.T(
-                "Бумажные тона вместо цвета. Заменяет комфортный показ: оба режима используют одну таблицу цветов.",
-                "Paper tones instead of colour. Replaces comfort display: both use one colour table.",
-                "把画面转成纸质色调。与舒视显示互斥：两者使用同一张颜色表。"));
+                "Бумажные тона.",
+                "Paper tones.",
+                "让画面接近纸张。"));
 
         menu.AddItem(
             L.T("Комфортный показ", "Comfort display", "舒视显示"),
@@ -63,19 +60,19 @@ internal static class EyeCareMenu
                 mode == EyeCareColorMode.Comfort ? EyeCareColorMode.Off : EyeCareColorMode.Comfort),
             @checked: mode == EyeCareColorMode.Comfort,
             tooltip: L.T(
-                "Слегка приглушает цвет и смягчает контраст. Заменяет режим электронной книги.",
-                "Softens the colour and the contrast a little. Replaces e-book mode.",
-                "略微降低饱和度和对比度。与电子书模式互斥。"));
+                "Чуть мягче цвет и контраст.",
+                "Slightly softer colour and contrast.",
+                "略微降低饱和度和对比度。"));
 
         if (!ColorModeController.IsColorSpaceAvailable())
             return;
 
         var space = HardwareSettings.EyeCareColorSpace;
         var colorSpace = menu.AddSubMenu(
-            L.T("Цветовое пространство", "Colour space", "色彩空间"),
-            L.T("Ограничивает матрицу экрана до выбранного пространства и переключает профиль Windows.",
-                "Clamps the panel matrix to the chosen space and switches the Windows profile.",
-                "把屏幕色域限制到所选空间，并同步 Windows 色彩配置。"));
+            L.T("Цветовой режим", "Colour mode", "色彩模式"),
+            L.T("Переключает калибровку цвета экрана.",
+                "Switches the screen's colour calibration.",
+                "切换屏幕的色彩校准。"));
         foreach (var entry in ColorModeController.Modes.Prepend(
                      new ColorSpaceMode(EyeCareColorSpace.Native, "HonorNative.icc",
                          0, 0, 0, 0, 0, 0, 0, 0, 2.2)))

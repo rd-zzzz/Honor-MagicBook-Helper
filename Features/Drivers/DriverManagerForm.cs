@@ -203,9 +203,9 @@ internal sealed class DriverManagerForm : Form
     {
         var title = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
         var description = L.T(
-            "Прошивка BIOS, драйверы с сервера HONOR и обновление самого приложения.",
-            "BIOS firmware, drivers from the HONOR server and the update of the application itself.",
-            "BIOS 固件、荣耀服务器上的驱动，以及本程序自身的更新。");
+            "BIOS, драйверы HONOR и обновление приложения.",
+            "BIOS, HONOR drivers and application updates.",
+            "BIOS、荣耀驱动与应用更新。");
         // Measured instead of autosized: the height of the panel is what the window fitting
         // below adds up, and an autosized label has no height before the first layout pass.
         var titleSize = TextRenderer.MeasureText(title, TitleFont);

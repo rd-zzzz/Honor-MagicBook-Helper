@@ -70,10 +70,7 @@ internal sealed class OverviewPage : ControlPanelPage
     internal OverviewPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Обзор", "Overview", "概览"),
-            L.T("Текущее состояние и быстрый переход к настройкам.",
-                "Current state and a quick way into each setting.",
-                "当前状态与常用设置的快捷入口。"));
+            L.T("Обзор", "Overview", "概览"));
 
         // Row heights are computed from the actual fonts: at 225 % the caption
         // takes 36 points, and a hard-coded design value would cut everything off.

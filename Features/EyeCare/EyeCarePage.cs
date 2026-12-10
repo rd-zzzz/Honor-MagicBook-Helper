@@ -30,16 +30,13 @@ internal sealed class EyeCarePage : ControlPanelPage
         _eyeCare = owner.EyeCare;
 
         BuildHeader(
-            L.T("Экран и зрение", "Eye comfort", "屏幕与护眼"),
-            L.T("Тёплый экран, ритм подсветки и режимы чтения — без драйверов и без прав администратора.",
-                "A warmer screen, a backlight rhythm and reading modes - without extra drivers or administrator rights.",
-                "暖色屏幕、背光律动与阅读模式，无需额外驱动和管理员权限。"));
+            L.T("Экран и зрение", "Eye comfort", "屏幕与护眼"));
 
         var section = CreateSection(
             L.T("Защита зрения", "Eye comfort", "护眼模式"),
-            L.T("Убирает часть синего и делает картинку теплее. Кривые гаммы выполняет драйвер дисплея: при включённом HDR или автоматическом управлении цветом Windows их игнорирует.",
-                "Removes part of the blue and makes the picture warmer. The display driver applies the curves: with HDR or Windows automatic colour management on, Windows ignores them.",
-                "减少蓝色成分、把画面调暖。曲线由显示驱动执行；开启 HDR 或 Windows 自动色彩管理时，系统会忽略它们。"),
+            L.T("Убирает часть синего, экран становится теплее.",
+                "Cuts some of the blue for a warmer screen.",
+                "降低蓝光，让屏幕偏暖。"),
             PanelIcon.Sun);
 
         // Read once per refresh: the same warning PC Manager shows. It is a line rather
@@ -48,9 +45,9 @@ internal sealed class EyeCarePage : ControlPanelPage
         _hdrNotice = new Label
         {
             Text = L.T(
-                "Сейчас включены HDR или автоматическое управление цветом: Windows игнорирует кривую, поэтому экран не изменится.",
-                "HDR or automatic colour management is on: Windows ignores the gamma curve, so the screen will not change.",
-                "当前开启了 HDR 或自动色彩管理：Windows 会忽略伽马曲线，屏幕不会变化。"),
+                "Включены HDR или автоматическое управление цветом, поэтому защита зрения не действует.",
+                "HDR or automatic colour management is on, so eye comfort has no effect.",
+                "HDR 或自动色彩管理已开启，护眼暂不生效。"),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Warning,
             BackColor = AppTheme.Card,
@@ -121,9 +118,9 @@ internal sealed class EyeCarePage : ControlPanelPage
         {
             var modes = CreateSection(
                 L.T("Режимы экрана", "Screen modes", "显示模式"),
-                L.T("Электронная книга переводит экран в бумажные тона, комфортный показ слегка приглушает цвет. Оба режима меняют одну и ту же таблицу цветов, поэтому это один выбор из трёх, а не два независимых переключателя.",
-                    "E-book turns the screen to paper tones, comfort display softens the colour a little. Both program the same colour table, so this is one choice of three rather than two independent switches.",
-                    "电子书把画面转成纸质色调，舒视显示略微柔和色彩。两者改写同一张颜色表，所以这里是三选一，而不是两个独立开关。"),
+                L.T("Бумажные тона или чуть более мягкий цвет.",
+                    "Paper tones, or slightly softer colour.",
+                    "让画面接近纸张，或略微柔和。"),
                 PanelIcon.Palette);
 
             var modeChoices = new List<RadioButton>();
@@ -157,9 +154,9 @@ internal sealed class EyeCarePage : ControlPanelPage
 
         var schedule = CreateSection(
             L.T("Расписание", "Schedule", "定时"),
-            L.T("Включает защиту зрения в целые часы. Интервал может пересекать полночь; одинаковые часы означают «весь день».",
-                "Turns eye comfort on and off on the hour. The interval may cross midnight; equal hours mean all day.",
-                "在整点自动开启和关闭护眼；区间可以跨越午夜，起止时间相同表示全天。"),
+            L.T("Включает защиту зрения по часам. Одинаковые часы означают весь день.",
+                "Turns eye comfort on and off on the hour. Equal hours mean all day.",
+                "到整点自动开关护眼。起止相同即全天。"),
             PanelIcon.Calendar);
 
         _scheduleEnabled = CreateSwitch(
@@ -268,7 +265,7 @@ internal sealed class EyeCarePage : ControlPanelPage
             Text = L.T(
                 "Работает от сети или при заряде выше 60 %.",
                 "Active on AC power or above 60 % battery.",
-                "仅在接通电源或电量高于 60% 时生效。"),
+                "接通电源或电量高于 60% 时生效。"),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             BackColor = AppTheme.Card,

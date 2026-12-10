@@ -16,62 +16,36 @@ internal static class HonorServicesMenu
     internal static void Build(NativePopupMenu menu)
     {
         menu.AddItem(
-            L.T("Отключить службы HONOR (рекомендуется удалить HONOR PC Manager)",
-                "Disable HONOR services (uninstalling HONOR PC Manager is recommended)",
-                "禁用荣耀服务（建议直接卸载荣耀电脑管家）"),
+            L.T("Отключить службы HONOR",
+                "Disable HONOR services",
+                "禁用荣耀服务"),
             async () => await SetEnabledAsync(false),
             tooltip: L.T(
-                "Останавливает и отключает автозапуск служб MBAMainService, GuardService, OSDServer и " +
-                "HnUpdateService, а затем завершает все фоновые процессы HONOR, оставшиеся в каталоге " +
-                "установки (трей, центр уведомлений, движки решений). Это не только правка настроек: " +
-                "подходящие процессы действительно закрываются. Встроенная защита QiAnXin и улучшение экрана " +
-                "не затрагиваются. Если ничего не изменилось, надёжнее удалить HONOR PC Manager.",
-                "Stops and disables autostart for the MBAMainService, GuardService, OSDServer and " +
-                "HnUpdateService services, then terminates every HONOR background process still running " +
-                "under the install directory (tray, notification centre, decision engines). This is more " +
-                "than a settings change: matching processes are actually closed. The bundled QiAnXin " +
-                "protection and the display enhancement are left alone. If nothing changes, uninstalling " +
-                "HONOR PC Manager is more reliable.",
-                "停止并禁用 MBAMainService、GuardService、OSDServer、HnUpdateService 四个服务的自启动，" +
-                "然后结束荣耀安装目录下仍在运行的全部后台进程（托盘、通知中心、决策引擎等）。这不只是改设置：" +
-                "匹配到的进程会被真正关闭。奇安信的防护组件与屏幕增强会保留。如果仍无效果，" +
-                "建议直接卸载荣耀电脑管家。"));
+                "Останавливает фоновые службы HONOR PC Manager и закрывает оставшиеся процессы.",
+                "Stops the HONOR PC Manager background services and closes their leftover processes.",
+                "禁用电脑管家的后台服务，并关闭残留进程。"));
         menu.AddItem(
             L.T("Включить службы HONOR обратно", "Re-enable HONOR services", "重新启用荣耀服务"),
             async () => await SetEnabledAsync(true),
             tooltip: L.T(
-                "Восстанавливает автозапуск служб MBAMainService, GuardService, OSDServer и HnUpdateService и " +
-                "запускает их снова. Если HONOR PC Manager уже удалён, службы не найдутся - это ожидаемо, их " +
-                "включать и не нужно.",
-                "Restores autostart for the MBAMainService, GuardService, OSDServer and HnUpdateService services " +
-                "and starts them again. If HONOR PC Manager is already uninstalled, the services won't be found - " +
-                "that's expected, there is nothing left to re-enable.",
-                "恢复 MBAMainService、GuardService、OSDServer、HnUpdateService 四个服务的自启动并重新启动它们。" +
-                "如果荣耀电脑管家已经卸载，会找不到这些服务——这是正常的，本来也没有需要重新启用的东西。"));
+                "Возвращает автозапуск фоновых служб HONOR PC Manager и запускает их.",
+                "Restores and starts the HONOR PC Manager background services.",
+                "恢复并启动电脑管家的后台服务。"));
         menu.AddSeparator();
         menu.AddItem(
-            L.T("Отключить антивирусный SDK HONOR (снижает защиту)",
-                "Disable HONOR's bundled antivirus SDK (reduces protection)",
-                "禁用荣耀捆绑的安全防护组件（会降低防护）"),
+            L.T("Отключить защиту QiAnXin",
+                "Disable QiAnXin protection",
+                "禁用奇安信防护"),
             async () => await SetSecuritySdkEnabledAsync(false),
             tooltip: L.T(
-                "Отдельно от остальных служб: отключает QAXDefender.SDK - антивирусный SDK QiAnXin, которым " +
-                "комплектуется PC Manager. Делает то же самое, что \"Отключить службы HONOR\", но только с ним, " +
-                "потому что отключение реальной защиты - не то действие, которое стоит делать заодно со всем остальным.",
-                "Separate from the other services: disables QAXDefender.SDK, the QiAnXin antivirus SDK bundled " +
-                "with PC Manager. Does the same thing as \"Disable HONOR services\", but only to this one, because " +
-                "turning off real-time protection isn't something that should happen as a side effect of everything else.",
-                "与其他服务分开：单独禁用 QAXDefender.SDK——电脑管家捆绑的奇安信防护 SDK。做的事和\"禁用荣耀服务\"一样，" +
-                "只是只针对它，因为关闭实时防护不该是顺带发生的副作用。"));
+                "Файлы и сетевые соединения перестанут проверяться.",
+                "Files and network connections will no longer be checked.",
+                "禁用后不再检查文件和网络连接。"));
         menu.AddItem(
-            L.T("Включить антивирусный SDK HONOR обратно",
-                "Re-enable HONOR's bundled antivirus SDK",
-                "重新启用荣耀安全防护组件"),
-            async () => await SetSecuritySdkEnabledAsync(true),
-            tooltip: L.T(
-                "Восстанавливает автозапуск QAXDefender.SDK и запускает его снова.",
-                "Restores autostart for QAXDefender.SDK and starts it again.",
-                "恢复 QAXDefender.SDK 的自启动并重新启动它。"));
+            L.T("Включить защиту QiAnXin обратно",
+                "Re-enable QiAnXin protection",
+                "重新启用奇安信防护"),
+            async () => await SetSecuritySdkEnabledAsync(true));
     }
 
     private static Task SetEnabledAsync(bool enabled)
@@ -90,7 +64,7 @@ internal static class HonorServicesMenu
             "--set-honor-security-sdk",
             enabled.ToString(),
             enabled
-                ? L.T("Не удалось включить антивирусный SDK HONOR.", "Could not enable the HONOR antivirus SDK.", "无法启用荣耀安全防护组件。")
-                : L.T("Не удалось отключить антивирусный SDK HONOR.", "Could not disable the HONOR antivirus SDK.", "无法禁用荣耀安全防护组件。"),
+                ? L.T("Не удалось включить защиту QiAnXin.", "Could not enable QiAnXin protection.", "无法启用奇安信防护。")
+                : L.T("Не удалось отключить защиту QiAnXin.", "Could not disable QiAnXin protection.", "无法禁用奇安信防护。"),
             () => AppLog.Info($"HONOR security SDK {(enabled ? "enabled" : "disabled")} from menu"));
 }

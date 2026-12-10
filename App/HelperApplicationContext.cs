@@ -340,11 +340,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // At the bottom it would end up next to "Exit".
         menu.AddItem(
             L.T("Открыть панель управления", "Open control panel", "打开控制面板"),
-            () => ShowControlPanel(),
-            tooltip: L.T(
-                "Состояние и настройки в одном окне.",
-                "State and settings in one window.",
-                "在一个窗口里查看状态和调整设置。"));
+            () => ShowControlPanel());
         menu.AddSeparator();
 
         var batterySub = menu.AddSubMenu(
@@ -355,19 +351,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
         BatteryProtectionMenu.Build(batterySub);
 
         var backlightSub = menu.AddSubMenu(
-            L.T("Клавиатура", "Keyboard", "键盘"),
-            L.T("Уровень подсветки, таймаут и автоматическое расписание.",
-                "Backlight level, timeout and automatic schedule.",
-                "调整背光亮度、熄灭时间和定时计划。"));
+            L.T("Клавиатура", "Keyboard", "键盘"));
         KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule);
 
         if (TouchpadHapticsController.IsSupported())
         {
             var touchpadSub = menu.AddSubMenu(
-                L.T("Тачпад", "Touchpad", "触控板"),
-                L.T("Интенсивность виброотклика, чувствительность нажатия и жесты тачпада.",
-                    "Press sensitivity, vibration strength and touchpad gestures.",
-                    "调整按压灵敏度、振动强度和触控板手势。"));
+                L.T("Тачпад", "Touchpad", "触控板"));
             TouchpadMenu.Build(touchpadSub);
         }
 
@@ -386,26 +376,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
         PowerUnlockMenu.Build(menu, UpdateTrayIcon);
 
         var displaySub = menu.AddSubMenu(
-            L.T("Частота обновления", "Refresh rate", "刷新率"),
-            L.T("Частота экрана при работе от батареи и от сети.",
-                "Display refresh rate on battery and on AC power.",
-                "设置电池供电和接通电源时的刷新率。"));
+            L.T("Частота обновления", "Refresh rate", "刷新率"));
         RefreshRateMenu.Build(displaySub, () => _ = _refreshRate.ApplyAsync("menu", force: true));
 
         var eyeCareSub = menu.AddSubMenu(
-            L.T("Экран и зрение", "Display & eye comfort", "屏幕与护眼"),
-            L.T("Тёплый экран за счёт кривых гаммы дисплея и расписание.",
-                "A warmer screen through the display gamma curves, and a schedule.",
-                "通过显示伽马曲线把屏幕调暖，并可定时开关。"));
+            L.T("Экран и зрение", "Display & eye comfort", "屏幕与护眼"));
         EyeCareMenu.Build(eyeCareSub, _eyeCare);
 
         if (AudioController.IsSupported)
         {
             var audioSub = menu.AddSubMenu(
-                L.T("Звук", "Audio", "音频"),
-                L.T("Звуковой профиль динамика Nahimic.",
-                    "The Nahimic audio profile of the speakers.",
-                    "扬声器的 Nahimic 音频配置。"));
+                L.T("Звук", "Audio", "音频"));
             AudioMenu.Build(audioSub);
         }
 
@@ -431,9 +412,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         menu.AddSeparator();
         var honorServicesSub = menu.AddSubMenu(
             L.T("Службы HONOR", "HONOR services", "荣耀服务"),
-            L.T("Отключение фоновых служб HONOR PC Manager, конфликтующих с этим приложением, вместе с их процессами.",
-                "Disabling the background HONOR PC Manager services that conflict with this app, along with their processes.",
-                "关闭与本程序冲突的荣耀电脑管家后台服务，并结束其残留进程。"));
+            L.T("Останавливает фоновые службы HONOR PC Manager и закрывает оставшиеся процессы.",
+                "Stops the HONOR PC Manager background services and closes their leftover processes.",
+                "禁用电脑管家的后台服务，并关闭残留进程。"));
         HonorServicesMenu.Build(honorServicesSub);
         menu.AddSeparator();
         menu.AddItem(

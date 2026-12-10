@@ -26,10 +26,7 @@ internal static class AudioMenu
             return;
 
         var microphone = menu.AddSubMenu(
-            L.T("Микрофон", "Microphone", "麦克风拾音"),
-            L.T("Что слышит микрофон; обрабатывает APO захвата.",
-                "What the microphone listens to; the capture APO does the processing.",
-                "麦克风拾取的范围，由采集 APO 处理。"));
+            L.T("Микрофон", "Microphone", "麦克风拾音"));
         var scene = AudioController.Microphone;
         foreach (var value in new[] { MicrophoneScene.Single, MicrophoneScene.Group, MicrophoneScene.Ambient })
         {

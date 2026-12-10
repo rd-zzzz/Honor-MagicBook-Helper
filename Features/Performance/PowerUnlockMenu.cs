@@ -24,9 +24,9 @@ internal static class PowerUnlockMenu
             async () => await ApplyModeAsync(modeChanged),
             @checked: HardwareSettings.PerformanceModeActive,
             tooltip: L.T(
-                "Галочка: производительный режим. Без галочки: умный режим. Переключение также доступно через Fn+P.",
-                "Checked: performance mode. Unchecked: smart mode. Fn+P also switches modes.",
-                "勾选为高性能模式，取消勾选为智能模式；也可按 Fn+P 切换。"));
+                "Также переключается клавишами Fn+P.",
+                "Also toggled with Fn+P.",
+                "也可按 Fn+P 切换。"));
     }
 
     /// <summary>The tray item and the function-key action share one switch.</summary>

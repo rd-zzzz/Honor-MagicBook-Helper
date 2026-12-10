@@ -28,10 +28,7 @@ internal sealed class TouchpadPage : ControlPanelPage
     internal TouchpadPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板与触摸屏"),
-            L.T("Отклик на нажатие, жесты по краям и сенсорный экран.",
-                "Press feedback, edge gestures and the touchscreen.",
-                "按压反馈、边缘手势与触摸屏。"));
+            L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板与触摸屏"));
 
         var hasTouchpad = TouchpadHapticsController.IsSupported();
         var hasTouchscreen = TouchscreenController.IsSupported();
@@ -59,7 +56,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                 Text = L.T(
                     "Этот компьютер не предоставляет настроек тачпада или сенсорного экрана.",
                     "This computer exposes no touchpad or touchscreen settings.",
-                    "本机不提供触控板或触控屏设置。"),
+                    "本机没有可调节的触控板或触摸屏。"),
                 Font = AppTheme.BaseFont,
                 ForeColor = AppTheme.Muted,
                 AutoSize = true
@@ -154,9 +151,7 @@ internal sealed class TouchpadPage : ControlPanelPage
     {
         AddSectionHeader(card,
             L.T("Жесты и углы", "Edge & corner gestures", "边缘与角落手势"),
-            L.T("Один палец вдоль края, два пальца от правого края или нажатие в верхних углах.",
-                "One finger along an edge, two fingers from the right edge, or a press in the top corners.",
-                "单指沿边缘滑动、双指从右边缘左滑，或按压上方两角。"),
+            null,
             out _, PanelIcon.Edge);
 
         _brightnessGesture = AddGesture(
@@ -215,9 +210,9 @@ internal sealed class TouchpadPage : ControlPanelPage
     {
         var card = CreateSection(
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
-            L.T("Отключает контроллер сенсорного экрана - так же, как это делает диспетчер устройств.",
-                "Turns the touchscreen controller off the way Device Manager does.",
-                "关闭触摸屏控制器，与设备管理器中的禁用操作相同。"),
+            L.T("То же, что отключить сенсорный экран в диспетчере устройств.",
+                "The same as disabling the touchscreen in Device Manager.",
+                "相当于在设备管理器中禁用触摸屏。"),
             PanelIcon.Touchscreen);
 
         _touchscreen = CreateSwitch(
@@ -262,9 +257,9 @@ internal sealed class TouchpadPage : ControlPanelPage
         if (_feelDefault is not null)
         {
             _feelDefault.Text = pressure is null || haptics is null
-                ? L.T("Невыбранное значение остаётся прошивочным по умолчанию.",
-                    "An unselected value follows the firmware default.",
-                    "未选择的一项沿用固件默认。")
+                ? L.T("Невыбранное значение остаётся заводским.",
+                    "An unselected value keeps the factory setting.",
+                    "未选的项保持出厂设置。")
                 : string.Empty;
             _feelDefault.Visible = _feelDefault.Text.Length > 0;
         }
@@ -276,9 +271,9 @@ internal sealed class TouchpadPage : ControlPanelPage
         if (_gestureDefault is not null)
         {
             _gestureDefault.Text = gestureDefault
-                ? L.T("Невыбранные жесты остаются включёнными прошивкой по умолчанию.",
-                    "Gestures that were not changed stay on by firmware default.",
-                    "未拨动过的开关沿用固件默认（开启）。")
+                ? L.T("Жесты, которые вы не меняли, остаются включёнными.",
+                    "Gestures you have not changed stay on.",
+                    "未改动的手势保持开启。")
                 : string.Empty;
             _gestureDefault.Visible = _gestureDefault.Text.Length > 0;
         }

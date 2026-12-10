@@ -437,12 +437,12 @@ internal static class Program
 
         if (!HonorServicesController.SetSecuritySdkEnabled(enabled))
             throw new PrivilegedCommandException(enabled
-                ? L.T("Не удалось включить антивирусный SDK HONOR.",
-                    "Could not enable the HONOR antivirus SDK.",
-                    "无法启用荣耀安全防护组件。")
-                : L.T("Не удалось отключить антивирусный SDK HONOR.",
-                    "Could not disable the HONOR antivirus SDK.",
-                    "无法禁用荣耀安全防护组件。"));
+                ? L.T("Не удалось включить защиту QiAnXin.",
+                    "Could not enable QiAnXin protection.",
+                    "无法启用奇安信防护。")
+                : L.T("Не удалось отключить защиту QiAnXin.",
+                    "Could not disable QiAnXin protection.",
+                    "无法禁用奇安信防护。"));
         return true;
     }
 

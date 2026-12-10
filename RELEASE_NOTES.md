@@ -1,3 +1,22 @@
+## Honor MagicBook Helper 2.18.2
+
+Changed:
+
+- The panel and the tray menu say less. Page subtitles are gone, a card description is one
+  short sentence or nothing, and the explanations of how a setting works inside (gamma curves,
+  the capture APO, ICC files, the names of the four services, QAXDefender.SDK) are no longer
+  on screen. "Has no effect with HDR" now appears only when HDR or automatic colour
+  management is actually on, instead of in three places at all times.
+- One name per thing: "QiAnXin protection" instead of "the HONOR antivirus SDK" / "security
+  component", "Colour mode" in the tray menu as on the panel page, "touchscreen" throughout.
+- The function-key card no longer explains firmware keys. When no key opens the panel any
+  more, a line under the keys says it still opens from the tray menu.
+
+Fixed:
+
+- The two confirmation dialogs on the HONOR services page showed a literal `\n\n` instead
+  of a blank line between the question and the note.
+
 ## Honor MagicBook Helper 2.18.1
 
 Fixed:

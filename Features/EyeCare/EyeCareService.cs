@@ -345,8 +345,8 @@ internal sealed class EyeCareService : IDisposable
             ? L.T("Экран не найден.", "No display was found.", "未找到可用的显示器。")
             : L.T(
                 "Драйвер не принял кривые гаммы: включён HDR или автоматическое управление цветом.",
-                "The driver rejected the gamma curves: HDR or automatic colour management is on.",
-                "驱动没有接受伽马曲线：HDR 或自动色彩管理已开启。");
+                "HDR or automatic colour management is on, so eye comfort has no effect.",
+                "HDR 或自动色彩管理已开启，护眼暂不生效。");
         AppLog.Error($"Eye care was not applied ({reason}): {_error}");
         return new EyeCareOutcome(false, _error);
     }

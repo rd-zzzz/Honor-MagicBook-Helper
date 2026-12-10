@@ -69,10 +69,7 @@ internal sealed class SettingsPage : ControlPanelPage
     internal SettingsPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Настройки", "Settings", "设置"),
-            L.T("Внешний вид, окно, автозапуск, драйверы и обновление программы.",
-                "The look, the window, startup, drivers and the application update.",
-                "本程序的外观、窗口、启动方式、驱动入口与更新。"));
+            L.T("Настройки", "Settings", "设置"));
 
         // Ordered by what a person comes here for: the look first, then the shape of the
         // window, then the switches that apply at sign-in, then the maintenance entries.
@@ -147,9 +144,9 @@ internal sealed class SettingsPage : ControlPanelPage
         section.Controls.Add(CreateLabeledChoiceGroup(
             L.T("Тема Windows", "Windows theme", "Windows 主题"), windowsChoices));
         section.Controls.Add(CreateDescription(L.T(
-            "Меняет оформление самой Windows: панель задач, меню «Пуск» и приложения. На оформление этой панели не влияет.",
-            "Changes Windows itself: the taskbar, the Start menu and the applications. It does not change the look of this panel.",
-            "改变 Windows 本身的外观：任务栏、开始菜单和其它应用。不影响这个面板的外观。")));
+            "Меняет тему самой Windows. На эту панель не влияет.",
+            "Switches the theme of Windows itself. This panel is not affected.",
+            "切换 Windows 的深浅色，不影响本面板。")));
 
         _appearanceStatus = CreateStatusLabel();
         section.Controls.Add(_appearanceStatus);
@@ -159,9 +156,7 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Окно", "Window", "窗口"),
-            L.T("Как панель открывается и остаётся ли поверх других окон.",
-                "How the panel opens, and whether it stays above other windows.",
-                "面板如何打开，以及是否保持在其他窗口之上。"),
+            null,
             PanelIcon.Window);
 
         // The placement comes first in the card: it decides what the window is - a piece of
@@ -183,9 +178,9 @@ internal sealed class SettingsPage : ControlPanelPage
             L.T("Панель", "Panel", "面板"), placementChoices));
 
         section.Controls.Add(CreateDescription(L.T(
-            "По центру: панель выезжает снизу и не перемещается. Свободное окно можно перетащить, оно помнит место и размер.",
-            "Centered: the panel slides up from the bottom edge and cannot be moved. A floating window can be dragged and remembers its position and size.",
-            "居中滑出：面板贴着屏幕下方滑出，不能拖动。浮动窗口可以自由拖动，并记住位置和大小。")));
+            "По центру панель выезжает снизу и не двигается. Свободное окно можно перетаскивать, оно помнит место и размер.",
+            "Centered slides up from the bottom and stays put. A floating window can be dragged and remembers its place and size.",
+            "居中时从屏幕底部滑出，位置固定。浮动窗口可拖动，并记住位置和大小。")));
 
         section.Controls.Add(CreateRule());
 
@@ -207,9 +202,9 @@ internal sealed class SettingsPage : ControlPanelPage
         _resetPosition.Click += (_, _) => ResetPanelPosition();
         section.Controls.Add(_resetPosition);
         section.Controls.Add(CreateDescription(L.T(
-            "Действует на свободное окно и применяется при следующем открытии панели.",
-            "Applies to a floating window and takes effect the next time the panel opens.",
-            "仅对浮动窗口生效，并在下次打开面板时应用。")));
+            "Только для свободного окна.",
+            "Floating window only.",
+            "仅对浮动窗口生效。")));
 
         _windowStatus = CreateStatusLabel();
         section.Controls.Add(_windowStatus);
@@ -219,9 +214,7 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Запуск и уведомления", "Startup and notifications", "启动与通知"),
-            L.T("Действует сразу, без запроса прав администратора.",
-                "Applies at once, without an administrator prompt.",
-                "立即生效，不需要管理员权限。"),
+            null,
             PanelIcon.Power);
 
         _startup = CreateSwitch(L.T("Запускать вместе с Windows", "Start with Windows", "开机自启动"),
@@ -252,9 +245,7 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Драйверы и BIOS", "Drivers and BIOS", "驱动与 BIOS"),
-            L.T("Список собирается в фоне при запуске: окно открывается уже заполненным.",
-                "The list is collected in the background at startup: the window opens already filled.",
-                "程序启动时会在后台收集设备清单，打开窗口时列表通常已经填好。"),
+            null,
             PanelIcon.Chip);
 
         var openText = L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新");

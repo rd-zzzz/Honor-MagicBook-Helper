@@ -26,25 +26,22 @@ internal static class RefreshRateMenu
                 ? L.T($"Сейчас {active.Width}×{active.Height} при {active.Hertz} Гц.",
                     $"Currently {active.Width}×{active.Height} at {active.Hertz} Hz.",
                     $"当前 {active.Width}×{active.Height}，{active.Hertz} Hz。")
-                : L.T("Встроенный экран не найден: подключено несколько экранов. Частота не меняется.",
-                    "Internal display not found: more than one display is connected. The refresh rate is left alone.",
-                    "未找到内置屏幕（可能连接了多个显示器），不会自动切换刷新率。"));
+                : L.T("Встроенный экран не найден, частота не переключается.",
+                    "Internal display not found, so the refresh rate is left alone.",
+                    "未找到内置屏幕，不会自动切换刷新率。"));
 
         if (rates.Count > 0)
         {
             var batterySub = menu.AddSubMenu(
                 L.T("От батареи", "On battery", "电池供电"),
-                L.T("Частота обновления после отключения зарядки. Меньше герц - дольше работает батарея.",
-                    "Refresh rate after AC power is disconnected. Fewer hertz means longer battery life.",
-                    "使用电池时的屏幕刷新率；数值越低越省电。"));
+                L.T("Чем ниже частота, тем дольше работает батарея.",
+                    "A lower rate saves battery.",
+                    "数值越低越省电。"));
             AddRates(batterySub, rates, HardwareSettings.BatteryRefreshRate,
                 value => HardwareSettings.BatteryRefreshRate = value, onChanged);
 
             var acSub = menu.AddSubMenu(
-                L.T("От сети", "On AC power", "接通电源"),
-                L.T("Частота обновления после подключения зарядки.",
-                    "Refresh rate after AC power is connected.",
-                    "接通电源时的屏幕刷新率。"));
+                L.T("От сети", "On AC power", "接通电源"));
             AddRates(acSub, rates, HardwareSettings.AcRefreshRate,
                 value => HardwareSettings.AcRefreshRate = value, onChanged);
         }

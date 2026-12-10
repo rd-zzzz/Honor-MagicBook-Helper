@@ -10,7 +10,7 @@
          controls; a system-aware process would be bitmap-stretched by the shell on any other
          monitor. ApplicationConfiguration.Initialize sets the mode from this property. -->
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>2.18.1</Version>
+    <Version>2.18.2</Version>
     <AssemblyName>HonorMagicBookHelper</AssemblyName>
     <RootNamespace>HonorMagicBookHelper</RootNamespace>
     <ApplicationIcon>Assets\HonorMagicBookHelper.ico</ApplicationIcon>

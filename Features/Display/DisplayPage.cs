@@ -58,10 +58,7 @@ internal sealed class DisplayPage : ControlPanelPage
         _eyeCare = owner.EyeCare;
 
         BuildHeader(
-            L.T("Дисплей и цвет", "Display & colour", "显示与色彩"),
-            L.T("Частота обновления встроенного экрана и цветовой режим панели.",
-                "The refresh rate of the internal display and the colour mode of the panel.",
-                "内置屏幕的刷新率与面板的色彩模式。"));
+            L.T("Дисплей и цвет", "Display & colour", "显示与色彩"));
 
         BuildRefreshRateSection();
         BuildColorSection();
@@ -177,9 +174,9 @@ internal sealed class DisplayPage : ControlPanelPage
 
         var card = CreateSection(
             L.T("Цветовой режим", "Colour mode", "色彩模式"),
-            L.T("Калиброванные режимы панели; каждому соответствует свой ICC-профиль. Таблица в драйвере и профиль Windows переключаются вместе.",
-                "The panel's calibrated modes, each paired with its ICC profile. The driver table and the Windows profile switch together.",
-                "面板的校准模式，每项对应一个 ICC 文件；驱动里的查表和 Windows 色彩配置会一起切换。"),
+            L.T("Переключает калибровку цвета экрана.",
+                "Switches the screen's colour calibration.",
+                "切换屏幕的色彩校准。"),
             out _colorTitleStatus,
             PanelIcon.Palette);
 
@@ -383,9 +380,9 @@ internal sealed class DisplayPage : ControlPanelPage
         if (mode is null)
         {
             _notice.Text = L.T(
-                "Встроенный экран не найден (возможно, подключено несколько дисплеев). Частота не переключается.",
-                "Internal display not found (more than one display may be connected). The refresh rate is left alone.",
-                "未找到内置屏幕（可能连接了多个显示器），不会自动切换刷新率。");
+                "Встроенный экран не найден, частота не переключается.",
+                "Internal display not found, so the refresh rate is left alone.",
+                "未找到内置屏幕，不会自动切换刷新率。");
         }
         else if (rates.Count == 0)
         {
@@ -399,9 +396,9 @@ internal sealed class DisplayPage : ControlPanelPage
             // The page was built while the display was away, so there are no rows to
             // populate now. Reopening the panel builds them.
             _notice.Text = L.T(
-                "Экран снова сообщает частоты. Закройте и откройте панель, чтобы выбрать их.",
-                "The display reports its rates again. Close and reopen the panel to choose one.",
-                "屏幕重新报告了可用刷新率；关闭并重新打开面板后即可选择。");
+                "Экран снова сообщает частоты. Откройте панель заново, чтобы выбрать.",
+                "The display reports its rates again. Reopen the panel to choose one.",
+                "屏幕已重新报告刷新率，重新打开面板后即可选择。");
         }
         else
         {

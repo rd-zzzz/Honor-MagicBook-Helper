@@ -25,16 +25,13 @@ internal sealed class HonorServicesPage : ControlPanelPage
     internal HonorServicesPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Службы HONOR", "HONOR services", "荣耀服务"),
-            L.T("Фоновые службы компьютера HONOR и защита QiAnXin.",
-                "HONOR PC Manager background services and QiAnXin protection.",
-                "荣耀电脑管家的后台服务与奇安信防护。"));
+            L.T("Службы HONOR", "HONOR services", "荣耀服务"));
 
         var coreSection = CreateSection(
             L.T("Фоновые службы", "Background services", "后台服务"),
-            L.T("Останавливает и отключает 4 службы, затем завершает оставшиеся процессы в каталогах установки (трей, центр уведомлений, движки решений). Это настоящее завершение процессов, а не только изменение настроек.",
-                "Stops and disables 4 services, then ends the remaining processes under the installation directories (tray, notification centre, decision engines). This really terminates processes, not just a setting.",
-                "停止并禁用 4 个服务，并结束荣耀安装目录下仍在运行的后台进程（托盘、通知中心、决策引擎等）。这是真实的进程终止，不只是改设置。"),
+            L.T("Останавливает фоновые службы HONOR PC Manager и закрывает оставшиеся процессы.",
+                "Stops the HONOR PC Manager background services and closes their leftover processes.",
+                "禁用电脑管家的后台服务，并关闭残留进程。"),
             PanelIcon.Gear);
 
         // The pairs in the two cards share one width: the longer caption of each pair used
@@ -42,7 +39,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
         // different widths in both cards.
         var disableCoreText = L.T("Отключить службы HONOR", "Disable HONOR services", "禁用荣耀服务");
         var enableCoreText = L.T("Включить обратно", "Re-enable", "重新启用");
-        var disableSecurityText = L.T("Отключить защиту", "Disable protection", "禁用防护组件");
+        var disableSecurityText = L.T("Отключить защиту", "Disable protection", "禁用防护");
         var actionWidth = ActionButtonWidth(disableCoreText, enableCoreText, disableSecurityText);
 
         var coreButtons = CreateRow();
@@ -67,9 +64,9 @@ internal sealed class HonorServicesPage : ControlPanelPage
         coreSection.Controls.Add(new Label
         {
             Text = L.T(
-                "Защита QiAnXin, улучшение экрана и компоненты драйверов не затрагиваются.",
-                "QiAnXin protection, screen enhancement and driver components are not touched.",
-                "奇安信防护、屏幕增强与驱动组件未受影响。"),
+                "Защита QiAnXin, улучшение экрана и драйверы не затрагиваются.",
+                "QiAnXin protection, screen enhancement and drivers are left alone.",
+                "不影响奇安信防护、屏幕增强和驱动。"),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             AutoSize = false,
@@ -78,10 +75,10 @@ internal sealed class HonorServicesPage : ControlPanelPage
         });
 
         var securitySection = CreateSection(
-            L.T("Компонент защиты (отдельно)", "Security component (separate)", "安全防护组件（独立）"),
-            L.T("QiAnXin (QAXDefender.SDK). Отдельная группа, потому что это не интерфейс PC Manager, а реальная защита.",
-                "QiAnXin (QAXDefender.SDK). A separate group because it is real protection, not a PC Manager interface part.",
-                "奇安信实时防护 SDK。与上方服务分开，因为它不是界面组件。"),
+            L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护"),
+            L.T("Защита в реальном времени из комплекта HONOR PC Manager.",
+                "The real-time protection bundled with HONOR PC Manager.",
+                "电脑管家附带的实时防护。"),
             PanelIcon.Shield);
 
         var securityButtons = CreateRow();
@@ -106,9 +103,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
         // own card now, below both, so it cannot be read as part of either.
         var resultCard = CreateSection(
             L.T("Последняя операция", "Last operation", "最近一次操作"),
-            L.T("Результат последнего запуска, включая компонент защиты.",
-                "The outcome of the last run, the security component included.",
-                "最近一次执行的结果，包含安全防护组件。"),
+            null,
             PanelIcon.Info);
 
         (_resultBox, _resultLine, _resultDetail) = CreateResultBox(owner);
@@ -125,13 +120,13 @@ internal sealed class HonorServicesPage : ControlPanelPage
     {
         var text = security
             ? L.T(
-                "Отключить компонент защиты QiAnXin (QAXDefender.SDK)?\\n\\nОн перестанет проверять файлы и сетевые соединения, пока его снова не включат.",
-                "Disable the QiAnXin security component (QAXDefender.SDK)?\\n\\nIt will stop checking files and network connections until it is enabled again.",
-                "要禁用奇安信实时防护组件（QAXDefender.SDK）吗？\\n\\n在重新启用之前，它将不再检查文件和网络连接。")
+                "Отключить защиту QiAnXin?\n\nФайлы и сетевые соединения перестанут проверяться. Включить её снова можно на этой странице.",
+                "Disable QiAnXin protection?\n\nFiles and network connections will no longer be checked. You can turn it back on from this page.",
+                "要禁用奇安信防护吗？\n\n禁用后不再检查文件和网络连接，可在此页重新启用。")
             : L.T(
-                "Остановить и отключить 4 фоновые службы HONOR PC Manager и завершить их процессы?\\n\\nЕсли панель управления HONOR понадобится снова, её можно вернуть этим же окном.",
-                "Stop and disable the 4 HONOR PC Manager background services and end their processes?\\n\\nThey can be brought back from this window.",
-                "要停止并禁用 4 个荣耀电脑管家后台服务、并结束相关进程吗？\\n\\n之后可以在本页重新启用。");
+                "Отключить фоновые службы HONOR PC Manager и закрыть их процессы?\n\nВключить их снова можно на этой странице.",
+                "Disable the HONOR PC Manager background services and close their processes?\n\nYou can turn them back on from this page.",
+                "要禁用电脑管家的后台服务并关闭其进程吗？\n\n之后可在此页重新启用。");
 
         return MessageBox.Show(
             Owner,

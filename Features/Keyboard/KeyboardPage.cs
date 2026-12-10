@@ -26,6 +26,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     private Label _timeoutStatus = null!;
     private Label _scheduleStatus = null!;
     private Label _hotkeyStatus = null!;
+    private Label _panelKeyNote = null!;
     private readonly List<(HotkeyKey Key, FlatActionButton Button)> _hotkeyButtons = [];
     private bool _updating;
     private bool _busy;
@@ -39,10 +40,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         _schedule = owner.BacklightSchedule;
 
         BuildHeader(
-            L.T("Клавиатура", "Keyboard", "键盘"),
-            L.T("Подсветка клавиш: уровень, таймаут и расписание.",
-                "Key backlight: level, timeout and schedule.",
-                "键盘背光：档位、熄灭时间与定时排程。"));
+            L.T("Клавиатура", "Keyboard", "键盘"));
 
         // One card with three groups instead of three cards: the page is the tallest
         // of the panel, and every extra card costs a border, a padding and a title row.
@@ -89,9 +87,9 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         AddSectionHeader(card,
             L.T("Отключать через", "Turn off after", "熄灭时间"),
-            L.T("Сколько простоя прошивка ждёт перед тем, как погасить подсветку.",
-                "How long the firmware waits before turning the backlight off.",
-                "空闲多久后由固件熄灭背光。"),
+            L.T("Через сколько времени простоя гаснет подсветка.",
+                "How long the keyboard stays idle before the backlight goes off.",
+                "闲置多久后熄灭背光。"),
             out _, PanelIcon.Clock);
         var choices = new List<RadioButton>();
         foreach (var seconds in new ushort[] { 0, 15, 30, 60, 300 })
@@ -115,14 +113,14 @@ internal sealed class KeyboardPage : ControlPanelPage
     private void BuildScheduleSection(Card card)
     {
         AddSectionHeader(card,
-            L.T("Расписание", "Schedule", "定时排程"),
-            L.T("Включает и выключает подсветку в целые часы. Ручной выбор уровня приостанавливает расписание до ближайшей границы; интервал может пересекать полночь.",
-                "Turns the backlight on and off on the hour. A manual level choice pauses the schedule until the next boundary; the interval may cross midnight.",
-                "在整点自动开启和关闭背光；手动更改亮度会让计划暂停到下一个时间点。区间可以跨越午夜。"),
+            L.T("Расписание", "Schedule", "定时"),
+            L.T("Включает и выключает подсветку по часам. Ручная настройка приостанавливает расписание до следующего переключения.",
+                "Turns the backlight on and off on the hour. A manual change pauses the schedule until the next switch.",
+                "到整点自动开关背光。手动调节后暂停到下次切换。"),
             out _, PanelIcon.Calendar);
 
         _scheduleEnabled = CreateSwitch(
-            L.T("Включить расписание", "Enable schedule", "启用定时排程"));
+            L.T("Включить расписание", "Enable schedule", "启用定时"));
         _scheduleEnabled.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -199,9 +197,9 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Функциональные клавиши", "Function keys", "功能键"),
-            L.T("Эти клавиши обрабатывает само приложение, поэтому их действие можно заменить: свои функции и стандартные клавиши Windows - звук, медиа, блокировка. Клавиши, которые выполняет прошивка (яркость, звук, тачпад), сюда не переносятся, но их действия - можно. Если у F10 будет другое действие, панель по-прежнему открывается из меню в трее.",
-                "The application performs these actions itself, so they can be replaced - its own features and the standard Windows keys: volume, media, lock. Keys the firmware performs, such as brightness, cannot be moved here, but their actions can. If F10 is given another action, the panel still opens from the tray menu.",
-                "这些键的动作由本程序执行，可以换成别的：本程序的功能、Windows 的标准按键（音量、媒体、锁屏）都能选。F1/F2 这类由固件执行的键不能挪到这里，但它们的动作可以分配过来。F10 换成别的动作后，仍可从托盘菜单打开面板。"),
+            L.T("Выберите действие для каждой клавиши.",
+                "Choose what each key does.",
+                "为每个键选择动作。"),
             PanelIcon.Keyboard);
 
         // The button fills the second column instead of shrinking to the longest action
@@ -249,6 +247,14 @@ internal sealed class KeyboardPage : ControlPanelPage
         }
 
         section.Controls.Add(table);
+
+        // Shown only once no key opens the panel: that is when someone wonders how to get it back.
+        _panelKeyNote = CreateDescription(L.T(
+            "Панель по-прежнему открывается из меню в трее.",
+            "The panel still opens from the tray menu.",
+            "面板仍可从托盘菜单打开。"));
+        section.Controls.Add(_panelKeyNote);
+        UpdatePanelKeyNote();
 
         var resetText = L.T("Сбросить", "Reset to defaults", "恢复默认");
         var reset = CreateActionButton(resetText, ActionButtonWidth(resetText));
@@ -309,6 +315,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         HotkeyBindings.Assign(key, action);
         button.Text = HotkeyActionName(action);
+        UpdatePanelKeyNote();
         SetApplied(_hotkeyStatus);
     }
 
@@ -316,7 +323,12 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         foreach (var (key, button) in _hotkeyButtons)
             button.Text = HotkeyActionName(HotkeyBindings.Resolve(key));
+        UpdatePanelKeyNote();
     }
+
+    private void UpdatePanelKeyNote()
+        => _panelKeyNote.Visible = !HotkeyBindings.Keys.Any(
+            key => HotkeyBindings.Resolve(key) == HotkeyAction.ControlPanel);
 
     private static string HotkeyKeyName(HotkeyKey key) => key switch
     {

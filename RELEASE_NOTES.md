@@ -10,8 +10,10 @@ Fixed:
 - The support catalog is no longer skipped just because the platform answered. On the tested
   model the platform lists 9 packages where the catalog has 58, and the BIOS version exists
   only in the catalog; skipping it dropped the BIOS row and a dozen driver versions.
-- The legend of the driver window: the dot for "Updated" is the accent green. At this size the
-  neutral text and the grey of "Can't check local version" were one shade apart.
+- The driver window colours the version column by state: green when the row is up to date, grey
+  when the installed version could not be read, red when HONOR offers a newer package - and the
+  legend uses the same three colours. The column used to be neutral apart from the rows with an
+  update, and at this size "updated" and "can't check local version" were one shade apart.
 
 ## Honor MagicBook Helper 2.18.0
 

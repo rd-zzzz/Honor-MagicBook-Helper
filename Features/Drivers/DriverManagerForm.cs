@@ -900,16 +900,14 @@ internal sealed class DriverManagerForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Padding = new Padding(Scale(2), Scale(3), Scale(3), Scale(2)),
             Font = LinkFont,
-            // Only a row that actually has an update is coloured. Every up-to-date row
-            // used to be painted in the accent as well, so the whole version column was
-            // green and the one row that needed attention had to be found by scanning
-            // it. The neutral text keeps the accent for the rows that mean something.
-            LinkColor = component.CurrentVersion == "0"
-                ? _muted
-                : update?.IsUpdate == true ? _turbo : _foreground,
-            ActiveLinkColor = component.CurrentVersion == "0"
-                ? _muted
-                : update?.IsUpdate == true ? _turbo : _foreground,
+            // The colour is the state key, the same one the legend explains: grey when the
+            // local version could not be read, green when it is up to date, red when HONOR
+            // has a newer one. The green column was tried before and reverted because the
+            // row that needed attention was lost in it; the answer is that the row is red,
+            // which does stand out of a green column, and that a neutral column left
+            // "up to date" and "unknown" looking the same.
+            LinkColor = RowStateColour(component, update),
+            ActiveLinkColor = RowStateColour(component, update),
             Cursor = update is null ? Cursors.Default : Cursors.Hand,
             LinkBehavior = update is null ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline
         };
@@ -929,6 +927,16 @@ internal sealed class DriverManagerForm : Form
         _driverRows[component.Id] = new DriverRow(component, date, version);
     }
 
+    /// <summary>
+    /// The colour of a version cell, and the legend at the bottom of the window says the same
+    /// three things: grey when the installed version could not be read, green when the row is
+    /// up to date, red when HONOR offers a newer package.
+    /// </summary>
+    private Color RowStateColour(DriverComponent component, DriverUpdate? update)
+        => component.CurrentVersion == "0"
+            ? _muted
+            : update?.IsUpdate == true ? _turbo : _eco;
+
     private void ApplyUpdates(IReadOnlyList<DriverUpdate> updates)
     {
         _biosTable.SuspendLayout();
@@ -940,9 +948,7 @@ internal sealed class DriverManagerForm : Form
                 if (!_driverRows.TryGetValue(update.Component.Id, out var row)) continue;
                 row.Date.Text = FormatDate(update.ReleaseDate);
                 row.Version.Text = DisplayVersion(update, row.Component);
-                row.Version.LinkColor = row.Component.CurrentVersion == "0"
-                    ? _muted
-                    : update.IsUpdate ? _turbo : _foreground;
+                row.Version.LinkColor = RowStateColour(row.Component, update);
                 row.Version.ActiveLinkColor = row.Version.LinkColor;
                 row.Version.Cursor = Cursors.Hand;
                 row.Version.LinkBehavior = LinkBehavior.AlwaysUnderline;

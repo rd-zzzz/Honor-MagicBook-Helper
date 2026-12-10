@@ -55,24 +55,6 @@ internal sealed class ControlPanelForm : Form
         Hiding
     }
 
-    /// <summary>Long enough to read as a movement, short enough not to wait for it.</summary>
-    private const int SlideDurationMilliseconds = 220;
-
-    /// <summary>
-    /// The frames the full distance is meant to be covered in: no frame moves more than a
-    /// tenth of the way, however late it is.
-    /// </summary>
-    private const int SlideSteps = 10;
-
-    /// <summary>After this the panel is put in place even if frames kept being late.</summary>
-    private const int SlideLimitMilliseconds = 600;
-
-    /// <summary>
-    /// Windows' own timer granularity is ~15 ms: a shorter interval does not buy frames,
-    /// it only makes the interval unreliable.
-    /// </summary>
-    private const int SlideIntervalMilliseconds = 15;
-
     private const int WmSysCommand = 0x0112;
     private const int WmMoving = 0x0216;
     private const int ScSize = 0xF000;
@@ -110,12 +92,21 @@ internal sealed class ControlPanelForm : Form
     // ordinary window while it crosses the taskbar edge. See SuspendTopMost.
     private bool _topMost;
     private bool _topMostSuspended;
-    private readonly System.Windows.Forms.Timer _slideTimer = new() { Interval = SlideIntervalMilliseconds };
+    private readonly PanelSlideAnimator _slideAnimator;
     private Rectangle _dockBounds;
     private SlidePhase _slide;
-    private long _slideStarted;
+    // Elapsed time of the first frame of this run, -1 until it arrives; the clock starts
+    // there rather than at the call, because the first paint of a new window blocks the
+    // queue and would otherwise be charged to the movement.
+    private long _slideOrigin = -1;
+    // Milliseconds the clock has been moved back for late frames.
+    private long _slideDrift;
+    private long _slideLast;
     private int _slideFrom;
     private int _slideTo;
+    // Work that arrived while the panel was still moving: reading the hardware during the
+    // slide costs frames, and nobody can read a value on a window that is halfway up.
+    private bool _refreshWhenSettled;
     // Set only right before the close that must happen without the slide: the animation
     // itself closes the window at the end, and the rebuild path replaces it at once.
     private bool _closeAllowed;
@@ -226,15 +217,15 @@ internal sealed class ControlPanelForm : Form
         BuildLayout();
         WindowChrome.Apply(this);
 
-        Shown += (_, _) => RefreshCurrentAndOverview();
+        Shown += OnShown;
         Activated += OnActivated;
-        _slideTimer.Tick += OnSlideTick;
+        _slideAnimator = new PanelSlideAnimator(this, OnSlideFrame);
         FormClosing += OnFormClosing;
         FormClosed += (_, _) =>
         {
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
-            _slideTimer.Dispose();
+            _slideAnimator.Dispose();
             _navTooltip.Dispose();
         };
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -316,6 +307,12 @@ internal sealed class ControlPanelForm : Form
     internal bool IsSliding => _slide != SlidePhase.Idle;
 
     /// <summary>
+    /// Raised when the entrance is over and the panel is where it belongs. A page that samples
+    /// something every second waits for this instead of sampling while the window moves.
+    /// </summary>
+    internal event EventHandler? SlideCompleted;
+
+    /// <summary>
     /// The always-on-top choice, including the moment a slide keeps the window itself out
     /// of the topmost band. Callers that ask what the panel will do once it settles - the
     /// settings page, the driver window - read this rather than <see cref="Form.TopMost"/>.
@@ -329,9 +326,11 @@ internal sealed class ControlPanelForm : Form
     internal bool IsHiding => _slide == SlidePhase.Hiding;
 
     /// <summary>
-    /// Starts the entrance of a docked panel that has just been shown. <paramref name="animate"/>
-    /// is false for the second half of a rebuild: the window was already on screen a moment
-    /// ago, and sliding it in again would look like a second opening.
+    /// Starts the entrance of a docked panel. It may be called before <see cref="Form.Show"/>:
+    /// the window is already parked below the working area, and the clock only starts counting
+    /// once the window has been painted for the first time.
+    /// <paramref name="animate"/> is false for the second half of a rebuild: the window was
+    /// already on screen a moment ago, and sliding it in again would look like a second opening.
     /// </summary>
     internal void SlideIn(bool animate = true)
     {
@@ -417,12 +416,108 @@ internal sealed class ControlPanelForm : Form
         _slideFrom = Top;
         _slideTo = targetTop;
         _slide = phase;
-        // The clock starts on the first tick rather than here. A freshly shown window still
-        // has its first paint queued, so the timer does not get its turn for another 60-90 ms;
-        // measuring from this moment made that first frame jump most of the distance and the
-        // animation appeared to start halfway up.
-        _slideStarted = 0;
-        _slideTimer.Start();
+        _slideOrigin = -1;
+        _slideDrift = 0;
+        _slideLast = 0;
+        _slideAnimator.Start();
+    }
+
+    /// <summary>
+    /// One frame of the slide, with the time it was taken at. The position comes from the
+    /// clock and the curve, never from how many frames have gone by: that is what lets a
+    /// 120 Hz screen and a 60 Hz one take the same time to cover the distance.
+    /// </summary>
+    private void OnSlideFrame(long elapsed)
+    {
+        if (IsDisposed || _slide == SlidePhase.Idle)
+        {
+            _slideAnimator.Stop();
+            return;
+        }
+
+        if (_slideOrigin < 0)
+        {
+            // The first frame arrives after the window has been shown and painted: that is
+            // the moment the movement can be looked at, so it is where the clock starts.
+            _slideOrigin = elapsed;
+            _slideLast = elapsed;
+            return;
+        }
+
+        var since = elapsed - _slideOrigin;
+
+        // A late frame would carry the window a large part of the distance in one step.
+        // Capping the step instead made every movement uniform - the whole point of a curve
+        // is lost once each frame may only move so far - so the clock is moved back by the
+        // excess: the slide runs a little longer, and the curve is what it was written to be.
+        var gap = elapsed - _slideLast;
+        if (gap > Motion.LateFrameMilliseconds)
+            _slideDrift += gap - Motion.LateFrameMilliseconds;
+        _slideLast = elapsed;
+
+        var hiding = _slide == SlidePhase.Hiding;
+        // A slide that was turned around halfway covers less ground: running the full curve
+        // for it would make the last few hundred pixels crawl.
+        var travel = Math.Abs(_slideTo - _slideFrom);
+        var reach = Math.Max(1, Height);
+        var scale = Math.Clamp(travel / (double)reach, 0.35d, 1d);
+        var duration = Math.Max(60d, (hiding ? Motion.SlideOutMilliseconds : Motion.SlideInMilliseconds) * scale);
+        var progress = Math.Clamp((since - _slideDrift) / duration, 0d, 1d);
+        var eased = (hiding ? Motion.SlideOut : Motion.SlideIn).Ease(progress);
+        var destination = _slideFrom + (int)Math.Round((_slideTo - _slideFrom) * eased);
+
+        // The ceiling is wall-clock: however often the clock was moved back, the panel is put
+        // in place at the deadline instead of creeping for a second.
+        if (since >= Motion.LimitMilliseconds)
+            destination = _slideTo;
+
+        if (destination != Top)
+            MoveTo(destination);
+
+        if (destination != _slideTo)
+            return;
+
+        FinishSlide();
+    }
+
+    /// <summary>
+    /// Moves the window for one frame. <c>SetWindowPos</c> rather than <see cref="Form.Top"/>:
+    /// the managed setter recomputes the client area and raises the location events on every
+    /// frame, which is work that this path does not need. The x is passed as it is - the flags
+    /// below drop the size and the z-order, not the horizontal position.
+    /// </summary>
+    private void MoveTo(int top)
+        => SetWindowPos(Handle, IntPtr.Zero, Left, top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    private void FinishSlide()
+    {
+        _slideAnimator.Stop();
+        var finished = _slide;
+        _slide = SlidePhase.Idle;
+        if (finished == SlidePhase.Hiding)
+        {
+            _closeAllowed = true;
+            Close();
+            return;
+        }
+
+        // The panel is in place and clear of the taskbar: the remembered choice applies again.
+        ResumeTopMost();
+        if (_refreshWhenSettled)
+        {
+            _refreshWhenSettled = false;
+            RefreshCurrentAndOverview();
+        }
+
+        SlideCompleted?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -460,56 +555,17 @@ internal sealed class ControlPanelForm : Form
             TopMost = _topMost;
     }
 
-    private void OnSlideTick(object? sender, EventArgs eventArgs)
+    private void OnShown(object? sender, EventArgs eventArgs)
     {
-        if (IsDisposed)
+        // A panel that is still rising has nothing to show yet, and reading the hardware now
+        // competes with the frames; FinishSlide runs the same refresh once it is in place.
+        if (IsSliding)
         {
-            _slideTimer.Stop();
+            _refreshWhenSettled = true;
             return;
         }
 
-        if (_slideStarted == 0)
-        {
-            _slideStarted = Environment.TickCount64;
-            Top = _slideFrom;
-            return;
-        }
-
-        var elapsed = Environment.TickCount64 - _slideStarted;
-        var progress = Math.Min(1d, elapsed / (double)SlideDurationMilliseconds);
-        // Ease-out: the window leaves quickly and settles into place. A linear slide reads as
-        // something being pushed by a machine rather than the panel arriving.
-        var eased = 1d - Math.Pow(1d - progress, 3d);
-        var destination = _slideFrom + (int)Math.Round((_slideTo - _slideFrom) * eased);
-
-        // A frame can be late - the first paint of a freshly shown window blocks the message
-        // queue for tens of milliseconds - and a time-based curve would then cover a third of
-        // the screen in one step. The distance is covered in steps instead: a late frame costs
-        // speed, and the slide takes longer rather than teleporting. The deadline below keeps
-        // an overloaded queue from stretching it indefinitely.
-        var step = Math.Max(1, Math.Abs(_slideTo - _slideFrom) / SlideSteps);
-        if (Math.Abs(destination - Top) > step)
-            destination = Top + Math.Sign(destination - Top) * step;
-        if (elapsed >= SlideLimitMilliseconds)
-            destination = _slideTo;
-        if (destination != Top)
-            Top = destination;
-
-        if (Top != _slideTo)
-            return;
-
-        _slideTimer.Stop();
-        var finished = _slide;
-        _slide = SlidePhase.Idle;
-        if (finished == SlidePhase.Hiding)
-        {
-            _closeAllowed = true;
-            Close();
-            return;
-        }
-
-        // The panel is in place and clear of the taskbar: the remembered choice applies again.
-        ResumeTopMost();
+        RefreshCurrentAndOverview();
     }
 
     /// <summary>
@@ -1067,6 +1123,16 @@ internal sealed class ControlPanelForm : Form
     /// </summary>
     private void OnActivated(object? sender, EventArgs eventArgs)
     {
+        // An activation arrives while the panel is still rising - Show raises it before the
+        // slide has gone anywhere. Everything below reads the hardware, and on a window that
+        // was built a moment ago it has just been read; FinishSlide repeats it once the panel
+        // is in place, so nothing is lost by waiting.
+        if (IsSliding)
+        {
+            _refreshWhenSettled = true;
+            return;
+        }
+
         RefreshCurrentAndOverview();
         if (_reopenPending || !AppTheme.RefreshFromSystem())
             return;

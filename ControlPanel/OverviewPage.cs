@@ -136,6 +136,7 @@ internal sealed class OverviewPage : ControlPanelPage
         card.Controls.Add(grid);
         FitChildren(card);
 
+        Owner.SlideCompleted += (_, _) => UpdateSystemSampling();
         RefreshState();
     }
 
@@ -517,7 +518,9 @@ internal sealed class OverviewPage : ControlPanelPage
             return;
         }
 
-        if (!Visible || !Owner.Visible)
+        // While the panel is moving, a one-second timer and the repaint it causes are frames
+        // the slide cannot afford; SlideCompleted below starts it once the panel is in place.
+        if (!Visible || !Owner.Visible || Owner.IsSliding)
         {
             _systemTimer.Stop();
             return;

@@ -445,10 +445,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.CloseWithoutAnimation();
                     ShowControlPanel(index, animate: false);
                 });
-            form.Show();
-            // A docked panel is built below the screen edge: this is what brings it up.
-            form.SlideIn(animate);
+            // The page is built and laid out while the window is still below the screen edge,
+            // and the first paint is forced before the clock starts: building a page and
+            // painting a window that has never been on screen both take longer than a frame,
+            // and paying for them inside the animation is what made the first movement late.
             form.SelectPage(pageIndex);
+            form.SlideIn(animate);
+            form.Show();
+            form.Update();
         }
         else
         {

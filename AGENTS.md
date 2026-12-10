@@ -129,6 +129,8 @@
 - 保留其中按 `CloseReason` 的过滤：如果退出程序时那次 `ApplicationExitCall` 的关闭也播放动画，退出会被取消，进程留在托盘里。
 - 新增会移动居中面板的代码，先判断 `_docked`；这个模式下面板的位置和大小只由 `_dockBounds` 决定。
 - 滑动期间面板不能置顶：所有移动 docked 面板的代码都要经过 `SuspendTopMost` / `ResumeTopMost`（教训：2.13.2 之前，滑入、滑出时各遮住任务栏约 0.2 秒）。docked 窗口创建时不置顶，滑到位后才按用户的选择恢复，所以 `Form.TopMost` 不代表用户的选择；读用户选择要用 `TopMostEnabled`（`_topMost`）。
+- 面板的滑动不用 `System.Windows.Forms.Timer`：`PanelSlideAnimator` 按合成器帧（`DwmFlush`）投递「已过毫秒」，位置由「时间 → `Motion` 曲线」算出——定时器在 120 Hz 屏幕上每帧要等 2–3 个刷新；迟到帧把时钟往后推，不要再加单帧位移上限（它会把曲线抹成匀速）。
+- 滑动期间不读硬件：`OnShown` / `OnActivated` 里的刷新走 `_refreshWhenSettled`，等 `FinishSlide` 再执行；页面自己每秒一次的采样看 `Owner.IsSliding` 停启（教训：2.17.1 之前，首帧之后那几次 `RefreshState` 会独占 UI 线程几十毫秒）。
 
 **布局**
 

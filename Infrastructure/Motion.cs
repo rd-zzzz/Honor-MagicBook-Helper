@@ -3,21 +3,24 @@ namespace HonorMagicBookHelper;
 /// <summary>
 /// How the panel moves: one curve per direction and the time each one runs for.
 ///
-/// The curves are Windows' own flyout motion - decelerate on the way in, accelerate on the
-/// way out - rather than an expression invented here: the panel is meant to read as part of
-/// the shell, and the eye is already used to that timing. Changing how it feels means
+/// The shapes follow Windows' flyout motion - decelerate on the way in, accelerate on the
+/// way out - so the panel reads as part of the shell; the exact control points differ where
+/// the shell's own ones jump on a tall window (see each curve). Changing how it feels means
 /// changing these four numbers, not the code that applies them.
 /// </summary>
 internal static class Motion
 {
     /// <summary>
-    /// Entrance: most of the distance is covered in the first third, then it settles.
-    /// A linear slide reads as something pushed by a machine, an ease-in one as a window
-    /// that is being dragged up.
+    /// Entrance: fast at first, then it settles. Ease-out cubic, 1 - (1 - t)^3, written as the
+    /// bezier that is exactly that polynomial. Not Windows' flyout curve (0, 0, 0, 1): that one
+    /// starts with a vertical tangent, so on a 120 Hz screen the first frame alone covered a
+    /// quarter of a 1552-pixel slide and the panel appeared to jump out before it decelerated.
+    /// This one starts at three times the average speed - about a tenth of the distance per
+    /// frame - and still arrives decelerating.
     /// </summary>
     internal const int SlideInMilliseconds = 250;
 
-    internal static readonly CubicBezier SlideIn = new(0, 0, 0, 1);
+    internal static readonly CubicBezier SlideIn = new(1d / 3, 1, 2d / 3, 1);
 
     /// <summary>
     /// Exit: slower at first, then it leaves accelerating away instead of settling.

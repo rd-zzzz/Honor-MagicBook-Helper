@@ -7,10 +7,12 @@ Changed:
   third refresh, and a cap of a tenth of the distance per frame turned the decelerating
   curve into a constant 155-pixel stride. It is now driven by the compositor's own frames:
   on this machine the interval went from 18.8 to 8.3 ms and 29 of 30 frames arrive on time.
-- Coming up takes 250 ms on Windows' decelerating flyout curve and leaving takes 200 ms on
-  the accelerating one. The panel is laid out and painted before the clock starts, and the
-  page's own work - reading the hardware, the one-second overview sampling - waits until it
-  has settled, so the first frames are no longer spent on chores.
+- Coming up takes 250 ms on an ease-out cubic curve and leaving takes 200 ms on an
+  accelerating one. Windows' own flyout curve was tried first for the entrance and dropped:
+  it starts vertically, so the first frame alone carried the panel a quarter of the way up.
+  The panel is laid out and painted before the clock starts, and the page's own work -
+  reading the hardware, the one-second overview sampling - waits until it has settled, so
+  the first frames are no longer spent on chores.
 - Leaving no longer ends with a snap: the Fluent accelerate curve ends almost vertical and
   carried what was left of the panel off the screen in a single step.
 

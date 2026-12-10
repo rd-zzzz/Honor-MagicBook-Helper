@@ -156,7 +156,7 @@
 ### 程序自更新
 
 - 下载入口只有一个：`ApplicationUpdateService` + `SettingsPage.StartUpdate`。下载、大小与 `SHA-256` 校验、替换 exe、重启都在服务里完成；进度只通过 `ApplicationUpdateProgress` 的阶段和字节数上报，页面只负责画出来。
-- 所有入口（托盘菜单、状态栏更新链接、驱动与更新页、设置页「立即更新」）都汇到 `ControlPanelForm.InstallApplicationUpdate`，它会先切到设置页再开始。
+- 所有入口（托盘菜单的「更新到 …」、面板状态栏的更新链接、设置页「关于」卡片的「立即更新」）都汇到 `ControlPanelForm.InstallApplicationUpdate`，它会先切到设置页再开始。驱动与 BIOS 窗口打开时只顺带检查一次新版本，不提供下载。
 - 不要在页面里自己算百分比，不要另开一条下载路径，也不要把入口指回驱动窗口（那是 BIOS 和驱动的位置；2.13.5 之前程序更新会跳到那里，用户抱怨过）。
 - 连接和传输分别受 `ConnectTimeout` / `StallTimeout` 限制；超时要显示出来，不能让进度条一直停着不动。
 
@@ -178,7 +178,7 @@
 
 ### 代码风格
 
-- 目录：`App/` 入口与托盘生命周期；`Hardware/` BIOS WMI / ACPI / HID / 音频底层；`Privileged/` 特权任务与命令槽位；`State/` 归一化状态与读数；`Features/<功能>/` 各功能（Battery、Keyboard、Touchpad、Display、Performance、HonorServices、MediaKeys、Drivers、Updates、Settings）；`ControlPanel/` 面板窗口与概览；`Controls/` 自绘控件；`Infrastructure/` 日志、主题、多语言、布局常量、启动项。新功能在 `Features/` 下建子目录。
+- 目录：`App/` 入口与托盘生命周期；`Hardware/` BIOS WMI / ACPI / HID / 音频底层；`Privileged/` 特权任务与命令槽位；`State/` 归一化状态与读数；`Features/<功能>/` 各功能（Battery、Keyboard、Touchpad、Display、EyeCare、Audio、Performance、HonorServices、MediaKeys、Drivers、Updates、Settings）；`ControlPanel/` 面板窗口与概览；`Controls/` 自绘控件；`Infrastructure/` 日志、主题、多语言、布局常量、启动项。新功能在 `Features/` 下建子目录。
 - 文件名后缀表示职责：`*Controller.cs` 读写硬件，`*Service.cs` 轮询或订阅事件，`*Menu.cs` 托盘菜单，`*Page.cs` 控制面板页面。
 - 所有类型都留在根命名空间 `HonorMagicBookHelper`，不要引入 `HonorMagicBookHelper.Features.Xxx` 这类子命名空间：只有一个命名空间时，移动文件不会改变任何引用。
 - 可见性默认 `internal sealed`；没有跨程序集的需要就不用 `public`。

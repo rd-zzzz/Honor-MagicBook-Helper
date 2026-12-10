@@ -3,7 +3,10 @@ obj/
 dist/
 
 .dotnet-sdk/
+
+# Local verification output (screenshots, probes); never committed.
 .verify/
+.screenshots/
 _ghelper-ref/
 _scan/
 

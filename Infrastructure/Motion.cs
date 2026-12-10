@@ -32,10 +32,11 @@ internal static class Motion
     internal static readonly CubicBezier SlideOut = new(0.42, 0, 1, 1);
 
     /// <summary>
-    /// A frame later than this distorts the curve: half a second of missed frames applied at
-    /// once would put the window a third of the way in a single step.
+    /// A frame later than this distorts the curve. Twenty milliseconds is a little over one
+    /// 60 Hz refresh, so a 60 Hz screen never triggers it by itself, while a batch of missed
+    /// compositions on a 120 Hz one no longer lands as a single long step.
     /// </summary>
-    internal const int LateFrameMilliseconds = 50;
+    internal const int LateFrameMilliseconds = 20;
 
     /// <summary>Wall-clock ceiling: a slide that keeps missing frames is put in place anyway.</summary>
     internal const int LimitMilliseconds = 600;

@@ -44,6 +44,10 @@ internal sealed class DriverManagerForm : Form
     private readonly Color _cardBorder;
     private readonly Color _separator;
     private readonly float _scale;
+    private readonly Action<DriverManagerForm> _scaleChanged;
+    // Set while a transfer or a download is running: the window must not be replaced then.
+    private bool _busyWithTransfer;
+    private bool _scaleChangePending;
     private Panel _headerPanel = new();
     private Card _biosCard = null!;
     private Card _driversCard = null!;
@@ -60,8 +64,9 @@ internal sealed class DriverManagerForm : Form
     private bool _initialListRendered;
     private readonly Dictionary<int, DriverRow> _driverRows = [];
 
-    internal DriverManagerForm(Task<IReadOnlyList<DriverComponent>>? initialComponentsTask = null)
+    internal DriverManagerForm(Action<DriverManagerForm> scaleChanged, Task<IReadOnlyList<DriverComponent>>? initialComponentsTask = null)
     {
+        _scaleChanged = scaleChanged;
         _initialComponentsTask = initialComponentsTask;
         _background = AppTheme.Background;
         _foreground = AppTheme.Foreground;
@@ -75,9 +80,13 @@ internal sealed class DriverManagerForm : Form
         // leaves hand-placed distances alone, so at 225% the labels grew while the padding did
         // not; the control panel computes the same factor for itself.
         AutoScaleMode = AutoScaleMode.None;
+        // The factor of the monitor the window is about to be centred on, read from the
+        // monitor itself: the handle created here is placed by Windows, and under
+        // per-monitor DPI its monitor is not necessarily the one the window ends up on.
+        var screen = Screen.FromPoint(Cursor.Position);
         using (var graphics = CreateGraphics())
-            _scale = Math.Max(1F, graphics.DpiX / 96F);
-        var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+            _scale = WindowDpi.ScaleOf(screen) ?? Math.Max(1F, graphics.DpiX / 96F);
+        var workingArea = screen.WorkingArea;
         MinimumSize = new Size(
             Math.Min(Scale(1050), workingArea.Width - Scale(24)),
             Math.Min(Scale(700), workingArea.Height - Scale(24)));
@@ -136,6 +145,37 @@ internal sealed class DriverManagerForm : Form
 
     /// <summary>Design points to physical pixels of the current monitor.</summary>
     private int Scale(int value) => (int)Math.Round(value * _scale);
+
+    /// <summary>
+    /// The window is on a monitor of another scale. There is no second layout - every control
+    /// was built with the factor it opened with - so the window is rebuilt instead of being
+    /// left at the size of the previous screen. A transfer or a download holds files and the
+    /// cancellation token: closing the window would cancel it, so the rebuild waits until it
+    /// has finished.
+    /// </summary>
+    protected override void OnDpiChanged(DpiChangedEventArgs eventArgs)
+    {
+        base.OnDpiChanged(eventArgs);
+        if (!IsHandleCreated || !Visible)
+            return;
+
+        if (_busyWithTransfer)
+        {
+            _scaleChangePending = true;
+            return;
+        }
+
+        _scaleChanged(this);
+    }
+
+    private void RebuildWhenIdle()
+    {
+        if (!_scaleChangePending || IsDisposed)
+            return;
+
+        _scaleChangePending = false;
+        _scaleChanged(this);
+    }
 
     /// <summary>
     /// The device list is being built while the program is still starting, so by the time
@@ -426,6 +466,7 @@ internal sealed class DriverManagerForm : Form
         _updatesLabel.ForeColor = _eco;
         _progress.Visible = true;
         var succeeded = false;
+        _busyWithTransfer = true;
         try
         {
             var result = await operation(_transferCancellation.Token);
@@ -449,6 +490,7 @@ internal sealed class DriverManagerForm : Form
         }
         finally
         {
+            _busyWithTransfer = false;
             if (!IsDisposed)
             {
                 _progress.Visible = false;
@@ -458,6 +500,8 @@ internal sealed class DriverManagerForm : Form
                 _importButton.Enabled = true;
                 _refreshButton.Enabled = true;
             }
+
+            RebuildWhenIdle();
         }
 
         // The installed versions changed, so the list is rebuilt
@@ -936,6 +980,7 @@ internal sealed class DriverManagerForm : Form
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Value = 0;
         _progress.Visible = true;
+        _busyWithTransfer = true;
         try
         {
             await _service.DownloadAsync(update, new Progress<int>(percent =>
@@ -959,6 +1004,7 @@ internal sealed class DriverManagerForm : Form
         }
         finally
         {
+            _busyWithTransfer = false;
             if (!IsDisposed)
             {
                 _progress.Visible = false;
@@ -966,6 +1012,8 @@ internal sealed class DriverManagerForm : Form
                 link.Text = versionText;
                 link.Enabled = true;
             }
+
+            RebuildWhenIdle();
         }
     }
 

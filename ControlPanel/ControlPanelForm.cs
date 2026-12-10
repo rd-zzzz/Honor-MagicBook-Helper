@@ -134,14 +134,23 @@ internal sealed class ControlPanelForm : Form
         // which made the overview overlap itself. One explicit factor for all
         // sizes gives the same result at any screen scale.
         AutoScaleMode = AutoScaleMode.None;
-        using (var graphics = CreateGraphics())
-            _scale = Math.Max(1F, graphics.DpiX / 96F);
         _docked = HardwareSettings.ControlPanelPlacement == ControlPanelPlacement.Docked;
+        // The factor comes from the monitor the panel is about to appear on, and from the
+        // monitor itself rather than from a window: creating the handle below lets Windows
+        // choose where the window sits, and under per-monitor DPI the scale of that monitor
+        // would then follow the panel onto every other screen. A floating panel that
+        // remembers its place may belong to a screen other than the one under the pointer.
+        var saved = _docked ? null : RestoreSavedBounds();
+        var screen = saved is { } remembered
+            ? Screen.FromPoint(new Point(remembered.Left + remembered.Width / 2, remembered.Top + remembered.Height / 2))
+            : Screen.FromPoint(Cursor.Position);
+        using (var graphics = CreateGraphics())
+            _scale = WindowDpi.ScaleOf(screen) ?? Math.Max(1F, graphics.DpiX / 96F);
         // On a small screen with a high scale, the design size of 760×470 may not
         // fit in physical pixels: the window must not open past the edge. A docked panel
         // may use the whole working area - it does not need a gap to be dragged by.
         var edge = _docked ? 0 : Scale(Metrics.WorkAreaMargin);
-        var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var workingArea = screen.WorkingArea;
         // The centered panel is the Start-menu shape: a narrow column against the bottom edge,
         // read top to bottom. A floating window is a work surface and keeps the wide layout.
         var designWidth = _docked ? Metrics.PanelWidth : Metrics.FloatingPanelWidth;
@@ -191,7 +200,7 @@ internal sealed class ControlPanelForm : Form
             _dockBounds = DockBounds(workingArea, Size);
             Location = new Point(_dockBounds.Left, workingArea.Bottom);
         }
-        else if (RestoreSavedBounds() is { } restored)
+        else if (saved is { } restored)
         {
             StartPosition = FormStartPosition.Manual;
             Location = restored.Location;
@@ -566,6 +575,22 @@ internal sealed class ControlPanelForm : Form
         }
 
         RefreshCurrentAndOverview();
+    }
+
+    /// <summary>
+    /// The window has been dragged to a monitor with another scale. Every control here was
+    /// built with the factor of the monitor it opened on - there is no second layout - so the
+    /// window is rebuilt there instead of being left at the size of the previous screen.
+    /// </summary>
+    protected override void OnDpiChanged(DpiChangedEventArgs eventArgs)
+    {
+        base.OnDpiChanged(eventArgs);
+        // Before the first show the window is only being placed on the monitor it was built
+        // for: its layout already matches that monitor, and replacing it would undo the work.
+        if (!IsHandleCreated || !Visible)
+            return;
+
+        RebuildForAppearanceChange();
     }
 
     /// <summary>

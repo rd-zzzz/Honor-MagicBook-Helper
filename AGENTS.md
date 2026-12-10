@@ -89,6 +89,8 @@
 
 `git push`、打 tag、触发 CI/Release 都要等用户明确同意，也不要顺手推到别的分支。已推送的提交不要 `--amend`、rebase 或 force push，要修正就再补一个提交。
 
+Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第一段 `## ` 小节写到 `release-body.md`，并校验这一节的标题里有 `.csproj` 的版本号。贴整份文件会让每个 Release 页面都显示全部历史（2.17.4 时已 63,365 字符，而 release body 上限是 125,000）。
+
 ## 按区域规则
 
 ### 硬件写入与特权命令
@@ -143,6 +145,8 @@
   - 两个角色数值相同时，也保留成两个常量（例如卡片内边距和标题下间距现在都是 12），因为它们不会一直相等。
   - 新版式先在这里加常量，再使用。
 - 控件缩放用 `Metrics.Scale(control, value)`，不要给控件再加一个私有的 `Scale(int)`。两个窗口各自保留的 `Scale` 是有意的：它们取的是窗口打开时所在显示器的缩放比例，跨显示器时和控件的 `DeviceDpi` 不一样。
+- **窗口系数取目标显示器**：`WindowDpi.ScaleOf(Screen)`（`GetDpiForMonitor`），不要用窗口自己的 `CreateGraphics().DpiX`——进程是 PerMonitorV2，句柄由 Windows 摆放，它落在哪块屏不由我们决定；浮动面板还要先看记忆位置属于哪块屏（`RestoreSavedBounds`），没有记忆位置才用指针所在屏。
+- **DPI 变化就重建窗口**：每个控件都是用打开时那块屏的系数建的，没有第二套版式。`OnDpiChanged` 里走 `RebuildForAppearanceChange`（面板）或重开回调（驱动窗口）；`Visible` 之前的变化要忽略，那时只是把已经按目标屏算好的窗口摆到那块屏上。重建不能打断正在进行的传输：驱动窗口先记下 `_scaleChangePending`，操作结束的 `finally` 里再重建（教训：WinForms 接到 `WM_DPICHANGED` 会按建议矩形改窗口尺寸，但控件不缩放，内容会溢出）。
 - 纵向排版交给 `Controls/VerticalStack.cs` 和 `Controls/Card.cs`：新增页面时往栈里 `Controls.Add` 就行。
   - 不写 `FitChildren`；不用相同值的 `MinimumSize`/`MaximumSize` 固定宽度；不再用 `FlowLayoutPanel` 装卡片。
   - 横向排布 `CreateRow` 仍然用 `FlowLayoutPanel`。
@@ -158,6 +162,12 @@
 - 面板图标一律来自 `Controls/PanelIcons.cs`（`PanelIcon` 枚举 + `PanelIcons.Draw`；16 单位网格、1.25 描边、圆头线帽）。新增图标就在 `PanelIcon` 里加一项，按同一网格画。
 - `Glyphs` / `AppTheme.IconFont` 只给托盘菜单、驱动窗口和通知卡片用；面板不要改回字体图标，这样面板不依赖图标字体是否安装。
 - 单独参与布局的图标用 `Controls/PanelIconView.cs`；和文字一起排版的 `FlatSwitch`、`FlatChoiceButton`、`FlatCheckBox`、`FlatActionButton` 用它们自己的 `Icon` 属性。
+
+### 异常与日志
+
+- **三处异常入口都接上**：`Application.ThreadException`（UI 线程，记日志、提示、继续运行）、`AppDomain.UnhandledException`（后台线程，记日志，可能终止进程）、`TaskScheduler.UnobservedTaskException`（记日志 + `SetObserved()`）。托盘程序「图标突然没了」是最难排查的一类反馈，日志里必须留一行（教训：2.18.0 之前三处都没有，UI 线程弹英文默认对话框、后台线程静默退出）。
+- **终止前的通知要同步等**：处理函数一返回进程就没了，只 `BeginInvoke` 的卡片永远画不出来。`Program.ReportFailure` 由托盘上下文挂上，内部投递到拥有托盘图标的那条线程并等待，最多 500 ms——出错的可能正是这条线程，所以等待必须有上限。
+- **提示要限频，日志不限**：UI 线程的异常可能来自画笔，每次一张卡片会刷屏；30 秒一次即可，日志每次照写。
 
 ### 程序自更新
 

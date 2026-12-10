@@ -6,7 +6,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>2.17.4</Version>
+    <!-- The windows place themselves on the monitor under the pointer and size their own
+         controls; a system-aware process would be bitmap-stretched by the shell on any other
+         monitor. ApplicationConfiguration.Initialize sets the mode from this property. -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>2.18.0</Version>
     <AssemblyName>HonorMagicBookHelper</AssemblyName>
     <RootNamespace>HonorMagicBookHelper</RootNamespace>
     <ApplicationIcon>Assets\HonorMagicBookHelper.ico</ApplicationIcon>

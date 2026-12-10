@@ -55,6 +55,7 @@ internal sealed class NotificationOverlay : Form
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
     private readonly float _scale;
+    private readonly Screen _screen;
     // Whether the current message carries a glyph. Kept separately from _iconLabel.Visible:
     // the Visible getter reports the *effective* visibility, and while the card is hidden -
     // which is exactly when Present lays it out - a child of a hidden form reads false even
@@ -74,6 +75,16 @@ internal sealed class NotificationOverlay : Form
         try
         {
             overlay = _current;
+            // The card is laid out in physical pixels for one monitor. A card built for a
+            // screen of another scale would be twice the size it should be, so it is
+            // replaced instead of being stretched.
+            if (overlay is { IsDisposed: false } && !overlay.Fits(Screen.FromPoint(Cursor.Position)))
+            {
+                overlay.Dispose();
+                overlay = null;
+                _current = null;
+            }
+
             if (overlay is null || overlay.IsDisposed)
                 _current = overlay = new NotificationOverlay();
 
@@ -132,9 +143,12 @@ internal sealed class NotificationOverlay : Form
         BackColor = Color.FromArgb(32, 32, 32);
         ForeColor = Color.White;
         // The card is laid out in physical pixels, so the design points need the DPI of the
-        // monitor it appears on - the same factor the control panel computes for itself.
+        // monitor it appears on - the same factor the control panel computes for itself. A
+        // card is cheap to build, and one built for another monitor is thrown away in
+        // TryPresent rather than stretched.
+        _screen = Screen.FromPoint(Cursor.Position);
         using (var graphics = CreateGraphics())
-            _scale = Math.Max(1F, graphics.DpiX / 96F);
+            _scale = WindowDpi.ScaleOf(_screen) ?? Math.Max(1F, graphics.DpiX / 96F);
         Size = new Size(Scale(MaxCardWidth), Scale(56));
 
         var baseFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
@@ -206,6 +220,10 @@ internal sealed class NotificationOverlay : Form
     }
 
     private int Scale(int value) => (int)Math.Round(value * _scale);
+
+    // The card belongs to the monitor under the pointer: that is where PositionCard puts it.
+    private bool Fits(Screen screen)
+        => WindowDpi.ScaleOf(screen) is not { } scale || Math.Abs(scale - _scale) < 0.01F;
 
     private void Present(string title, char glyph)
     {

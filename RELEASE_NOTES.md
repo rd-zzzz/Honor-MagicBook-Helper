@@ -1,3 +1,25 @@
+## Honor MagicBook Helper 2.18.0
+
+Changed:
+
+- The windows follow the monitor they open on. The application declared itself system-aware,
+  so a screen whose scale differs from the main one got a stretched bitmap of the window
+  built for the main screen, and the text was soft. It is per-monitor (v2) now. The panel and
+  the driver window take the scale of the screen they are about to appear on, not of the
+  monitor Windows happened to create the window on - a floating panel that remembers its
+  place may belong to another screen than the one under the pointer - and a window dragged to
+  a screen of another scale is rebuilt there instead of staying at the size of the previous
+  monitor. A driver transfer or a download is not interrupted for that rebuild: it waits
+  until the operation ends. On a single screen nothing changes.
+
+Fixed:
+
+- An unhandled error is no longer a silent disappearance. What used to happen is that the
+  interface thread showed an English dialog with Continue and Quit and wrote nothing down,
+  while an error on a background thread ended the process - the tray icon vanished and the
+  log was empty. Both are written to HonorMagicBookHelper.log now; the interface keeps
+  running and says so, and an error that does end the process shows a notification first.
+
 ## Honor MagicBook Helper 2.17.4
 
 Changed:

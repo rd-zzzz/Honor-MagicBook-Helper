@@ -1851,3 +1851,70 @@ SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE,
 
 - 不缓存任务计划程序的 COM 对象：每次几毫秒，和子进程的百毫秒比可以忽略，缓存代理还有公寓模型的风险。
 - EcoQoS、关闭面板后的 GC 压缩仍在 E 阶段，必须有实测支撑。
+
+## 44. 第二十八轮：每显示器 DPI 与异常兜底（2.18.0）
+
+### 44.1 现状：整个进程是 SystemAware
+
+`Program.cs` 没有设置 DPI 模式，`.csproj` 没有 `ApplicationHighDpiMode`，发布版 exe 的 `RT_MANIFEST` 里也只有 SDK 默认的 `requestedExecutionLevel`，没有 `dpiAware` / `dpiAwareness` 节点。于是 `ApplicationConfiguration.Initialize()` 用默认值 `SystemAware` 调用 `Application.SetHighDpiMode`。
+
+实测（本机，225%）：
+
+| 检查 | 结果 |
+|---|---|
+| 运行中的 2.17.4 的 `GetProcessDpiAwareness` | 1 = SystemAware |
+| 它每个窗口的 `GetWindowDpiAwarenessContext` | system |
+| `dist\HonorMagicBookHelper.exe` 的 `RT_MANIFEST` | 只有 `requestedExecutionLevel`，没有 DPI 节点 |
+
+SystemAware 的含义是：进程按主显示器（登录时）的缩放排版，被拖到缩放不同的屏幕上时由 DWM 做位图拉伸。所以副屏上的模糊不是「某个控件没缩放」，而是整个窗口被重新采样。
+
+### 44.2 改成 PerMonitorV2 要跟着改的四处
+
+只把模式改掉会立刻坏两件事：窗口会按「创建它的那块屏」的缩放排版，而它被放在另一块屏上；被拖到别的屏之后窗口会被系统改成建议尺寸，而控件仍按原来的系数画，内容溢出或被裁掉。
+
+1. **缩放取目标显示器，不取窗口**。新增 `Infrastructure/WindowDpi.cs`：`MonitorFromPoint` + `GetDpiForMonitor`（Win 8.1+，本程序要求 Win10/11）。`ControlPanelForm`、`DriverManagerForm`、`NotificationOverlay` 都用它算 `_scale`，失败时才回落到原来的 `CreateGraphics().DpiX`。
+2. **面板按「将要出现的位置」取屏**。浮动面板的记忆位置可能不在指针所在屏（`RestoreSavedBounds` 会返回那块屏上的矩形），所以先解析记忆位置，再按它的中心点取 `Screen`，没有记忆位置才用 `Cursor.Position`。
+3. **DPI 变化就重建窗口**。`OnDpiChanged` 里调 `RebuildForAppearanceChange()`（面板）或重开回调（驱动窗口）：每个控件都是用打开时那块屏的系数建的，没有第二套版式。窗口还没 `Show()` 时的 DPI 变化要忽略——那时只是把已经按目标屏算好的窗口摆到那块屏上。
+4. **重建不能打断传输**。驱动窗口的导出/导入/下载持有文件和取消令牌，`_busyWithTransfer` 期间只记下 `_scaleChangePending`，操作结束的 `finally` 里再重建。
+
+通知卡片不用处理 `OnDpiChanged`：它每次显示都定位到指针所在的屏，`TryPresent` 发现缓存的卡片不是按那块屏的系数建的，就丢掉重开。
+
+### 44.3 异常兜底
+
+原来的行为：UI 线程上的异常走 WinForms 默认对话框（英文、Continue / Quit），不写任何记录；后台线程上的异常直接结束进程，日志里一行没有。常驻托盘程序「图标突然没了」是最难排查的一类反馈。
+
+现在三处都接上，全部写进 `HonorMagicBookHelper.log`：
+
+| 入口 | 位置 | 行为 |
+|---|---|---|
+| `Application.ThreadException` | `Program.RunTray` | 记日志 + 卡片提示仍在运行，继续跑；30 秒内只提示一次（画笔里反复抛异常不会刷屏） |
+| `AppDomain.UnhandledException` | `Program.Main` | 记日志；`IsTerminating` 时同步等 UI 线程把卡片画出来（最多 500 ms）再退出 |
+| `TaskScheduler.UnobservedTaskException` | `Program.Main` | 记日志 + `SetObserved()`，不让没人 await 的任务在回收时拖垮进程 |
+
+`SetUnhandledExceptionMode(CatchException)` 必须在第一个窗口之前设置。终止类通知是跨线程的：`Program.ReportFailure` 由 `HelperApplicationContext` 在构造时挂上，内部投递到拥有托盘图标的那条线程并等待——只投递不等待的话，处理函数一返回进程就没了，卡片永远画不出来。等待有上限，因为出错的可能正是 UI 线程。
+
+### 44.4 验证（2026-12-10，本机）
+
+探针（仓库外链接源码，跑完删除）。`layout fingerprint` 是对整棵控件树 `Bounds` 的加权和，两次相等即可认为版式完全一致。
+
+| 检查项 | 结果 |
+|---|---|
+| 两种模式下的进程 DPI 感知 | 1 = system-aware；2 = per-monitor，线程上下文为 per-monitor v2 |
+| `WindowDpi.ScaleOf(本机显示器)` | 2.25，与 `CreateGraphics().DpiX / 96` 相同 |
+| 225% 下面板（停靠）两种模式 | 都是 `1395×1552`、`_scale=2.25`、指纹 `495926` |
+| 225% 下面板（浮动，记忆位置 100,100） | `1350×968`（被 `MinimumSize` 抬高），指纹 `414029` |
+| 伪造 `WM_DPICHANGED`（96/144 dpi） | 触发一次重建回调；WinForms 自己按建议矩形改成 `1710×1057`，控件不缩放（指纹 `495926 → 479160`），印证「必须重建」 |
+| 面板异常处理 | 连续两次只提示一次，两次都写日志 |
+| 未观察的任务异常 | `Observed = True`，写日志 |
+| 后台异常（非终止 / 终止） | 不提示 / 提示一次，都写日志；日志增长 761 字节 |
+
+**未验证**：真正的双屏。本机只有一块屏，「拖到另一块屏」只能用伪造的 `WM_DPICHANGED` 模拟，位图拉伸本身无法复现；判断依据是 `GetProcessDpiAwareness` 的返回值加上 Windows 的既定行为。
+
+### 44.5 发布说明只发当前版本
+
+`.github/workflows/build.yml` 原来是 `body_path: RELEASE_NOTES.md`，每个 Release 页面都贴全部历史（2.17.4 时 63,365 字符，GitHub 的 release body 上限是 125,000）。现在由一步 PowerShell 取第一段 `## ` 小节写到 `release-body.md`，并校验这一节的标题里有 `.csproj` 的版本号，不一致就让 CI 失败——按位置取标题，避免重命名后把上一个版本的说明发出去。
+
+### 44.6 没做的
+
+- 没有改成逐控件 `AutoScaleMode.Dpi`：面板的版式是手算的，两种缩放混在一起会让同一处尺寸被算两次。
+- 没有在重建后恢复滚动位置：换语言、换主题的重建本来也是回到页面顶部，这里保持一致。

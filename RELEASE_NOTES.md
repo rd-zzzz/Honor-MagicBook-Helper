@@ -6,7 +6,9 @@ Changed:
   timer while this display refreshes every 8.3, so it could only move on every second or
   third refresh, and a cap of a tenth of the distance per frame turned the decelerating
   curve into a constant 155-pixel stride. It is now driven by the compositor's own frames:
-  on this machine the interval went from 18.8 to 8.3 ms and 29 of 30 frames arrive on time.
+  on this machine the interval went from 18.8 to 8.4 ms, and every frame of the exit
+  arrives on time. The entrance has two late intervals out of twenty-eight, both from the
+  window's first compositions as it appears.
 - Coming up takes 250 ms on an ease-out cubic curve and leaving takes 200 ms on an
   accelerating one. Windows' own flyout curve was tried first for the entrance and dropped:
   it starts vertically, so the first frame alone carried the panel a quarter of the way up.

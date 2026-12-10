@@ -96,6 +96,8 @@
 - **写入只走 `HardwareCommand.ApplyAsync`**（`Privileged/PrivilegedHardware.cs` + `HardwareCommand.cs`）：先用已注册的特权计划任务（不弹 UAC），失败才回退到 UAC 提权。如果自己另起一次提权，这个设置就用不上计划任务，以后每次都要弹 UAC。
 - **只有一个命令槽位**：命令带 requestId 写入 `PendingHardwareCommand`。槽位必须带时间戳，并在托盘启动时清理。否则进程在「写入」和「启动任务」之间崩溃，会留下一个永远清不掉的占用，之后所有命令都报「另一项设置正在应用」。
 - **结果的等待时长不能短于被调用方的最长耗时**：普通写入等 30 秒；荣耀服务的停用/启用等 120 秒（4 个服务各等 10 秒，再加清理进程）；任务自身的 `ExecutionTimeLimit` 要比这个更长。等得太短，会把「还在执行」当成「没有执行」，触发 UAC 回退，同一条命令又跑一遍。
+- **等结果用注册表通知，不要 sleep 轮询**：`WaitFor` 用 `RegNotifyChangeKeyValue` 等 `HardwareCommandResult`/`SensorSnapshot` 被写回，比 5–50 ms 的轮询快一个数量级，也不再占着线程；注册通知要在检查结果之前，否则中间那一刻的写入会被漏掉。
+- **写完之后顺手回填快照**：特权实例已经在 WMI 里，`RunPendingCommand` 应用成功后读一次传感器（`RefreshSensorsBestEffort`），托盘下一次就不用再起一个进程；回填必须保留快照里刚写入的阈值/背光/性能模式（EC 可能还没反映），否则页面会读回旧值。
 - **固件事件不等于固件动作**：`TouchpadVendorLink` 的 `0E <子命令>` 只负责上报手势和按压，窗口动作原本由荣耀电脑管家的 `MagicTouchPadPlugin.dll` 完成。写一个开关不等于功能就实现了（教训：2.10.0 的角落手势只发了 `0E 0A 01`，管家服务被停用时按了没反应；2.10.2 才由 `WindowCornerActions` 补上）。收到不认识的 `0E` 字节，至少记一行日志，不要静默丢弃。
 - **能力门控**：机型或固件不支持的功能，对应的菜单项和面板分区直接不显示，而不是显示为禁用或报错。先用 `IsSupported()` 或同类检测判断。
 - **一次性的系统工具也走任务管线**：需要管理员权限的独立工具（例如电池报告的 `powercfg /batteryreport`）用一个新的命令参数交给特权任务执行（`--write-battery-report <路径>`），不要为了它另开一次 UAC，也不要让页面自己去提权。

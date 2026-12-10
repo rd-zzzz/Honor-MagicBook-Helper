@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 
 namespace HonorMagicBookHelper;
 
@@ -319,11 +320,54 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Waits for the result of the privileged instance. The pause starts at five
-    /// milliseconds and grows to fifty: a normal reply arrives almost immediately,
-    /// and a fixed 50 ms step would noticeably delay applying the setting.
+    /// Waits for the answer the privileged instance writes into the settings key.
+    ///
+    /// The answer is a registry write, so the wait is a registry notification instead of a
+    /// poll: the old loop slept from five to fifty milliseconds and opened the key again each
+    /// time, which cost up to fifty milliseconds of latency on every command and kept a pool
+    /// thread busy doing nothing. The notification is armed before the result is checked, so
+    /// a write that lands between the two is not missed.
     /// </summary>
     private static bool WaitFor(Func<bool> completed, int timeoutMilliseconds)
+    {
+        using var key = HardwareSettings.OpenForNotification();
+        if (key is null)
+            return PollFor(completed, timeoutMilliseconds);
+
+        using var changed = new ManualResetEvent(false);
+        var deadline = Environment.TickCount64 + timeoutMilliseconds;
+        while (true)
+        {
+            changed.Reset();
+            if (RegNotifyChangeKeyValue(key.Handle, false, RegNotifyChangeLastSet, changed.SafeWaitHandle, true) != 0)
+            {
+                // A key that cannot be watched (a policy, a service account) still has to work:
+                // the poll is slower, but it is the same answer.
+                return PollFor(completed, timeoutMilliseconds);
+            }
+
+            if (completed())
+                return true;
+
+            var remaining = deadline - Environment.TickCount64;
+            if (remaining <= 0)
+                return false;
+
+            changed.WaitOne((int)Math.Min(remaining, int.MaxValue));
+        }
+    }
+
+    private const int RegNotifyChangeLastSet = 0x00000004;
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern int RegNotifyChangeKeyValue(
+        SafeRegistryHandle key,
+        bool watchSubtree,
+        int notifyFilter,
+        SafeWaitHandle eventHandle,
+        bool asynchronous);
+
+    private static bool PollFor(Func<bool> completed, int timeoutMilliseconds)
     {
         var deadline = Environment.TickCount64 + timeoutMilliseconds;
         var delay = 5;
@@ -368,6 +412,10 @@ internal static class PrivilegedHardware
         {
             var exitCode = Execute(argument, value) ? 0 : 2;
             HardwareSettings.HardwareCommandResult = string.Join(CommandSeparator, requestId, exitCode);
+            // The result goes first so the caller's wait ends as early as it used to; the
+            // readings follow, because they are the slower half and nobody is waiting on them.
+            if (exitCode == 0 && argument != "--read-sensors")
+                RefreshSensorsBestEffort();
             return exitCode;
         }
         catch (Exception exception)
@@ -375,6 +423,34 @@ internal static class PrivilegedHardware
             AppLog.Error($"Privileged hardware command failed: {argument} {value}", exception);
             HardwareSettings.HardwareCommandResult = string.Join(CommandSeparator, requestId, 1, exception.Message);
             return 1;
+        }
+    }
+
+    /// <summary>
+    /// Reads the sensors once a setting has been applied. This instance is already elevated
+    /// and already talking to the firmware, so doing it here saves the tray a second launch,
+    /// and the snapshot the panel reads next is the one the new setting produced instead of
+    /// the one from before it.
+    /// </summary>
+    private static void RefreshSensorsBestEffort()
+    {
+        try
+        {
+            var raw = HardwareSettings.SensorSnapshot;
+            // Reuse the identifier of the snapshot being replaced: a sensor read that is
+            // waiting for its own id in that value is satisfied by these newer numbers.
+            var requestId = raw?.Split('|') is [var first, ..] && first.Length > 0
+                ? first
+                : Guid.NewGuid().ToString("N");
+            var cached = HardwareSensorSnapshot.TryParse(raw, out var parsed)
+                ? parsed
+                : (HardwareSensorSnapshot?)null;
+            HardwareSensorController.ReadAndStore(requestId, cached);
+        }
+        catch (Exception exception)
+        {
+            // The setting is applied and reported: a refresh that fails changes nothing.
+            AppLog.Error("Could not refresh the sensor snapshot after a hardware command", exception);
         }
     }
 

@@ -1,3 +1,18 @@
+## Honor MagicBook Helper 2.17.4
+
+Changed:
+
+- A setting now comes back from the privileged instance up to fifty milliseconds sooner.
+  The tray used to poll the settings key every five to fifty milliseconds for the answer;
+  it now waits on a registry notification, so the write wakes it instead of it waking itself.
+- The sensor snapshot is refreshed by the same privileged instance that applies a setting,
+  instead of by another launch a moment later. The values it shows stay right: the fields
+  the command just wrote are kept, because the EC may still report the previous ones.
+- Measured the packaging against the two alternatives. ReadyToRun inside the compressed
+  bundle doubles the start-up of every privileged command, and dropping the compression
+  costs 2.2 times the file size for no measured gain, so both were left alone and
+  build.ps1 now records the four measurements for the next attempt.
+
 ## Honor MagicBook Helper 2.17.3
 
 Changed:

@@ -67,6 +67,14 @@ internal static class HardwareSettings
     private static RegistryKey Key() => _key ??= Registry.CurrentUser.CreateSubKey(RegistryPath, true);
 
     /// <summary>
+    /// A read-only handle on the same key, for the caller that wants to be woken by a write
+    /// instead of polling for it: every privileged answer arrives as one. A separate handle
+    /// rather than the cached one, so a notification cannot interact with the handle the
+    /// whole process reads and writes through.
+    /// </summary>
+    internal static RegistryKey? OpenForNotification() => Registry.CurrentUser.OpenSubKey(RegistryPath);
+
+    /// <summary>
     /// Registry access with recovery after the key has been deleted.
     ///
     /// The key is opened once and lives for the whole session, but an external program -

@@ -71,7 +71,15 @@ internal static class HardwareSensorController
     private const int PerformanceMode = 1;
     private const int HunterMode = 3;
 
-    internal static void ReadAndStore(string requestId)
+    /// <summary>
+    /// Reads the sensors and writes the snapshot.
+    ///
+    /// <paramref name="keep"/> is for the caller that has just written a setting itself: the
+    /// backlight level, the thresholds and the performance mode then come from that snapshot
+    /// instead of the hardware, because the EC may still report the values from before the
+    /// write. The stored fallbacks are left alone for the same reason.
+    /// </summary>
+    internal static void ReadAndStore(string requestId, HardwareSensorSnapshot? keep = null)
     {
         using var session = new HonorWmiSession();
         var backlightMode = ReadValue(session, KeyboardBacklightModeGetCommand, 1, "keyboard backlight mode");
@@ -84,7 +92,21 @@ internal static class HardwareSensorController
             ReadTemperature(session, 0x00), ReadTemperature(session, 0x0E),
             backlightMode, chargeStart, chargeEnd,
             fan1Target, fan2Target, performanceMode);
+
+        if (keep is { } cached)
+        {
+            snapshot = snapshot with
+            {
+                KeyboardBacklightMode = cached.KeyboardBacklightMode,
+                ChargeStart = cached.ChargeStart,
+                ChargeEnd = cached.ChargeEnd,
+                PerformanceMode = cached.PerformanceMode
+            };
+        }
+
         HardwareSettings.SensorSnapshot = snapshot.Serialize(requestId);
+        if (keep is not null)
+            return;
 
         // The mode could have changed outside the application: from PC Manager or before it started.
         // The application does not switch to HUNTER, so performance mode

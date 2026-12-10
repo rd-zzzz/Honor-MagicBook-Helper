@@ -120,7 +120,15 @@ internal sealed partial class DriverUpdateService
             request, serverRequestComponents, cancellationToken);
         var availableApiUpdates = await FilterAvailableDownloadsAsync(apiUpdates, cancellationToken);
         var platformHasMissingDownloads = availableApiUpdates.Count < apiUpdates.Count;
+        // A component the platform did not answer for is not a component that is up to date:
+        // on the tested model the platform lists 9 packages where the catalog has 58, and the
+        // BIOS version and the firmware packages exist only in the catalog. The catalog is
+        // therefore skipped only when the platform covered every component that was asked
+        // about - otherwise the BIOS card and a dozen rows would lose their version.
+        var platformCoveredIds = availableApiUpdates.Select(update => update.Component.Id).ToHashSet();
+        var platformCoversRequest = serverRequestComponents.All(component => platformCoveredIds.Contains(component.Id));
         var (siteComponents, siteUpdates, siteVersions, siteCheckComplete) = !platformHasMissingDownloads
+            && platformCoversRequest
             && (availableApiUpdates.Count > 0 || apiVersions.Count > 0)
             ? (Array.Empty<DriverComponent>(), Array.Empty<DriverUpdate>(),
                 (IReadOnlyDictionary<int, string>)new Dictionary<int, string>(), true)
@@ -288,8 +296,10 @@ internal sealed partial class DriverUpdateService
                 "The driver package is not hosted on an HONOR server.",
                 "驱动包地址不属于荣耀服务器。"));
         string? finalHost = null;
-        var originalPackageName = GetOriginalPackageName(downloadUrl)
-            ?? SafeFileName(update.PackageTitle ?? update.Component.DisplayName);
+        var originalPackageName = GetOriginalPackageName(downloadUrl) is { } packageName
+            && !packageName.Equals("update.zip", StringComparison.OrdinalIgnoreCase)
+                ? packageName
+                : SafeFileName(update.PackageTitle ?? update.Component.DisplayName);
         var extension = Path.GetExtension(downloadUrl.AbsolutePath);
         if (string.IsNullOrWhiteSpace(extension) || extension.Length > 8)
             extension = ".download";
@@ -1181,19 +1191,30 @@ internal sealed partial class DriverUpdateService
     {
         var builder = new UriBuilder(baseUrl) { Scheme = Uri.UriSchemeHttps, Port = -1 };
         var extension = Path.GetExtension(builder.Path);
+        // The platform hands out a package *directory* (/TDS/data/files/.../f1/), and both
+        // HONOR package hosts keep the archive inside it under the same name: asking for the
+        // directory itself answers 403, <directory>/full/update.zip answers 200.
         if (string.IsNullOrWhiteSpace(extension)
-            && builder.Host.EndsWith("hihonorcloud.com", StringComparison.OrdinalIgnoreCase))
+            && (IsHostWithin(builder.Host, "hihonorcloud.com") || IsHostWithin(builder.Host, "hihonorcdn.com")))
             builder.Path = builder.Path.TrimEnd('/') + "/full/update.zip";
         return builder.Uri;
     }
 
+    // The platform answers with packages on its own CDN (update.hihonorcdn.com), which is
+    // not one of the domains the request itself goes to. Missing it dropped every package
+    // the platform offered: the check reported "0 updates" while HONOR did have them, and
+    // only the slower support catalog - which hosts its files on honor.com - stayed.
     private static bool IsOfficialDriverHost(string host)
-        => host.Equals("honor.com", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".honor.com", StringComparison.OrdinalIgnoreCase)
-            || host.Equals("hihonor.com", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".hihonor.com", StringComparison.OrdinalIgnoreCase)
-            || host.Equals("hihonorcloud.com", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith(".hihonorcloud.com", StringComparison.OrdinalIgnoreCase);
+        => IsHostWithin(host, "honor.com")
+            || IsHostWithin(host, "hihonor.com")
+            || IsHostWithin(host, "hihonorcloud.com")
+            || IsHostWithin(host, "hihonorcdn.com");
+
+    // The dot before the domain is the whole point: EndsWith("honor.com") would accept
+    // notahonor.com, which is how an impostor host got through once.
+    private static bool IsHostWithin(string host, string domain)
+        => host.Equals(domain, StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
 
     private static void ExtractSafely(string archivePath, string destinationDirectory)
     {

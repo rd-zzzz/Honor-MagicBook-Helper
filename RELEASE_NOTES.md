@@ -1,3 +1,18 @@
+## Honor MagicBook Helper 2.18.1
+
+Fixed:
+
+- The driver window sees HONOR's own updates again. The platform answers with packages on
+  `update.hihonorcdn.com`, and that host was not on the list of accepted ones, so every
+  package the platform offered was thrown away: the check reported "0 updates" and fell back
+  to the slower support catalog. The packages were also addressed as a folder instead of
+  `<folder>/full/update.zip`, which answers 403, so a download would have failed too.
+- The support catalog is no longer skipped just because the platform answered. On the tested
+  model the platform lists 9 packages where the catalog has 58, and the BIOS version exists
+  only in the catalog; skipping it dropped the BIOS row and a dozen driver versions.
+- The legend of the driver window: the dot for "Updated" is the accent green. At this size the
+  neutral text and the grey of "Can't check local version" were one shade apart.
+
 ## Honor MagicBook Helper 2.18.0
 
 Changed:

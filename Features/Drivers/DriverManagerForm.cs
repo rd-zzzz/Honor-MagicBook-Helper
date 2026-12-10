@@ -571,7 +571,12 @@ internal sealed class DriverManagerForm : Form
 
         _legendSamples.Add(LegendSample(
             L.T("Версия не определена", "Can't check local version", "无法检测本地版本"), _muted));
-        _legendSamples.Add(LegendSample(L.T("Актуально", "Updated", "已更新"), _foreground));
+        // The dot for "updated" is the accent green, not the foreground: the neutral text and
+        // the muted grey were one shade apart at this size, so the two dots read the same. The
+        // rows themselves stay neutral on purpose - a version column painted green end to end
+        // hides the one row that has an update - so this dot is a state key, not a copy of the
+        // row colour.
+        _legendSamples.Add(LegendSample(L.T("Актуально", "Updated", "已更新"), _eco));
         _legendSamples.Add(LegendSample(
             L.T("Доступно обновление", "Update Available", "有可用更新"), _turbo));
         foreach (var sample in _legendSamples)

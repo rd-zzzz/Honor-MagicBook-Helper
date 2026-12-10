@@ -171,6 +171,9 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 
 ### 程序自更新
 
+- **驱动检查有两个来源，缺一不可**：荣耀更新平台（`update.platform.hihonorcloud.com`，包在 `update.hihonorcdn.com`）给得快但不含 BIOS，备用的支持站覆盖全部组件和 BIOS。跳过支持站的判断要按**组件覆盖**，不能数包的数量——平台上 9 个包对支持站 58 个，数包会让 BIOS 行和十几个版本凭空消失（教训：2.18.1 之前平台的全部包被白名单挡掉，靠「缺包」意外回退到支持站；修好白名单后按包数判断会把 BIOS 弄丢）。
+- **平台给的是包目录**：`/TDS/data/files/.../f1/` 直接请求是 403，文件在 `<目录>/full/update.zip`。`GetDownloadUrl` 对 `hihonorcloud.com` 与 `hihonorcdn.com` 都要补这一段。
+- 域名白名单只认 `honor.com`、`hihonor.com`、`hihonorcloud.com`、`hihonorcdn.com`，判断用「等于或 `.域名` 结尾」：`EndsWith("honor.com")` 会放行 `notahonor.com`。
 - 下载入口只有一个：`ApplicationUpdateService` + `SettingsPage.StartUpdate`。下载、大小与 `SHA-256` 校验、替换 exe、重启都在服务里完成；进度只通过 `ApplicationUpdateProgress` 的阶段和字节数上报，页面只负责画出来。
 - 所有入口（托盘菜单的「更新到 …」、面板状态栏的更新链接、设置页「关于」卡片的「立即更新」）都汇到 `ControlPanelForm.InstallApplicationUpdate`，它会先切到设置页再开始。驱动与 BIOS 窗口打开时只顺带检查一次新版本，不提供下载。
 - 不要在页面里自己算百分比，不要另开一条下载路径，也不要把入口指回驱动窗口（那是 BIOS 和驱动的位置；2.13.5 之前程序更新会跳到那里，用户抱怨过）。

@@ -146,7 +146,7 @@
 | 时机 | 连接到 | 用途 |
 | --- | --- | --- |
 | 启动 2 分钟后，之后每 6 小时；在设置页点「检查更新」或打开驱动窗口时 | GitHub Releases | 检查本程序是否有新版本 |
-| 打开驱动窗口时 | 荣耀更新平台 `update.platform.hihonorcloud.com`，以及备用的荣耀官方支持站 | 查询本机型的驱动与 BIOS |
+| 打开驱动窗口时 | 荣耀更新平台 `update.platform.hihonorcloud.com`、其驱动包所在 `update.hihonorcdn.com`，以及荣耀官方支持站 | 查询本机型的驱动与 BIOS |
 | 你点击下载或更新时 | 上述地址 | 下载文件 |
 
 **程序自身的更新**：有新版本时，托盘图标右上角会出现红点，菜单里多出**更新到 …**。点击后在设置页下载并显示进度，下载完成后程序会校验文件（大小、SHA-256、版本信息），然后自动替换并重启；任何一步失败都会还原旧版本。
@@ -210,7 +210,7 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 <summary><b>驱动列表是空的</b></summary>
 <br>
 
-检查防火墙是否拦截了 `hihonorcloud.com` 和 `honor.com`。注意，程序不使用系统代理。
+检查防火墙是否拦截了 `hihonorcloud.com`、`hihonorcdn.com` 和 `honor.com`。注意，程序不使用系统代理。
 </details>
 
 ## 卸载

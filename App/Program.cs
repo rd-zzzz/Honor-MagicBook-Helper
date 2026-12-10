@@ -25,6 +25,22 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Per monitor v2. The panel, the driver window and the notification card are placed on
+        // the screen under the pointer, and a system-aware process is drawn by the shell as a
+        // stretched bitmap of the monitor it opened on, which is soft on any screen with a
+        // different scale. It has to be set before the first window exists. The tray sets the
+        // same mode again through ApplicationConfiguration.Initialize; this call is what
+        // covers the one-shot launches, whose only windows are message boxes.
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+
+        // Where a crash is written down. The default behaviour of an interface thread
+        // exception is a stock English dialog with Continue and Quit that records nothing,
+        // and on a background thread there is no dialog at all: the process disappears and
+        // the report from the person is "the icon is gone". The context adds its own handler
+        // for the interface thread in RunTray, where the tray icon exists.
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
+
         if (args.Length == 0)
             return RunTray();
 
@@ -90,6 +106,20 @@ internal static class Program
         };
     }
 
+    /// <summary>
+    /// Set by the tray context while its icon exists. A terminating exception can arrive on
+    /// any thread, and the process is gone as soon as the handler returns: the context posts
+    /// the message to the thread that owns the icon and waits for it, so the call is
+    /// synchronous even though it reaches another thread.
+    /// </summary>
+    internal static Action<string>? ReportFailure { get; set; }
+
+    // The interface keeps running after a failed message; a card for every repetition would
+    // fill the screen when the exception comes from a paint handler.
+    private const int FailureReportIntervalMilliseconds = 30_000;
+    private static readonly object FailureReportLock = new();
+    private static long _lastFailureReport;
+
     private static int UnknownArgument(string argument)
     {
         AppLog.Error($"Unknown command line argument: {argument}");
@@ -137,9 +167,90 @@ internal static class Program
         PrivilegedHardware.ClearPendingCommand();
 
         Task.Run(ApplicationUpdateService.RemoveUpdateLeftovers);
+        // Our handler replaces the stock dialog that says "Unhandled exception has occurred
+        // in your application" and offers Continue or Quit. It must be installed before the
+        // first window exists, and the mode has to be explicit: the automatic one decides
+        // per exception and lets the process end.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += OnThreadException;
         ApplicationConfiguration.Initialize();
         Application.Run(new HelperApplicationContext());
         return 0;
+    }
+
+    /// <summary>
+    /// An exception the interface thread could not handle. The window it came from may be
+    /// half drawn, but the person keeps the tray icon, and the log now says what happened.
+    /// </summary>
+    private static void OnThreadException(object sender, ThreadExceptionEventArgs eventArgs)
+    {
+        AppLog.Error("Unhandled exception on the interface thread", eventArgs.Exception);
+        if (!TryClaimFailureReport())
+            return;
+
+        Report(L.T(
+            "Сбой в интерфейсе. Приложение продолжает работать, подробности в журнале HonorMagicBookHelper.log.",
+            "The interface failed. The application keeps running; the details are in HonorMagicBookHelper.log.",
+            "界面出错，程序仍在运行，详情见日志 HonorMagicBookHelper.log。"));
+    }
+
+    /// <summary>
+    /// An exception outside every try block. On the interface thread it is caught by
+    /// <see cref="OnThreadException"/>; here it comes from a background thread, where the
+    /// process ends as soon as this returns.
+    /// </summary>
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs eventArgs)
+    {
+        if (eventArgs.ExceptionObject is Exception exception)
+            AppLog.Error("Unhandled exception", exception);
+        else
+            AppLog.Error($"Unhandled exception: {eventArgs.ExceptionObject}");
+
+        if (!eventArgs.IsTerminating)
+            return;
+
+        // No rate limit here: this is the last thing the process does, and one message is all
+        // the person gets before the icon disappears.
+        Report(L.T(
+            "Приложение остановлено из-за ошибки. Подробности в журнале HonorMagicBookHelper.log.",
+            "The application stopped because of an error. The details are in HonorMagicBookHelper.log.",
+            "程序因错误退出，详情见日志 HonorMagicBookHelper.log。"));
+    }
+
+    /// <summary>
+    /// A task nobody awaited; the runtime would otherwise end the process when it is
+    /// collected, long after the read that failed.
+    /// </summary>
+    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs eventArgs)
+    {
+        AppLog.Error("Unobserved task exception", eventArgs.Exception);
+        eventArgs.SetObserved();
+    }
+
+    private static void Report(string message)
+    {
+        try
+        {
+            ReportFailure?.Invoke(message);
+        }
+        catch (Exception exception)
+        {
+            // Reporting a failure must not become the failure.
+            AppLog.Error("Could not report the failure", exception);
+        }
+    }
+
+    private static bool TryClaimFailureReport()
+    {
+        lock (FailureReportLock)
+        {
+            var now = Environment.TickCount64;
+            if (now - _lastFailureReport < FailureReportIntervalMilliseconds)
+                return false;
+
+            _lastFailureReport = now;
+            return true;
+        }
     }
 
     /// <summary>

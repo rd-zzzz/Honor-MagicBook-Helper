@@ -17,6 +17,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // The shell decides itself how long to keep the notification; the value only
     // hints that the message is short and there is no need to hold it back.
     private const int NotificationTimeoutMilliseconds = 3_000;
+    // A failure that ends the process is announced from another thread: the post is waited
+    // for, but no longer than this - the interface thread may be the one that failed.
+    private const int FailureNotificationWaitMilliseconds = 500;
 
     private readonly MessageWindow _window;
     private readonly Control _uiDispatcher;
@@ -74,6 +77,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _window = new MessageWindow(OnMenuTooltip, OnDisplayResume, OnHidDeviceChange);
         _uiDispatcher = new Control();
         _ = _uiDispatcher.Handle;
+        // Failures are reported through this thread: it owns the tray icon, and the
+        // exception that has to be announced may have come from any other one.
+        Program.ReportFailure = ReportFailure;
         _tooltipHandle = NativeMethods.CreateWindowEx(
             NativeMethods.WsExTopmost, "tooltips_class32", null,
             NativeMethods.WsPopup | NativeMethods.TtsNoPrefix | NativeMethods.TtsAlwaysTip,
@@ -284,6 +290,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (disposing)
         {
             _disposed = true;
+            Program.ReportFailure = null;
             // The window is closed before the services stop: its handlers still
             // access the backlight scheduler and the registry.
             foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>().ToArray())
@@ -552,7 +559,27 @@ internal sealed class HelperApplicationContext : ApplicationContext
         var form = Application.OpenForms.OfType<DriverManagerForm>().FirstOrDefault();
         if (form is null || form.IsDisposed)
         {
-            form = new DriverManagerForm(_driverComponents.Value)
+            form = new DriverManagerForm(
+                // A window dragged to a monitor of another scale is rebuilt there: every
+                // control was built with the factor of the screen it opened on. The window is
+                // passed in so that a rebuild queued by one instance can only close itself.
+                window =>
+                {
+                    if (window.IsDisposed)
+                        return;
+
+                    // Closing a window from inside its own DPI message would tear it down while
+                    // that message is still being handled: the rebuild runs one message later.
+                    window.BeginInvoke(() =>
+                    {
+                        if (window.IsDisposed)
+                            return;
+
+                        window.Close();
+                        _ = ShowDriverManager();
+                    });
+                },
+                _driverComponents.Value)
             {
                 TopMost = abovePanel
             };
@@ -1234,33 +1261,82 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // First our own card is tried: the shell balloon does not replace the previous
     // message but queues it, and with frequent presses of the microphone
     // and camera keys the second notification was several seconds late.
-    private void ShowNotification(string title, char glyph = '\0')
+    private void ShowNotification(string title, char glyph = '\0', bool force = false)
     {
         // The switch is on the settings page. A person who turned the cards off has no
         // light on the camera and microphone keys either, but that is their choice:
         // the alternative is a card reappearing after it was explicitly disabled.
-        if (_disposed || _uiDispatcher.IsDisposed || !HardwareSettings.NotificationsEnabled)
+        // A failure is not one of those cards: it is the only warning the person gets
+        // before the process takes the icon away.
+        if (_disposed || _uiDispatcher.IsDisposed || (!force && !HardwareSettings.NotificationsEnabled))
             return;
 
         try
         {
-            _uiDispatcher.BeginInvoke(() =>
-            {
-                if (_disposed)
-                    return;
-
-                if (NotificationOverlay.TryPresent(title, glyph))
-                    return;
-
-                _notifyIcon.ShowBalloonTip(
-                    NotificationTimeoutMilliseconds,
-                    title,
-                    string.Empty,
-                    ToolTipIcon.Info);
-            });
+            _uiDispatcher.BeginInvoke(() => PresentNotification(title, glyph));
         }
         catch (InvalidOperationException)
         {
+        }
+    }
+
+    private void PresentNotification(string title, char glyph)
+    {
+        try
+        {
+            if (_disposed)
+                return;
+
+            if (NotificationOverlay.TryPresent(title, glyph))
+                return;
+
+            _notifyIcon.ShowBalloonTip(
+                NotificationTimeoutMilliseconds,
+                title,
+                string.Empty,
+                ToolTipIcon.Info);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not show the notification", exception);
+        }
+    }
+
+    /// <summary>
+    /// Puts a failure on screen from any thread, including one that is about to take the
+    /// process down. A message that was only posted would never be drawn - the process ends
+    /// as soon as the exception handler returns - so the post is waited for, briefly.
+    /// </summary>
+    private void ReportFailure(string message)
+    {
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+
+        try
+        {
+            if (!_uiDispatcher.InvokeRequired)
+            {
+                PresentNotification(message, '\0');
+                return;
+            }
+
+            using var presented = new ManualResetEventSlim();
+            _uiDispatcher.BeginInvoke(() =>
+            {
+                try
+                {
+                    PresentNotification(message, '\0');
+                }
+                finally
+                {
+                    presented.Set();
+                }
+            });
+            _ = presented.Wait(FailureNotificationWaitMilliseconds);
+        }
+        catch (InvalidOperationException)
+        {
+            // ObjectDisposedException is one of these: the window is already gone.
         }
     }
 

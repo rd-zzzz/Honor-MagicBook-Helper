@@ -433,6 +433,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 ShowDriverManager,
                 () => _refreshRate.ApplyAsync("panel", force: true),
                 UpdateTrayIcon,
+                // The overview asks for a read when the panel is opened some way that does
+                // not touch the tray icon - a function key or the touchpad gesture - and its
+                // snapshot is already too old to show.
+                () => _ = RefreshSensorsAsync(force: true),
                 // A language or theme change closes the window and rebuilds it from the
                 // same factories, so the new controls read the new strings and colors. It is
                 // not a dismissal: the replacement appears where the old one stood.
@@ -1289,16 +1293,30 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _notifyIcon.Text = text;
     }
 
-    private async Task RefreshSensorsAsync()
+    private async Task RefreshSensorsAsync(bool force = false)
     {
-        if (_disposed || Environment.TickCount64 - Interlocked.Read(ref _lastSensorRefresh) < SensorRefreshIntervalMilliseconds
-            || Interlocked.Exchange(ref _sensorRefreshInProgress, 1) != 0)
+        if (_disposed)
+            return;
+
+        if (!force && Environment.TickCount64 - Interlocked.Read(ref _lastSensorRefresh) < SensorRefreshIntervalMilliseconds)
+        {
+            // Nothing was read, and a window waiting for a snapshot has to hear that:
+            // otherwise it would keep saying that a read is in progress.
+            NotifySensorsFinished(succeeded: false);
+            return;
+        }
+
+        // A read that is already running answers for both: a second privileged instance
+        // would only queue behind the first one for the same command slot.
+        if (Interlocked.Exchange(ref _sensorRefreshInProgress, 1) != 0)
             return;
 
         Interlocked.Exchange(ref _lastSensorRefresh, Environment.TickCount64);
+        var succeeded = false;
         try
         {
-            if (!await PrivilegedHardware.TryReadSensorsTaskAsync() || _disposed || _uiDispatcher.IsDisposed)
+            succeeded = await PrivilegedHardware.TryReadSensorsTaskAsync();
+            if (!succeeded || _disposed || _uiDispatcher.IsDisposed)
                 return;
 
             // The poll also verifies the mode against the firmware, so the icon is updated as well.
@@ -1308,10 +1326,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     return;
                 UpdateTrayTooltip(force: true);
                 UpdateTrayIcon();
-                // The window does not start its own sensor poll: it uses the snapshot
-                // already obtained, so there is no extra request for rights.
-                foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>())
-                    panel.NotifySensorsRefreshed();
             });
         }
         catch (Exception exception)
@@ -1321,6 +1335,32 @@ internal sealed class HelperApplicationContext : ApplicationContext
         finally
         {
             Interlocked.Exchange(ref _sensorRefreshInProgress, 0);
+            NotifySensorsFinished(succeeded);
+        }
+    }
+
+    /// <summary>
+    /// Tells an open panel that the read it asked for has finished. The window still runs
+    /// no poll of its own: it reads the snapshot the task wrote and repaints from it.
+    /// </summary>
+    private void NotifySensorsFinished(bool succeeded)
+    {
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+
+        try
+        {
+            _uiDispatcher.BeginInvoke(() =>
+            {
+                if (_disposed)
+                    return;
+                foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>())
+                    panel.NotifySensorsFinished(succeeded);
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The dispatcher went away between the check and the call: the panel went too.
         }
     }
 

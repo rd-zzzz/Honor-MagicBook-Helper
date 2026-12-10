@@ -105,6 +105,7 @@
 - **硬件状态只有一个来源**：`State/DeviceStateReader.cs`。托盘 tooltip 和控制面板都读它。新增要展示的状态就加在这里，不要在 Menu/Page 里各自再解析一遍（教训：见 `RELEASE_NOTES.md` 2.0.0 的 Fixed，两处都显示 `?`）。
 - **系统读数走用户态 API**（`State/SystemStateReader.cs` + `SystemSensors`）：CPU、内存、驱动器、网络都不经过特权任务，也不要为它们新增提权路径。
 - 每秒一次的刷新只给概览页用，定时器跟着 `VisibleChanged` 启停；页面看不见或面板收起时必须停掉。
+- **面板不自己轮询传感器**：概览页可见且快照过期时调 `ControlPanelForm.RequestSensorRefresh`，由托盘读一次、经 `NotifySensorsFinished` 回传——窗口自己发起读取会和托盘抢同一个命令槽，等待期间页面显示「传感器读取中…」而不是「未刷新」。
 - 每秒读数不要用 `Win32_PerfFormattedData_*`（实测 GPU 引擎类一次约 330 ms，489 个实例；磁盘类约 290 ms，会卡住 UI 线程）。改用 P/Invoke 或 PDH（`PdhAddEnglishCounter` 在中文系统上也能用，实测 0.2–1.9 ms）。
 - 网络速率只统计默认路由所在的网卡（`GetBestInterface`），否则 Hyper-V/WSL 的虚拟网卡会把同一份流量算两遍。
 

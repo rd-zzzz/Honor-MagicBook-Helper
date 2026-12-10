@@ -21,6 +21,10 @@ internal sealed class OverviewPage : ControlPanelPage
     // and it costs two system calls, one drive query and one enumeration of the adapters.
     private const int SystemSampleIntervalMilliseconds = 1_000;
 
+    // The tray drops a poll that comes sooner than five seconds after the previous one, so
+    // asking more often would only add requests that are refused.
+    private const int SensorRefreshRequestIntervalMilliseconds = 5_000;
+
     private readonly Label _batteryValue;
     private readonly Label _batterySub;
     private readonly TileMeter _batteryMeter;
@@ -47,6 +51,11 @@ internal sealed class OverviewPage : ControlPanelPage
     // The last firmware snapshot: the strip mixes it with the fresh system values, so it
     // has to be kept between ticks.
     private DeviceState _state;
+
+    // Set between the request for a privileged read and the tray's answer: the strip says
+    // that it is reading instead of saying that nothing was refreshed.
+    private bool _sensorRefreshPending;
+    private long _lastSensorRefreshRequest = -SensorRefreshRequestIntervalMilliseconds;
 
     private readonly int _iconSize;
     private readonly int _captionTop;
@@ -525,6 +534,46 @@ internal sealed class OverviewPage : ControlPanelPage
     {
         base.OnVisibleChanged(eventArgs);
         UpdateSystemSampling();
+        if (Visible)
+            RequestSensorRefreshIfStale();
+    }
+
+    /// <summary>
+    /// Asks the tray for a privileged read when the snapshot behind the strip is too old.
+    /// The tray polls the sensors when the application starts and while the pointer rests
+    /// on its icon; a panel opened from a function key or from the touchpad gesture never
+    /// touches that icon, so without this the strip would show "not refreshed" and wait
+    /// for a coincidence.
+    /// </summary>
+    private void RequestSensorRefreshIfStale()
+    {
+        if (_state.HasHardwareState || _sensorRefreshPending || IsDisposed)
+            return;
+
+        var now = Environment.TickCount64;
+        if (now - _lastSensorRefreshRequest < SensorRefreshRequestIntervalMilliseconds)
+            return;
+
+        _lastSensorRefreshRequest = now;
+        _sensorRefreshPending = true;
+        // Painted before the request, not after it: the task answers in a second or two,
+        // and the strip must not say "not refreshed" while the read is already under way.
+        UpdateSensorValues();
+        Owner.RequestSensorRefresh();
+    }
+
+    /// <summary>
+    /// The tray's read has finished. A failed or skipped one only clears the waiting
+    /// state - there is no fresh snapshot to paint either way. Page switching is what asks
+    /// again: a retry from here would hammer the privileged task while it keeps failing.
+    /// </summary>
+    internal void OnSensorsFinished(bool succeeded)
+    {
+        if (!_sensorRefreshPending && !succeeded)
+            return;
+
+        _sensorRefreshPending = false;
+        RefreshState();
     }
 
     /// <summary>
@@ -544,6 +593,7 @@ internal sealed class OverviewPage : ControlPanelPage
             _fanValue.Text = FormatFans(_state.Fan1Rpm, _state.Fan2Rpm);
             _batteryTempValue.Text = _state.BatteryTemperature is { } battery ? $"{battery} °C" : "—";
             _sensorStale.Text = string.Empty;
+            _sensorRefreshPending = false;
         }
         else
         {
@@ -552,7 +602,9 @@ internal sealed class OverviewPage : ControlPanelPage
             _cpuValue.Text = "—";
             _fanValue.Text = "—";
             _batteryTempValue.Text = "—";
-            _sensorStale.Text = SensorsStale;
+            _sensorStale.Text = _sensorRefreshPending ? SensorsRefreshing : SensorsStale;
+            // Reading is not a fault: the warning colour would say the sensors had failed.
+            _sensorStale.ForeColor = _sensorRefreshPending ? AppTheme.Muted : AppTheme.Warning;
         }
 
         _memoryValue.Text = system is { MemoryUsedBytes: { } used, MemoryTotalBytes: { } total }

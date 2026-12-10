@@ -1,3 +1,16 @@
+## Honor MagicBook Helper 2.17.1
+
+Fixed:
+
+- The overview no longer stops at "sensors not refreshed" when the panel is opened from a
+  function key or from the touchpad gesture. Those paths never touch the tray icon, and
+  hovering that icon was the only thing that polled the firmware, so the snapshot was
+  usually older than the thirty seconds it is trusted for. The page now asks the tray for a
+  read as soon as it appears with a stale snapshot.
+- While that read is under way the line under the sensor strip says "reading sensors…" in
+  the muted colour. "Sensors not refreshed" in the warning colour is now reserved for a
+  read that was refused, timed out, or found no privileged task.
+
 ## Honor MagicBook Helper 2.17.0
 
 Added:

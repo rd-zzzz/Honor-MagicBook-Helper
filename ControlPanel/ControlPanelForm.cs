@@ -83,6 +83,7 @@ internal sealed class ControlPanelForm : Form
     private readonly Func<DriverManagerForm> _showDriverManager;
     private readonly Func<Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
+    private readonly Action _requestSensorRefresh;
     private readonly Action<int> _reopen;
 
     private readonly Panel _host = new();
@@ -125,6 +126,7 @@ internal sealed class ControlPanelForm : Form
         Func<DriverManagerForm> showDriverManager,
         Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
+        Action requestSensorRefresh,
         Action<int> reopen)
     {
         _schedule = schedule;
@@ -132,6 +134,7 @@ internal sealed class ControlPanelForm : Form
         _showDriverManager = showDriverManager;
         _applyRefreshRate = applyRefreshRate;
         _performanceModeChanged = performanceModeChanged;
+        _requestSensorRefresh = requestSensorRefresh;
         _reopen = reopen;
 
         Text = "Honor MagicBook Helper";
@@ -630,15 +633,24 @@ internal sealed class ControlPanelForm : Form
         => _pageIndices.TryGetValue(kind, out var index) ? index : -1;
 
     /// <summary>
-    /// Called from the UI thread after a successful sensor poll:
-    /// the window does not run its own poll, it uses the one already made for the tray.
+    /// Asks the tray for a privileged sensor read. The window keeps no poll of its own:
+    /// the tray already owns the single read in flight and the command slot behind it, and
+    /// the answer arrives through <see cref="NotifySensorsFinished"/>.
     /// </summary>
-    internal void NotifySensorsRefreshed()
+    internal void RequestSensorRefresh() => _requestSensorRefresh();
+
+    /// <summary>
+    /// Called from the UI thread when the tray's sensor read has finished, whether it
+    /// produced a snapshot or not: the overview page asked for it and has to stop saying
+    /// that a read is under way.
+    /// </summary>
+    internal void NotifySensorsFinished(bool succeeded)
     {
         if (IsDisposed)
             return;
 
-        RefreshOverview();
+        if (_pages.Count > 0 && _pages[0] is OverviewPage overview)
+            overview.OnSensorsFinished(succeeded);
         if (_selected > 0)
             _pages[_selected]?.RefreshState();
     }

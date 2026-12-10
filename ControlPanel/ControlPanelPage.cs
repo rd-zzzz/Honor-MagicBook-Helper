@@ -703,6 +703,16 @@ internal abstract class ControlPanelPage : Panel
         "sensors not refreshed",
         "传感器未刷新");
 
+    /// <summary>
+    /// The same place while the read is under way. Without it the strip would say that
+    /// nothing has been refreshed during the second the privileged task takes to answer,
+    /// which reads as a failure right before the values appear.
+    /// </summary>
+    protected static string SensorsRefreshing => L.T(
+        "считывание датчиков…",
+        "reading sensors…",
+        "传感器读取中…");
+
     /// <summary>The single outcome text for the section's status line.</summary>
     protected static string DescribeOutcome(HardwareApplyOutcome outcome, string? error) => outcome switch
     {

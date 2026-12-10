@@ -169,7 +169,9 @@ internal sealed class DisplayPage : ControlPanelPage
 
     private void BuildColorSection()
     {
-        if (!ColorModeController.IsColorSpaceAvailable())
+        // Both halves, as the tray menu asks: the tables only reach the screen through the
+        // Intel 3D LUT, so on another GPU every button would answer with an error.
+        if (!ColorModeController.IsSupported() || !ColorModeController.IsColorSpaceAvailable())
             return;
 
         var card = CreateSection(
@@ -215,8 +217,11 @@ internal sealed class DisplayPage : ControlPanelPage
         var rowIndex = 0;
         var firstGroup = true;
 
-        foreach (var (russian, english, chinese, spaces) in ColorGroups)
+        foreach (var (russian, english, chinese, all) in ColorGroups)
         {
+            // A mode with neither a factory table nor the panel measurement would write the
+            // identity table, so it gets no button; a group left empty gets no caption.
+            var spaces = all.Where(ColorModeController.IsModeAvailable).ToArray();
             if (spaces.Length == 0)
                 continue;
 

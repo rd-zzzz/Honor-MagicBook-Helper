@@ -227,7 +227,7 @@ Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.c
 - **HUNTER mode can only be switched in HONOR PC Manager.** On the MagicBook Pro 16 HUNTER, the app's performance mode switch is unavailable while HUNTER is on.
 - **Corner presses and the two-finger swipe to open the panel** need the HONOR PC Manager services to be stopped.
 - **Eye comfort has no effect with HDR or Windows automatic colour management on.** The page shows the actual state.
-- **E-book mode, comfort display and the colour modes need Intel graphics.** Only one of e-book mode and comfort display can be on. The colour modes use the factory calibration files installed by HONOR PC Manager; without them the modes still switch, but the colours are only approximate.
+- **E-book mode, comfort display and the colour modes need Intel graphics.** Only one of e-book mode and comfort display can be on. The colour modes use the factory calibration files installed by HONOR PC Manager. A mode without its file is computed from the screen's ICC profile, so its colours are only approximate; a mode with neither is not shown, and with none at all the colour modes are hidden.
 - **Switching the colour profile in Windows Settings does not change the picture.** Switch colour modes on the Display & colour page.
 - **PC Manager's screen care and AI defocus eye protection are not provided.** The first is not shown by PC Manager itself on the tested model; the second needs a full-screen process running all the time, which does not fit an app that keeps nothing running in the background.
 - **The speaker profiles sound much alike on the tested laptop.** The microphone modes appear only on models with HONOR's microphone audio component.

@@ -77,6 +77,9 @@ internal static class EyeCareMenu
                      new ColorSpaceMode(EyeCareColorSpace.Native, "HonorNative.icc",
                          0, 0, 0, 0, 0, 0, 0, 0, 2.2)))
         {
+            if (!ColorModeController.IsModeAvailable(entry.Space))
+                continue;
+
             var value = entry.Space;
             menu.AddItem(
                 ColorModeController.ModeName(value),

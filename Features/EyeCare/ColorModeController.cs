@@ -131,12 +131,26 @@ internal static class ColorModeController
     internal static bool IsSupported() => PixelTransformation.IsAvailable();
 
     /// <summary>
-    /// The modes need either the OEM factory tables or at least the panel primaries from the
-    /// ICC profile. The tables are absolute and do not need the profile, which is why the
-    /// page survives a machine where only the calibration files were installed.
+    /// True when at least one mode besides native can change the picture. Asking only for
+    /// mode 0 hid the choice on a panel whose tables start elsewhere, and offered it on one
+    /// with a single table.
     /// </summary>
-    internal static bool IsColorSpaceAvailable() =>
-        FactoryCalibration.For(0) is not null || DisplayColorProfile.IsAvailable();
+    internal static bool IsColorSpaceAvailable() => Modes.Any(mode => IsModeAvailable(mode.Space));
+
+    /// <summary>
+    /// Whether choosing this mode changes anything: it needs its own factory table, or the
+    /// panel primaries from the ICC profile to compute an approximate one. Without either the
+    /// table it builds is the identity, so a button for it would look like it did nothing.
+    /// </summary>
+    internal static bool IsModeAvailable(EyeCareColorSpace space)
+    {
+        if (space == EyeCareColorSpace.Native)
+            return true;
+
+        var index = ModeIndex(space);
+        return (index >= 0 && FactoryCalibration.For(index) is not null)
+            || (Find(space) is not null && DisplayColorProfile.IsAvailable());
+    }
 
     internal static double[] Build(EyeCareColorSpace space, EyeCareColorMode mode, int localHour)
     {

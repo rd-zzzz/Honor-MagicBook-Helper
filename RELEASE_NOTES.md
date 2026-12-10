@@ -1,3 +1,14 @@
+## Honor MagicBook Helper 2.18.3
+
+Fixed:
+
+- The colour mode card no longer appears on a machine without an Intel GPU. The tray menu
+  already checked for the Intel 3D LUT; the panel page only checked for the calibration
+  files, so on another GPU with PC Manager installed every button answered with an error.
+- A colour mode that has neither its factory table nor the panel measurement from the ICC
+  profile gets no button in the panel or the tray menu. It used to write the identity
+  table, so the picture did not change and nothing said why.
+
 ## Honor MagicBook Helper 2.18.2
 
 Changed:

@@ -228,8 +228,8 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 
 | 改动了什么 | 同步更新 |
 | --- | --- |
-| 托盘菜单项、命令行参数、功能键行为 | `README.md` 对应表格 |
-| 新增网络请求 | 在 `README.md` 里写明 |
+| 托盘菜单项、命令行参数、功能键行为 | `README.md`、`README.en.md`、`README.ru.md` 的对应表格，三份同步改 |
+| 新增网络请求 | 在三份 README 的「联网与隐私」里写明 |
 | 控制面板信息架构、页面规则 | `docs/control-panel-design.md` |
 | 用户能感知到的变化 | 在 `RELEASE_NOTES.md` 顶部新增一条（英文，归入 Added / Fixed / Changed），同时更新 `.csproj` 的 `<Version>` |
 | 新的编码约定、踩坑经验、协议或第三方代码的处理规则 | 本文件对应小节 |

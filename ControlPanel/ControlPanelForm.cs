@@ -659,9 +659,9 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>
     /// Starts an application update on the settings page, which owns its download bar.
-    /// Every entry point - the settings button, the status bar link, the drivers page and
-    /// the tray menu - ends here: the driver window is about BIOS and drivers, and opening
-    /// it for the application's own version was a window switch for something unrelated.
+    /// Every entry point - the settings button, the status bar link and the tray menu -
+    /// ends here: the driver window is about BIOS and drivers, and opening it for the
+    /// application's own version was a window switch for something unrelated.
     /// </summary>
     internal void InstallApplicationUpdate(ApplicationUpdate update)
     {
@@ -861,7 +861,7 @@ internal sealed class ControlPanelForm : Form
     /// <summary>
     /// Keeps every rail entry at the design height while there is room for it, and shares
     /// what there is when there is not: the floating window is 470 points tall, which is
-    /// shorter than nine entries at 40 points plus their gaps and the separators. Shrinking
+    /// shorter than nine entries at 40 points plus their gaps and the group separator. Shrinking
     /// the entries keeps the icons whole; letting the rail scroll would narrow it and clip
     /// them, which is what the rail looked like before the centered panel grew taller.
     /// </summary>

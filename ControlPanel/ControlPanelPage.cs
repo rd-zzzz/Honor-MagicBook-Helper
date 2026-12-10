@@ -88,12 +88,11 @@ internal abstract class ControlPanelPage : Panel
     internal abstract void RefreshState();
 
     /// <summary>
-    /// The page title and, under it, one line saying what the page is for.
+    /// The page title and, when a caller passes one, a line under it.
     ///
-    /// The subtitle used to restate what the cards below already said, and it was
-    /// dropped for that reason. It is back because eight pages with nothing but a bare
-    /// title read as a list of labels: the line is now the one sentence a page cannot
-    /// put anywhere else, and it stays short enough to be read at a glance.
+    /// The subtitle was dropped in 2.18.2: it restated what the cards below already said,
+    /// and every page opening with that sentence read as a list of labels. No page passes
+    /// one today; the parameter stays so a page can explain itself where the title cannot.
     /// </summary>
     protected void BuildHeader(string title, string? subtitle = null)
     {

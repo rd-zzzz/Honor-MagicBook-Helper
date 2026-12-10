@@ -27,9 +27,9 @@ internal static class GammaRamp
 {
     private const int Entries = 256;
 
-    // Two neighbouring 8-bit steps in the 16-bit ramp. A driver that quantizes the curve to
-    // its own precision (10 bits on this panel) still passes, while one that ignores the call
-    // and keeps its own ramp fails the readback by far more than this.
+    // Two neighbouring steps of this panel's 10-bit ramp, expressed in the 16-bit space. A
+    // driver that quantizes the curve to its own precision still passes, while one that
+    // ignores the call and keeps its own ramp fails the readback by far more than this.
     private const int Tolerance = 2 * 65535 / 1023;
 
     // Captured before the first write, so that a disable returns the driver to what was

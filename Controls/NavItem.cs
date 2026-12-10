@@ -125,8 +125,8 @@ internal sealed class NavItem : RadioButton
             // The rail is too narrow for names, so the icon is centred and the name comes
             // from the tooltip. It is drawn larger than the inline icons of the pages:
             // the rail is the only place where an icon has to be recognised without the
-            // caption next to it, and at 20 points in a 52-point rail it read as a
-            // decoration rather than as the navigation itself.
+            // caption next to it, and at the inline size it read as a decoration rather
+            // than as the navigation itself.
             PanelIcons.Draw(
                 graphics,
                 _icon,

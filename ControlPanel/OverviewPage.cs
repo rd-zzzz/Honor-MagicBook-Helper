@@ -152,8 +152,8 @@ internal sealed class OverviewPage : ControlPanelPage
     /// </summary>
     private void BuildSensorCard()
     {
-        // The two cards get their own captions: the page subtitle calls the lower one a
-        // shortcut, and an untitled pair above it read as one long panel.
+        // The two cards get their own captions: an untitled pair read as one long panel,
+        // and the lower card is a set of shortcuts rather than more state.
         var card = CreateSection(
             L.T("Состояние", "State", "系统状态"),
             null,

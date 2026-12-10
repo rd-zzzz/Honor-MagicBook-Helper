@@ -9,7 +9,10 @@ internal enum TouchpadEdgeGesture : byte
     /// <summary>Volume adjustment, right edge. PC Manager registry: EdgeGestureAdjusVolume.</summary>
     Volume = TouchpadVendorLink.EdgeVolumeCommand,
 
-    /// <summary>Open the helper's panel, two-finger swipe from the right edge. PC Manager registry: EdgeGestureOpenHiCenter.</summary>
+    /// <summary>
+    /// Open the helper's panel, two-finger swipe from the right edge.
+    /// PC Manager registry: EdgeGestureOpenHiCenter.
+    /// </summary>
     ControlCenter = TouchpadVendorLink.EdgeControlCenterCommand,
 
     /// <summary>
@@ -42,11 +45,13 @@ internal enum TouchpadEdgeGesture : byte
 ///   input report appear. Handling it in HonorMagicBookHelper
 ///   is unnecessary and, apparently, impossible - it is enough to enable and disable the flag.
 ///
-/// Control Center (0E 09) and the corner press (0E 0A) use the same report format. For the
-/// two-finger Control Center swipe the firmware sends the incoming report 0E 0A 03, but only
-/// while 0E 09 is enabled. PC Manager interprets that report as "open the native Control Center";
-/// this helper handles the report itself instead. The PC Manager host should not be running,
-/// otherwise it will act on the same event as well.
+/// Control Center (0E 09) and the corner press (0E 0A) are two output subcommands, and their
+/// incoming reports differ. A two-finger swipe from the right edge arrives as 0E 0A 03, but
+/// only while 0E 09 is enabled; PC Manager interprets that report as "open the native Control
+/// Center", this helper handles the report itself instead. A corner press arrives as 0E 08 00
+/// (top left) or 0E 09 00 (top right) while 0E 0A is enabled, so the incoming numbering
+/// overlaps the output one. The PC Manager host should not be running, otherwise it will act
+/// on the same event as well.
 /// </summary>
 internal static class TouchpadGesturesController
 {

@@ -86,7 +86,10 @@ internal static class Metrics
     /// <summary>Gap between the "from" and "to" halves of a two-time row.</summary>
     internal const int TimeFieldsGap = 28;
     internal const int SpacerHeight = 10;
-    /// <summary>Indent of a note that belongs to the check box above it: icon, gap, box, gap.</summary>
+    /// <summary>
+    /// Indent of a note that belongs under a check box: icon, gap, box, gap. Nothing draws a
+    /// check box any more - every boolean is a FlatSwitch - so no caller uses this value.
+    /// </summary>
     internal const int CheckBoxTextIndent = 45;
 
     // ---- Icons ----------------------------------------------------------------
@@ -123,8 +126,9 @@ internal static class Metrics
     internal const int FloatingPanelWidth = 760;
     internal const int FloatingPanelHeight = 470;
     internal const int PanelMinWidth = 600;
-    // The rail holds nine entries at 32 points plus the two separators and its padding:
-    // 400 points cut the last entry off, 430 leaves it whole.
+    // The rail holds nine entries at 40 points plus their gaps, the group separator and the
+    // rail padding. FitRail shrinks the entries down to NavItemMinHeight when the window is
+    // shorter, which is what lets the 470-point floating window show every icon.
     internal const int PanelMinHeight = 430;
     internal const int PanelMargin = 12;
     internal const int WorkAreaMargin = 24;

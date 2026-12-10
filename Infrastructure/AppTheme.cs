@@ -34,9 +34,9 @@ internal static class AppTheme
     internal static readonly Font LegendFont = new("Segoe UI", 9F);
     internal static readonly Font LegendBoldFont = new("Segoe UI", 9F, FontStyle.Bold);
     /// <summary>
-    /// The title of a card. One step above the body: the page title went from 16 to 9 and
-    /// straight to a card title of the same size as the text inside it, so a page read as
-    /// a list of paragraphs with no sections.
+    /// The title of a card. One step above the body: before this the scale went from the
+    /// 16-point page title straight to a card title the size of the text inside the card,
+    /// so a page read as a list of paragraphs with no sections.
     /// </summary>
     internal static readonly Font SectionFont = new("Segoe UI", 10F, FontStyle.Bold);
     internal static readonly Font TitleFont = new("Segoe UI", 16F, FontStyle.Bold);

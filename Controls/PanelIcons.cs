@@ -74,7 +74,7 @@ internal enum PanelIcon
 /// <summary>
 /// Draws <see cref="PanelIcon"/> values on a 16-unit grid: one grid unit is one pixel
 /// at 96 dpi when the icon is 16 pixels wide, and the stroke grows with the icon so
-/// that a 20-pixel navigation icon keeps the proportions of a 16-pixel inline one.
+/// that a 24-pixel navigation icon keeps the proportions of a 16-pixel inline one.
 ///
 /// Two paths are built per icon: geometry that is stroked (outlines, lines, arcs) and
 /// geometry that is filled (the key dots, the battery charge, the wheels of a

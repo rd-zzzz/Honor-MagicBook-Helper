@@ -17,7 +17,7 @@ internal enum AudioProfile
 /// rewrites one string - the profile of the "Default" application entry - and the APO picks it
 /// up from the registry, because NahimicAPO4.dll watches that key.
 ///
-/// The three ids below were read off the machine while PC Manager switched modes one by one:
+/// The five ids below were read off the machine while PC Manager switched modes one by one:
 /// the profile tree in the same key holds exactly these five, so the mapping is not a guess.
 /// Reading needs no rights; writing does, and goes through the privileged task like every other
 /// hardware write.

@@ -62,8 +62,7 @@ internal sealed class FlatActionButton : Button
 
     /// <summary>
     /// A state the button reports instead of an action: the icon takes the accent while
-    /// it is on. The always-on-top toggle is a property of the window rather than a
-    /// command, and a plain button could not show which of the two states it is in.
+    /// it is on, which a plain button could not show.
     ///
     /// The setter repaints: the state is changed from code that has no other reason to
     /// invalidate the button, and the icon kept the old color until the pointer happened

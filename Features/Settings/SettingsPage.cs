@@ -10,8 +10,8 @@ namespace HonorMagicBookHelper;
 /// without a UAC prompt.
 ///
 /// Windows' own dark and light mode lives here as well: it used to sit on the eye comfort
-/// page, where the page title and subtitle were about warming the screen, not about the
-/// look of the taskbar and the Start menu.
+/// page, which is about warming the screen, not about the look of the taskbar and the
+/// Start menu.
 ///
 /// The language and the theme are the two settings that cannot be applied to a window
 /// that already exists: a control reads its caption and its colors once, while it is

@@ -6,6 +6,8 @@ dist/
 
 # Local verification output (screenshots, probes); never committed.
 .verify/
+# Archived verification artifacts (reports, probes, evidence); local only.
+verification/
 .screenshots/
 _ghelper-ref/
 _scan/

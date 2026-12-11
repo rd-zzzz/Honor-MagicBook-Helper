@@ -40,6 +40,7 @@
 | --- | --- |
 | 控制面板任意页面 | `docs/control-panel-design.md`（每页的降级状态在这里定义） |
 | 想借鉴 G-Helper | `docs/g-helper-frontend-analysis.md`；要核对细节再翻 `g-helper-main/` |
+| 性能模式、电源计划、功耗相关的 BIOS 命令 | `docs/control-panel-design.md` §48（TurboX 调研：命令表、ODV、电脑管家的行为） |
 | 想借鉴 Honor Control 的显示/护眼实现 | `HonorControl-main/BackendSource/`（非商业许可，只能读，见[协议与第三方代码](#协议与第三方代码)） |
 | 和协议有关的文字 | README [开源协议](README.md#开源协议) |
 

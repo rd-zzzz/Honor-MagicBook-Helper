@@ -161,6 +161,23 @@ The app collects and uploads no data. This is every time it goes online:
 No. Uninstalling its main program and background services is recommended; keep only the HONOR drivers. Running both makes them fight over the same hardware controls, so function keys may stop working or key lights may show the wrong state. After uninstalling, only switching HUNTER mode still needs PC Manager.
 
 If you do not want to uninstall it yet, try **HONOR services → Disable HONOR services** in the tray menu first.
+
+Before disabling or uninstalling it, switch PC Manager back to normal mode; the next question explains why.
+</details>
+
+<details>
+<summary><b>The battery drains faster after PC Manager is disabled</b></summary>
+<br>
+
+PC Manager ties its performance modes to Windows power plans: normal mode uses Balanced, performance mode uses a plan it creates called Honor Performance, and it switches back to Balanced when you unplug. Once PC Manager is disabled or uninstalled, the power plan stays on whichever one it set last, even after a restart. If that was performance mode, the laptop keeps running on the performance plan on battery as well.
+
+This app's performance mode switch only changes the mode in the BIOS, not the Windows power plan. To go back to Balanced, run:
+
+```powershell
+powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e
+```
+
+or choose Balanced in Control Panel → Power Options.
 </details>
 
 <details>
@@ -225,6 +242,7 @@ Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.c
 
 - **Very few models have been tested.** Only the HONOR MagicBook Pro 14 2026 (`ZQC-P`, BIOS 1.12) has been tested in full. Which features work on other models depends on their BIOS; unsupported items are hidden.
 - **HUNTER mode can only be switched in HONOR PC Manager.** On the MagicBook Pro 16 HUNTER, the app's performance mode switch is unavailable while HUNTER is on.
+- **Disabling or uninstalling PC Manager stops TurboX's per-scenario tuning.** Part of the TurboX battery optimization HONOR advertises is done by PC Manager's background processes, which adjust the power policy to the load and to what you are doing. The parts in the firmware and the Intel Dynamic Tuning driver keep working, and so do this app's own features. How much battery life this costs has not been measured across the board: at idle with the panel at 50 %, the high-performance scheme draws about 68 % more (about 5 W), and the heavier the load, the smaller that share.
 - **Corner presses and the two-finger swipe to open the panel** need the HONOR PC Manager services to be stopped.
 - **Eye comfort has no effect with HDR or Windows automatic colour management on.** The page shows the actual state.
 - **E-book mode, comfort display and the colour modes need Intel graphics.** Only one of e-book mode and comfort display can be on. The colour modes use the factory calibration files installed by HONOR PC Manager. A mode without its file is computed from the screen's ICC profile, so its colours are only approximate; a mode with neither is not shown, and with none at all the colour modes are hidden.

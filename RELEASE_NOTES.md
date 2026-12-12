@@ -1,3 +1,13 @@
+## Honor MagicBook Helper 2.18.4
+
+Added:
+
+- Settings has an Uninstall card. "Clean up and exit" removes the scheduled task, the
+  autostart entry and the saved settings in one go, with a single elevation prompt for the
+  scheduled task - the only leftover that needs administrator rights. The confirmation says
+  that the charge limit lives in the hardware and stays as it is, so it has to be set before
+  the cleanup, and that the exe file is deleted by hand afterwards.
+
 ## Honor MagicBook Helper 2.18.3
 
 Fixed:

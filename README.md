@@ -86,7 +86,7 @@
 | 屏幕与护眼 | 护眼模式开关、色温三档（冷 / 标准 / 暖）、电子书 / 舒视显示二选一、类自然光护眼、按小时的自动开关；HDR 或自动色彩管理开启时给出提示 |
 | 音频 | 扬声器播放效果五档（动态 / 电影 / 音乐 / 游戏 / 通话）；麦克风拾音三档（单人 / 多人 / 周围环境音） |
 | 荣耀服务 | 停用或恢复荣耀电脑管家的后台服务和奇安信防护，危险操作需要确认 |
-| 设置 | 界面语言、本程序的浅色 / 深色 / 跟随系统、Windows 深色 / 浅色、窗口放置方式、窗口置顶、重置窗口位置、开机自启动、通知卡片、打开驱动与 BIOS 窗口、检查更新、打开日志 |
+| 设置 | 界面语言、本程序的浅色 / 深色 / 跟随系统、Windows 深色 / 浅色、窗口放置方式、窗口置顶、重置窗口位置、开机自启动、通知卡片、打开驱动与 BIOS 窗口、检查更新、打开日志、清理并退出 |
 
 界面支持简体中文、英语和俄语，默认跟随 Windows 显示语言（其他语言会显示为英语），也可以在设置页固定为其中一种。
 
@@ -234,9 +234,10 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 ## 卸载
 
 1. 如果希望电池恢复充到 100%，先把**充电限制**设为**关闭**。这个设置保存在硬件里，不会随程序删除而恢复。
-2. 取消勾选**开机自启动**，然后选择**退出**。
-3. 在管理员命令行中运行：`HonorMagicBookHelper.exe --uninstall-privileged-tasks`。
-4. 删除 exe 文件、`%LocalAppData%\HonorMagicBookHelper` 文件夹，以及注册表项 `HKCU\Software\HonorMagicBookHelper`。
+2. 打开控制面板的**设置 → 卸载**，点**清理并退出**。确认后程序会删除计划任务、开机自启动和保存的设置，然后退出。
+3. 删除 exe 文件。
+
+清理只删本程序自己注册的东西，不改动任何硬件设置。需要脚本化部署时，也可以用管理员命令行运行 `HonorMagicBookHelper.exe --uninstall-privileged-tasks` 单独删除计划任务。
 
 ## 已知限制
 
@@ -287,7 +288,7 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 | `--export-drivers <存档.zip>` | 导出第三方驱动（需管理员权限） |
 | `--import-drivers <存档.zip\|文件夹\|文件.inf>` | 导入并安装驱动 |
 
-`--set-*` 参数需要管理员权限，执行时会顺带创建计划任务。其余参数（`--set-honor-services`、`--set-honor-security-sdk`、`--set-audio-profile`、`--apply-*`、`--grant-*`、`--read-sensors`、`--write-battery-report`、`--enable-diagnostic-policy`、`--run-pending-hardware-command`、`--restart-after`）供程序内部使用。
+`--set-*` 参数需要管理员权限，执行时会顺带创建计划任务。其余参数（`--set-honor-services`、`--set-honor-security-sdk`、`--set-audio-profile`、`--apply-*`、`--grant-*`、`--read-sensors`、`--write-battery-report`、`--enable-diagnostic-policy`、`--remove-privileged-task`、`--run-pending-hardware-command`、`--restart-after`）供程序内部使用。
 
 退出码：`0` 成功，`1` 失败，`2` 参数无法解析。
 

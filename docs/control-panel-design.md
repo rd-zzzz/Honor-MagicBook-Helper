@@ -809,6 +809,8 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 
 间距与排版沿用 `CreateSection` / `CreateLabeledChoiceGroup` / `CreateSwitch`，没有新增控件。语言行的三个选项**不带图标**：三个地球说明不了任何事，三个名字本身已经区分得开。
 
+2.18.4 起页面末尾多了一张「卸载」卡，见 §49；这张表的「窗口与启动」此前已经拆成「窗口」和「启动与通知」两张，原表只保留了当时的取舍理由。
+
 ### 29.3 语言：运行时切换
 
 | 项 | 实现 |
@@ -2126,3 +2128,63 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - 亮度先按「方案自己应用的值」读一次作为切换生效的证据（50 / 45），再钉到 50，四段都是 50；刷新率四段都是 60 Hz。
 - 空闲是最不利的取样点：多出来的约 5 W 更像固定开销（全部核心不停放、PCIe 不降 L0、被动散热改主动），负载越重占比越小。**68 % 不能当成「续航少四成」**。
 - 没有拆单项设置的贡献：那要逐项 `powercfg -setdcvalueindex` 再各测一段，属于另一轮。
+
+---
+
+## 49. 第十八轮：设置页的卸载清理
+
+起因：卸载说明要求用户自己提权跑 `--uninstall-privileged-tasks`、关自启动、再删两个位置。普通用户做不全，于是留下孤儿的计划任务和自启动项——程序已经删了，那条自启动项指向一个不存在的 exe，计划任务还在任务计划程序里挂着。
+
+### 49.1 只有一项需要管理员
+
+| 残留 | 位置 | 权限 | 由谁清理 |
+|---|---|---|---|
+| 计划任务 `Honor MagicBook Helper Privileged Hardware` | 任务计划程序根目录 | 管理员 | 提权子进程 `--remove-privileged-task` |
+| 开机自启动 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` | 普通 | 托盘进程 |
+| 设置 | `HKCU\Software\HonorMagicBookHelper` | 普通 | 托盘进程，消息循环结束后 |
+| 日志、电池报告、下载临时文件 | `%LocalAppData%\HonorMagicBookHelper` | 普通 | 同上 |
+
+因此只提一次权，而且只让提权实例做那一件事。其余三步留在托盘进程里做，结果当场可读，不用靠子进程的退出码猜「哪一步成功了」。UAC 提权后仍是同一个用户的 `HKCU`，但让两个进程同时动同一个键和同一个日志目录没有好处。
+
+### 49.2 顺序
+
+1. 确认框：说明会删什么、exe 要自己删、充电上限不会改变。
+2. 命令槽位里还有未完成的命令（`PrivilegedHardware.IsCommandPending`）→ 显示「另一项设置正在应用」，什么都不删。
+3. 提权子进程删计划任务。UAC 取消 → 「已取消」；失败或超时 → 「清理失败，详情见日志」。
+4. 托盘进程删 Run 值（`StartupManager.SetEnabled(false)`）。
+5. `UninstallService.RequestStateRemoval()`，然后 `ExitThread()`。**不关面板**：关窗会写一次 `ControlPanelBounds`。
+6. `Application.Run` 返回后，`UninstallService.RemoveApplicationState()` 删 `HKCU` 键，再删 `%LocalAppData%` 目录。
+
+第 3、4 步失败都可以原样重试：删不存在的任务和删不存在的值都不报错。
+
+### 49.3 为什么设置键只能在消息循环结束后删
+
+- `HardwareSettings.Retry` 的注释已经写明：键被外部程序删掉后，下一次访问会丢掉句柄并对着新建的键重试。也就是说运行期间**任何一次读写都会把键造回来**。
+- 关面板时 `ControlPanelForm.OnFormClosing` 还会写 `ControlPanelBounds`。
+- 消息循环结束以后没有线程会再写它，这是唯一安全的时刻。删除后再写一行日志会被 `AppLog` 重新建目录，所以日志写在删目录之前。
+
+### 49.4 硬件不动
+
+充电上限、背光熄灭时间存在硬件里，清理和删 exe 都不会恢复。确认框里因此写一句「充电上限保存在硬件里，不会改变，请自行修改」，README 卸载的第 1 步保留。没有做成「顺手把充电上限关掉」：那要额外走一次 `ApplyAsync` 硬件写入，用户点的却是「清理」，而且清理之后程序就没了，改错也改不回。
+
+### 49.5 降级与文案
+
+| 情况 | 卡片状态行 |
+|---|---|
+| 成功 | 无状态行：窗口直接消失，确认框已经说明会退出 |
+| UAC 取消 | 「已取消。」弱化色 |
+| 命令槽位被占用 | 「另一项设置正在应用，请稍候再试。」警示色 |
+| 子进程失败或超时 | 「清理失败，详情见日志。」警示色 |
+
+按钮在清理期间禁用，避免第二次点击再弹一次 UAC。
+
+### 49.6 新增部分
+
+| 项 | 位置 |
+|---|---|
+| `--remove-privileged-task`（静默，只删计划任务） | `App/Program.cs` |
+| 清理服务与 `UninstallOutcome` | `Features/Settings/UninstallService.cs` |
+| 面板退出进程的回调（`ExitThread`） | `ControlPanelForm.ExitApplication`，由 `HelperApplicationContext` 传入 |
+| 图标 | `PanelIcon.Trash` |
+
+`--uninstall-privileged-tasks` 保留：脚本化部署仍然可以在管理员命令行里单独删任务，它和卡片走同一段 `PrivilegedHardware.RemoveRegistered`。

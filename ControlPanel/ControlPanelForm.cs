@@ -67,6 +67,9 @@ internal sealed class ControlPanelForm : Form
     private readonly Action _performanceModeChanged;
     private readonly Action _requestSensorRefresh;
     private readonly Action<int> _reopen;
+    // Ends the tray: the uninstall card is the only place on the panel that does it, and it
+    // keeps the way out of the process in the context that owns it.
+    private readonly Action _exitApplication;
 
     private readonly Panel _host = new();
     private readonly FlowLayoutPanel _sidebar = new();
@@ -118,7 +121,8 @@ internal sealed class ControlPanelForm : Form
         Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
         Action requestSensorRefresh,
-        Action<int> reopen)
+        Action<int> reopen,
+        Action exitApplication)
     {
         _schedule = schedule;
         _eyeCare = eyeCare;
@@ -127,6 +131,7 @@ internal sealed class ControlPanelForm : Form
         _performanceModeChanged = performanceModeChanged;
         _requestSensorRefresh = requestSensorRefresh;
         _reopen = reopen;
+        _exitApplication = exitApplication;
 
         Text = "Honor MagicBook Helper";
         // We compute the scale ourselves: at 216 dots per inch (225 %) WinForms
@@ -384,6 +389,13 @@ internal sealed class ControlPanelForm : Form
         _closeAllowed = true;
         Close();
     }
+
+    /// <summary>
+    /// Ends the tray. The uninstall card calls it once the scheduled task and the autostart
+    /// value are gone: the settings key and the local data are deleted after the message loop
+    /// has ended, because the panel itself writes into that key while it closes.
+    /// </summary>
+    internal void ExitApplication() => _exitApplication();
 
     private void SlideOutAndClose()
     {

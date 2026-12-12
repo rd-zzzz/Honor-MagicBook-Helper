@@ -86,7 +86,7 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 | Eye comfort | Eye comfort switch, three colour temperatures (Cool / Standard / Warm), e-book mode or comfort display (one at a time), natural light, an hourly schedule; a notice when HDR or automatic colour management is on |
 | Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection; risky actions ask for confirmation |
-| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, window placement, always on top, reset the window position, start with Windows, notification cards, the Drivers and BIOS window, check for updates, open the log |
+| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, window placement, always on top, reset the window position, start with Windows, notification cards, the Drivers and BIOS window, check for updates, open the log, clean up and exit |
 
 The interface is available in Simplified Chinese, English and Russian. It follows the Windows display language by default (other languages fall back to English), and you can fix it to one of the three on the Settings page.
 
@@ -234,9 +234,10 @@ Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.c
 ## Uninstall
 
 1. If you want the battery to charge to 100% again, set **Charge limit** to **Off** first. The limit is stored in the hardware and is not undone by deleting the app.
-2. Untick **Start with Windows**, then choose **Exit**.
-3. In an administrator command prompt, run `HonorMagicBookHelper.exe --uninstall-privileged-tasks`.
-4. Delete the exe, the `%LocalAppData%\HonorMagicBookHelper` folder and the registry key `HKCU\Software\HonorMagicBookHelper`.
+2. Open **Settings → Uninstall** in the control panel and click **Clean up and exit**. The app removes the scheduled task, the autostart entry and the saved settings, then closes.
+3. Delete the exe file.
+
+The cleanup removes only what the app registered itself and changes no hardware setting. For scripted setups, an administrator command prompt can still remove the scheduled task alone with `HonorMagicBookHelper.exe --uninstall-privileged-tasks`.
 
 ## Known limitations
 
@@ -287,7 +288,7 @@ You do not need these for everyday use. They are mainly for scripted deployment 
 | `--export-drivers <archive.zip>` | Exports third-party drivers (needs administrator rights) |
 | `--import-drivers <archive.zip\|folder\|file.inf>` | Imports and installs drivers |
 
-The `--set-*` arguments need administrator rights and create the scheduled task on the way. The rest (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--run-pending-hardware-command`, `--restart-after`) are for the app's internal use.
+The `--set-*` arguments need administrator rights and create the scheduled task on the way. The rest (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`) are for the app's internal use.
 
 Exit codes: `0` success, `1` failure, `2` the argument could not be parsed.
 

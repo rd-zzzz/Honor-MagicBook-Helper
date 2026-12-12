@@ -69,6 +69,7 @@ internal enum PanelIcon
     Palette,
     UpdateCheck,
     Window,
+    Trash,
 }
 
 /// <summary>
@@ -184,6 +185,7 @@ internal static class PanelIcons
             case PanelIcon.Log: Log(stroke, fill); break;
             case PanelIcon.UpdateCheck: UpdateCheck(stroke, fill); break;
             case PanelIcon.Window: Window(stroke, fill); break;
+            case PanelIcon.Trash: Trash(stroke, fill); break;
         }
     }
 
@@ -778,5 +780,19 @@ internal static class PanelIcons
         Line(stroke, 5.6F, 5.8F, 10.4F, 5.8F);
         Line(stroke, 5.6F, 8.2F, 10.4F, 8.2F);
         Line(stroke, 5.6F, 10.6F, 8.4F, 10.6F);
+    }
+
+    /// <summary>
+    /// A waste bin: the lid, the handle above it and the tapered body with two ribs. The
+    /// uninstall card removes what the application registered, and no existing icon says
+    /// that - a cross would have read as "close the window".
+    /// </summary>
+    private static void Trash(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Line(stroke, 2.6F, 4.4F, 13.4F, 4.4F);
+        Polyline(stroke, 6.2F, 4.4F, 6.2F, 2.9F, 9.8F, 2.9F, 9.8F, 4.4F);
+        Polyline(stroke, 4.3F, 4.4F, 5.2F, 13.2F, 10.8F, 13.2F, 11.7F, 4.4F);
+        Line(stroke, 6.9F, 6.6F, 7.1F, 11.2F);
+        Line(stroke, 9.1F, 6.6F, 8.9F, 11.2F);
     }
 }

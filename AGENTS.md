@@ -104,6 +104,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - **固件事件不等于固件动作**：`TouchpadVendorLink` 的 `0E <子命令>` 只负责上报手势和按压，窗口动作原本由荣耀电脑管家的 `MagicTouchPadPlugin.dll` 完成。写一个开关不等于功能就实现了（教训：2.10.0 的角落手势只发了 `0E 0A 01`，管家服务被停用时按了没反应；2.10.2 才由 `WindowCornerActions` 补上）。收到不认识的 `0E` 字节，至少记一行日志，不要静默丢弃。
 - **能力门控**：机型或固件不支持的功能，对应的菜单项和面板分区直接不显示，而不是显示为禁用或报错。先用 `IsSupported()` 或同类检测判断。
 - **一次性的系统工具也走任务管线**：需要管理员权限的独立工具（例如电池报告的 `powercfg /batteryreport`）用一个新的命令参数交给特权任务执行（`--write-battery-report <路径>`），不要为了它另开一次 UAC，也不要让页面自己去提权。
+- **卸载清理只删本程序自己的东西**：计划任务需要管理员，走一次 `runas` 子进程（`--remove-privileged-task`）；Run 值、`HKCU\Software\HonorMagicBookHelper` 和 `%LocalAppData%\HonorMagicBookHelper` 都由托盘进程自己删，不要再弹一次 UAC。设置键必须在 `Application.Run` 返回之后删——`HardwareSettings` 会按需重建键，关面板还会写 `ControlPanelBounds`，运行期间删掉等于白删。充电上限在硬件里，清理不替用户改，只在确认框里说清楚。
 
 ### 状态与读数
 

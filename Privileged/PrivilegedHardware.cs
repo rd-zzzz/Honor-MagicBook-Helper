@@ -731,6 +731,21 @@ internal static class PrivilegedHardware
             AppLog.Info("Pending hardware command slot cleared");
     }
 
+    /// <summary>
+    /// Whether the slot holds a command that is still being applied. The uninstall cleanup
+    /// asks before it deletes the scheduled task: removing the task in the middle of a write
+    /// would leave that setting half applied, and the slot would never be released.
+    /// </summary>
+    internal static bool IsCommandPending()
+    {
+        if (string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
+            return false;
+
+        var now = Environment.TickCount64;
+        var stamp = HardwareSettings.PendingHardwareCommandStamp;
+        return stamp is { } written && written <= now && now - written < StaleSlotMilliseconds;
+    }
+
     private static void ClearStaleSlot()
     {
         if (string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))

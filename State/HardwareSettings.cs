@@ -75,6 +75,29 @@ internal static class HardwareSettings
     internal static RegistryKey? OpenForNotification() => Registry.CurrentUser.OpenSubKey(RegistryPath);
 
     /// <summary>
+    /// Removes the whole key, for the uninstall cleanup. It has to be the last thing the
+    /// process does with the settings: <see cref="Retry{T}"/> recreates the key on the next
+    /// access, so an application that keeps running would leave it behind with the first
+    /// value it writes.
+    /// </summary>
+    internal static void DeleteAll()
+    {
+        lock (Gate)
+        {
+            _key?.Dispose();
+            _key = null;
+            try
+            {
+                Registry.CurrentUser.DeleteSubKeyTree(RegistryPath, throwOnMissingSubKey: false);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not remove the settings key", exception);
+            }
+        }
+    }
+
+    /// <summary>
     /// Registry access with recovery after the key has been deleted.
     ///
     /// The key is opened once and lives for the whole session, but an external program -

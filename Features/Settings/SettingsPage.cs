@@ -58,13 +58,16 @@ internal sealed class SettingsPage : ControlPanelPage
     private FlatProgressBar _updateProgress = null!;
     private Button _checkButton = null!;
     private Button _installButton = null!;
+    private Button _uninstall = null!;
     private Label _appearanceStatus = null!;
     private Label _windowStatus = null!;
     private Label _startupStatus = null!;
+    private Label _uninstallStatus = null!;
     private ApplicationUpdate? _pendingUpdate;
     private bool _updating;
     private bool _checking;
     private bool _applying;
+    private bool _cleaningUp;
 
     internal SettingsPage(ControlPanelForm owner) : base(owner)
     {
@@ -78,6 +81,7 @@ internal sealed class SettingsPage : ControlPanelPage
         BuildStartupCard();
         BuildDriversCard();
         BuildAboutCard();
+        BuildUninstallCard();
 
         RefreshState();
     }
@@ -334,6 +338,90 @@ internal sealed class SettingsPage : ControlPanelPage
             "Журнал лежит в %LOCALAPPDATA%\\HonorMagicBookHelper.",
             "The log lives in %LOCALAPPDATA%\\HonorMagicBookHelper.",
             "日志位于 %LOCALAPPDATA%\\HonorMagicBookHelper。")));
+    }
+
+    /// <summary>
+    /// The last card: everything a person has to get rid of before deleting the exe. It is
+    /// its own card rather than another button in About - removing the scheduled task and the
+    /// settings is a different kind of action from checking for a version, and the only one
+    /// in the panel that ends the application.
+    /// </summary>
+    private void BuildUninstallCard()
+    {
+        var section = CreateSection(
+            L.T("Удаление", "Uninstall", "卸载"),
+            L.T("Удаляет задачу планировщика, автозапуск и сохранённые параметры.",
+                "Removes the scheduled task, the autostart entry and the saved settings.",
+                "删除计划任务、开机自启动和保存的设置。"),
+            PanelIcon.Trash);
+
+        var text = L.T("Очистить и выйти", "Clean up and exit", "清理并退出");
+        _uninstall = CreateActionButton(text, ActionButtonWidth(text), tint: AppTheme.Warning, icon: PanelIcon.Trash);
+        _uninstall.Click += async (_, _) => await CleanUpAsync();
+        section.Controls.Add(_uninstall);
+
+        _uninstallStatus = CreateStatusLabel();
+        section.Controls.Add(_uninstallStatus);
+    }
+
+    /// <summary>
+    /// A destructive click asks first, and the question says what is removed and what is not:
+    /// the charge limit lives in the hardware, so neither this cleanup nor deleting the exe
+    /// will bring the battery back to 100 %.
+    /// </summary>
+    private bool ConfirmCleanUp() => MessageBox.Show(
+        Owner,
+        L.T(
+            "Очистить и выйти?\n\nБудут удалены задача планировщика, автозапуск и сохранённые параметры, после чего приложение закроется. Файл exe нужно удалить вручную. Предел заряда хранится в оборудовании и не изменится, задайте его заранее.",
+            "Clean up and exit?\n\nThe scheduled task, the autostart entry and the saved settings are removed, then the application closes. Delete the exe file yourself afterwards. The charge limit is stored in the hardware and stays as it is, set it first if you need to.",
+            "要清理并退出吗？\n\n会删除计划任务、开机自启动和保存的设置，然后退出。之后需要手动删除 exe 文件。充电上限保存在硬件里，不会改变，请自行修改。"),
+        "Honor MagicBook Helper",
+        MessageBoxButtons.YesNo,
+        MessageBoxIcon.Warning) == DialogResult.Yes;
+
+    private async Task CleanUpAsync()
+    {
+        if (_cleaningUp || !ConfirmCleanUp())
+            return;
+
+        _cleaningUp = true;
+        _uninstall.Enabled = false;
+        SetBusy(_uninstallStatus, L.T("Очищаю…", "Removing…", "正在清理…"));
+        try
+        {
+            switch (await UninstallService.RemoveRegistrationAsync())
+            {
+                case UninstallOutcome.Removed:
+                    // The key and the local data go after the message loop has ended: the
+                    // panel stores its bounds into the key while it closes, and the tray's
+                    // services would put the rest back. Nothing here closes the window for
+                    // the same reason - the process is leaving in a moment.
+                    UninstallService.RequestStateRemoval();
+                    Owner.ExitApplication();
+                    break;
+                case UninstallOutcome.Declined:
+                    SetStatus(_uninstallStatus, L.T("Отменено.", "Cancelled.", "已取消。"));
+                    break;
+                case UninstallOutcome.Busy:
+                    SetStatus(_uninstallStatus, L.T(
+                        "Другая настройка ещё применяется. Подождите пару секунд и повторите.",
+                        "Another setting is still being applied. Wait a moment and try again.",
+                        "另一项设置正在应用，请稍候再试。"), AppTheme.Warning);
+                    break;
+                default:
+                    SetStatus(_uninstallStatus, L.T(
+                        "Не удалось очистить. Подробности в журнале.",
+                        "Could not clean up. See the log for details.",
+                        "清理失败，详情见日志。"), AppTheme.Warning);
+                    break;
+            }
+        }
+        finally
+        {
+            _cleaningUp = false;
+            if (!IsDisposed)
+                _uninstall.Enabled = true;
+        }
     }
 
     internal override void RefreshState()

@@ -97,6 +97,10 @@ internal static class Program
 
             "--install-privileged-tasks" => Interactive(InstallPrivilegedTasks, value),
             "--uninstall-privileged-tasks" => Interactive(UninstallPrivilegedTasks, value),
+            // The one elevated step of the uninstall cleanup. It is silent by design: the
+            // settings card reads the exit code and reports the outcome in place, and an
+            // error window here would be a second place saying the same thing.
+            "--remove-privileged-task" => Silent(RemovePrivilegedTask, value),
             "--run-pending-hardware-command" => PrivilegedHardware.RunPendingCommand(),
             "--restart-after" => RunTrayAfter(value),
 
@@ -175,6 +179,11 @@ internal static class Program
         Application.ThreadException += OnThreadException;
         ApplicationConfiguration.Initialize();
         Application.Run(new HelperApplicationContext());
+        // The uninstall cleanup deletes the settings key and the local data here. Until the
+        // message loop ends there is always something that would put them back: any access
+        // through HardwareSettings recreates the key, and the panel stores its bounds into
+        // it while it closes.
+        UninstallService.RemoveApplicationState();
         return 0;
     }
 
@@ -476,6 +485,12 @@ internal static class Program
     }
 
     private static bool UninstallPrivilegedTasks(string? _)
+    {
+        PrivilegedHardware.RemoveRegistered();
+        return true;
+    }
+
+    private static bool RemovePrivilegedTask(string? _)
     {
         PrivilegedHardware.RemoveRegistered();
         return true;

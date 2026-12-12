@@ -452,7 +452,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 {
                     Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.CloseWithoutAnimation();
                     ShowControlPanel(index, animate: false);
-                });
+                },
+                // The uninstall card is the only thing on the panel that ends the tray. The
+                // window is not closed first: the process is leaving in a moment, and closing
+                // it would store its bounds in the settings key that is about to be deleted.
+                ExitThread);
             // The page is built and laid out while the window is still below the screen edge,
             // and the first paint is forced before the clock starts: building a page and
             // painting a window that has never been on screen both take longer than a frame,

@@ -18,10 +18,10 @@ Changed:
   hairline inside it. It is one device pixel wider than the hairline of its neighbours and
   the tint above it is slightly stronger, so the selected option is easier to tell apart
   at 225 %.
-- Action buttons have four fixed looks and choice groups pick a semantic tone instead of a
-  colour, so no page can draw a button of its own. "Update now" in the About card is the
-  primary action of that card; the danger look marks the three actions that ask for
-  confirmation first.
+- Action buttons have five fixed looks and choice groups pick a semantic tone instead of a
+  colour, so no page can draw a button of its own. The fifth look is the link, described
+  below. "Update now" in the About card is the primary action of that card; the danger
+  look marks the three actions that ask for confirmation first.
 - Buttons, the stepper and the navigation rail share one corner radius (buttons had 3, the
   rail 4). A disabled action button sinks into its card now, as a disabled option already
   did, instead of keeping the lighter surface.

@@ -2290,6 +2290,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 | 硬编码数字 | `RangeBar` 10 个、`FlatSwitch` 轨道 34、`HourStepper` 按钮宽 26、页面默认宽高 180/36/56、荣耀服务结果框 5 个、通知卡片 5 个，全部提成 `Metrics` 常量 | `AGENTS.md` 本来就要求调用处不写数字 |
 | 阶梯 | 新代码只用 4 的倍数，需要发丝级内缩时用 `Space2`；`Space3/6/10/14/18` 不再新增使用 | 阶梯里混着角色值（开关轨道高、状态行徽标、结论条色条、焦点内缩），新用一次就该先提成具名常量 |
 | 死常量 | `Metrics.CheckBoxTextIndent`、`Metrics.CardBorder` 删除，`AGENTS.md` 里 `FlatCheckBox` 的提及删除 | 没有调用者；`FlatCheckBox` 控件在 §39.2 已删除 |
+| 字体 | 不精简：`AppTheme` 保留现有 8 个字体成员，只删了 `LinkFont`；`BoldFont`、`LegendBoldFont` 只保留现有用途，不再新增 | 提案要把 8 个减到 5 个，但这两个仍有调用者，合并会动到已经调好的版式；现在写明冻结，以后才不会又多出来 |
 
 ### 51.5 链接与驱动窗口
 

@@ -4,6 +4,27 @@ using System.Drawing.Drawing2D;
 namespace HonorMagicBookHelper;
 
 /// <summary>
+/// The fixed set of looks an action button can take. A call site picks one of them and never
+/// a colour or a border of its own, so the number of ways a button can look stays the number
+/// of rows in this enum.
+/// </summary>
+internal enum ActionButtonVariant
+{
+    /// <summary>Surface, separator border, body text. What most buttons use.</summary>
+    Secondary,
+    /// <summary>Surface, accent border, text and icon. At most one per card.</summary>
+    Primary,
+    /// <summary>Surface, danger border, text and icon. The action has to be confirmed first.</summary>
+    Danger,
+    /// <summary>
+    /// No border and no surface of its own: an icon instead of a label, sitting on whatever
+    /// it was placed on. For a button inside a container that already has a frame, where a
+    /// second hairline would read as a doubled one.
+    /// </summary>
+    Icon
+}
+
+/// <summary>
 /// A one-off action, drawn in the same language as <see cref="FlatChoiceButton"/>: a hairline
 /// border, a small radius and hover shades derived from the surface.
 ///
@@ -11,8 +32,10 @@ namespace HonorMagicBookHelper;
 /// block whose edge only appeared on hover - next to the bordered choice buttons it looked
 /// like it came from another application.
 ///
-/// <see cref="TintColor"/> marks an action that needs attention (disabling protection,
-/// terminating services): only the border is tinted, the fill stays neutral.
+/// <see cref="Variant"/> is the only thing a call site chooses. An action that needs
+/// attention (disabling protection, terminating services) takes
+/// <see cref="ActionButtonVariant.Danger"/>: only the border, the text and the icon are
+/// tinted, the fill stays neutral.
 /// </summary>
 internal sealed class FlatActionButton : Button
 {
@@ -33,16 +56,9 @@ internal sealed class FlatActionButton : Button
         Cursor = Cursors.Hand;
     }
 
-    /// <summary>Border colour of an action that needs attention; the neutral hairline when null.</summary>
+    /// <summary>The look of the button; <see cref="ActionButtonVariant.Secondary"/> by default.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal Color? TintColor { get; set; }
-
-    /// <summary>
-    /// Draws no border of its own: for a button that sits inside a container which already
-    /// has one, where a second hairline would read as a doubled frame.
-    /// </summary>
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal bool Borderless { get; set; }
+    internal ActionButtonVariant Variant { get; set; } = ActionButtonVariant.Secondary;
 
     /// <summary>
     /// An icon drawn instead of the label, for a square button whose meaning is obvious (the
@@ -129,36 +145,47 @@ internal sealed class FlatActionButton : Button
 
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
         var radius = Metrics.Scale(this, Metrics.CardRadius);
-        // A disabled action sinks into the card: during a long operation the buttons must
-        // not look like they are still waiting for a click. A borderless button has no
-        // surface of its own: it sits on whatever it was placed on and only lights up
-        // under the pointer, which is what makes it usable in a status bar.
-        var surface = Borderless ? BackColor : AppTheme.Surface;
+        // An icon button has no surface of its own: it sits on whatever it was placed on
+        // and only lights up under the pointer, which is what makes it usable in a status
+        // bar. Every other variant is a framed button on the surface colour.
+        var framed = Variant != ActionButtonVariant.Icon;
+        var surface = framed ? AppTheme.Surface : BackColor;
         var background = !Enabled
             ? surface
             : _pressed ? AppTheme.Pressed(surface)
             : _hovered ? AppTheme.Hover(surface)
             : surface;
 
+        // The variant decides the one colour the button adds to the neutral frame; a
+        // disabled button goes back to the plain hairline.
+        var variantColor = Variant switch
+        {
+            ActionButtonVariant.Primary => AppTheme.Accent,
+            ActionButtonVariant.Danger => AppTheme.Danger,
+            _ => AppTheme.Separator
+        };
+
         graphics.Clear(background);
-        if (!Borderless)
+        if (framed)
         {
             using var path = FlatPaint.RoundedRect(bounds, radius);
-            var border = !Enabled ? AppTheme.Separator : TintColor ?? AppTheme.Separator;
             if (Enabled)
-                FlatPaint.DrawGradientBorder(graphics, bounds, radius, border, 0.08F);
+                FlatPaint.DrawGradientBorder(graphics, bounds, radius, variantColor, 0.08F);
             else
-                using (var pen = new Pen(border))
+                using (var pen = new Pen(AppTheme.Separator))
                     graphics.DrawPath(pen, path);
         }
 
-        var contentColor = Enabled ? ForeColor : AppTheme.Muted;
+        var contentColor = !Enabled
+            ? AppTheme.Muted
+            : Variant is ActionButtonVariant.Primary or ActionButtonVariant.Danger ? variantColor : ForeColor;
         // The icon of an action is quiet unless the action needs attention: then it takes
-        // the tint of the border, so the two cannot be read apart. A button that reports a
+        // the colour of the border, so the two cannot be read apart. A button that reports a
         // state takes the accent instead, which is the only place the footer uses it.
         var iconColor = !Enabled
             ? AppTheme.Muted
-            : Active ? AppTheme.Accent : TintColor ?? AppTheme.Muted;
+            : Active ? AppTheme.Accent
+            : Variant is ActionButtonVariant.Primary or ActionButtonVariant.Danger ? variantColor : AppTheme.Muted;
         if (string.IsNullOrEmpty(Text))
         {
             // Square icon button: the icon is centred in the box.

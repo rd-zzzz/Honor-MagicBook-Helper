@@ -66,19 +66,19 @@ internal sealed class TouchpadPage : ControlPanelPage
         RefreshState();
     }
 
-    /// <summary>Border colour of the selected strength: warmer the stronger it is.</summary>
-    private static Color? TintForHaptics(TouchpadHapticsLevel level) => level switch
+    /// <summary>Tone of the selected strength: warmer the stronger it is.</summary>
+    private static Tone TintForHaptics(TouchpadHapticsLevel level) => level switch
     {
-        TouchpadHapticsLevel.Low => AppTheme.Info,
-        TouchpadHapticsLevel.Medium => AppTheme.Accent,
-        _ => AppTheme.Caution
+        TouchpadHapticsLevel.Low => Tone.Info,
+        TouchpadHapticsLevel.Medium => Tone.Accent,
+        _ => Tone.Caution
     };
 
     /// <summary>Press sensitivity has only two levels; low is neutral, high is the firmer one.</summary>
-    private static Color TintForPressure(TouchpadPressureSensitivity level) => level switch
+    private static Tone TintForPressure(TouchpadPressureSensitivity level) => level switch
     {
-        TouchpadPressureSensitivity.Low => AppTheme.Info,
-        _ => AppTheme.Caution
+        TouchpadPressureSensitivity.Low => Tone.Info,
+        _ => Tone.Caution
     };
 
     private void BuildFeelSection(Card card)

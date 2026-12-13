@@ -967,7 +967,7 @@ internal sealed class ControlPanelForm : Form
         // the name comes from the tooltip.
         var topMostText = L.T("Поверх окон", "Always on top", "窗口置顶");
         _topMostToggle.Icon = PanelIcon.PinTop;
-        _topMostToggle.Borderless = true;
+        _topMostToggle.Variant = ActionButtonVariant.Icon;
         _topMostToggle.BackColor = AppTheme.Background;
         _topMostToggle.Dock = DockStyle.Right;
         _topMostToggle.Width = Scale(Metrics.FooterPinWidth);

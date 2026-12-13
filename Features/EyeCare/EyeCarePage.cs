@@ -59,14 +59,14 @@ internal sealed class EyeCarePage : ControlPanelPage
         section.Controls.Add(_hdrNotice);
 
         var buttons = new List<RadioButton>();
-        foreach (var (temperature, russian, english, chinese, tint) in new[]
+        foreach (var (temperature, russian, english, chinese, tone) in new[]
                  {
-                     (EyeCareTemperature.Cool, "Холодный", "Cool", "冷", (Color?)AppTheme.Info),
-                     (EyeCareTemperature.Standard, "Нейтральный", "Neutral", "标准", null),
-                     (EyeCareTemperature.Warm, "Тёплый", "Warm", "暖", (Color?)AppTheme.Accent)
+                     (EyeCareTemperature.Cool, "Холодный", "Cool", "冷", Tone.Info),
+                     (EyeCareTemperature.Standard, "Нейтральный", "Neutral", "标准", Tone.Accent),
+                     (EyeCareTemperature.Warm, "Тёплый", "Warm", "暖", Tone.Accent)
                  })
         {
-            var button = CreateChoice(L.T(russian, english, chinese), tint);
+            var button = CreateChoice(L.T(russian, english, chinese), tone);
             button.CheckedChanged += (_, _) =>
             {
                 if (_updating || !button.Checked)

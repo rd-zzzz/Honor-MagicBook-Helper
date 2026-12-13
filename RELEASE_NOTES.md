@@ -11,6 +11,10 @@ Changed:
   hairline inside it. It is one device pixel wider than the hairline of its neighbours and
   the tint above it is slightly stronger, so the selected option is easier to tell apart
   at 225 %.
+- Action buttons have four fixed looks and choice groups pick a semantic tone instead of a
+  colour, so no page can draw a button of its own. "Update now" in the About card is the
+  primary action of that card; the danger look marks the three actions that ask for
+  confirmation first.
 
 ## Honor MagicBook Helper 2.18.5
 

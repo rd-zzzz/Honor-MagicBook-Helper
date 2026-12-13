@@ -194,16 +194,16 @@ internal sealed class BatteryPage : ControlPanelPage
     }
 
     /// <summary>
-    /// Border colour of the selected mode. Grey for "off", then a warmer tone the
+    /// Tone of the selected mode. Grey for "off", then a warmer tone the
     /// closer the range is to a full charge: the four modes are one scale, and a
     /// single accent for all of them hides that. Only the border is tinted.
     /// </summary>
-    private static Color? TintFor(BatteryProtectionMode mode) => mode switch
+    private static Tone TintFor(BatteryProtectionMode mode) => mode switch
     {
-        BatteryProtectionMode.Disabled => AppTheme.Muted,
-        BatteryProtectionMode.Home => AppTheme.Accent,
-        BatteryProtectionMode.Office => AppTheme.Info,
-        _ => AppTheme.Caution
+        BatteryProtectionMode.Disabled => Tone.Muted,
+        BatteryProtectionMode.Home => Tone.Accent,
+        BatteryProtectionMode.Office => Tone.Info,
+        _ => Tone.Caution
     };
 
     internal override void RefreshState()
@@ -252,7 +252,7 @@ internal sealed class BatteryPage : ControlPanelPage
         _rangeBar.SetRange(range.Start, range.End);
         // The bar takes the colour of the selected mode, the same tint the option's
         // border has: the line is the answer to "what is the charge doing", not a caption.
-        _conclusion.BarColor = TintFor(state.BatteryMode.Value) ?? AppTheme.Accent;
+        _conclusion.BarColor = AppTheme.ToneColor(TintFor(state.BatteryMode.Value));
 
         var text = string.Format(
             L.T("Сейчас: {0} · заряд до {1}%",

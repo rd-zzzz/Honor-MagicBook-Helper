@@ -12,7 +12,7 @@ namespace HonorMagicBookHelper;
 /// way "high performance" reads as a glowing strip rather than a blue rectangle
 /// from another era.
 ///
-/// <see cref="TintColor"/> gives a group its own border colour - the battery modes
+/// <see cref="Tone"/> gives a group its own border colour - the battery modes
 /// and the backlight levels are different kinds of setting, and one accent for all
 /// of them makes the window look like a single long form. The fill never changes:
 /// a tinted fill would turn the row into a set of coloured blocks.
@@ -38,9 +38,9 @@ internal sealed class FlatChoiceButton : RadioButton
         Cursor = Cursors.Hand;
     }
 
-    /// <summary>Border colour while selected; the shared accent when null.</summary>
+    /// <summary>Semantic colour of the group; <see cref="Tone.Accent"/> by default.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal Color? TintColor { get; set; }
+    internal Tone Tone { get; set; } = Tone.Accent;
 
     /// <summary>
     /// Second line under the title, drawn in the caption font and muted. The battery modes
@@ -111,7 +111,7 @@ internal sealed class FlatChoiceButton : RadioButton
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
         var radius = Metrics.Scale(this, Metrics.CardRadius);
         var background = BackgroundColor();
-        var accent = TintColor ?? AppTheme.Accent;
+        var accent = AppTheme.ToneColor(Tone);
 
         graphics.Clear(background);
         using (var path = FlatPaint.RoundedRect(bounds, radius))

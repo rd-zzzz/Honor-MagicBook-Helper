@@ -292,8 +292,10 @@ internal sealed class SettingsPage : ControlPanelPage
         // The install button stays in the row, disabled until a check finds something.
         // It used to appear out of nowhere, which moved the tool button below it and left
         // a gap the height of an empty row; a disabled button says the same thing - there
-        // is nothing to install yet - without the layout moving.
-        _installButton = CreateActionButton(installText, actionWidth, icon: PanelIcon.Download);
+        // is nothing to install yet - without the layout moving. It is the one primary
+        // action of this card: once there is something to install, it is what to press.
+        _installButton = CreateActionButton(installText, actionWidth,
+            variant: ActionButtonVariant.Primary, icon: PanelIcon.Download);
         _installButton.Enabled = false;
         _installButton.Click += (_, _) =>
         {
@@ -356,7 +358,8 @@ internal sealed class SettingsPage : ControlPanelPage
             PanelIcon.Trash);
 
         var text = L.T("Очистить и выйти", "Clean up and exit", "清理并退出");
-        _uninstall = CreateActionButton(text, ActionButtonWidth(text), tint: AppTheme.Danger, icon: PanelIcon.Trash);
+        _uninstall = CreateActionButton(text, ActionButtonWidth(text),
+            variant: ActionButtonVariant.Danger, icon: PanelIcon.Trash);
         _uninstall.Click += async (_, _) => await CleanUpAsync();
         section.Controls.Add(_uninstall);
 

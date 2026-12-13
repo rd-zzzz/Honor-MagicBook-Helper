@@ -113,6 +113,16 @@ internal static class AppTheme
     /// </summary>
     internal static Color Danger => _palette.Danger;
 
+    /// <summary>The palette entry behind a <see cref="Tone"/>.</summary>
+    internal static Color ToneColor(Tone tone) => tone switch
+    {
+        Tone.Muted => Muted,
+        Tone.Info => Info,
+        Tone.Caution => Caution,
+        Tone.Danger => Danger,
+        _ => Accent
+    };
+
     /// <summary>
     /// Two more semantic colours for the border of a selected choice, next to
     /// <see cref="Accent"/> and <see cref="Muted"/>. A row of four options drawn

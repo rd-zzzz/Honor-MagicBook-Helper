@@ -167,7 +167,7 @@ internal sealed class KeyboardPage : ControlPanelPage
                      (KeyboardBacklightLevel.High, PanelIcon.BacklightHigh, "Сильная", "Strong", "强")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), null, null, icon);
+            var button = CreateChoice(L.T(ru, en, zh), icon: icon);
             button.CheckedChanged += (_, _) =>
             {
                 if (_updating || !button.Checked)
@@ -364,14 +364,14 @@ internal sealed class KeyboardPage : ControlPanelPage
     };
 
     /// <summary>
-    /// Border colour of the selected level: grey when the backlight is off, and a
+    /// Tone of the selected level: grey when the backlight is off, and a
     /// brighter tone the stronger it is. The fill stays neutral in every case.
     /// </summary>
-    private static Color? TintFor(KeyboardBacklightLevel level) => level switch
+    private static Tone TintFor(KeyboardBacklightLevel level) => level switch
     {
-        KeyboardBacklightLevel.Off => AppTheme.Muted,
-        KeyboardBacklightLevel.Low => AppTheme.Info,
-        _ => AppTheme.Accent
+        KeyboardBacklightLevel.Off => Tone.Muted,
+        KeyboardBacklightLevel.Low => Tone.Info,
+        _ => Tone.Accent
     };
 
     private HourStepper CreateHourInput() => new()

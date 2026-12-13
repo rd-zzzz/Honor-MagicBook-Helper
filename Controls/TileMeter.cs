@@ -40,9 +40,9 @@ internal sealed class TileMeter : Control
         BackColor = AppTheme.Card;
     }
 
-    /// <summary>Colour of the live part; the accent when null.</summary>
+    /// <summary>Semantic colour of the live part; <see cref="Tone.Accent"/> by default.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal Color? TintColor { get; set; }
+    internal Tone Tone { get; set; } = Tone.Accent;
 
 
     private int Thickness => Math.Max(2, Metrics.Scale(this, Metrics.Space4));
@@ -83,7 +83,7 @@ internal sealed class TileMeter : Control
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.Clear(BackColor);
 
-        var tint = TintColor ?? AppTheme.Accent;
+        var tint = AppTheme.ToneColor(Tone);
         var top = Math.Max(0, (Height - Thickness) / 2);
         var left = 0;
         var right = Math.Max(1, Width - 1);

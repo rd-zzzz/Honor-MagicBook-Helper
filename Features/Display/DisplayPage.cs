@@ -357,7 +357,7 @@ internal sealed class DisplayPage : ControlPanelPage
             // One chevron for the lowest rate and two for everything above it: the row is
             // a scale, and the arrows say which end of it an option sits on.
             var button = CreateChoice(
-                $"{value} Hz", null, null, value == slowest ? PanelIcon.SpeedSlow : PanelIcon.SpeedFast);
+                $"{value} Hz", icon: value == slowest ? PanelIcon.SpeedSlow : PanelIcon.SpeedFast);
             button.CheckedChanged += async (_, _) =>
             {
                 if (_updating || !button.Checked)

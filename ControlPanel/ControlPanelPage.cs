@@ -364,11 +364,11 @@ internal abstract class ControlPanelPage : Panel
 
     /// <summary>
     /// A toggle button: a native RadioButton, but custom-painted -
-    /// the selected state is shown by a muted border and a faint gradient.
+    /// the selected state is shown by an accent border and a faint gradient.
     /// The behavior (Tab, space, screen reader, disabled state) stays system-provided.
     /// The size comes from the group it is added to: see <see cref="CreateChoiceGroup"/>.
     /// </summary>
-    protected RadioButton CreateChoice(string text, Color? tint = null, string? subText = null, PanelIcon? icon = null)
+    protected RadioButton CreateChoice(string text, Tone tone = Tone.Accent, string? subText = null, PanelIcon? icon = null)
     {
         var button = new FlatChoiceButton
         {
@@ -376,7 +376,7 @@ internal abstract class ControlPanelPage : Panel
             Size = new Size(Owner.Scale(Metrics.ChoiceDefaultWidth), Owner.Scale(Metrics.RowHeight)),
             Text = text,
             SubText = subText,
-            TintColor = tint,
+            Tone = tone,
             Icon = icon,
             Margin = Padding.Empty
         };
@@ -553,14 +553,15 @@ internal abstract class ControlPanelPage : Panel
     }
 
     protected Button CreateActionButton(
-        string text, int width = 180, int height = 36, Color? tint = null, PanelIcon? icon = null)
+        string text, int width = 180, int height = 36,
+        ActionButtonVariant variant = ActionButtonVariant.Secondary, PanelIcon? icon = null)
     {
         var button = new FlatActionButton
         {
             Text = text,
             AutoSize = false,
             Size = new Size(Owner.Scale(width), Owner.Scale(height)),
-            TintColor = tint,
+            Variant = variant,
             Icon = icon,
             Margin = new Padding(0, 0, Owner.Scale(Metrics.ActionButtonGap), 0)
         };

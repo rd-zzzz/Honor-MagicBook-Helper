@@ -38,7 +38,7 @@ internal sealed class HourStepper : Panel
             Text = "−",
             Dock = DockStyle.Left,
             Width = buttonWidth,
-            Borderless = true,
+            Variant = ActionButtonVariant.Icon,
             Margin = Padding.Empty
         };
         _up = new FlatActionButton
@@ -46,7 +46,7 @@ internal sealed class HourStepper : Panel
             Text = "+",
             Dock = DockStyle.Right,
             Width = buttonWidth,
-            Borderless = true,
+            Variant = ActionButtonVariant.Icon,
             Margin = Padding.Empty
         };
         _value = new Label

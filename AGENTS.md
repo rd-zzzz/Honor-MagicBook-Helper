@@ -131,6 +131,9 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - 语义色只画在线条、图标和状态文字上；按钮、选项、卡片不做整块填色。指示类控件例外：开关轨道、导航项选中条、进度条、概览磁贴刻度、电池区间条靠填充表达状态。
 - 选中态是 `FlatChoiceButton` 的一条 `Accent` 描边加顶部 32α 渐变，不再加内侧第二条细线。描边比相邻细线宽 1 个设备像素；边框宽度按设备像素取整（1 或 2），不写 1.5 这种在非整数缩放下会发虚的值。
 - 刻度类按钮组用 `Info` / `Accent` / `Caution` 区分这是哪一类刻度，红色不用于选项。
+- 操作按钮只有 `ActionButtonVariant` 四种（Secondary / Primary / Danger / Icon），选项按钮和磁贴刻度用 `Tone`。调用处只选变体或色调，不传颜色、不自己画边框；`TintColor`、`Borderless` 已删除。每张卡片最多一个 Primary；Danger 的动作必须先弹确认框。
+- `FlatActionButton.Active` 是图标按钮的状态（状态栏图钉），不是样式，不要并进变体；`Glyph` 保留给驱动窗口的刷新按钮。
+- 状态行、结论条这类只读控件继续直接用调色板角色（`AppTheme.Danger` 等），不另设色调枚举——它们不是可点击的样式变体。
 
 **语言与主题**
 

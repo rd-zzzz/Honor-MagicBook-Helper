@@ -43,10 +43,10 @@ internal sealed class HonorServicesPage : ControlPanelPage
         var actionWidth = ActionButtonWidth(disableCoreText, enableCoreText, disableSecurityText);
 
         var coreButtons = CreateRow();
-        // The border carries the warning: these buttons really terminate processes, so a
-        // click asks first. The confirmation names what is stopped and what keeps running.
+        // The danger variant marks actions that really terminate processes, so a click asks
+        // first. The confirmation names what is stopped and what keeps running.
         _disableCore = CreateActionButton(
-            disableCoreText, actionWidth, tint: AppTheme.Danger, icon: PanelIcon.Power);
+            disableCoreText, actionWidth, variant: ActionButtonVariant.Danger, icon: PanelIcon.Power);
         _disableCore.Click += async (_, _) =>
         {
             if (Confirm(true, false))
@@ -83,7 +83,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
         var securityButtons = CreateRow();
         _disableSecurity = CreateActionButton(
-            disableSecurityText, actionWidth, tint: AppTheme.Danger, icon: PanelIcon.Power);
+            disableSecurityText, actionWidth, variant: ActionButtonVariant.Danger, icon: PanelIcon.Power);
         _disableSecurity.Click += async (_, _) =>
         {
             if (Confirm(false, true))

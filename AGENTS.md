@@ -130,6 +130,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - 一个角色一个颜色，不为「以后可能分开」留一个同值的第二个颜色：卡片边框和未选中边框都是 `Separator`，选中、主操作、「已应用」都是 `Accent`，失败、需要确认的动作、驱动窗口的「有可用更新」都是 `Danger`。`CardBorder`、`SelectedBorder` 已删除，`Warning` 已改名。
 - 语义色只画在线条、图标和状态文字上；按钮、选项、卡片不做整块填色。指示类控件例外：开关轨道、导航项选中条、进度条、概览磁贴刻度、电池区间条靠填充表达状态。
 - 选中态是 `FlatChoiceButton` 的一条 `Accent` 描边加顶部 32α 渐变，不再加内侧第二条细线。描边比相邻细线宽 1 个设备像素；边框宽度按设备像素取整（1 或 2），不写 1.5 这种在非整数缩放下会发虚的值。
+- 边框只有一种画法：`FlatPaint.DrawBorder` 的纯色描边，不加顶部提亮。悬停和按下只改底色（`Hover` +4%、`Pressed` +8%），边框和文字不变；唯一保留的渐变是启用且选中的选项按钮顶部那层 32α 语义色。`DrawGradientBorder` 已删除。
 - 刻度类按钮组用 `Info` / `Accent` / `Caution` 区分这是哪一类刻度，红色不用于选项。
 - 操作按钮只有 `ActionButtonVariant` 五种（Secondary / Primary / Danger / Icon / Link），选项按钮和磁贴刻度用 `Tone`。调用处只选变体或色调，不传颜色、不自己画边框；`TintColor`、`Borderless` 已删除。每张卡片最多一个 Primary；Danger 的动作必须先弹确认框。
 - 链接是 `Link` 变体：没有边框和底色，按所在单元格的 `TextAlign` 与 `Padding` 画文字。`Underline` 决定下划线——状态栏这种行内链接用 `Hover`，驱动窗口版本列这种「靠下划线才看得出能点」的地方用 `Always`，不可点击的版本号用 `Never`；`LinkColor` 只有驱动窗口版本列会传（`RowStateColour` 的灰/绿/红），其余用 `Accent`。不要再用 `LinkLabel` 或原生 `Button` 画链接。

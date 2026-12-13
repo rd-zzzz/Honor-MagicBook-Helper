@@ -114,33 +114,30 @@ internal sealed class FlatChoiceButton : RadioButton
         var accent = AppTheme.ToneColor(Tone);
 
         graphics.Clear(background);
-        using (var path = FlatPaint.RoundedRect(bounds, radius))
-        {
-            if (_hovered || _pressed || Checked)
-            {
-                using var gradient = new LinearGradientBrush(
-                    bounds,
-                    Color.FromArgb(Checked && Enabled ? 32 : 12, accent),
-                    Color.FromArgb(0, accent),
-                    LinearGradientMode.Vertical);
-                graphics.FillPath(gradient, path);
-            }
 
-            // A disabled control keeps a flat hairline: a lit top edge on something
-            // that cannot be clicked reads as enabled.
-            if (!Enabled)
-                using (var pen = new Pen(AppTheme.Separator))
-                    graphics.DrawPath(pen, path);
+        // The selected option carries a faint tint of its own colour that fades out
+        // downwards. It is the one gradient the flat controls keep: the state has to be
+        // visible on a button whose border is a single stroke.
+        if (Enabled && Checked)
+        {
+            using var path = FlatPaint.RoundedRect(bounds, radius);
+            using var gradient = new LinearGradientBrush(
+                bounds,
+                Color.FromArgb(32, accent),
+                Color.FromArgb(0, accent),
+                LinearGradientMode.Vertical);
+            graphics.FillPath(gradient, path);
         }
 
         // The selected option is one accent stroke, a device pixel wider than the hairline of
         // its neighbours. A muted one-pixel border used to vanish next to the unselected
         // options at 225 %, and the fix then was a second hairline inside it; a single
         // stroke in the full accent carries the same weight without doubling the frame.
+        // Everything else is the plain hairline, whatever the pointer is doing.
         if (Enabled && Checked)
             FlatPaint.DrawBorder(graphics, new Size(Width, Height), radius, accent, 2);
-        else if (Enabled)
-            FlatPaint.DrawGradientBorder(graphics, bounds, radius, AppTheme.Separator, 0.08F);
+        else
+            FlatPaint.DrawBorder(graphics, new Size(Width, Height), radius, AppTheme.Separator);
 
         var textBounds = new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3);
         var textColor = Enabled ? ForeColor : AppTheme.Muted;

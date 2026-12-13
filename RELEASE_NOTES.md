@@ -22,6 +22,9 @@ Changed:
   itself under the pointer instead of being a flat system button, and the version column of
   the driver window is drawn by the same link button: a version that can be downloaded is
   still underlined, one that cannot is not.
+- Borders are a single flat stroke. The lighter top edge every button used to have is gone,
+  and hovering or pressing an option changes only its background, not its border; the tint
+  above the selected option stays.
 
 ## Honor MagicBook Helper 2.18.5
 

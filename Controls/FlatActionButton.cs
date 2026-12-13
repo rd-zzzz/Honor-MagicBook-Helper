@@ -194,8 +194,7 @@ internal sealed class FlatActionButton : Button
             : _hovered ? AppTheme.Hover(surface)
             : surface;
 
-        // The variant decides the one colour the button adds to the neutral frame; a
-        // disabled button goes back to the plain hairline.
+        // The variant decides the one colour the button adds to the neutral frame.
         var variantColor = Variant switch
         {
             ActionButtonVariant.Primary => AppTheme.Accent,
@@ -204,15 +203,14 @@ internal sealed class FlatActionButton : Button
         };
 
         graphics.Clear(background);
+        // One flat stroke, whatever the pointer is doing; a disabled button goes back to the
+        // plain hairline.
         if (framed)
-        {
-            using var path = FlatPaint.RoundedRect(bounds, radius);
-            if (Enabled)
-                FlatPaint.DrawGradientBorder(graphics, bounds, radius, variantColor, 0.08F);
-            else
-                using (var pen = new Pen(AppTheme.Separator))
-                    graphics.DrawPath(pen, path);
-        }
+            FlatPaint.DrawBorder(
+                graphics,
+                new Size(Width, Height),
+                radius,
+                Enabled ? variantColor : AppTheme.Separator);
 
         var contentColor = !Enabled
             ? AppTheme.Muted

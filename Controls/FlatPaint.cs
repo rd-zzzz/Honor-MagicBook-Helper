@@ -8,9 +8,10 @@ namespace HonorMagicBookHelper;
 /// what a border and a corner look like: a second copy of the rounded rectangle
 /// would drift from the first as soon as one of them is adjusted.
 ///
-/// The border is not a flat stroke. Its top edge is lighter than its sides, which
-/// is what makes a selected control read as "lit" instead of "outlined"; the
-/// lighter part covers only the top quarter, so the sides stay quiet.
+/// A border is one flat stroke. It used to fade from a lighter top edge to the side
+/// colour, which made every button look lit from above; the interface is flat, so the
+/// only gradient left is the tint above a selected option, which the choice button
+/// draws itself.
 /// </summary>
 internal static class FlatPaint
 {
@@ -49,31 +50,6 @@ internal static class FlatPaint
             new RectangleF(inset, inset, Math.Max(1F, size.Width - width), Math.Max(1F, size.Height - width)),
             Math.Max(0F, radius - inset));
         using var pen = new Pen(color, width);
-        graphics.DrawPath(pen, path);
-    }
-
-    /// <summary>
-    /// Stroke whose colour fades from a lightened top edge to the side colour.
-    /// <paramref name="topLighten"/> is a fraction of the distance to white.
-    /// </summary>
-    internal static void DrawGradientBorder(
-        Graphics graphics, Rectangle bounds, int radius, Color sideColor, float topLighten = 0.15f)
-    {
-        var top = Color.FromArgb(
-            sideColor.A,
-            (int)(sideColor.R + (255 - sideColor.R) * topLighten),
-            (int)(sideColor.G + (255 - sideColor.G) * topLighten),
-            (int)(sideColor.B + (255 - sideColor.B) * topLighten));
-
-        using var path = RoundedRect(bounds, radius);
-        using var brush = new LinearGradientBrush(
-            new PointF(0, bounds.Y - 1), new PointF(0, bounds.Bottom + 1), top, sideColor);
-        brush.InterpolationColors = new ColorBlend(3)
-        {
-            Colors = [top, top, sideColor],
-            Positions = [0f, 0.25f, 1f]
-        };
-        using var pen = new Pen(brush);
         graphics.DrawPath(pen, path);
     }
 

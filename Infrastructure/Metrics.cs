@@ -185,6 +185,67 @@ internal static class Metrics
     internal const int NotificationIconGap = 10;
     internal const int NotificationRadius = 12;
 
+    // ---- Driver window ---------------------------------------------------------
+    // The driver window keeps its own numbers: it is a wide table rather than a column of
+    // cards, and its inset was tuned against that table. They are named here instead of
+    // being left as literals in the form, so that every distance of the project is in one
+    // place and a change to one does not have to be hunted for.
+    internal const int DriverWidth = 1280;
+    internal const int DriverHeight = 1050;
+    internal const int DriverMinWidth = 1050;
+    internal const int DriverMinHeight = 700;
+    /// <summary>Space kept between the window and the edge of the work area.</summary>
+    internal const int DriverAreaMargin = 24;
+    internal const int DriverFitMinHeight = 680;
+    internal const int DriverFitMaxWidth = 1260;
+    internal const int DriverContentPaddingX = 20;
+    internal const int DriverContentPaddingTop = 16;
+    internal const int DriverContentPaddingBottom = 8;
+    internal const int DriverCardGap = 12;
+    internal const int DriverCardPaddingX = 16;
+    internal const int DriverCardPaddingTop = 12;
+    internal const int DriverCardPaddingBottom = 14;
+    internal const int DriverProgressHeight = 3;
+    internal const int DriverHeaderTitleGap = 4;
+    internal const int DriverHeaderBottom = 12;
+    internal const int DriverTitleHeight = 44;
+    internal const int DriverTitleIconSize = 20;
+    internal const int DriverTitleTextLeft = 28;
+    internal const int DriverButtonHeight = 36;
+    internal const int DriverRefreshButtonWidth = 44;
+    internal const int DriverUpdatesLabelWidth = 360;
+    internal const int DriverUpdatesLabelGap = 10;
+    internal const int DriverButtonGap = 8;
+    internal const int DriverTransferButtonPadding = 24;
+    internal const int DriverFooterHeight = 44;
+    internal const int DriverFooterPaddingX = 20;
+    internal const int DriverFooterItemHeight = 20;
+    internal const int DriverSerialWidth = 240;
+    internal const int DriverSerialGap = 8;
+    /// <summary>Height of the serial number text box above the height of its font.</summary>
+    internal const int DriverSerialExtraHeight = 6;
+    internal const int DriverLegendGap = 16;
+    internal const int DriverLegendDotSize = 8;
+    /// <summary>Width a legend sample reserves for its dot, dot and caption together.</summary>
+    internal const int DriverLegendDotGutter = 18;
+    internal const int DriverLegendTextLeft = 16;
+    internal const int DriverHeaderRowHeight = 30;
+    /// <summary>Height of a header row above the height of its caption font.</summary>
+    internal const int DriverHeaderRowExtra = 14;
+    internal const int DriverRowHeight = 40;
+    /// <summary>Height of a data row above the height of its font.</summary>
+    internal const int DriverRowExtra = 16;
+    internal const int DriverCellPaddingLeft = 5;
+    internal const int DriverCellPaddingTop = 3;
+    internal const int DriverCellPaddingRight = 3;
+    internal const int DriverCellPaddingBottom = 2;
+    /// <summary>The version cell starts further left than the text cells.</summary>
+    internal const int DriverVersionCellPaddingLeft = 2;
+    internal const int DriverCategoryColumnPercent = 15;
+    internal const int DriverDeviceColumnPercent = 39;
+    internal const int DriverDateColumnPercent = 18;
+    internal const int DriverVersionColumnPercent = 28;
+
     // ---- Layout floors --------------------------------------------------------
     // The narrowest a container will squeeze a child to before it stops shrinking.
     internal const int MinChildWidth = 80;

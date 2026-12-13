@@ -29,8 +29,10 @@ internal enum AppThemeMode
 internal static class AppTheme
 {
     internal static readonly Font BaseFont = new("Segoe UI", 9.5F);
+    // Frozen: the two fonts below stay for the uses they already have (the version on the
+    // About card, the captions of the colour groups, the header cells of the driver
+    // window). New text uses BaseFont, LegendFont or SectionFont.
     internal static readonly Font BoldFont = new("Segoe UI", 9.5F, FontStyle.Bold);
-    internal static readonly Font LinkFont = new("Segoe UI", 9.5F, FontStyle.Underline);
     internal static readonly Font LegendFont = new("Segoe UI", 9F);
     internal static readonly Font LegendBoldFont = new("Segoe UI", 9F, FontStyle.Bold);
     /// <summary>

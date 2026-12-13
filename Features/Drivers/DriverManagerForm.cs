@@ -7,7 +7,7 @@ namespace HonorMagicBookHelper;
 
 internal sealed class DriverManagerForm : Form
 {
-    private sealed record DriverRow(DriverComponent Component, Label Date, LinkLabel Version);
+    private sealed record DriverRow(DriverComponent Component, Label Date, FlatActionButton Version);
     private sealed record UpdateCheck(DriverCheckResult Drivers, ApplicationUpdateCheck? Application);
     private static readonly Lock UpdateCheckLock = new();
     private static Task<UpdateCheck>? _firstUpdateCheckTask;
@@ -15,7 +15,6 @@ internal sealed class DriverManagerForm : Form
     // a new Font for every label would pile up GDI objects when it is reopened.
     private static readonly Font BaseFont = AppTheme.BaseFont;
     private static readonly Font BoldFont = AppTheme.BoldFont;
-    private static readonly Font LinkFont = AppTheme.LinkFont;
     private static readonly Font LegendFont = AppTheme.LegendFont;
     private static readonly Font LegendBoldFont = AppTheme.LegendBoldFont;
     private static readonly Font TitleFont = AppTheme.TitleFont;
@@ -88,9 +87,9 @@ internal sealed class DriverManagerForm : Form
             _scale = WindowDpi.ScaleOf(screen) ?? Math.Max(1F, graphics.DpiX / 96F);
         var workingArea = screen.WorkingArea;
         MinimumSize = new Size(
-            Math.Min(Scale(1050), workingArea.Width - Scale(24)),
-            Math.Min(Scale(700), workingArea.Height - Scale(24)));
-        Size = new Size(Scale(1280), Scale(1050));
+            Math.Min(Scale(Metrics.DriverMinWidth), workingArea.Width - Scale(Metrics.DriverAreaMargin)),
+            Math.Min(Scale(Metrics.DriverMinHeight), workingArea.Height - Scale(Metrics.DriverAreaMargin)));
+        Size = new Size(Scale(Metrics.DriverWidth), Scale(Metrics.DriverHeight));
         Opacity = 0;
         ShowIcon = false;
         Font = BaseFont;
@@ -108,13 +107,17 @@ internal sealed class DriverManagerForm : Form
             Glyphs.Package,
             includeRefresh: false);
         _driversCard = CreateCard(_driversTitle, _driversTable);
-        _spacer = new Panel { Dock = DockStyle.Top, Height = Scale(12), BackColor = _background };
+        _spacer = new Panel { Dock = DockStyle.Top, Height = Scale(Metrics.DriverCardGap), BackColor = _background };
         ConfigureFooter();
 
         _content.Dock = DockStyle.Fill;
         _content.AutoScroll = false;
         _content.BackColor = _background;
-        _content.Padding = new Padding(Scale(20), Scale(16), Scale(20), Scale(8));
+        _content.Padding = new Padding(
+            Scale(Metrics.DriverContentPaddingX),
+            Scale(Metrics.DriverContentPaddingTop),
+            Scale(Metrics.DriverContentPaddingX),
+            Scale(Metrics.DriverContentPaddingBottom));
         // Docked children are laid out from the last one added: this is bottom to top.
         _content.Controls.Add(_driversCard);
         _content.Controls.Add(_spacer);
@@ -122,7 +125,7 @@ internal sealed class DriverManagerForm : Form
         _content.Controls.Add(_headerPanel);
 
         _progress.Dock = DockStyle.Bottom;
-        _progress.Height = Scale(3);
+        _progress.Height = Scale(Metrics.DriverProgressHeight);
         _progress.Style = ProgressBarStyle.Marquee;
         _progress.Visible = false;
         Controls.Add(_content);
@@ -214,7 +217,8 @@ internal sealed class DriverManagerForm : Form
         {
             Dock = DockStyle.Top,
             BackColor = _background,
-            Height = titleSize.Height + Scale(4) + descriptionSize.Height + Scale(12)
+            Height = titleSize.Height + Scale(Metrics.DriverHeaderTitleGap)
+                + descriptionSize.Height + Scale(Metrics.DriverHeaderBottom)
         };
         panel.Controls.Add(new Label
         {
@@ -232,7 +236,7 @@ internal sealed class DriverManagerForm : Form
             Font = LegendFont,
             AutoSize = false,
             Size = descriptionSize,
-            Location = new Point(0, titleSize.Height + Scale(4)),
+            Location = new Point(0, titleSize.Height + Scale(Metrics.DriverHeaderTitleGap)),
             ForeColor = _muted,
             BackColor = _background
         });
@@ -248,7 +252,13 @@ internal sealed class DriverManagerForm : Form
     private Card CreateCard(Panel header, TableLayoutPanel table)
     {
         var card = new Card(
-            new Padding(Scale(16), Scale(12), Scale(16), Scale(14)), _card, _cardBorder)
+            new Padding(
+                Scale(Metrics.DriverCardPaddingX),
+                Scale(Metrics.DriverCardPaddingTop),
+                Scale(Metrics.DriverCardPaddingX),
+                Scale(Metrics.DriverCardPaddingBottom)),
+            _card,
+            _cardBorder)
         {
             Dock = DockStyle.Top,
             AutoSize = false,
@@ -288,7 +298,7 @@ internal sealed class DriverManagerForm : Form
             // The card stacks its children by flow and fits them to its inner width, so the
             // header takes part in that instead of asking for a dock the card does not honour.
             Dock = DockStyle.None,
-            Height = Scale(44),
+            Height = Scale(Metrics.DriverTitleHeight),
             BackColor = _card
         };
         if (AppTheme.IconFont is { } iconFont)
@@ -298,8 +308,9 @@ internal sealed class DriverManagerForm : Form
                 Text = glyph.ToString(),
                 Font = iconFont,
                 AutoSize = false,
-                Size = new Size(Scale(20), Scale(20)),
-                Location = new Point(0, (panel.Height - Scale(20)) / 2),
+                Size = new Size(
+                    Scale(Metrics.DriverTitleIconSize), Scale(Metrics.DriverTitleIconSize)),
+                Location = new Point(0, (panel.Height - Scale(Metrics.DriverTitleIconSize)) / 2),
                 TextAlign = ContentAlignment.MiddleCenter,
                 ForeColor = _muted,
                 BackColor = _card
@@ -311,7 +322,7 @@ internal sealed class DriverManagerForm : Form
             Text = title,
             Font = BoldFont,
             AutoSize = true,
-            Location = new Point(Scale(28), (panel.Height - BoldFont.Height) / 2),
+            Location = new Point(Scale(Metrics.DriverTitleTextLeft), (panel.Height - BoldFont.Height) / 2),
             ForeColor = _foreground,
             BackColor = _card
         });
@@ -320,14 +331,14 @@ internal sealed class DriverManagerForm : Form
         _updatesLabel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _updatesLabel.Font = BoldFont;
         _updatesLabel.TextAlign = ContentAlignment.MiddleRight;
-        _updatesLabel.Size = new Size(Scale(360), Scale(36));
+        _updatesLabel.Size = new Size(Scale(Metrics.DriverUpdatesLabelWidth), Scale(Metrics.DriverButtonHeight));
         _updatesLabel.ForeColor = _eco;
         _updatesLabel.AutoEllipsis = false;
         _updatesLabel.BackColor = _card;
         _refreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _refreshButton.Text = string.Empty;
         _refreshButton.Glyph = Glyphs.Refresh;
-        _refreshButton.Size = new Size(Scale(44), Scale(36));
+        _refreshButton.Size = new Size(Scale(Metrics.DriverRefreshButtonWidth), Scale(Metrics.DriverButtonHeight));
         _toolTip.SetToolTip(_refreshButton, L.T("Обновить список", "Refresh list", "刷新列表"));
         panel.Controls.Add(_updatesLabel);
         panel.Controls.Add(_refreshButton);
@@ -337,7 +348,7 @@ internal sealed class DriverManagerForm : Form
                 panel.ClientSize.Width - _refreshButton.Width,
                 (panel.ClientSize.Height - _refreshButton.Height) / 2);
             _updatesLabel.Location = new Point(
-                _refreshButton.Left - _updatesLabel.Width - Scale(10),
+                _refreshButton.Left - _updatesLabel.Width - Scale(Metrics.DriverUpdatesLabelGap),
                 (panel.ClientSize.Height - _updatesLabel.Height) / 2);
         }
         panel.Resize += (_, _) => Align();
@@ -360,7 +371,7 @@ internal sealed class DriverManagerForm : Form
         // on both the language and the interface scale.
         var size = new Size(
             Math.Max(TransferButtonWidth(export), TransferButtonWidth(import)),
-            Scale(36));
+            Scale(Metrics.DriverButtonHeight));
         ConfigureTransferButton(_exportButton, export, size,
             L.T("Сохранить все сторонние драйверы системы в один архив.",
                 "Save every third-party driver installed in the system to a single archive.",
@@ -377,7 +388,8 @@ internal sealed class DriverManagerForm : Form
         {
             var top = Math.Max(0, (panel.ClientSize.Height - _importButton.Height) / 2);
             _importButton.Location = new Point(panel.ClientSize.Width - _importButton.Width, top);
-            _exportButton.Location = new Point(_importButton.Left - _exportButton.Width - Scale(8), top);
+            _exportButton.Location = new Point(
+                _importButton.Left - _exportButton.Width - Scale(Metrics.DriverButtonGap), top);
         }
         panel.Resize += (_, _) => Align();
         Align();
@@ -385,7 +397,7 @@ internal sealed class DriverManagerForm : Form
     }
 
     private int TransferButtonWidth(string text)
-        => TextRenderer.MeasureText(text, BaseFont).Width + Scale(24);
+        => TextRenderer.MeasureText(text, BaseFont).Width + Scale(Metrics.DriverTransferButtonPadding);
 
     private void ConfigureTransferButton(FlatActionButton button, string text, Size size, string hint)
     {
@@ -538,7 +550,7 @@ internal sealed class DriverManagerForm : Form
     private void ConfigureFooter()
     {
         _footer.Dock = DockStyle.Bottom;
-        _footer.Height = Scale(44);
+        _footer.Height = Scale(Metrics.DriverFooterHeight);
         _footer.BackColor = _background;
         _footer.Paint += (_, paint) =>
         {
@@ -550,7 +562,8 @@ internal sealed class DriverManagerForm : Form
         _serialLabel.Font = LegendBoldFont;
         _serialLabel.AutoSize = false;
         _serialLabel.Size = new Size(
-            TextRenderer.MeasureText(_serialLabel.Text, LegendBoldFont).Width, Scale(20));
+            TextRenderer.MeasureText(_serialLabel.Text, LegendBoldFont).Width,
+            Scale(Metrics.DriverFooterItemHeight));
         _serialLabel.TextAlign = ContentAlignment.MiddleLeft;
         _serialLabel.ForeColor = _muted;
         _serialLabel.BackColor = _background;
@@ -566,7 +579,8 @@ internal sealed class DriverManagerForm : Form
         _serialNumber.BackColor = _background;
         _serialNumber.ForeColor = _foreground;
         _serialNumber.Font = LegendFont;
-        _serialNumber.Size = new Size(Scale(240), LegendFont.Height + Scale(6));
+        _serialNumber.Size = new Size(
+            Scale(Metrics.DriverSerialWidth), LegendFont.Height + Scale(Metrics.DriverSerialExtraHeight));
         _footer.Controls.Add(_serialNumber);
 
         _legendSamples.Add(LegendSample(
@@ -584,17 +598,17 @@ internal sealed class DriverManagerForm : Form
 
         void Align()
         {
-            var middle = (_footer.ClientSize.Height - Scale(20)) / 2;
-            _serialLabel.Location = new Point(Scale(20), middle);
+            var middle = (_footer.ClientSize.Height - Scale(Metrics.DriverFooterItemHeight)) / 2;
+            _serialLabel.Location = new Point(Scale(Metrics.DriverFooterPaddingX), middle);
             _serialNumber.Location = new Point(
-                _serialLabel.Right + Scale(8),
+                _serialLabel.Right + Scale(Metrics.DriverSerialGap),
                 (_footer.ClientSize.Height - _serialNumber.Height) / 2);
-            var right = _footer.ClientSize.Width - Scale(20);
+            var right = _footer.ClientSize.Width - Scale(Metrics.DriverFooterPaddingX);
             foreach (var sample in Enumerable.Reverse(_legendSamples))
             {
                 right -= sample.Width;
                 sample.Location = new Point(right, middle);
-                right -= Scale(16);
+                right -= Scale(Metrics.DriverLegendGap);
             }
         }
 
@@ -609,17 +623,19 @@ internal sealed class DriverManagerForm : Form
             Text = text,
             Font = LegendFont,
             AutoSize = false,
-            Size = new Size(TextRenderer.MeasureText(text, LegendFont).Width + Scale(18), Scale(20)),
+            Size = new Size(
+                TextRenderer.MeasureText(text, LegendFont).Width + Scale(Metrics.DriverLegendDotGutter),
+                Scale(Metrics.DriverFooterItemHeight)),
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = _foreground,
             BackColor = _background,
-            Padding = new Padding(Scale(16), 0, 0, 0)
+            Padding = new Padding(Scale(Metrics.DriverLegendTextLeft), 0, 0, 0)
         };
         label.Paint += (_, paint) =>
         {
             paint.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var brush = new SolidBrush(color);
-            var size = Scale(8);
+            var size = Scale(Metrics.DriverLegendDotSize);
             paint.Graphics.FillEllipse(brush, 0, (label.Height - size) / 2, size, size);
         };
         return label;
@@ -834,7 +850,9 @@ internal sealed class DriverManagerForm : Form
     private void AddHeaderRow(TableLayoutPanel table)
     {
         var row = table.RowCount++;
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(30), LegendBoldFont.Height + Scale(14))));
+        table.RowStyles.Add(new RowStyle(
+            SizeType.Absolute,
+            Math.Max(Scale(Metrics.DriverHeaderRowHeight), LegendBoldFont.Height + Scale(Metrics.DriverHeaderRowExtra))));
         table.Controls.Add(HeaderCell(L.T("Категория", "Category", "类别")), 0, row);
         table.Controls.Add(HeaderCell(L.T("Устройство", "Device", "设备")), 1, row);
         table.Controls.Add(HeaderCell(L.T("Дата", "Date", "日期")), 2, row);
@@ -851,7 +869,11 @@ internal sealed class DriverManagerForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Font = LegendBoldFont,
             ForeColor = _muted,
-            Padding = new Padding(Scale(5), Scale(3), Scale(3), Scale(2)),
+            Padding = new Padding(
+                Scale(Metrics.DriverCellPaddingLeft),
+                Scale(Metrics.DriverCellPaddingTop),
+                Scale(Metrics.DriverCellPaddingRight),
+                Scale(Metrics.DriverCellPaddingBottom)),
             Margin = Padding.Empty
         };
         AddRowSeparator(cell);
@@ -865,7 +887,9 @@ internal sealed class DriverManagerForm : Form
     private void AddEmptyRow(TableLayoutPanel table, string text)
     {
         var row = table.RowCount++;
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(40), Font.Height + Scale(16))));
+        table.RowStyles.Add(new RowStyle(
+            SizeType.Absolute,
+            Math.Max(Scale(Metrics.DriverRowHeight), Font.Height + Scale(Metrics.DriverRowExtra))));
         var label = new Label
         {
             Text = text,
@@ -874,7 +898,11 @@ internal sealed class DriverManagerForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             Font = LegendFont,
             ForeColor = _muted,
-            Padding = new Padding(Scale(5), Scale(3), Scale(3), Scale(2)),
+            Padding = new Padding(
+                Scale(Metrics.DriverCellPaddingLeft),
+                Scale(Metrics.DriverCellPaddingTop),
+                Scale(Metrics.DriverCellPaddingRight),
+                Scale(Metrics.DriverCellPaddingBottom)),
             Margin = Padding.Empty
         };
         table.Controls.Add(label, 0, row);
@@ -883,7 +911,9 @@ internal sealed class DriverManagerForm : Form
 
     private void AddRow(TableLayoutPanel table, DriverComponent component, DriverUpdate? update)
     {        var row = table.RowCount++;
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(Scale(40), Font.Height + Scale(16))));
+        table.RowStyles.Add(new RowStyle(
+            SizeType.Absolute,
+            Math.Max(Scale(Metrics.DriverRowHeight), Font.Height + Scale(Metrics.DriverRowExtra))));
         table.Controls.Add(Cell(Category(component)), 0, row);
         // The row title is taken only from local data about the device:
         // after the update check it does not change, so the list remains
@@ -892,38 +922,54 @@ internal sealed class DriverManagerForm : Form
         var date = Cell(FormatDate(update?.ReleaseDate));
         table.Controls.Add(title, 1, row);
         table.Controls.Add(date, 2, row);
-        var version = new LinkLabel
+        // The version cell is the one place a link stands in for data, and the colour is the
+        // state key the legend at the bottom of the window explains: grey when the local
+        // version could not be read, green when it is up to date, red when HONOR has a
+        // newer one. A version that can be downloaded is underlined all the time, because
+        // nothing else in the row says it can be clicked. The green column was tried before
+        // and reverted because the row that needed attention was lost in it; the answer is
+        // that the row is red, which does stand out of a green column, and that a neutral
+        // column left "up to date" and "unknown" looking the same.
+        var version = new FlatActionButton
         {
             Text = DisplayVersion(update, component),
             Dock = DockStyle.Fill,
-            AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(Scale(2), Scale(3), Scale(3), Scale(2)),
-            Font = LinkFont,
-            // The colour is the state key, the same one the legend explains: grey when the
-            // local version could not be read, green when it is up to date, red when HONOR
-            // has a newer one. The green column was tried before and reverted because the
-            // row that needed attention was lost in it; the answer is that the row is red,
-            // which does stand out of a green column, and that a neutral column left
-            // "up to date" and "unknown" looking the same.
+            Padding = new Padding(
+                Scale(Metrics.DriverVersionCellPaddingLeft),
+                Scale(Metrics.DriverCellPaddingTop),
+                Scale(Metrics.DriverCellPaddingRight),
+                Scale(Metrics.DriverCellPaddingBottom)),
+            BackColor = _card,
+            Variant = ActionButtonVariant.Link,
             LinkColor = RowStateColour(component, update),
-            ActiveLinkColor = RowStateColour(component, update),
             Cursor = update is null ? Cursors.Default : Cursors.Hand,
-            LinkBehavior = update is null ? LinkBehavior.NeverUnderline : LinkBehavior.AlwaysUnderline
+            Underline = update is null ? LinkUnderline.Never : LinkUnderline.Always
         };
-        AddRowSeparator(version);
+        // A link paints its whole surface and, unlike a Label, does not raise Paint, so the
+        // hairline under the row is drawn by the cell that holds it. The link would paint
+        // over the last pixel row of that cell, hence the one pixel of padding below it.
+        var versionCell = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = _card,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 0, 0, 1)
+        };
+        AddRowSeparator(versionCell);
+        versionCell.Controls.Add(version);
         version.Tag = update;
         if (update is not null)
             _toolTip.SetToolTip(version, L.T(
                 $"Нажмите, чтобы скачать драйвер версии {update.Version}.",
                 $"Click to download driver version {update.Version}.",
                 $"点击下载 {update.Version} 版驱动程序。"));
-        version.LinkClicked += async (_, _) =>
+        version.Click += async (_, _) =>
         {
             if (version.Tag is DriverUpdate driverUpdate)
                 await DownloadDriverAsync(driverUpdate, version);
         };
-        table.Controls.Add(version, 4, row);
+        table.Controls.Add(versionCell, 4, row);
         _driverRows[component.Id] = new DriverRow(component, date, version);
     }
 
@@ -949,9 +995,8 @@ internal sealed class DriverManagerForm : Form
                 row.Date.Text = FormatDate(update.ReleaseDate);
                 row.Version.Text = DisplayVersion(update, row.Component);
                 row.Version.LinkColor = RowStateColour(row.Component, update);
-                row.Version.ActiveLinkColor = row.Version.LinkColor;
                 row.Version.Cursor = Cursors.Hand;
-                row.Version.LinkBehavior = LinkBehavior.AlwaysUnderline;
+                row.Version.Underline = LinkUnderline.Always;
                 row.Version.Tag = update;
                 var installedVersion = row.Component.CurrentVersion == "0" ? "—" : row.Component.CurrentVersion;
                 _toolTip.SetToolTip(row.Version,
@@ -969,9 +1014,8 @@ internal sealed class DriverManagerForm : Form
                 row.Date.Text = string.Empty;
                 row.Version.Text = DisplayVersion(null, row.Component);
                 row.Version.LinkColor = row.Component.CurrentVersion == "0" ? _muted : _foreground;
-                row.Version.ActiveLinkColor = row.Version.LinkColor;
                 row.Version.Cursor = Cursors.Default;
-                row.Version.LinkBehavior = LinkBehavior.NeverUnderline;
+                row.Version.Underline = LinkUnderline.Never;
                 row.Version.Tag = null;
                 _toolTip.SetToolTip(row.Version, string.Empty);
             }
@@ -983,7 +1027,7 @@ internal sealed class DriverManagerForm : Form
         }
     }
 
-    private async Task DownloadDriverAsync(DriverUpdate update, LinkLabel link)
+    private async Task DownloadDriverAsync(DriverUpdate update, FlatActionButton link)
     {
         var versionText = link.Text;
         link.Enabled = false;
@@ -1043,7 +1087,11 @@ internal sealed class DriverManagerForm : Form
             AutoEllipsis = true,
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = _foreground,
-            Padding = new Padding(Scale(5), Scale(3), Scale(3), Scale(2)),
+            Padding = new Padding(
+                Scale(Metrics.DriverCellPaddingLeft),
+                Scale(Metrics.DriverCellPaddingTop),
+                Scale(Metrics.DriverCellPaddingRight),
+                Scale(Metrics.DriverCellPaddingBottom)),
             Margin = Padding.Empty
         };
         AddRowSeparator(cell);
@@ -1075,11 +1123,13 @@ internal sealed class DriverManagerForm : Form
             RowCount = 0,
             Margin = Padding.Empty
         };
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 15));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 39));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, Metrics.DriverCategoryColumnPercent));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, Metrics.DriverDeviceColumnPercent));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, Metrics.DriverDateColumnPercent));
+        // The id column carries no cell: the version sits in the fifth one, and a component
+        // hidden at zero width keeps the proportions of the others easy to read.
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, Metrics.DriverVersionColumnPercent));
         return table;
     }
 
@@ -1093,8 +1143,8 @@ internal sealed class DriverManagerForm : Form
             + _footer.Height + _progress.Height;
 
         var area = Screen.FromControl(this).WorkingArea;
-        var available = area.Height - Scale(24) - (Height - ClientSize.Height);
-        var clientHeight = Math.Max(Scale(680), desired);
+        var available = area.Height - Scale(Metrics.DriverAreaMargin) - (Height - ClientSize.Height);
+        var clientHeight = Math.Max(Scale(Metrics.DriverFitMinHeight), desired);
         // A long list must not push the window past the screen: the content scrolls instead.
         var clamped = clientHeight > available;
         _content.AutoScroll = clamped;
@@ -1102,7 +1152,7 @@ internal sealed class DriverManagerForm : Form
             WindowChrome.ApplyScrollBars(_content);
 
         ClientSize = new Size(
-            Math.Min(Scale(1260), area.Width - Scale(24)),
+            Math.Min(Scale(Metrics.DriverFitMaxWidth), area.Width - Scale(Metrics.DriverAreaMargin)),
             Math.Min(clientHeight, available));
         Location = new Point(
             area.Left + (area.Width - Width) / 2,

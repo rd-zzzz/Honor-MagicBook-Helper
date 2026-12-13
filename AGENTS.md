@@ -131,7 +131,8 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - 语义色只画在线条、图标和状态文字上；按钮、选项、卡片不做整块填色。指示类控件例外：开关轨道、导航项选中条、进度条、概览磁贴刻度、电池区间条靠填充表达状态。
 - 选中态是 `FlatChoiceButton` 的一条 `Accent` 描边加顶部 32α 渐变，不再加内侧第二条细线。描边比相邻细线宽 1 个设备像素；边框宽度按设备像素取整（1 或 2），不写 1.5 这种在非整数缩放下会发虚的值。
 - 刻度类按钮组用 `Info` / `Accent` / `Caution` 区分这是哪一类刻度，红色不用于选项。
-- 操作按钮只有 `ActionButtonVariant` 四种（Secondary / Primary / Danger / Icon），选项按钮和磁贴刻度用 `Tone`。调用处只选变体或色调，不传颜色、不自己画边框；`TintColor`、`Borderless` 已删除。每张卡片最多一个 Primary；Danger 的动作必须先弹确认框。
+- 操作按钮只有 `ActionButtonVariant` 五种（Secondary / Primary / Danger / Icon / Link），选项按钮和磁贴刻度用 `Tone`。调用处只选变体或色调，不传颜色、不自己画边框；`TintColor`、`Borderless` 已删除。每张卡片最多一个 Primary；Danger 的动作必须先弹确认框。
+- 链接是 `Link` 变体：没有边框和底色，按所在单元格的 `TextAlign` 与 `Padding` 画文字。`Underline` 决定下划线——状态栏这种行内链接用 `Hover`，驱动窗口版本列这种「靠下划线才看得出能点」的地方用 `Always`，不可点击的版本号用 `Never`；`LinkColor` 只有驱动窗口版本列会传（`RowStateColour` 的灰/绿/红），其余用 `Accent`。不要再用 `LinkLabel` 或原生 `Button` 画链接。
 - `FlatActionButton.Active` 是图标按钮的状态（状态栏图钉），不是样式，不要并进变体；`Glyph` 保留给驱动窗口的刷新按钮。
 - 状态行、结论条这类只读控件继续直接用调色板角色（`AppTheme.Danger` 等），不另设色调枚举——它们不是可点击的样式变体。
 
@@ -180,6 +181,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - 同一行的动作按钮等宽：先用 `ActionButtonWidth(标题…)` 算出这一页的宽度，再用同一个值创建它的所有动作按钮；选项组 `CreateChoiceGroup` 铺满整列，不设宽度上限。按钮各按标题定宽时，同一行的两个按钮差出几十点，两行选项的右边缘也对不齐（用户截图指出过）。
 - 每秒刷新的读数用普通 `Label`，不要用 `FadingLabel`：后者每次赋值先把文字画成背景色再淡入，五秒一次是柔和高亮，一秒一次就是闪烁。
 - 尺寸随内容变化、又自己绘制边框的 `Form`/`Control`：在构造函数里 `SetStyle(ControlStyles.ResizeRedraw, true)`，或改完尺寸立刻 `Invalidate()`；再用 `Paint` 事件的 `ClipRectangle` 确认重绘的是整个客户区。系统只会重绘新露出来的那一条（教训：通知卡片变宽 17 点后出现了两条右边框）。
+- `FlatActionButton` 这类 `ButtonBase` 派生、自己画满整个表面的控件不触发 `Paint`：调用 `base.OnPaint` 会让 `ButtonBase` 把系统按钮画到自绘内容上面，`InvokePaint` 会递归回 `OnPaint`。宿主要在它上面叠装饰（驱动窗口版本列的行细线）时，用一个包住它的 `Panel` 画，底部留 1 个设备像素给这条线。
 
 **图标**
 

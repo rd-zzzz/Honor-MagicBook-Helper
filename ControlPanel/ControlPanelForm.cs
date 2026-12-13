@@ -79,7 +79,7 @@ internal sealed class ControlPanelForm : Form
     private readonly List<NavItem> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Dictionary<PanelPageKind, int> _pageIndices = [];
-    private readonly Button _footerUpdate = new();
+    private readonly FlatActionButton _footerUpdate = new();
     private readonly FlatActionButton _topMostToggle = new();
     // The rail shows icons only, so the name of a page has to come from somewhere:
     // a tooltip is the smallest place that still says it in all three languages.
@@ -927,17 +927,13 @@ internal sealed class ControlPanelForm : Form
             BackColor = AppTheme.Background
         };
 
-        _footerUpdate.FlatStyle = FlatStyle.Flat;
-        _footerUpdate.FlatAppearance.BorderSize = 0;
-        _footerUpdate.FlatAppearance.MouseOverBackColor = AppTheme.Hover(AppTheme.Background);
-        _footerUpdate.FlatAppearance.MouseDownBackColor = AppTheme.Pressed(AppTheme.Background);
+        // The update prompt is a link, not a button: it sits in the status bar and points at
+        // something, so it underlines itself under the pointer.
+        _footerUpdate.Variant = ActionButtonVariant.Link;
         _footerUpdate.Dock = DockStyle.Right;
         _footerUpdate.Width = Scale(Metrics.FooterUpdateWidth);
         _footerUpdate.Font = AppTheme.LegendFont;
-        _footerUpdate.ForeColor = AppTheme.Accent;
         _footerUpdate.BackColor = AppTheme.Background;
-        _footerUpdate.UseVisualStyleBackColor = false;
-        _footerUpdate.Cursor = Cursors.Hand;
         _footerUpdate.Visible = false;
         _footerUpdate.Click += (_, _) =>
         {

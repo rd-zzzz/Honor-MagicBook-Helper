@@ -18,6 +18,10 @@ Changed:
 - Buttons, the stepper and the navigation rail share one corner radius (buttons had 3, the
   rail 4). A disabled action button sinks into its card now, as a disabled option already
   did, instead of keeping the lighter surface.
+- Links are one control in both windows. The update prompt in the status bar underlines
+  itself under the pointer instead of being a flat system button, and the version column of
+  the driver window is drawn by the same link button: a version that can be downloaded is
+  still underlined, one that cannot is not.
 
 ## Honor MagicBook Helper 2.18.5
 

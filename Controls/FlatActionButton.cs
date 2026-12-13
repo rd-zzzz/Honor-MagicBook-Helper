@@ -21,7 +21,27 @@ internal enum ActionButtonVariant
     /// it was placed on. For a button inside a container that already has a frame, where a
     /// second hairline would read as a doubled one.
     /// </summary>
-    Icon
+    Icon,
+    /// <summary>
+    /// No frame and no surface: text that opens or downloads something. It takes the
+    /// alignment and the padding of the cell it sits in, and <see cref="FlatActionButton.Underline"/>
+    /// says when it is underlined.
+    /// </summary>
+    Link
+}
+
+/// <summary>When a <see cref="ActionButtonVariant.Link"/> button underlines its text.</summary>
+internal enum LinkUnderline
+{
+    /// <summary>Under the pointer only. A link inside a sentence or a status bar.</summary>
+    Hover,
+    /// <summary>
+    /// Always. Where the underline is the only thing that says the text can be clicked - the
+    /// version column of the driver window, a list of version numbers with no other cue.
+    /// </summary>
+    Always,
+    /// <summary>Never: text that is coloured like a link but is not one.</summary>
+    Never
 }
 
 /// <summary>
@@ -35,12 +55,16 @@ internal enum ActionButtonVariant
 /// <see cref="Variant"/> is the only thing a call site chooses. An action that needs
 /// attention (disabling protection, terminating services) takes
 /// <see cref="ActionButtonVariant.Danger"/>: only the border, the text and the icon are
-/// tinted, the fill stays neutral.
+/// tinted, the fill stays neutral. <see cref="ActionButtonVariant.Link"/> replaces the two
+/// system controls that used to draw links - a LinkLabel and a flat Button - so that a link
+/// is the same control in both windows.
 /// </summary>
 internal sealed class FlatActionButton : Button
 {
     private bool _hovered;
     private bool _pressed;
+    private Font? _underlinedFont;
+    private Font? _underlinedSource;
 
     internal FlatActionButton()
     {
@@ -59,6 +83,18 @@ internal sealed class FlatActionButton : Button
     /// <summary>The look of the button; <see cref="ActionButtonVariant.Secondary"/> by default.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ActionButtonVariant Variant { get; set; } = ActionButtonVariant.Secondary;
+
+    /// <summary>
+    /// Text colour of a <see cref="ActionButtonVariant.Link"/> button; the accent when null.
+    /// The one caller that sets it is the version column of the driver window, which passes
+    /// the colour of the row's state: there the link is coloured by what it says.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Color? LinkColor { get; set; }
+
+    /// <summary>When a link underlines its text; under the pointer by default.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal LinkUnderline Underline { get; set; } = LinkUnderline.Hover;
 
     /// <summary>
     /// An icon drawn instead of the label, for a square button whose meaning is obvious (the
@@ -145,12 +181,12 @@ internal sealed class FlatActionButton : Button
 
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
         var radius = Metrics.Scale(this, Metrics.Radius);
-        // An icon button has no surface of its own: it sits on whatever it was placed on
-        // and only lights up under the pointer, which is what makes it usable in a status
-        // bar. Every other variant is a framed button on the surface colour, and a disabled
-        // one sinks into the card: during a long operation the buttons must not look like
-        // they are still waiting for a click.
-        var framed = Variant != ActionButtonVariant.Icon;
+        // An icon button and a link have no surface of their own: they sit on whatever they
+        // were placed on and only light up under the pointer, which is what makes them
+        // usable in a status bar or a table cell. Every other variant is a framed button on
+        // the surface colour, and a disabled one sinks into the card: during a long
+        // operation the buttons must not look like they are still waiting for a click.
+        var framed = Variant is not (ActionButtonVariant.Icon or ActionButtonVariant.Link);
         var surface = framed ? AppTheme.Surface : BackColor;
         var background = !Enabled
             ? framed ? AppTheme.Card : surface
@@ -180,7 +216,13 @@ internal sealed class FlatActionButton : Button
 
         var contentColor = !Enabled
             ? AppTheme.Muted
-            : Variant is ActionButtonVariant.Primary or ActionButtonVariant.Danger ? variantColor : ForeColor;
+            : Variant switch
+            {
+                ActionButtonVariant.Primary => AppTheme.Accent,
+                ActionButtonVariant.Danger => AppTheme.Danger,
+                ActionButtonVariant.Link => LinkColor ?? AppTheme.Accent,
+                _ => ForeColor
+            };
         // The icon of an action is quiet unless the action needs attention: then it takes
         // the colour of the border, so the two cannot be read apart. A button that reports a
         // state takes the accent instead, which is the only place the footer uses it.
@@ -188,7 +230,28 @@ internal sealed class FlatActionButton : Button
             ? AppTheme.Muted
             : Active ? AppTheme.Accent
             : Variant is ActionButtonVariant.Primary or ActionButtonVariant.Danger ? variantColor : AppTheme.Muted;
-        if (string.IsNullOrEmpty(Text))
+        if (Variant == ActionButtonVariant.Link)
+        {
+            // A link is text, not a button: it keeps the alignment and the padding of the
+            // cell it sits in, and a disabled one is not underlined.
+            var underlined = Enabled
+                && (Underline == LinkUnderline.Always || (Underline == LinkUnderline.Hover && _hovered));
+            var left = TextAlign is ContentAlignment.MiddleLeft or ContentAlignment.TopLeft
+                or ContentAlignment.BottomLeft;
+            TextRenderer.DrawText(
+                graphics,
+                Text,
+                underlined ? Underlined(Font) : Font,
+                new Rectangle(
+                    Padding.Left,
+                    Padding.Top,
+                    Math.Max(0, Width - Padding.Horizontal),
+                    Math.Max(0, Height - Padding.Vertical)),
+                contentColor,
+                (left ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter)
+                    | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+        else if (string.IsNullOrEmpty(Text))
         {
             // Square icon button: the icon is centred in the box.
             if (Icon is { } squareIcon)
@@ -259,5 +322,29 @@ internal sealed class FlatActionButton : Button
             var focus = new Rectangle(inset, inset, Math.Max(0, Width - inset * 2 - 1), Math.Max(0, Height - inset * 2 - 1));
             ControlPaint.DrawFocusRectangle(graphics, focus, ForeColor, background);
         }
+    }
+
+    /// <summary>
+    /// The button's font with an underline, made once per font the button is given: a new
+    /// Font on every paint would pile up GDI objects while the pointer moves over a link.
+    /// </summary>
+    private Font Underlined(Font source)
+    {
+        if (!ReferenceEquals(_underlinedSource, source))
+        {
+            _underlinedFont?.Dispose();
+            _underlinedSource = source;
+            _underlinedFont = new Font(source, source.Style | FontStyle.Underline);
+        }
+
+        return _underlinedFont!;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _underlinedFont?.Dispose();
+
+        base.Dispose(disposing);
     }
 }

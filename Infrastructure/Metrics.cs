@@ -155,6 +155,16 @@ internal static class Metrics
     internal const int FooterUpdateWidth = 200;
     internal const int FooterPinWidth = 34;
 
+    // ---- Overview sensor strip ------------------------------------------------
+    /// <summary>
+    /// Column widths of the sensor strip, in percent. The first column carries the three
+    /// processor readings and the other two at most two: at the centered panel width three
+    /// equal columns leave 126 points of text, and the processor cell needs 131 under full
+    /// load ("92 °C · 100% · 38.0 瓦").
+    /// </summary>
+    internal const float SensorColumnFirst = 36F;
+    internal const float SensorColumnRest = 32F;
+
     // ---- Overview tiles -------------------------------------------------------
     internal const int TilePaddingTop = 12;
     internal const int TilePaddingBottom = 14;

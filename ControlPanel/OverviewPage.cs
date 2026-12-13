@@ -42,13 +42,15 @@ internal sealed class OverviewPage : ControlPanelPage
     // assigned from a method the constructor calls.
     private Label _cpuValue = null!;
     private Label _fanValue = null!;
-    private Label _batteryTempValue = null!;
-    private Label _batteryPowerValue = null!;
-    private Label? _processorPowerValue;
+    private Label _batterySensorValue = null!;
     private Label _memoryValue = null!;
     private Label _diskValue = null!;
     private Label _networkValue = null!;
     private Label _sensorStale = null!;
+    // Machines without the Intel RAPL domains have no package power to show: the processor
+    // cell then carries temperature and load only, instead of a third reading that is
+    // always a dash.
+    private bool _hasProcessorPower;
     private readonly System.Windows.Forms.Timer _systemTimer = new() { Interval = SystemSampleIntervalMilliseconds };
     // The last firmware snapshot: the strip mixes it with the fresh system values, so it
     // has to be kept between ticks.
@@ -146,12 +148,14 @@ internal sealed class OverviewPage : ControlPanelPage
     /// performance page header, where it was read by nobody who was not already on that
     /// page.
     ///
-    /// Four columns of two: the first row is what the hardware reports (temperature, fans,
-    /// the battery), the second what the operating system reports. The CPU cell carries the
-    /// load after the temperature because the pair is what makes either number meaningful -
-    /// "62 °C" alone does not say whether the fan is spinning because of a load or despite
-    /// there being none - and the two power cells sit in the same rows for the same reason:
-    /// a temperature without the watts behind it says nothing about the machine.
+    /// Two rows of three, one subject per cell: the processor with its temperature, load and
+    /// package power, the fans, the battery with its temperature and power, then memory, the
+    /// system drive and the network. Four columns left about 90 points of text per cell and
+    /// cut off a pair of four-digit fan speeds and two network rates; three leave 120. The
+    /// load sits next to the temperature because the pair is what makes either number
+    /// meaningful - "62 °C" alone does not say whether the fan is spinning because of a load
+    /// or despite there being none - and the watts sit in the same cell for the same reason:
+    /// a temperature without the power behind it says nothing about the machine.
     /// </summary>
     private void BuildSensorCard()
     {
@@ -164,23 +168,22 @@ internal sealed class OverviewPage : ControlPanelPage
             PanelIcon.Thermometer);
         var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
 
-        // The package power is an Intel counter: a machine without the RAPL domains gets no
-        // cell instead of one that says "—" forever, and the network cell takes the width.
-        var hasProcessorPower = PowerSensors.ProcessorAvailable();
-        var columns = 4;
+        _hasProcessorPower = PowerSensors.ProcessorAvailable();
+        var columns = 3;
         var strip = new TableLayoutPanel
         {
             ColumnCount = columns,
             RowCount = 3,
-            // Two rows of cells with a hairline between them: the first row is what the
-            // firmware reports, the second what the system reports, and without the line
-            // the two ran together as one block of values.
+            // Two rows of cells with a hairline between them: without the line the two ran
+            // together as one block of six values.
             Height = rowHeight * 2 + Owner.Scale(Metrics.Space12),
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
         for (var column = 0; column < columns; column++)
-            strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / columns));
+            strip.ColumnStyles.Add(new ColumnStyle(
+                SizeType.Percent,
+                column == 0 ? Metrics.SensorColumnFirst : Metrics.SensorColumnRest));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
         strip.RowStyles.Add(new RowStyle(SizeType.Absolute, 1));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
@@ -194,34 +197,18 @@ internal sealed class OverviewPage : ControlPanelPage
 
         _cpuValue = AddSensor(strip, 0, 0, L.T("Процессор", "CPU", "处理器"), PanelIcon.Thermometer);
         _fanValue = AddSensor(strip, 1, 0, L.T("Вентиляторы", "Fans", "风扇"), PanelIcon.Fan);
-        _batteryTempValue = AddSensor(strip, 2, 0, L.T("Батарея", "Battery", "电池温度"), PanelIcon.Thermometer);
-        // The sign is the whole meaning here: the same number is a drain on battery and a
-        // charge on AC, and the strip has no room for the sentence that would say so.
-        _batteryPowerValue = AddSensor(strip, 3, 0, L.T("Мощность батареи", "Battery power", "电池功率"), PanelIcon.Battery);
+        _batterySensorValue = AddSensor(strip, 2, 0, L.T("Батарея", "Battery", "电池"), PanelIcon.Battery);
 
-        var systemColumn = 0;
-        if (hasProcessorPower)
-        {
-            _processorPowerValue = AddSensor(strip, systemColumn++, 2,
-                L.T("Мощность ЦП", "CPU power", "CPU 功耗"), PanelIcon.Bolt);
-        }
-
-        _memoryValue = AddSensor(strip, systemColumn++, 2, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
+        _memoryValue = AddSensor(strip, 0, 2, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
         // The drive is named rather than described: "free space" alone does not say where,
         // and the system volume is the only one the application has an opinion about.
         var systemRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
         var drive = systemRoot.TrimEnd('\\').TrimEnd(':');
         _diskValue = AddSensor(
-            strip, systemColumn++, 2,
+            strip, 1, 2,
             L.T($"{drive}: свободно", $"{drive}: free", $"{drive}盘可用空间"),
             PanelIcon.Disk);
-        _networkValue = AddSensor(strip, systemColumn, 2, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
-        if (!hasProcessorPower)
-        {
-            // Without the processor cell the last row is one short: the network cell takes
-            // the remaining width rather than leaving a hole in the corner.
-            strip.SetColumnSpan(strip.GetControlFromPosition(systemColumn, 2)!, 2);
-        }
+        _networkValue = AddSensor(strip, 2, 2, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
 
         card.Controls.Add(strip);
         FitChildren(card);
@@ -592,30 +579,33 @@ internal sealed class OverviewPage : ControlPanelPage
     /// <summary>
     /// Paints the values from the two snapshots: the firmware one (CPU and battery
     /// temperature, fans) and the operating-system one (load, power, memory, free space,
-    /// network). A stale firmware snapshot only blanks its own cells - the system values keep
-    /// updating, because they do not depend on the privileged task at all.
+    /// network). A stale firmware snapshot only blanks the firmware part of a cell - the
+    /// system values keep updating, because they do not depend on the privileged task at all.
     /// </summary>
     private void UpdateSensorValues()
     {
         var system = SystemSensors.Current;
+
+        // The firmware readings are null when the snapshot is stale and each cell writes its
+        // own dash for them; the system readings beside them stay live.
+        _cpuValue.Text = FormatProcessor(
+            _state.CpuTemperature,
+            system.CpuLoadPercent,
+            _hasProcessorPower ? system.CpuPackageWatts : null);
+        _fanValue.Text = FormatFans(_state.Fan1Rpm, _state.Fan2Rpm);
+        // The sign is the whole meaning here: the same number is a drain on battery and a
+        // charge on AC, and the cell has no room for the sentence that would say so.
+        _batterySensorValue.Text = FormatBattery(_state.BatteryTemperature, system.BatteryPowerWatts);
+
         if (_state.HasHardwareState)
         {
-            // Temperature and load share the CPU cell: either alone says little - the
-            // same 62 °C means idle next to a stopped fan and busy next to a spinning one.
-            _cpuValue.Text = FormatCpu(_state.CpuTemperature, system.CpuLoadPercent);
-            _fanValue.Text = FormatFans(_state.Fan1Rpm, _state.Fan2Rpm);
-            _batteryTempValue.Text = _state.BatteryTemperature is { } battery ? $"{battery} °C" : "—";
             _sensorStale.Text = string.Empty;
             _sensorRefreshPending = false;
         }
         else
         {
-            // The firmware cells blank together and the reason is written once in the title
-            // row, instead of in the first cell only. The row keeps its height either way:
-            // a hint that appears and disappears below the values would move the card.
-            _cpuValue.Text = "—";
-            _fanValue.Text = "—";
-            _batteryTempValue.Text = "—";
+            // The reason is written once, in the title row: cells full of dashes and no
+            // sentence read as if the machine had no sensors.
             var hint = _sensorRefreshPending ? SensorsRefreshing : SensorsStale;
             if (_sensorStale.Text != hint)
             {
@@ -627,26 +617,30 @@ internal sealed class OverviewPage : ControlPanelPage
             }
         }
 
-        // The two power cells come from the operating system, so they stay live while the
-        // firmware snapshot is stale - like the memory and network values below.
-        _batteryPowerValue.Text = FormatPower(system.BatteryPowerWatts, withSign: true);
-        if (_processorPowerValue is not null)
-            _processorPowerValue.Text = FormatPower(system.CpuPackageWatts, withSign: false);
-
         _memoryValue.Text = system is { MemoryUsedBytes: { } used, MemoryTotalBytes: { } total }
             ? $"{Gigabytes(used, "0.0")} / {Gigabytes(total, "0")} " + ByteUnit
-            : "—";        _diskValue.Text = system.DiskFreeBytes is { } free ? $"{Gigabytes(free, "0")} " + ByteUnit : "—";
-        // Both directions in one cell: the arrows are the only thing that distinguishes
-        // them, and the pair still fits the third of the card.
-        _networkValue.Text = system is { NetworkDownBytesPerSecond: { } down, NetworkUpBytesPerSecond: { } up }
-            ? $"↓{Rate(down)} ↑{Rate(up)}"
             : "—";
+        _diskValue.Text = system.DiskFreeBytes is { } free ? $"{Gigabytes(free, "0")} " + ByteUnit : "—";
+        _networkValue.Text = FormatNetwork(system.NetworkDownBytesPerSecond, system.NetworkUpBytesPerSecond);
     }
 
-    private static string FormatCpu(int? temperature, int? load)
+    /// <summary>
+    /// Temperature, load and package power share the processor cell: any one of them alone
+    /// says little - the same 62 °C is idle next to a stopped fan and busy next to a
+    /// spinning one, and the watts are what the temperature is made of. The power is left
+    /// out rather than written as a dash on machines without the RAPL counters and on the
+    /// first sample, which only establishes their baseline.
+    /// </summary>
+    private static string FormatProcessor(int? temperature, int? load, double? watts)
         => (temperature is { } value ? $"{value} °C" : "—")
             + " · "
-            + (load is { } percent ? $"{percent}%" : "—");
+            + (load is { } percent ? $"{percent}%" : "—")
+            + (watts is { } power ? " · " + FormatPower(power, withSign: false) : string.Empty);
+
+    private static string FormatBattery(int? temperature, double? watts)
+        => (temperature is { } value ? $"{value} °C" : "—")
+            + " · "
+            + FormatPower(watts, withSign: true);
 
     /// <summary>
     /// One decimal of watts. The battery keeps its sign: "+12,3 Вт" while charging and
@@ -688,14 +682,34 @@ internal sealed class OverviewPage : ControlPanelPage
     private static string Gigabytes(long bytes, string format)
         => (bytes / 1024d / 1024d / 1024d).ToString(format, CultureInfo.CurrentCulture);
 
-    /// <summary>Megabytes per second above one, kilobytes below it: "0,4 МБ/с" reads worse than "410 КБ/с".</summary>
-    private string Rate(long bytesPerSecond)
+    /// <summary>
+    /// Both directions in one cell. The arrows are the only thing that tells them apart, and
+    /// the unit is written once when both share it: "↓12,3 ↑1,2 МБ/с" is the same two
+    /// numbers as "↓12,3 МБ/с ↑1,2 МБ/с" without the second unit.
+    /// </summary>
+    private static string FormatNetwork(long? down, long? up)
     {
-        var megabytes = bytesPerSecond / (1024d * 1024d);
-        return megabytes >= 1
-            ? megabytes.ToString("0.0", CultureInfo.CurrentCulture) + L.T(" МБ/с", " MB/s", " MB/s")
-            : (bytesPerSecond / 1024d).ToString("0", CultureInfo.CurrentCulture) + L.T(" КБ/с", " KB/s", " KB/s");
+        if (down is not { } downBytes || up is not { } upBytes)
+            return "—";
+
+        var downMegabytes = IsMegabytes(downBytes);
+        var upMegabytes = IsMegabytes(upBytes);
+        return downMegabytes == upMegabytes
+            ? $"↓{RateValue(downBytes, downMegabytes)} ↑{RateValue(upBytes, upMegabytes)}{RateUnit(downMegabytes)}"
+            : $"↓{RateValue(downBytes, downMegabytes)}{RateUnit(downMegabytes)}"
+                + $" ↑{RateValue(upBytes, upMegabytes)}{RateUnit(upMegabytes)}";
     }
+
+    /// <summary>Megabytes per second from one up, kilobytes below it: "0,4 МБ/с" reads worse than "410 КБ/с".</summary>
+    private static bool IsMegabytes(long bytesPerSecond) => bytesPerSecond / (1024d * 1024d) >= 1;
+
+    private static string RateValue(long bytesPerSecond, bool megabytes)
+        => megabytes
+            ? (bytesPerSecond / (1024d * 1024d)).ToString("0.0", CultureInfo.CurrentCulture)
+            : (bytesPerSecond / 1024d).ToString("0", CultureInfo.CurrentCulture);
+
+    private static string RateUnit(bool megabytes)
+        => megabytes ? L.T(" МБ/с", " MB/s", " MB/s") : L.T(" КБ/с", " KB/s", " KB/s");
 
     protected override void Dispose(bool disposing)
     {

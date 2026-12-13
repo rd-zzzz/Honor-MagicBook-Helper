@@ -39,6 +39,11 @@ Changed:
   titles, values and sub-lines of the tiles start at the same place, the icons sit at the
   card's own edge, and the tile meters and hairlines run from edge to edge like the
   hairline in the sensor card.
+- The readings on the overview page are grouped by subject in three columns instead of
+  four: the processor cell shows temperature, load and power, the battery cell temperature
+  and power. Two readings that were cut off at the centered panel width now fit (two
+  network rates, a pair of four-digit fan speeds), and a network rate in the same unit is
+  written once for both directions.
 
 Fixed:
 

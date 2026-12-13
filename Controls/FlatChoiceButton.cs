@@ -109,7 +109,7 @@ internal sealed class FlatChoiceButton : RadioButton
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
 
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        var radius = Metrics.Scale(this, Metrics.CardRadius);
+        var radius = Metrics.Scale(this, Metrics.Radius);
         var background = BackgroundColor();
         var accent = AppTheme.ToneColor(Tone);
 
@@ -213,7 +213,7 @@ internal sealed class FlatChoiceButton : RadioButton
 
         if (Focused && ShowFocusCues)
         {
-            var inset = Metrics.Scale(this, Metrics.Space3);
+            var inset = Metrics.Scale(this, Metrics.FocusInset);
             var focus = new Rectangle(inset, inset, Math.Max(0, Width - inset * 2 - 1), Math.Max(0, Height - inset * 2 - 1));
             ControlPaint.DrawFocusRectangle(graphics, focus, ForeColor, background);
         }

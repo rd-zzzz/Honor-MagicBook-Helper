@@ -15,6 +15,9 @@ Changed:
   colour, so no page can draw a button of its own. "Update now" in the About card is the
   primary action of that card; the danger look marks the three actions that ask for
   confirmation first.
+- Buttons, the stepper and the navigation rail share one corner radius (buttons had 3, the
+  rail 4). A disabled action button sinks into its card now, as a disabled option already
+  did, instead of keeping the lighter surface.
 
 ## Honor MagicBook Helper 2.18.5
 

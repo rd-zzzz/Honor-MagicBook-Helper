@@ -165,6 +165,8 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - 布局数值一律用 `Infrastructure/Metrics.cs` 里的常量，调用处不写数字（例如不要写 `Owner.Scale(8)`）。
   - 角色常量（`CardPaddingX`、`SectionGap`、`RowHeight`、`IconInline`、`RailWidth`…）对应版式里的一个具体位置；间距阶梯（`Space2`…`Space18`）是没有独立含义的小间距。
   - 两个角色数值相同时，也保留成两个常量（例如卡片内边距和标题下间距现在都是 12），因为它们不会一直相等。
+  - 新代码的间距只用 4 的倍数，需要发丝级内缩时用 `Space2`；`Space3`、`Space6`、`Space10`、`Space14`、`Space18` 不再新增使用——现有的一处用途若要再写一次，说明它其实是角色常量，先提成具名常量。
+  - 圆角只有一个 `Radius`（按钮、步进器、导航项共用），卡片是直角，通知卡片另有更大的圆角；键盘焦点框的内缩用 `FocusInset`。
   - 新版式先在这里加常量，再使用。
 - 控件缩放用 `Metrics.Scale(control, value)`，不要给控件再加一个私有的 `Scale(int)`。两个窗口各自保留的 `Scale` 是有意的：它们取的是窗口打开时所在显示器的缩放比例，跨显示器时和控件的 `DeviceDpi` 不一样。
 - **窗口系数取目标显示器**：`WindowDpi.ScaleOf(Screen)`（`GetDpiForMonitor`），不要用窗口自己的 `CreateGraphics().DpiX`——进程是 PerMonitorV2，句柄由 Windows 摆放，它落在哪块屏不由我们决定；浮动面板还要先看记忆位置属于哪块屏（`RestoreSavedBounds`），没有记忆位置才用指针所在屏。
@@ -183,7 +185,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 
 - 面板图标一律来自 `Controls/PanelIcons.cs`（`PanelIcon` 枚举 + `PanelIcons.Draw`；16 单位网格、1.25 描边、圆头线帽）。新增图标就在 `PanelIcon` 里加一项，按同一网格画。
 - `Glyphs` / `AppTheme.IconFont` 只给托盘菜单、驱动窗口和通知卡片用；面板不要改回字体图标，这样面板不依赖图标字体是否安装。
-- 单独参与布局的图标用 `Controls/PanelIconView.cs`；和文字一起排版的 `FlatSwitch`、`FlatChoiceButton`、`FlatCheckBox`、`FlatActionButton` 用它们自己的 `Icon` 属性。
+- 单独参与布局的图标用 `Controls/PanelIconView.cs`；和文字一起排版的 `FlatSwitch`、`FlatChoiceButton`、`FlatActionButton` 用它们自己的 `Icon` 属性。
 
 ### 异常与日志
 

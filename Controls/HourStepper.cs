@@ -32,7 +32,7 @@ internal sealed class HourStepper : Panel
         // The frame is drawn by this panel, so the children have to stay one pixel inside it.
         Padding = new Padding(1);
 
-        var buttonWidth = Metrics.Scale(this, 26);
+        var buttonWidth = Metrics.Scale(this, Metrics.HourStepperButtonWidth);
         _down = new FlatActionButton
         {
             Text = "−",
@@ -111,7 +111,7 @@ internal sealed class HourStepper : Panel
         graphics.Clear(Enabled ? AppTheme.Surface : AppTheme.Card);
 
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        using var path = FlatPaint.RoundedRect(bounds, Metrics.Scale(this, Metrics.CardRadius));
+        using var path = FlatPaint.RoundedRect(bounds, Metrics.Scale(this, Metrics.Radius));
         using var pen = new Pen(AppTheme.Separator);
         graphics.DrawPath(pen, path);
 

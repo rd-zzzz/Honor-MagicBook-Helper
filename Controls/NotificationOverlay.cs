@@ -23,10 +23,6 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class NotificationOverlay : Form
 {
-    private const int MaxCardWidth = 460;
-    private const int CardPadding = 22;
-    private const int CornerRadius = 12;
-    private const int IconGap = 10;
     // The label is larger than the system font: the card is read in peripheral vision and from a distance,
     // not examined up close.
     private const float TitleFontScale = 1.35f;
@@ -149,7 +145,7 @@ internal sealed class NotificationOverlay : Form
         _screen = Screen.FromPoint(Cursor.Position);
         using (var graphics = CreateGraphics())
             _scale = WindowDpi.ScaleOf(_screen) ?? Math.Max(1F, graphics.DpiX / 96F);
-        Size = new Size(Scale(MaxCardWidth), Scale(56));
+        Size = new Size(Scale(Metrics.NotificationMaxWidth), Scale(Metrics.NotificationInitialHeight));
 
         var baseFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
         _titleFont = new Font(baseFont.FontFamily, baseFont.Size * TitleFontScale, FontStyle.Bold);
@@ -175,7 +171,7 @@ internal sealed class NotificationOverlay : Form
         _titleLabel = new Label
         {
             AutoSize = true,
-            MaximumSize = new Size(Scale(MaxCardWidth) - 2 * Scale(CardPadding), 0),
+            MaximumSize = new Size(Scale(Metrics.NotificationMaxWidth) - 2 * Scale(Metrics.NotificationPadding), 0),
             Font = _titleFont,
             ForeColor = Color.White,
             BackColor = Color.Transparent,
@@ -251,9 +247,9 @@ internal sealed class NotificationOverlay : Form
     // CJK characters with "Hz") and cut off the tail.
     private void LayoutCard()
     {
-        var padding = Scale(CardPadding);
-        var iconWidth = _hasIcon ? _iconLabel.PreferredSize.Width + Scale(IconGap) : 0;
-        _titleLabel.MaximumSize = new Size(Scale(MaxCardWidth) - 2 * padding - iconWidth, 0);
+        var padding = Scale(Metrics.NotificationPadding);
+        var iconWidth = _hasIcon ? _iconLabel.PreferredSize.Width + Scale(Metrics.NotificationIconGap) : 0;
+        _titleLabel.MaximumSize = new Size(Scale(Metrics.NotificationMaxWidth) - 2 * padding - iconWidth, 0);
 
         var content = _titleLabel.PreferredSize;
         _titleLabel.Location = new Point(padding + iconWidth, padding);
@@ -264,7 +260,7 @@ internal sealed class NotificationOverlay : Form
         }
 
         ClientSize = new Size(
-            Math.Min(Scale(MaxCardWidth), content.Width + iconWidth + 2 * padding),
+            Math.Min(Scale(Metrics.NotificationMaxWidth), content.Width + iconWidth + 2 * padding),
             content.Height + 2 * padding);
         ApplyRoundedRegion();
     }
@@ -283,7 +279,7 @@ internal sealed class NotificationOverlay : Form
     /// </summary>
     private GraphicsPath CreateCardPath(int inset)
     {
-        var radius = Math.Max(1, Math.Min(ClientSize.Height / 2, Scale(CornerRadius)) - inset);
+        var radius = Math.Max(1, Math.Min(ClientSize.Height / 2, Scale(Metrics.NotificationRadius)) - inset);
         var left = inset;
         var top = inset;
         var right = ClientSize.Width - inset - 1;

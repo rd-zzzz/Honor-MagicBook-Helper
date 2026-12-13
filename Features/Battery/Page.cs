@@ -73,7 +73,7 @@ internal sealed class BatteryPage : ControlPanelPage
             _buttons.Add((mode, button));
             choices.Add(button);
         }
-        section.Controls.Add(CreateChoiceGroup(choices, 56));
+        section.Controls.Add(CreateChoiceGroup(choices, Metrics.RowHeightWithSub));
 
         // The scale shows the same range as the button labels: "40–70 %"
         // in words and "40–70 %" on the axis - two different representations of the same fact.

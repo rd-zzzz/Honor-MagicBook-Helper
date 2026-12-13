@@ -40,9 +40,9 @@ internal sealed class FlatSwitch : CheckBox
     internal PanelIcon? Icon { get; set; }
 
 
-    private int TrackWidth => Metrics.Scale(this, 34);
-    private int TrackHeight => Metrics.Scale(this, Metrics.Space18);
-    private int KnobSize => Metrics.Scale(this, Metrics.Space12);
+    private int TrackWidth => Metrics.Scale(this, Metrics.SwitchTrackWidth);
+    private int TrackHeight => Metrics.Scale(this, Metrics.SwitchTrackHeight);
+    private int KnobSize => Metrics.Scale(this, Metrics.SwitchKnobSize);
     private int IconSize => Metrics.Scale(this, Metrics.IconInline);
     private int Gap => Metrics.Scale(this, Metrics.Space8);
     private int ContentLeft => Icon is null ? 0 : IconSize + Gap;

@@ -35,7 +35,7 @@ internal sealed class InfoRow : Control
     internal Color BarColor { get; set; } = AppTheme.Accent;
 
 
-    private int BarWidth => Math.Max(2, Metrics.Scale(this, Metrics.Space3));
+    private int BarWidth => Math.Max(2, Metrics.Scale(this, Metrics.InfoRowBarWidth));
 
     private int TextLeft => BarWidth + Metrics.Scale(this, Metrics.Space8);
 

@@ -115,7 +115,7 @@ internal sealed class TileMeter : Control
             return;
         }
 
-        var gap = Math.Max(1, Metrics.Scale(this, Metrics.Space3));
+        var gap = Math.Max(1, Metrics.Scale(this, Metrics.TileMeterSegmentGap));
         var width = (right - left - gap * (_segments - 1)) / (double)_segments;
         for (var index = 0; index < _segments; index++)
         {

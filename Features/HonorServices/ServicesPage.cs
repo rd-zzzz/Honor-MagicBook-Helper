@@ -142,10 +142,12 @@ internal sealed class HonorServicesPage : ControlPanelPage
         {
             ColumnCount = 1,
             RowCount = 2,
-            Height = AppTheme.BaseFont.Height + AppTheme.LegendFont.Height + owner.Scale(24),
+            Height = AppTheme.BaseFont.Height + AppTheme.LegendFont.Height + owner.Scale(Metrics.ResultBoxExtraHeight),
             BackColor = AppTheme.Surface,
-            Margin = new Padding(0, owner.Scale(6), 0, owner.Scale(2)),
-            Padding = new Padding(owner.Scale(12), owner.Scale(8), owner.Scale(12), owner.Scale(8))
+            Margin = new Padding(0, owner.Scale(Metrics.ResultBoxMarginTop), 0, owner.Scale(Metrics.ResultBoxMarginBottom)),
+            Padding = new Padding(
+                owner.Scale(Metrics.ResultBoxPaddingX), owner.Scale(Metrics.ResultBoxPaddingY),
+                owner.Scale(Metrics.ResultBoxPaddingX), owner.Scale(Metrics.ResultBoxPaddingY))
         };
         box.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         box.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));

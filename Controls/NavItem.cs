@@ -98,7 +98,7 @@ internal sealed class NavItem : RadioButton
         if (background != AppTheme.Sidebar)
         {
             var block = new Rectangle(0, 0, Width - 1, Height - 1);
-            using var path = FlatPaint.RoundedRect(block, Metrics.Scale(this, Metrics.NavItemRadius));
+            using var path = FlatPaint.RoundedRect(block, Metrics.Scale(this, Metrics.Radius));
             using var brush = new SolidBrush(background);
             graphics.FillPath(brush, path);
         }
@@ -153,7 +153,8 @@ internal sealed class NavItem : RadioButton
 
         if (Focused && ShowFocusCues)
         {
-            var focus = new Rectangle(Metrics.Scale(this, Metrics.Space4), Metrics.Scale(this, Metrics.Space3), Math.Max(0, Width - Metrics.Scale(this, Metrics.Space8)), Math.Max(0, Height - Metrics.Scale(this, Metrics.Space6)));
+            var inset = Metrics.Scale(this, Metrics.FocusInset);
+            var focus = new Rectangle(inset, inset, Math.Max(0, Width - inset * 2), Math.Max(0, Height - inset * 2));
             ControlPaint.DrawFocusRectangle(graphics, focus, foreground, background);
         }
     }

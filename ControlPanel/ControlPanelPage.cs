@@ -394,7 +394,7 @@ internal abstract class ControlPanelPage : Panel
     /// three: the two rows under one caption column then had different right edges, and the
     /// pair looked unaligned rather than deliberately sized.
     /// </summary>
-    protected TableLayoutPanel CreateChoiceGroup(IReadOnlyList<RadioButton> buttons, int height = 36)
+    protected TableLayoutPanel CreateChoiceGroup(IReadOnlyList<RadioButton> buttons, int height = Metrics.RowHeight)
     {
         var gap = Owner.Scale(Metrics.ChoiceGap);
         var group = new TableLayoutPanel
@@ -472,7 +472,7 @@ internal abstract class ControlPanelPage : Panel
     /// positions depending on which page it was on.
     /// </summary>
     protected TableLayoutPanel CreateLabeledChoiceGroup(
-        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = Metrics.LabeledCaptionWidth, int height = 36, PanelIcon? icon = null)
+        string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = Metrics.LabeledCaptionWidth, int height = Metrics.RowHeight, PanelIcon? icon = null)
     {
         var row = new TableLayoutPanel
         {
@@ -553,7 +553,7 @@ internal abstract class ControlPanelPage : Panel
     }
 
     protected Button CreateActionButton(
-        string text, int width = 180, int height = 36,
+        string text, int width = Metrics.ActionButtonDefaultWidth, int height = Metrics.ActionButtonHeight,
         ActionButtonVariant variant = ActionButtonVariant.Secondary, PanelIcon? icon = null)
     {
         var button = new FlatActionButton

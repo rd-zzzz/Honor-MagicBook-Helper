@@ -144,14 +144,16 @@ internal sealed class FlatActionButton : Button
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
 
         var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        var radius = Metrics.Scale(this, Metrics.CardRadius);
+        var radius = Metrics.Scale(this, Metrics.Radius);
         // An icon button has no surface of its own: it sits on whatever it was placed on
         // and only lights up under the pointer, which is what makes it usable in a status
-        // bar. Every other variant is a framed button on the surface colour.
+        // bar. Every other variant is a framed button on the surface colour, and a disabled
+        // one sinks into the card: during a long operation the buttons must not look like
+        // they are still waiting for a click.
         var framed = Variant != ActionButtonVariant.Icon;
         var surface = framed ? AppTheme.Surface : BackColor;
         var background = !Enabled
-            ? surface
+            ? framed ? AppTheme.Card : surface
             : _pressed ? AppTheme.Pressed(surface)
             : _hovered ? AppTheme.Hover(surface)
             : surface;
@@ -253,7 +255,7 @@ internal sealed class FlatActionButton : Button
 
         if (Focused && ShowFocusCues)
         {
-            var inset = Metrics.Scale(this, Metrics.Space3);
+            var inset = Metrics.Scale(this, Metrics.FocusInset);
             var focus = new Rectangle(inset, inset, Math.Max(0, Width - inset * 2 - 1), Math.Max(0, Height - inset * 2 - 1));
             ControlPaint.DrawFocusRectangle(graphics, focus, ForeColor, background);
         }

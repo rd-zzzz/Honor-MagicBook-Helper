@@ -74,9 +74,9 @@ internal sealed class StatusLine : Label
 
     private int LineHeight => Font.Height + Metrics.Scale(this, Metrics.Space4);
 
-    private int BadgeSize => Math.Max(8, Metrics.Scale(this, Metrics.Space10));
+    private int BadgeSize => Math.Max(8, Metrics.Scale(this, Metrics.StatusBadgeSize));
 
-    private int BadgeSlot => BadgeSize + Metrics.Scale(this, Metrics.Space6);
+    private int BadgeSlot => BadgeSize + Metrics.Scale(this, Metrics.StatusBadgeGap);
 
     /// <summary>Only the two outcomes that carry a meaning of their own get a badge.</summary>
     private bool HasBadge => _target == AppTheme.Danger || _target == AppTheme.Accent;

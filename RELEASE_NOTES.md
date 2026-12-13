@@ -14,22 +14,6 @@ Changed:
   an icon, like the colour groups of the display page. The timeout and schedule groups of
   the keyboard page and the gesture group of the touchpad page were drawn like card
   titles, which made them look like a second card.
-
-Fixed:
-
-- The display page no longer keeps an empty line between the "On AC" row and the "Skip in
-  full screen" switch. The notice that says a saved refresh rate is currently unavailable
-  takes space only while it has something to say.
-- The About card of the settings page no longer keeps an empty line between the update
-  buttons and the log button. The result of an update check appears there only once there
-  is one.
-- Labels that can be switched off are drawn in the muted colour while they are disabled.
-  Windows draws a disabled label as a blend of black and the surface, which on the dark
-  card is black on dark: the level caption and the hour values of a schedule that is off,
-  and the colour temperature caption while eye comfort is off, were nearly invisible.
-
-Changed:
-
 - The caption of an option row that has an icon starts where the text of every other row
   in the card starts. On the display and touchpad pages those captions sat two points left
   of the card title and of the switch rows on the same card.
@@ -55,6 +39,18 @@ Changed:
 - The two press sensitivity options no longer repeat the icon of their row caption.
 - The "Open the log" button of the About card shares the row with the two update buttons
   where all three fit.
+
+Fixed:
+
+- The display page no longer keeps an empty line between the "On AC" row and the "Skip in
+  full screen" switch. The notice that says a saved refresh rate is currently unavailable
+  takes space only while it has something to say.
+- The About card of the settings page no longer keeps an empty line under the update
+  buttons. The result of an update check appears there only once there is one.
+- Labels that can be switched off are drawn in the muted colour while they are disabled.
+  Windows draws a disabled label as a blend of black and the surface, which on the dark
+  card is black on dark: the level caption and the hour values of a schedule that is off,
+  and the colour temperature caption while eye comfort is off, were nearly invisible.
 
 ## Honor MagicBook Helper 2.19.0
 

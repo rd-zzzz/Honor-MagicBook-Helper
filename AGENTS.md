@@ -182,6 +182,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - 同一行的动作按钮等宽：先用 `ActionButtonWidth(标题…)` 算出这一页的宽度，再用同一个值创建它的所有动作按钮；选项组 `CreateChoiceGroup` 铺满整列，不设宽度上限。按钮各按标题定宽时，同一行的两个按钮差出几十点，两行选项的右边缘也对不齐（用户截图指出过）。
 - 每秒刷新的读数用普通 `Label`，不要用 `FadingLabel`：后者每次赋值先把文字画成背景色再淡入，五秒一次是柔和高亮，一秒一次就是闪烁。
 - 尺寸随内容变化、又自己绘制边框的 `Form`/`Control`：在构造函数里 `SetStyle(ControlStyles.ResizeRedraw, true)`，或改完尺寸立刻 `Invalidate()`；再用 `Paint` 事件的 `ClipRectangle` 确认重绘的是整个客户区。系统只会重绘新露出来的那一条（教训：通知卡片变宽 17 点后出现了两条右边框）。
+- 卡片标题行右侧的状态只放控件显示不出来的实时值（荣耀服务页的服务运行数）；开关、选项已经显示的状态不要在标题行再写一遍。
 - `FlatActionButton` 这类 `ButtonBase` 派生、自己画满整个表面的控件不触发 `Paint`：调用 `base.OnPaint` 会让 `ButtonBase` 把系统按钮画到自绘内容上面，`InvokePaint` 会递归回 `OnPaint`。宿主要在它上面叠装饰（驱动窗口版本列的行细线）时，用一个包住它的 `Panel` 画，底部留 1 个设备像素给这条线。
 
 **图标**

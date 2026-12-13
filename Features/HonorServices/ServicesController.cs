@@ -335,6 +335,12 @@ internal static partial class HonorServicesController
         return states;
     }
 
+    /// <summary>
+    /// State of the QiAnXin SDK service, read the same way as the core services and without
+    /// administrator rights, so the window can show it next to the title of its card.
+    /// </summary>
+    internal static HonorServiceState QuerySecuritySdk() => QueryService(SecuritySdkServiceName);
+
     private static HonorServiceState QueryService(string name)
     {
         var installed = false;

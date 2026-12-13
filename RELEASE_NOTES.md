@@ -1,5 +1,12 @@
 ## Honor MagicBook Helper 2.19.0
 
+Added:
+
+- The HONOR services page shows the live state of both groups next to the title of their
+  card: how many background services are running, and whether QiAnXin protection is
+  running, disabled or stopped. It is read from the system without administrator rights
+  when the page opens and after each action.
+
 Changed:
 
 - One colour per role. The card border and the selected border were separate entries with

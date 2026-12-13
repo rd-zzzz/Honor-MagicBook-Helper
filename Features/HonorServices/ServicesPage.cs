@@ -13,6 +13,8 @@ internal sealed class HonorServicesPage : ControlPanelPage
 {
     private readonly Label _coreStatus;
     private readonly Label _securityStatus;
+    private readonly Label _coreTitleStatus;
+    private readonly Label _securityTitleStatus;
     private readonly TableLayoutPanel _resultBox;
     private readonly Label _resultLine;
     private readonly Label _resultDetail;
@@ -32,6 +34,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
             L.T("Останавливает фоновые службы HONOR PC Manager и закрывает оставшиеся процессы.",
                 "Stops the HONOR PC Manager background services and closes their leftover processes.",
                 "禁用电脑管家的后台服务，并关闭残留进程。"),
+            out _coreTitleStatus,
             PanelIcon.Gear);
 
         // The pairs in the two cards share one width: the longer caption of each pair used
@@ -79,6 +82,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
             L.T("Защита в реальном времени из комплекта HONOR PC Manager.",
                 "The real-time protection bundled with HONOR PC Manager.",
                 "电脑管家附带的实时防护。"),
+            out _securityTitleStatus,
             PanelIcon.Shield);
 
         var securityButtons = CreateRow();
@@ -110,6 +114,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
         resultCard.Controls.Add(_resultBox);
 
         ShowResult();
+        ShowServiceStates();
     }
 
     /// <summary>
@@ -182,6 +187,35 @@ internal sealed class HonorServicesPage : ControlPanelPage
             return;
 
         ShowResult();
+        ShowServiceStates();
+    }
+
+    /// <summary>
+    /// The live state of both groups next to the title of their card. Nothing else on the
+    /// page shows it: the buttons are actions, and the result card only says what the last
+    /// action did, so a service that was stopped or started again from outside would go
+    /// unnoticed. The read needs no administrator rights and runs when the page is shown
+    /// or an action has finished, never on a timer.
+    /// </summary>
+    private void ShowServiceStates()
+    {
+        var core = HonorServicesController.QueryCoreServices();
+        var installed = core.Count(state => state.Installed);
+        _coreTitleStatus.Text = installed == 0
+            ? L.T("не установлены", "not installed", "未安装")
+            : string.Format(
+                L.T("работает {0} из {1}", "running {0} of {1}", "运行中 {0} / {1}"),
+                core.Count(state => state.Installed && state.Running),
+                installed);
+
+        var security = HonorServicesController.QuerySecuritySdk();
+        _securityTitleStatus.Text = !security.Installed
+            ? L.T("не установлена", "not installed", "未安装")
+            : security.Running
+                ? L.T("работает", "running", "运行中")
+                : security.AutostartDisabled
+                    ? L.T("отключена", "disabled", "已禁用")
+                    : L.T("остановлена", "stopped", "已停止");
     }
 
     private async Task RunAsync(bool enable, bool security)
@@ -218,6 +252,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
                 outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
 
         ShowResult();
+        ShowServiceStates();
     }
 
     private void SetCoreButtonsEnabled(bool enabled)

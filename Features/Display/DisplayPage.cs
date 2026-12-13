@@ -476,5 +476,8 @@ internal sealed class DisplayPage : ControlPanelPage
                     "The saved value is currently unavailable: {0}.",
                     "保存值当前不可用：{0}。"),
                 string.Join(", ", missing));
+        // An empty label still takes its line and its margins: without this the card
+        // keeps a gap of about forty points between the rate rows and the switch below.
+        _savedUnavailable.Visible = _savedUnavailable.Text.Length > 0;
     }
 }

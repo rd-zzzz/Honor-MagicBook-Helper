@@ -1,3 +1,14 @@
+## Honor MagicBook Helper 2.20.0
+
+Fixed:
+
+- The display page no longer keeps an empty line between the "On AC" row and the "Skip in
+  full screen" switch. The notice that says a saved refresh rate is currently unavailable
+  takes space only while it has something to say.
+- The About card of the settings page no longer keeps an empty line between the update
+  buttons and the log button. The result of an update check appears there only once there
+  is one.
+
 ## Honor MagicBook Helper 2.19.0
 
 Added:

@@ -313,8 +313,14 @@ internal sealed class SettingsPage : ControlPanelPage
             BackColor = AppTheme.Card,
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont),
-            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4)),
+            Visible = false
         };
+        // The line is empty until the first check, and an empty label still takes its
+        // height: the card would show a gap between the update buttons and the log
+        // button. Every assignment below writes a sentence, so following the text keeps
+        // the visibility from being forgotten at one of them.
+        _updateResult.TextChanged += (_, _) => _updateResult.Visible = _updateResult.Text.Length > 0;
         section.Controls.Add(_updateResult);
 
         // The download happens here, under the line that announced the update. The bar is

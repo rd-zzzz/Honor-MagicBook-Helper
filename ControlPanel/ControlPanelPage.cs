@@ -494,7 +494,11 @@ internal abstract class ControlPanelPage : Panel
             Dock = DockStyle.Fill,
             BackColor = AppTheme.Card,
             Margin = Padding.Empty,
-            Padding = new Padding(icon is null ? 0 : iconSize + Owner.Scale(Metrics.IconGap), 0, 0, 0)
+            // An icon row puts its text where every other row of a card puts it (a switch
+            // row, a card title): the icon at the card's own edge, the text at
+            // Metrics.CardTextLeft. Measuring the icon and one gap put it 2 points left of
+            // that, which is visible next to a switch row on the same card.
+            Padding = new Padding(icon is null ? 0 : Owner.Scale(Metrics.CardTextLeft), 0, 0, 0)
         };
         captionHost.Controls.Add(new Label
         {

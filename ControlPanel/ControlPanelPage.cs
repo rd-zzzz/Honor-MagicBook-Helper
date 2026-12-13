@@ -386,6 +386,130 @@ internal abstract class ControlPanelPage : Panel
     };
 
     /// <summary>
+    /// The two hour steppers of a schedule with their captions: "turn on at" and "turn off at".
+    ///
+    /// The row used to be a FlowLayoutPanel that sat at the left edge and left the rest of
+    /// the card empty, and its steppers did not line up with the controls below. It is a grid
+    /// of four columns - caption, stepper, caption, stepper - so that the first stepper
+    /// starts where a choice group below it starts and the second one ends at the right edge
+    /// of the card. A fixed caption column was tried first and dropped: the Russian captions
+    /// need more width than the card has at its narrowest.
+    ///
+    /// Disable the grid, not the steppers: the captions and the icons then go quiet together
+    /// with the controls.
+    /// </summary>
+    protected TableLayoutPanel CreateScheduleTimeRow(out HourStepper onHour, out HourStepper offHour)
+    {
+        var stepperWidth = Owner.Scale(Metrics.HourStepperWidth);
+        var rowHeight = Owner.Scale(Metrics.HourStepperHeight);
+        var grid = new TableLayoutPanel
+        {
+            ColumnCount = 4,
+            RowCount = 1,
+            AutoSize = false,
+            Height = rowHeight,
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4)),
+            Padding = Padding.Empty
+        };
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepperWidth));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepperWidth));
+
+        onHour = CreateHourStepper();
+        offHour = CreateHourStepper();
+        grid.Controls.Add(CreateTimeCaption(PanelIcon.Sun, L.T("Включать в", "Turn on at", "开启时间"), 0), 0, 0);
+        grid.Controls.Add(onHour, 1, 0);
+        grid.Controls.Add(
+            CreateTimeCaption(PanelIcon.Moon, L.T("Выключать в", "Turn off at", "关闭时间"), Owner.Scale(Metrics.Space8)),
+            2,
+            0);
+        grid.Controls.Add(offHour, 3, 0);
+        return grid;
+    }
+
+    /// <summary>
+    /// Adds a captioned row of choices under the times of a schedule row. The options start
+    /// where the first stepper starts and end where the second one ends.
+    /// </summary>
+    protected void AddScheduleChoiceRow(TableLayoutPanel times, string caption, IReadOnlyList<RadioButton> buttons)
+    {
+        var gap = Owner.Scale(Metrics.Space4);
+        var rowHeight = Owner.Scale(Metrics.RowHeight);
+        // Three rows: the times, an empty row of the gap, the choices. The count is set
+        // before the styles on purpose - adding a style beyond the row count grows the table
+        // by one row, and the choice row would land in the gap.
+        times.RowCount = 3;
+        times.RowStyles.Add(new RowStyle(SizeType.Absolute, gap));
+        times.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight));
+        times.Height += gap + rowHeight;
+        // The row now ends with a choice group, which carries the larger gap below it.
+        times.Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space8));
+
+        times.Controls.Add(new FlatLabel
+        {
+            Text = caption,
+            Font = AppTheme.BaseFont,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Card,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, 2);
+
+        var group = CreateChoiceGroup(buttons);
+        group.Dock = DockStyle.Fill;
+        group.Margin = Padding.Empty;
+        times.Controls.Add(group, 1, 2);
+        times.SetColumnSpan(group, times.ColumnCount - 1);
+    }
+
+    private HourStepper CreateHourStepper() => new()
+    {
+        Minimum = 0,
+        Maximum = 23,
+        Dock = DockStyle.Fill,
+        Margin = Padding.Empty
+    };
+
+    /// <summary>
+    /// The icon and the caption of one half of the time row. The icon stands at the left edge
+    /// and the text at CardTextLeft, like every other row that has an icon in front of it.
+    /// </summary>
+    private Panel CreateTimeCaption(PanelIcon icon, string text, int inset)
+    {
+        var host = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty,
+            Padding = new Padding(inset + Owner.Scale(Metrics.CardTextLeft), 0, 0, 0)
+        };
+        host.Controls.Add(new FlatLabel
+        {
+            Text = text,
+            Font = AppTheme.BaseFont,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Card,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        });
+        var iconSize = Owner.Scale(Metrics.IconInline);
+        host.Controls.Add(new PanelIconView(icon)
+        {
+            Size = new Size(iconSize, iconSize),
+            Location = new Point(inset, Math.Max(0, (Owner.Scale(Metrics.HourStepperHeight) - iconSize) / 2)),
+            ForeColor = AppTheme.Muted,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        });
+        return host;
+    }
+
+    /// <summary>
     /// A toggle button: a native RadioButton, but custom-painted -
     /// the selected state is shown by an accent border and a faint gradient.
     /// The behavior (Tab, space, screen reader, disabled state) stays system-provided.

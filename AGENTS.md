@@ -180,6 +180,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
   - 不写 `FitChildren`；不用相同值的 `MinimumSize`/`MaximumSize` 固定宽度；不再用 `FlowLayoutPanel` 装卡片。
   - 卡片标题和卡内分组标题是两种样式：卡片标题用 `CreateSection` / `AddSectionHeader`（带图标，可带标题行状态），卡内分组用 `CreateGroupCaption`（9 pt 粗、次要色、无图标）。不要用 `AddSectionHeader` 给卡内分组起标题。
   - 横向排布 `CreateRow` 仍然用 `FlowLayoutPanel`。
+  - 定时的时间行用 `ControlPanelPage.CreateScheduleTimeRow`（四列各半的网格），键盘的「排程档位」用 `AddScheduleChoiceRow` 并进同一张网格；不要再用 `CreateRow` 拼时间行，也不要再给这两页各写一份步进器或时间标题的构造方法。
   - 需要新行为时，覆写 `VerticalStack.FitChild`（返回子控件应得的宽度），不要在页面里手动定位。
   - `Card` 已有的例外：描述标签按换行计算高度，开关行占满整行，按钮和数字输入框保持自身尺寸。
 - 不要用 `Control.Visible` 判断一个控件该不该占位：它返回的是实际可见性，父控件隐藏时子控件一律返回 false。改用自己的字段，例如 `NotificationOverlay._hasIcon`（教训：通知卡片在隐藏状态下排版，图标没有预留宽度，留在窗口原点，被圆角裁掉一半）。

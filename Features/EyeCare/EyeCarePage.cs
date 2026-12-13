@@ -19,6 +19,7 @@ internal sealed class EyeCarePage : ControlPanelPage
     private readonly List<(EyeCareColorMode Mode, RadioButton Button)> _modeButtons = [];
 
     private readonly CheckBox _scheduleEnabled;
+    private readonly TableLayoutPanel _scheduleTimes;
     private readonly HourStepper _onHour;
     private readonly HourStepper _offHour;
     private Label _status = null!;
@@ -173,17 +174,8 @@ internal sealed class EyeCarePage : ControlPanelPage
         schedule.Controls.Add(_scheduleEnabled);
         schedule.Controls.Add(CreateSwitchRule());
 
-        var times = CreateRow();
-        _onHour = CreateHourInput();
-        _offHour = CreateHourInput();
-        times.Controls.Add(CreateTimeIcon(PanelIcon.Sun));
-        times.Controls.Add(CreateInlineLabel(L.T("Включать в", "Turn on at", "开启时间")));
-        times.Controls.Add(_onHour);
-        times.Controls.Add(CreateSpacer(Metrics.TimeFieldsGap));
-        times.Controls.Add(CreateTimeIcon(PanelIcon.Moon));
-        times.Controls.Add(CreateInlineLabel(L.T("Выключать в", "Turn off at", "关闭时间")));
-        times.Controls.Add(_offHour);
-        schedule.Controls.Add(times);
+        _scheduleTimes = CreateScheduleTimeRow(out _onHour, out _offHour);
+        schedule.Controls.Add(_scheduleTimes);
 
         _onHour.ValueChanged += (_, _) =>
         {
@@ -278,8 +270,9 @@ internal sealed class EyeCarePage : ControlPanelPage
 
     private void SetScheduleEditingEnabled(bool enabled)
     {
-        _onHour.Enabled = enabled;
-        _offHour.Enabled = enabled;
+        // The whole row, not only the steppers: the captions used to stay at full contrast
+        // next to controls that could not be used.
+        _scheduleTimes.Enabled = enabled;
     }
 
     /// <summary>
@@ -315,48 +308,4 @@ internal sealed class EyeCarePage : ControlPanelPage
                 "不在定时区间内，到时间会自动开启。")
             : L.T("Выключено.", "Off.", "已关闭。"));
     }
-
-    private HourStepper CreateHourInput() => new()
-    {
-        Minimum = 0,
-        Maximum = 23,
-        Width = Owner.Scale(Metrics.HourStepperWidth),
-        Height = Owner.Scale(Metrics.HourStepperHeight),
-        Margin = new Padding(
-            Owner.Scale(Metrics.Space6), Owner.Scale(Metrics.Space2),
-            Owner.Scale(Metrics.Space4), Owner.Scale(Metrics.Space2))
-    };
-
-    private Label CreateInlineLabel(string text) => new()
-    {
-        Text = text,
-        Font = AppTheme.BaseFont,
-        ForeColor = AppTheme.Foreground,
-        AutoSize = true,
-        Margin = new Padding(
-            0,
-            Math.Max(0, (Owner.Scale(Metrics.HourStepperHeight) - AppTheme.BaseFont.Height) / 2),
-            0,
-            0)
-    };
-
-    private Label CreateSpacer(int width) => new()
-    {
-        Text = string.Empty,
-        Width = Owner.Scale(width),
-        Height = Owner.Scale(Metrics.SpacerHeight),
-        Margin = Padding.Empty
-    };
-
-    private PanelIconView CreateTimeIcon(PanelIcon icon) => new(icon)
-    {
-        Size = new Size(Owner.Scale(Metrics.IconInline), Owner.Scale(Metrics.IconInline)),
-        ForeColor = AppTheme.Muted,
-        BackColor = AppTheme.Card,
-        Margin = new Padding(
-            0,
-            Math.Max(0, (Owner.Scale(Metrics.HourStepperHeight) - Owner.Scale(Metrics.IconInline)) / 2),
-            Owner.Scale(Metrics.IconGap),
-            0)
-    };
 }

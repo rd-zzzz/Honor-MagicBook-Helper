@@ -19,8 +19,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     private CheckBox _scheduleEnabled = null!;
     private HourStepper _onHour = null!;
     private HourStepper _offHour = null!;
-    private FlowLayoutPanel _scheduleTimes = null!;
-    private TableLayoutPanel _scheduleLevelGroup = null!;
+    private TableLayoutPanel _scheduleTimes = null!;
     private Label _backlightTitleStatus = null!;
     private Label _levelStatus = null!;
     private Label _timeoutStatus = null!;
@@ -130,18 +129,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         card.Controls.Add(_scheduleEnabled);
         card.Controls.Add(CreateSwitchRule());
 
-        var times = CreateRow();
-        _scheduleTimes = times;
-        _onHour = CreateHourInput();
-        _offHour = CreateHourInput();
-        times.Controls.Add(CreateTimeIcon(PanelIcon.Sun));
-        times.Controls.Add(CreateInlineLabel(L.T("Включать в", "Turn on at", "开启时间")));
-        times.Controls.Add(_onHour);
-        times.Controls.Add(CreateSpacer(Metrics.TimeFieldsGap));
-        times.Controls.Add(CreateTimeIcon(PanelIcon.Moon));
-        times.Controls.Add(CreateInlineLabel(L.T("Выключать в", "Turn off at", "关闭时间")));
-        times.Controls.Add(_offHour);
-        card.Controls.Add(times);
+        _scheduleTimes = CreateScheduleTimeRow(out _onHour, out _offHour);
 
         _onHour.ValueChanged += (_, _) =>
         {
@@ -176,9 +164,10 @@ internal sealed class KeyboardPage : ControlPanelPage
             _scheduleLevelButtons.Add((level, button));
             levelChoices.Add(button);
         }
-        _scheduleLevelGroup = CreateLabeledChoiceGroup(
-            L.T("Уровень", "Level", "排程档位"), levelChoices);
-        card.Controls.Add(_scheduleLevelGroup);
+        // In the same grid as the times, so that the options start where the first stepper
+        // starts instead of a caption column away from it.
+        AddScheduleChoiceRow(_scheduleTimes, L.T("Уровень", "Level", "排程档位"), levelChoices);
+        card.Controls.Add(_scheduleTimes);
 
         _scheduleStatus = CreateStatusLabel();
         card.Controls.Add(_scheduleStatus);
@@ -381,49 +370,6 @@ internal sealed class KeyboardPage : ControlPanelPage
         _ => Tone.Accent
     };
 
-    private HourStepper CreateHourInput() => new()
-    {
-        Minimum = 0,
-        Maximum = 23,
-        Width = Owner.Scale(Metrics.HourStepperWidth),
-        Height = Owner.Scale(Metrics.HourStepperHeight),
-        Margin = new Padding(Owner.Scale(Metrics.Space6), Owner.Scale(Metrics.Space2), Owner.Scale(Metrics.Space4), Owner.Scale(Metrics.Space2))
-    };
-
-    /// <summary>
-    /// A label centred against the stepper next to it. It stays auto-sized - a fixed size
-    /// froze the width before the font was measured and clipped the caption - and the top
-    /// margin puts it in the middle of the row instead of a few pixels below it.
-    /// </summary>
-    private Label CreateInlineLabel(string text) => new()
-    {
-        Text = text,
-        Font = AppTheme.BaseFont,
-        ForeColor = AppTheme.Foreground,
-        AutoSize = true,
-        Margin = new Padding(0, Math.Max(0, (Owner.Scale(Metrics.HourStepperHeight) - AppTheme.BaseFont.Height) / 2), 0, 0)
-    };
-
-    private Label CreateSpacer(int width) => new()
-    {
-        Text = string.Empty,
-        Width = Owner.Scale(width),
-        Height = Owner.Scale(Metrics.SpacerHeight),
-        Margin = Padding.Empty
-    };
-
-    /// <summary>
-    /// The icon in front of a time caption: it says which end of the interval the hour
-    /// belongs to, which two identical steppers cannot.
-    /// </summary>
-    private PanelIconView CreateTimeIcon(PanelIcon icon) => new(icon)
-    {
-        Size = new Size(Owner.Scale(Metrics.IconInline), Owner.Scale(Metrics.IconInline)),
-        ForeColor = AppTheme.Muted,
-        BackColor = AppTheme.Card,
-        Margin = new Padding(0, Math.Max(0, (Owner.Scale(Metrics.HourStepperHeight) - Owner.Scale(Metrics.IconInline)) / 2), Owner.Scale(Metrics.IconGap), 0)
-    };
-
     internal override void RefreshState()
     {
         if (IsDisposed)
@@ -458,7 +404,6 @@ internal sealed class KeyboardPage : ControlPanelPage
         // The whole row is disabled, not only the steppers: the labels and the sun/moon
         // icons used to stay at full contrast next to controls that could not be used.
         _scheduleTimes.Enabled = enabled;
-        _scheduleLevelGroup.Enabled = enabled;
     }
 
     private async Task ApplyLevelAsync(KeyboardBacklightLevel level)

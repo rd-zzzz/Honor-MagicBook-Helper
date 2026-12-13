@@ -108,9 +108,6 @@ internal static class Metrics
     internal const int StatusBadgeSize = 10;
     internal const int StatusBadgeGap = 6;
     internal const int InfoRowBarWidth = 3;
-    /// <summary>Gap between the "from" and "to" halves of a two-time row.</summary>
-    internal const int TimeFieldsGap = 28;
-    internal const int SpacerHeight = 10;
 
     // ---- Icons ----------------------------------------------------------------
     internal const int IconInline = 16;

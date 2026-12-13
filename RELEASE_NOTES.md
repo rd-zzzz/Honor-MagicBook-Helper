@@ -36,6 +36,11 @@ Changed:
 - An option that is left alone in the last row of a two-column grid spans the whole row.
   The "Calls" preset on the audio page and the "Native" and "Vivid" colour modes sat in
   half an empty row, which read as a missing option.
+- The two hour steppers of a schedule line up with the controls below them: the first one
+  starts where the level options start, and the second one ends at the right edge of the
+  card. On the keyboard page the level row is part of the same grid; on the eye comfort
+  page the captions of a schedule that is off are dimmed together with the steppers
+  instead of staying bright next to them.
 
 ## Honor MagicBook Helper 2.19.0
 

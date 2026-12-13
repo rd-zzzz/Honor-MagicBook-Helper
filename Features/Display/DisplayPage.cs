@@ -228,17 +228,9 @@ internal sealed class DisplayPage : ControlPanelPage
             var captionRow = captionHeight + (firstGroup ? 0 : Owner.Scale(Metrics.Space6));
             grid.RowCount = rowIndex + 1;
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, captionRow));
-            var caption = new Label
-            {
-                Text = L.T(russian, english, chinese),
-                Font = AppTheme.LegendBoldFont,
-                ForeColor = AppTheme.Muted,
-                BackColor = AppTheme.Card,
-                AutoSize = false,
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Margin = new Padding(0, firstGroup ? 0 : Owner.Scale(Metrics.Space6), 0, 0)
-            };
+            var caption = CreateGroupCaption(L.T(russian, english, chinese));
+            caption.Dock = DockStyle.Fill;
+            caption.Margin = new Padding(0, firstGroup ? 0 : Owner.Scale(Metrics.Space6), 0, 0);
             grid.Controls.Add(caption, 0, rowIndex);
             grid.SetColumnSpan(caption, 2);
             height += captionRow;

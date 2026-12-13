@@ -184,9 +184,13 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>
-    /// Appends a titled group to a card that already exists. Pages with several groups
-    /// of settings keep them in one card, separated by a rule: in a window this small a
-    /// border, a padding and a second title row cost more height than the grouping is worth.
+    /// The title row of a card that was created elsewhere: the icon, the title and a live
+    /// value at the right. A card made by <see cref="CreateSection"/> gets one from there;
+    /// this is for a card that holds several groups of settings and takes its title from
+    /// the first of them. Such a card separates the groups by a rule rather than by a
+    /// second border, a padding and a second title row, all of which cost height in a
+    /// window this small. The groups below the title are labelled by
+    /// <see cref="CreateGroupCaption"/>.
     /// </summary>
     protected void AddSectionHeader(
         Card card, string title, string? description, out Label status, PanelIcon? icon = null)
@@ -276,6 +280,25 @@ internal abstract class ControlPanelPage : Panel
             card.Controls.Add(CreateDescription(description));
         FitChildren(card);
     }
+
+    /// <summary>
+    /// The caption of a group inside a card: smaller and quieter than the card title, and
+    /// without an icon. A card title says what the card is; a caption only tells the rows
+    /// below it apart, and drawn as a title with an icon it read as a second card. The
+    /// display page had been using this style for its colour groups; keyboard and touchpad
+    /// used the title style, so the same kind of heading had two looks.
+    /// </summary>
+    protected Label CreateGroupCaption(string text) => new()
+    {
+        Text = text,
+        Font = AppTheme.LegendBoldFont,
+        ForeColor = AppTheme.Muted,
+        BackColor = AppTheme.Card,
+        AutoSize = false,
+        Height = LineHeight(AppTheme.LegendBoldFont),
+        TextAlign = ContentAlignment.MiddleLeft,
+        Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
+    };
 
     /// <summary>
     /// The action status line: a fixed height so that the appearance of text

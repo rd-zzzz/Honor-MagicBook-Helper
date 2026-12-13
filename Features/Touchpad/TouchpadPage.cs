@@ -149,10 +149,8 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     private void BuildGestureSection(Card card)
     {
-        AddSectionHeader(card,
-            L.T("Жесты и углы", "Edge & corner gestures", "边缘与角落手势"),
-            null,
-            out _, PanelIcon.Edge);
+        card.Controls.Add(CreateGroupCaption(
+            L.T("Жесты и углы", "Edge & corner gestures", "边缘与角落手势")));
 
         _brightnessGesture = AddGesture(
             card,

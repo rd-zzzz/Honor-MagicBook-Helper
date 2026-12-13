@@ -10,6 +10,10 @@ Added:
 Changed:
 
 - The function key rows are separated by a small gap instead of running together.
+- The heading of a group inside a card looks the same everywhere: small, muted and without
+  an icon, like the colour groups of the display page. The timeout and schedule groups of
+  the keyboard page and the gesture group of the touchpad page were drawn like card
+  titles, which made them look like a second card.
 
 Fixed:
 

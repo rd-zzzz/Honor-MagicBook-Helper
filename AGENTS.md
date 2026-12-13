@@ -177,6 +177,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - **DPI 变化就重建窗口**：每个控件都是用打开时那块屏的系数建的，没有第二套版式。`OnDpiChanged` 里走 `RebuildForAppearanceChange`（面板）或重开回调（驱动窗口）；`Visible` 之前的变化要忽略，那时只是把已经按目标屏算好的窗口摆到那块屏上。重建不能打断正在进行的传输：驱动窗口先记下 `_scaleChangePending`，操作结束的 `finally` 里再重建（教训：WinForms 接到 `WM_DPICHANGED` 会按建议矩形改窗口尺寸，但控件不缩放，内容会溢出）。
 - 纵向排版交给 `Controls/VerticalStack.cs` 和 `Controls/Card.cs`：新增页面时往栈里 `Controls.Add` 就行。
   - 不写 `FitChildren`；不用相同值的 `MinimumSize`/`MaximumSize` 固定宽度；不再用 `FlowLayoutPanel` 装卡片。
+  - 卡片标题和卡内分组标题是两种样式：卡片标题用 `CreateSection` / `AddSectionHeader`（带图标，可带标题行状态），卡内分组用 `CreateGroupCaption`（9 pt 粗、次要色、无图标）。不要用 `AddSectionHeader` 给卡内分组起标题。
   - 横向排布 `CreateRow` 仍然用 `FlowLayoutPanel`。
   - 需要新行为时，覆写 `VerticalStack.FitChild`（返回子控件应得的宽度），不要在页面里手动定位。
   - `Card` 已有的例外：描述标签按换行计算高度，开关行占满整行，按钮和数字输入框保持自身尺寸。

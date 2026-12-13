@@ -85,12 +85,11 @@ internal sealed class KeyboardPage : ControlPanelPage
 
     private void BuildTimeoutSection(Card card)
     {
-        AddSectionHeader(card,
-            L.T("Отключать через", "Turn off after", "熄灭时间"),
+        card.Controls.Add(CreateGroupCaption(L.T("Отключать через", "Turn off after", "熄灭时间")));
+        card.Controls.Add(CreateDescription(
             L.T("Через сколько времени простоя гаснет подсветка.",
                 "How long the keyboard stays idle before the backlight goes off.",
-                "闲置多久后熄灭背光。"),
-            out _, PanelIcon.Clock);
+                "闲置多久后熄灭背光。")));
         var choices = new List<RadioButton>();
         foreach (var seconds in new ushort[] { 0, 15, 30, 60, 300 })
         {
@@ -112,12 +111,11 @@ internal sealed class KeyboardPage : ControlPanelPage
 
     private void BuildScheduleSection(Card card)
     {
-        AddSectionHeader(card,
-            L.T("Расписание", "Schedule", "定时"),
+        card.Controls.Add(CreateGroupCaption(L.T("Расписание", "Schedule", "定时")));
+        card.Controls.Add(CreateDescription(
             L.T("Включает и выключает подсветку по часам. Ручная настройка приостанавливает расписание до следующего переключения.",
                 "Turns the backlight on and off on the hour. A manual change pauses the schedule until the next switch.",
-                "到整点自动开关背光。手动调节后暂停到下次切换。"),
-            out _, PanelIcon.Calendar);
+                "到整点自动开关背光。手动调节后暂停到下次切换。")));
 
         _scheduleEnabled = CreateSwitch(
             L.T("Включить расписание", "Enable schedule", "启用定时"));

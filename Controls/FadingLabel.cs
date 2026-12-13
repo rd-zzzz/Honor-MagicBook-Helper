@@ -19,7 +19,9 @@ internal sealed class FadingLabel : Label
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = StepMilliseconds };
     private Color _target = AppTheme.Foreground;
     private int _step;
-    private bool _animating;
+    // True while the fade itself assigns ForeColor: its own steps must not be mistaken for
+    // a new target, or the fade would chase them.
+    private bool _stepping;
 
     internal FadingLabel()
     {
@@ -33,8 +35,12 @@ internal sealed class FadingLabel : Label
     protected override void OnForeColorChanged(EventArgs eventArgs)
     {
         base.OnForeColorChanged(eventArgs);
-        // Only a colour set from outside is a new target; the steps of the fade itself are not.
-        if (!_animating)
+        // A colour set from outside is the new target even while a fade is under way: the
+        // caller has decided what the label has to end up as, and the fade only needs
+        // somewhere else to go. Two changes a few milliseconds apart - a value that turns
+        // out to be stale and the read that starts right after - would otherwise leave the
+        // label in the colour of the first one.
+        if (!_stepping)
             _target = ForeColor;
     }
 
@@ -45,8 +51,9 @@ internal sealed class FadingLabel : Label
             return;
 
         _step = 0;
-        _animating = true;
+        _stepping = true;
         ForeColor = BackColor;
+        _stepping = false;
         _timer.Stop();
         _timer.Start();
     }
@@ -55,14 +62,13 @@ internal sealed class FadingLabel : Label
     {
         _step++;
         var progress = Math.Min(1f, _step / (float)Steps);
-        _animating = true;
+        _stepping = true;
         ForeColor = FlatPaint.Interpolate(BackColor, _target, progress);
+        _stepping = false;
         if (progress < 1f)
             return;
 
         _timer.Stop();
-        _animating = false;
-        ForeColor = _target;
     }
 
     protected override void Dispose(bool disposing)

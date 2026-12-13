@@ -160,7 +160,7 @@ internal sealed class OverviewPage : ControlPanelPage
         var card = CreateSection(
             L.T("Состояние", "State", "系统状态"),
             null,
-            out _,
+            out _sensorStale,
             PanelIcon.Thermometer);
         var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
 
@@ -224,21 +224,6 @@ internal sealed class OverviewPage : ControlPanelPage
         }
 
         card.Controls.Add(strip);
-
-        // One sentence for all three firmware cells: they go stale together, and a row of
-        // three "—" with one "sensors not refreshed" in the CPU cell read as if only the
-        // CPU had stopped answering.
-        _sensorStale = new Label
-        {
-            Text = string.Empty,
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Danger,
-            BackColor = AppTheme.Card,
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, 0)
-        };
-        card.Controls.Add(_sensorStale);
         FitChildren(card);
     }
 
@@ -622,14 +607,21 @@ internal sealed class OverviewPage : ControlPanelPage
         }
         else
         {
-            // The three firmware cells blank together and the reason is written once below
-            // the strip, instead of in the first cell only.
+            // The firmware cells blank together and the reason is written once in the title
+            // row, instead of in the first cell only. The row keeps its height either way:
+            // a hint that appears and disappears below the values would move the card.
             _cpuValue.Text = "—";
             _fanValue.Text = "—";
             _batteryTempValue.Text = "—";
-            _sensorStale.Text = _sensorRefreshPending ? SensorsRefreshing : SensorsStale;
-            // Reading is not a fault: the warning colour would say the sensors had failed.
-            _sensorStale.ForeColor = _sensorRefreshPending ? AppTheme.Muted : AppTheme.Danger;
+            var hint = _sensorRefreshPending ? SensorsRefreshing : SensorsStale;
+            if (_sensorStale.Text != hint)
+            {
+                // Reading is not a fault, so it stays in the muted colour the warning would
+                // contradict. The colour goes in first: the title status fades in from the
+                // background, and the fade starts with whatever colour the label has.
+                _sensorStale.ForeColor = _sensorRefreshPending ? AppTheme.Muted : AppTheme.Danger;
+                _sensorStale.Text = hint;
+            }
         }
 
         // The two power cells come from the operating system, so they stay live while the

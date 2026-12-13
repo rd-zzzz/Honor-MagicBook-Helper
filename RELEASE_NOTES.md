@@ -32,6 +32,15 @@ Changed:
 - Borders are a single flat stroke. The lighter top edge every button used to have is gone,
   and hovering or pressing an option changes only its background, not its border; the tint
   above the selected option stays.
+- The overview page no longer keeps an empty line under the sensor readings. "Sensors not
+  refreshed" and "Reading sensors…" moved to the right of the card title, and the card is
+  about 20 points shorter.
+
+Fixed:
+
+- A label that fades in takes the colour set while the fade is under way. Opening the panel
+  wrote "sensors not refreshed" and "reading sensors…" a few milliseconds apart, and the
+  second one kept the warning colour of the first, which reads as a failure.
 
 ## Honor MagicBook Helper 2.18.5
 

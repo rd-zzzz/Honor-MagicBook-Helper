@@ -445,16 +445,22 @@ internal abstract class ControlPanelPage : Panel
         for (var row = 0; row < rows; row++)
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / rows));
 
+        // A count that does not fill the last row leaves one button alone in it. Half an
+        // empty row reads as a missing option, so a button on its own spans the whole row.
+        var orphan = buttons.Count % columns == 1;
         for (var index = 0; index < buttons.Count; index++)
         {
             var button = buttons[index];
+            var last = index == buttons.Count - 1;
             button.Dock = DockStyle.Fill;
             button.Margin = new Padding(
                 0,
                 0,
-                index % columns == columns - 1 ? 0 : gap,
+                last || index % columns == columns - 1 ? 0 : gap,
                 index / columns == rows - 1 ? 0 : gap);
             grid.Controls.Add(button, index % columns, index / columns);
+            if (last && orphan)
+                grid.SetColumnSpan(button, columns);
         }
 
         return grid;

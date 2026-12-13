@@ -264,7 +264,10 @@ internal sealed class DisplayPage : ControlPanelPage
                     // palette icons this page used to borrow said nothing about it.
                     var button = CreateChoice(ColorModeController.ModeName(space));
                     button.Dock = DockStyle.Fill;
-                    button.Margin = new Padding(0, 0, column == 0 ? gap : 0, rowGap);
+                    // An odd count leaves one mode alone in the last row. Half an empty
+                    // row reads as a missing mode, so it spans both columns instead.
+                    var alone = row == rows - 1 && spaces.Length % 2 == 1;
+                    button.Margin = new Padding(0, 0, column == 0 && !alone ? gap : 0, rowGap);
 
                     var value = space;
                     button.CheckedChanged += (_, _) =>
@@ -276,6 +279,8 @@ internal sealed class DisplayPage : ControlPanelPage
 
                     _colorButtons.Add((space, button));
                     grid.Controls.Add(button, column, rowIndex);
+                    if (alone)
+                        grid.SetColumnSpan(button, 2);
                 }
 
                 rowIndex++;

@@ -14,6 +14,9 @@ Changed:
 - The caption of an option row that has an icon starts where the text of every other row
   in the card starts. On the display and touchpad pages those captions sat two points left
   of the card title and of the switch rows on the same card.
+- An option that is left alone in the last row of a two-column grid spans the whole row.
+  The "Calls" preset on the audio page and the "Native" and "Vivid" colour modes sat in
+  half an empty row, which read as a missing option.
 
 ## Honor MagicBook Helper 2.19.0
 

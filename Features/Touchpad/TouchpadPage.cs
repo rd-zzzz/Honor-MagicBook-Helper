@@ -97,8 +97,9 @@ internal sealed class TouchpadPage : ControlPanelPage
                      (TouchpadPressureSensitivity.High, "Высокая", "High", "高")
                  })
         {
-            var button = CreateChoice(
-                L.T(ru, en, zh), TintForPressure(level), null, PanelIcon.Pressure);
+            // No icon on the options: the caption of the row already carries the pressure
+            // icon, and the same one on both buttons said nothing the text did not.
+            var button = CreateChoice(L.T(ru, en, zh), TintForPressure(level));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)

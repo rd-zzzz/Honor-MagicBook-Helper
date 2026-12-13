@@ -194,15 +194,16 @@ internal sealed class BatteryPage : ControlPanelPage
     }
 
     /// <summary>
-    /// Tone of the selected mode. Grey for "off", then a warmer tone the
-    /// closer the range is to a full charge: the four modes are one scale, and a
-    /// single accent for all of them hides that. Only the border is tinted.
+    /// Tone of the selected mode: grey for "off", accent for the two everyday ranges and
+    /// caution for the travel range. Office used to be the one preset of the panel whose
+    /// selected colour differed from the options next to it, which made a single row read
+    /// as two kinds of choice. Only the border is tinted.
     /// </summary>
     private static Tone TintFor(BatteryProtectionMode mode) => mode switch
     {
         BatteryProtectionMode.Disabled => Tone.Muted,
         BatteryProtectionMode.Home => Tone.Accent,
-        BatteryProtectionMode.Office => Tone.Info,
+        BatteryProtectionMode.Office => Tone.Accent,
         _ => Tone.Caution
     };
 

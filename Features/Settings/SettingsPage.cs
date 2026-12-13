@@ -303,6 +303,18 @@ internal sealed class SettingsPage : ControlPanelPage
                 StartUpdate(update);
         };
         row.Controls.Add(_installButton);
+
+        // The log is the remaining one-off action of the application and belongs next to
+        // the version: this is where a person looks when something is wrong. It shares the
+        // row with the two update buttons where the three fit, and wraps under them where
+        // the captions are longer than the card.
+        var openLog = CreateActionButton(logText, actionWidth, icon: PanelIcon.Log);
+        // No trailing gap: three buttons of the minimum width with three gaps need 474
+        // points and the centered panel has 473.8, so the last gap alone would wrap the
+        // third button onto a row of its own. The card's own padding follows the row.
+        openLog.Margin = Padding.Empty;
+        openLog.Click += (_, _) => OpenLog();
+        row.Controls.Add(openLog);
         section.Controls.Add(row);
 
         _updateResult = new Label
@@ -333,14 +345,6 @@ internal sealed class SettingsPage : ControlPanelPage
             Visible = false
         };
         section.Controls.Add(_updateProgress);
-
-        // The log is the remaining one-off action of the application and belongs next to
-        // the version: this is where a person looks when something is wrong.
-        var tools = CreateRow();
-        var openLog = CreateActionButton(logText, actionWidth, icon: PanelIcon.Log);
-        openLog.Click += (_, _) => OpenLog();
-        tools.Controls.Add(openLog);
-        section.Controls.Add(tools);
 
         section.Controls.Add(CreateDescription(L.T(
             "Журнал лежит в %LOCALAPPDATA%\\HonorMagicBookHelper.",

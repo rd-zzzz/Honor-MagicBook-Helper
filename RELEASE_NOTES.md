@@ -49,6 +49,12 @@ Changed:
   points as under every other button that has a line of explanation below it. The
   explanation under the HONOR services buttons is drawn by the shared description label,
   so it wraps like the others.
+- The "Office" battery range is highlighted in the same accent as "Home" when it is
+  selected. It was the only preset in the panel whose selected colour differed from the
+  options next to it.
+- The two press sensitivity options no longer repeat the icon of their row caption.
+- The "Open the log" button of the About card shares the row with the two update buttons
+  where all three fit.
 
 ## Honor MagicBook Helper 2.19.0
 

@@ -52,7 +52,7 @@ internal sealed class Card : VerticalStack
 
     /// <summary>The card of the control panel: the theme's surface and border.</summary>
     internal Card(int paddingX, int paddingY)
-        : this(new Padding(paddingX, paddingY, paddingX, paddingY), AppTheme.Card, AppTheme.CardBorder)
+        : this(new Padding(paddingX, paddingY, paddingX, paddingY), AppTheme.Card, AppTheme.Separator)
     {
     }
 

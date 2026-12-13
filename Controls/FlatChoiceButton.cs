@@ -120,40 +120,27 @@ internal sealed class FlatChoiceButton : RadioButton
             {
                 using var gradient = new LinearGradientBrush(
                     bounds,
-                    Color.FromArgb(Checked && Enabled ? 26 : 12, accent),
+                    Color.FromArgb(Checked && Enabled ? 32 : 12, accent),
                     Color.FromArgb(0, accent),
                     LinearGradientMode.Vertical);
                 graphics.FillPath(gradient, path);
             }
 
-            var border = Enabled && Checked ? TintColor ?? AppTheme.SelectedBorder : AppTheme.Separator;
             // A disabled control keeps a flat hairline: a lit top edge on something
             // that cannot be clicked reads as enabled.
-            if (Enabled)
-                FlatPaint.DrawGradientBorder(graphics, bounds, radius, border, Checked ? 0.15F : 0.08F);
-            else
-                using (var pen = new Pen(border))
+            if (!Enabled)
+                using (var pen = new Pen(AppTheme.Separator))
                     graphics.DrawPath(pen, path);
-
-            if (Enabled && Checked)
-            {
-                // A second hairline just inside the border. A single one-pixel border in
-                // a muted accent is very close to the unselected border at 150 % and
-                // above: at 225 % the selected option could be told apart from its
-                // neighbours only by the faint gradient. The inner line doubles the
-                // weight of the frame without filling the button, so the group still
-                // reads as a set of outlines rather than as coloured blocks.
-                var inset = Math.Max(1, Metrics.Scale(this, Metrics.Space2));
-                var inner = new Rectangle(
-                    bounds.X + inset,
-                    bounds.Y + inset,
-                    Math.Max(1, bounds.Width - inset * 2),
-                    Math.Max(1, bounds.Height - inset * 2));
-                using var innerPath = FlatPaint.RoundedRect(inner, Math.Max(0, radius - inset));
-                using var innerPen = new Pen(Color.FromArgb(120, accent), Math.Max(1F, Metrics.Scale(this, Metrics.Space1)));
-                graphics.DrawPath(innerPen, innerPath);
-            }
         }
+
+        // The selected option is one accent stroke, a device pixel wider than the hairline of
+        // its neighbours. A muted one-pixel border used to vanish next to the unselected
+        // options at 225 %, and the fix then was a second hairline inside it; a single
+        // stroke in the full accent carries the same weight without doubling the frame.
+        if (Enabled && Checked)
+            FlatPaint.DrawBorder(graphics, new Size(Width, Height), radius, accent, 2);
+        else if (Enabled)
+            FlatPaint.DrawGradientBorder(graphics, bounds, radius, AppTheme.Separator, 0.08F);
 
         var textBounds = new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3);
         var textColor = Enabled ? ForeColor : AppTheme.Muted;

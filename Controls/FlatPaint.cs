@@ -15,6 +15,9 @@ namespace HonorMagicBookHelper;
 internal static class FlatPaint
 {
     internal static GraphicsPath RoundedRect(Rectangle bounds, int radius)
+        => RoundedRect((RectangleF)bounds, radius);
+
+    internal static GraphicsPath RoundedRect(RectangleF bounds, float radius)
     {
         var path = new GraphicsPath();
         if (radius <= 0)
@@ -31,6 +34,22 @@ internal static class FlatPaint
         path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
         path.CloseFigure();
         return path;
+    }
+
+    /// <summary>
+    /// A flat stroke that lies inside the control. A pen is centred on the path it draws, so
+    /// the path is inset by half the width: nothing falls outside the clip region, and the
+    /// stroke lands on whole pixels - a one-pixel border is one crisp pixel rather than two
+    /// half-covered ones.
+    /// </summary>
+    internal static void DrawBorder(Graphics graphics, Size size, int radius, Color color, int width = 1)
+    {
+        var inset = width / 2F;
+        using var path = RoundedRect(
+            new RectangleF(inset, inset, Math.Max(1F, size.Width - width), Math.Max(1F, size.Height - width)),
+            Math.Max(0F, radius - inset));
+        using var pen = new Pen(color, width);
+        graphics.DrawPath(pen, path);
     }
 
     /// <summary>

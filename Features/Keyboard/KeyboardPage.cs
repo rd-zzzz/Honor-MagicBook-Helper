@@ -483,7 +483,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         }
 
         SetStatus(_levelStatus, DescribeOutcome(outcome, error),
-            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         _updating = true;
         foreach (var (value, button) in _levelButtons)
             button.Checked = previous == value;
@@ -516,7 +516,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         }
 
         SetStatus(_timeoutStatus, DescribeOutcome(outcome, error),
-            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         _updating = true;
         foreach (var (value, button) in _timeoutButtons)
             button.Checked = value == previous;
@@ -544,7 +544,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         catch (HardwareCommandBusyException exception)
         {
             if (!IsDisposed)
-                SetStatus(_scheduleStatus, exception.Message, AppTheme.Warning);
+                SetStatus(_scheduleStatus, exception.Message, AppTheme.Danger);
         }
         catch (Exception exception)
         {
@@ -552,7 +552,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             if (!IsDisposed)
                 SetStatus(_scheduleStatus,
                     L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
-                    AppTheme.Warning);
+                    AppTheme.Danger);
         }
         finally
         {

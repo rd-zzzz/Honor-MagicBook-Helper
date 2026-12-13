@@ -83,7 +83,7 @@ internal sealed class DisplayPage : ControlPanelPage
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont) * 2,
             Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Warning,
+            ForeColor = AppTheme.Danger,
             BackColor = AppTheme.Card,
             Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
         };
@@ -293,7 +293,7 @@ internal sealed class DisplayPage : ControlPanelPage
 
         if (outcome.Error is { } error)
         {
-            SetStatus(_colorStatus, error, AppTheme.Warning);
+            SetStatus(_colorStatus, error, AppTheme.Danger);
             return;
         }
 
@@ -334,7 +334,7 @@ internal sealed class DisplayPage : ControlPanelPage
                 SetStatus(_status, L.T(
                     "Не удалось переключить частоту, подробности в журнале.",
                     "Could not switch the refresh rate. See the log for details.",
-                    "无法切换刷新率，详情见日志。"), AppTheme.Warning);
+                    "无法切换刷新率，详情见日志。"), AppTheme.Danger);
                 break;
             default:
                 SetStatus(_status, L.T(

@@ -1,3 +1,17 @@
+## Honor MagicBook Helper 2.19.0
+
+Changed:
+
+- One colour per role. The card border and the selected border were separate entries with
+  the same values as the separator and a muted accent, so "selected" and "applied" were
+  drawn with two greens; both use the accent now. The warning colour is called `Danger`:
+  it marks a failure, an action that asks for confirmation first, and an available driver
+  update.
+- The selected option is a single accent stroke instead of a muted border with a second
+  hairline inside it. It is one device pixel wider than the hairline of its neighbours and
+  the tint above it is slightly stronger, so the selected option is easier to tell apart
+  at 225 %.
+
 ## Honor MagicBook Helper 2.18.5
 
 Added:

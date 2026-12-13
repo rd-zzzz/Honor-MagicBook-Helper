@@ -84,7 +84,7 @@ internal sealed class RangeBar : Control
         // Ticks at the range boundaries: a strip by itself
         // does not say exactly where «70–90 %» begins.
         var tick = Metrics.Scale(this, 3);
-        using (var pen = new Pen(AppTheme.SelectedBorder))
+        using (var pen = new Pen(AppTheme.Accent))
         {
             graphics.DrawLine(pen, startX, top - tick, startX, top + trackHeight + tick);
             graphics.DrawLine(pen, endX, top - tick, endX, top + trackHeight + tick);

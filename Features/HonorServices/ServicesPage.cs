@@ -46,7 +46,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
         // The border carries the warning: these buttons really terminate processes, so a
         // click asks first. The confirmation names what is stopped and what keeps running.
         _disableCore = CreateActionButton(
-            disableCoreText, actionWidth, tint: AppTheme.Warning, icon: PanelIcon.Power);
+            disableCoreText, actionWidth, tint: AppTheme.Danger, icon: PanelIcon.Power);
         _disableCore.Click += async (_, _) =>
         {
             if (Confirm(true, false))
@@ -83,7 +83,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
         var securityButtons = CreateRow();
         _disableSecurity = CreateActionButton(
-            disableSecurityText, actionWidth, tint: AppTheme.Warning, icon: PanelIcon.Power);
+            disableSecurityText, actionWidth, tint: AppTheme.Danger, icon: PanelIcon.Power);
         _disableSecurity.Click += async (_, _) =>
         {
             if (Confirm(false, true))
@@ -213,7 +213,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
             SetApplied(status);
         else
             SetStatus(status, DescribeOutcome(outcome, error),
-                outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+                outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
 
         ShowResult();
     }
@@ -297,12 +297,12 @@ internal sealed class HonorServicesPage : ControlPanelPage
         _resultLine.Text = line;
         _resultLine.ForeColor = result.Error is null && result.ProcessesRemaining == 0
             ? AppTheme.Foreground
-            : AppTheme.Warning;
+            : AppTheme.Danger;
 
         if (!string.IsNullOrWhiteSpace(result.Error))
         {
             _resultDetail.Text = result.Error;
-            _resultDetail.ForeColor = AppTheme.Warning;
+            _resultDetail.ForeColor = AppTheme.Danger;
             return;
         }
 

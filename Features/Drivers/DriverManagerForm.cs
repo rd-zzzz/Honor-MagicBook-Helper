@@ -36,7 +36,7 @@ internal sealed class DriverManagerForm : Form
     private readonly FlatProgressBar _progress = new();
     private readonly TextBox _serialNumber = new();
     private readonly Color _eco = AppTheme.Accent;
-    private readonly Color _turbo = AppTheme.Warning;
+    private readonly Color _turbo = AppTheme.Danger;
     private readonly Color _background;
     private readonly Color _foreground;
     private readonly Color _muted;
@@ -72,7 +72,7 @@ internal sealed class DriverManagerForm : Form
         _foreground = AppTheme.Foreground;
         _muted = AppTheme.Muted;
         _card = AppTheme.Card;
-        _cardBorder = AppTheme.CardBorder;
+        _cardBorder = AppTheme.Separator;
         _separator = AppTheme.Separator;
         Text = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
         StartPosition = FormStartPosition.CenterScreen;

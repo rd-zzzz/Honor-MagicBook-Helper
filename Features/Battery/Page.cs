@@ -308,7 +308,7 @@ internal sealed class BatteryPage : ControlPanelPage
             _updating = true;
             _performanceSwitch.Checked = false;
             _updating = false;
-            SetStatus(_performanceStatus, reason, AppTheme.Warning);
+            SetStatus(_performanceStatus, reason, AppTheme.Danger);
             return;
         }
 
@@ -334,7 +334,7 @@ internal sealed class BatteryPage : ControlPanelPage
         }
 
         SetStatus(_performanceStatus, DescribeOutcome(outcome, error),
-            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         _updating = true;
         _performanceSwitch.Checked = HardwareSettings.PerformanceModeActive;
         _updating = false;
@@ -382,7 +382,7 @@ internal sealed class BatteryPage : ControlPanelPage
 
         if (BatteryReport.UnavailableReason() is { } reason)
         {
-            SetStatus(_reportStatus, reason, AppTheme.Warning);
+            SetStatus(_reportStatus, reason, AppTheme.Danger);
             return;
         }
 
@@ -441,13 +441,13 @@ internal sealed class BatteryPage : ControlPanelPage
                         + (error ?? L.T("см. журнал", "see the log", "详见日志"))
                     : DescribeOutcome(outcome, error);
                 SetStatus(_reportStatus, text,
-                    outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+                    outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
                 return;
             }
 
             if (BatteryReport.UnavailableReason() is { } reason)
             {
-                SetStatus(_reportStatus, reason, AppTheme.Warning);
+                SetStatus(_reportStatus, reason, AppTheme.Danger);
                 return;
             }
         }
@@ -500,7 +500,7 @@ internal sealed class BatteryPage : ControlPanelPage
                 ? L.T("Отчёт не создан: ", "The report was not created: ", "报告未生成：")
                     + (error ?? L.T("см. журнал", "see the log", "详见日志"))
                 : DescribeOutcome(outcome, error);
-            SetStatus(_reportStatus, text, outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+            SetStatus(_reportStatus, text, outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         }
         finally
         {
@@ -574,7 +574,7 @@ internal sealed class BatteryPage : ControlPanelPage
         if (IsDisposed)
             return;
 
-        SetStatus(_status, DescribeOutcome(outcome, error), outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+        SetStatus(_status, DescribeOutcome(outcome, error), outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         RestoreSelection(previous);
     }
 

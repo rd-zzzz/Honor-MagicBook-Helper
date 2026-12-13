@@ -342,7 +342,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                 return;
             SetStatus(_feelStatus,
                 L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
-                AppTheme.Warning);
+                AppTheme.Danger);
             RestorePressureButtons(previous);
         }
         finally
@@ -377,7 +377,7 @@ internal sealed class TouchpadPage : ControlPanelPage
                 return;
             SetStatus(_feelStatus,
                 L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
-                AppTheme.Warning);
+                AppTheme.Danger);
             RestoreHapticsButtons(previous);
         }
         finally
@@ -429,7 +429,7 @@ internal sealed class TouchpadPage : ControlPanelPage
             if (_gestureStatus is not null)
                 SetStatus(_gestureStatus,
                     L.T("Не удалось изменить: ", "Could not change: ", "无法更改：") + exception.Message,
-                    AppTheme.Warning);
+                    AppTheme.Danger);
             // Return the switch to the saved value: the firmware did not accept it.
             RestoreGestureSwitch(gesture);
         }
@@ -484,7 +484,7 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         if (_touchscreenStatus is not null)
             SetStatus(_touchscreenStatus, DescribeOutcome(outcome, error),
-                outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+                outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         RefreshState();
     }
 }

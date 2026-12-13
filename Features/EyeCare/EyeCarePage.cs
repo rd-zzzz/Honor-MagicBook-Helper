@@ -49,7 +49,7 @@ internal sealed class EyeCarePage : ControlPanelPage
                 "HDR or automatic colour management is on, so eye comfort has no effect.",
                 "HDR 或自动色彩管理已开启，护眼暂不生效。"),
             Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Warning,
+            ForeColor = AppTheme.Danger,
             BackColor = AppTheme.Card,
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont) * 2,
@@ -291,7 +291,7 @@ internal sealed class EyeCarePage : ControlPanelPage
     {
         if (outcome.Error is { } error)
         {
-            SetStatus(label, error, AppTheme.Warning);
+            SetStatus(label, error, AppTheme.Danger);
             return;
         }
 

@@ -232,7 +232,7 @@ internal sealed class OverviewPage : ControlPanelPage
         {
             Text = string.Empty,
             Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Warning,
+            ForeColor = AppTheme.Danger,
             BackColor = AppTheme.Card,
             AutoSize = false,
             Height = LineHeight(AppTheme.LegendFont),
@@ -629,7 +629,7 @@ internal sealed class OverviewPage : ControlPanelPage
             _batteryTempValue.Text = "—";
             _sensorStale.Text = _sensorRefreshPending ? SensorsRefreshing : SensorsStale;
             // Reading is not a fault: the warning colour would say the sensors had failed.
-            _sensorStale.ForeColor = _sensorRefreshPending ? AppTheme.Muted : AppTheme.Warning;
+            _sensorStale.ForeColor = _sensorRefreshPending ? AppTheme.Muted : AppTheme.Danger;
         }
 
         // The two power cells come from the operating system, so they stay live while the

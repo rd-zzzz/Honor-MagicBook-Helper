@@ -52,7 +52,12 @@ internal static class AppTheme
         ? new Font("Segoe MDL2 Assets", 10F)
         : null;
 
-    /// <summary>A single value set: the dark and light themes differ only in it.</summary>
+    /// <summary>
+    /// A single value set: the dark and light themes differ only in it. One entry per role:
+    /// the card border and the selected border used to have entries of their own, the first
+    /// equal to <see cref="Separator"/> and the second a muted <see cref="Accent"/>, so the
+    /// same meaning was drawn with two greens and a role could drift away from its twin.
+    /// </summary>
     internal readonly record struct Palette(
         bool Dark,
         Color Background,
@@ -60,12 +65,10 @@ internal static class AppTheme
         Color Foreground,
         Color Muted,
         Color Card,
-        Color CardBorder,
         Color Surface,
         Color Separator,
-        Color SelectedBorder,
         Color Accent,
-        Color Warning,
+        Color Danger,
         Color Info,
         Color Caution);
 
@@ -94,22 +97,21 @@ internal static class AppTheme
 
     /// <summary>Flat section cards: slightly lighter than the background, with a thin border.</summary>
     internal static Color Card => _palette.Card;
-    internal static Color CardBorder => _palette.CardBorder;
 
     /// <summary>Background of buttons and selected sidebar items.</summary>
     internal static Color Surface => _palette.Surface;
 
-    /// <summary>Separators and unselected borders.</summary>
+    /// <summary>Separators and every unselected border, the card's own included.</summary>
     internal static Color Separator => _palette.Separator;
 
-    /// <summary>Border of the selected item: a muted accent, not a bright fill.</summary>
-    internal static Color SelectedBorder => _palette.SelectedBorder;
-
-    /// <summary>"Applied / normal".</summary>
+    /// <summary>"Applied / normal", the selected option and the primary action.</summary>
     internal static Color Accent => _palette.Accent;
 
-    /// <summary>Only for warnings about weakened protection.</summary>
-    internal static Color Warning => _palette.Warning;
+    /// <summary>
+    /// A failure, an action that has to be confirmed first, and the driver window's
+    /// "an update is available": the one colour that means "stop and look".
+    /// </summary>
+    internal static Color Danger => _palette.Danger;
 
     /// <summary>
     /// Two more semantic colours for the border of a selected choice, next to
@@ -200,10 +202,8 @@ internal static class AppTheme
             Color.FromArgb(232, 232, 232),
             Color.FromArgb(143, 143, 143),
             Color.FromArgb(38, 38, 38),
-            Color.FromArgb(52, 52, 52),
             Color.FromArgb(48, 48, 48),
             Color.FromArgb(52, 52, 52),
-            Color.FromArgb(74, 122, 110),
             Color.FromArgb(86, 190, 160),
             Color.FromArgb(232, 92, 92),
             Color.FromArgb(86, 156, 214),
@@ -215,12 +215,8 @@ internal static class AppTheme
             Color.FromArgb(28, 28, 28),
             Color.FromArgb(110, 110, 110),
             Color.White,
-            Color.FromArgb(224, 224, 224),
             Color.FromArgb(232, 232, 232),
             Color.FromArgb(224, 224, 224),
-            // The accent at 55 % over white: the old 176,214,203 was about 1.5:1 against a
-            // white card, so the selected option was told apart only by its fill.
-            Color.FromArgb(115, 192, 175),
             Color.FromArgb(0, 140, 110),
             Color.FromArgb(180, 40, 40),
             Color.FromArgb(0, 110, 190),

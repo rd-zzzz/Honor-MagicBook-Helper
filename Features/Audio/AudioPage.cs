@@ -127,7 +127,7 @@ internal sealed class AudioPage : ControlPanelPage
             SetStatus(_microphoneStatus, L.T(
                 "Драйвер не принял режим микрофона.",
                 "The driver did not accept the microphone mode.",
-                "驱动没有接受麦克风拾音模式。"), AppTheme.Warning);
+                "驱动没有接受麦克风拾音模式。"), AppTheme.Danger);
         }
 
         RefreshState();
@@ -163,7 +163,7 @@ internal sealed class AudioPage : ControlPanelPage
                 SetApplied(status);
             else
                 SetStatus(status, DescribeOutcome(outcome, error),
-                    outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Warning);
+                    outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         }
 
         RefreshState();

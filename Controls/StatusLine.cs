@@ -79,7 +79,7 @@ internal sealed class StatusLine : Label
     private int BadgeSlot => BadgeSize + Metrics.Scale(this, Metrics.Space6);
 
     /// <summary>Only the two outcomes that carry a meaning of their own get a badge.</summary>
-    private bool HasBadge => _target == AppTheme.Warning || _target == AppTheme.Accent;
+    private bool HasBadge => _target == AppTheme.Danger || _target == AppTheme.Accent;
 
     private void Apply(string? text, Color color)
     {
@@ -156,7 +156,7 @@ internal sealed class StatusLine : Label
         }
         else if (HasBadge)
         {
-            DrawBadge(graphics, size, top, _target, warning: _target == AppTheme.Warning);
+            DrawBadge(graphics, size, top, _target, warning: _target == AppTheme.Danger);
             left = BadgeSlot;
         }
 

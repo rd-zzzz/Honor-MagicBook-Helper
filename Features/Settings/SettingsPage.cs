@@ -356,7 +356,7 @@ internal sealed class SettingsPage : ControlPanelPage
             PanelIcon.Trash);
 
         var text = L.T("Очистить и выйти", "Clean up and exit", "清理并退出");
-        _uninstall = CreateActionButton(text, ActionButtonWidth(text), tint: AppTheme.Warning, icon: PanelIcon.Trash);
+        _uninstall = CreateActionButton(text, ActionButtonWidth(text), tint: AppTheme.Danger, icon: PanelIcon.Trash);
         _uninstall.Click += async (_, _) => await CleanUpAsync();
         section.Controls.Add(_uninstall);
 
@@ -406,13 +406,13 @@ internal sealed class SettingsPage : ControlPanelPage
                     SetStatus(_uninstallStatus, L.T(
                         "Другая настройка ещё применяется. Подождите пару секунд и повторите.",
                         "Another setting is still being applied. Wait a moment and try again.",
-                        "另一项设置正在应用，请稍候再试。"), AppTheme.Warning);
+                        "另一项设置正在应用，请稍候再试。"), AppTheme.Danger);
                     break;
                 default:
                     SetStatus(_uninstallStatus, L.T(
                         "Не удалось очистить. Подробности в журнале.",
                         "Could not clean up. See the log for details.",
-                        "清理失败，详情见日志。"), AppTheme.Warning);
+                        "清理失败，详情见日志。"), AppTheme.Danger);
                     break;
             }
         }
@@ -491,7 +491,7 @@ internal sealed class SettingsPage : ControlPanelPage
         catch (Exception exception)
         {
             AppLog.Error("Windows theme switch failed", exception);
-            SetStatus(_appearanceStatus, exception.Message, AppTheme.Warning);
+            SetStatus(_appearanceStatus, exception.Message, AppTheme.Danger);
             RefreshWindowsTheme();
         }
     }
@@ -533,7 +533,7 @@ internal sealed class SettingsPage : ControlPanelPage
             _startup.Checked = StartupManager.IsEnabled;
             _updating = false;
             SetStatus(_startupStatus, L.T("Не удалось изменить автозапуск: ", "Could not change startup: ", "无法修改开机自启动：")
-                + exception.Message, AppTheme.Warning);
+                + exception.Message, AppTheme.Danger);
         }
     }
 
@@ -565,7 +565,7 @@ internal sealed class SettingsPage : ControlPanelPage
             {
                 // Null is not "no update": GitHub answered with a proxy error, a rate
                 // limit or not at all, and the two states must not be shown as one.
-                _updateResult.ForeColor = AppTheme.Warning;
+                _updateResult.ForeColor = AppTheme.Danger;
                 _updateResult.Text = L.T(
                     "GitHub не ответил. Проверьте подключение и повторите.",
                     "GitHub did not answer. Check the connection and try again.",
@@ -604,7 +604,7 @@ internal sealed class SettingsPage : ControlPanelPage
             AppLog.Error("Manual application update check failed", exception);
             if (IsDisposed)
                 return;
-            _updateResult.ForeColor = AppTheme.Warning;
+            _updateResult.ForeColor = AppTheme.Danger;
             _updateResult.Text = L.T(
                 "Не удалось проверить обновление: ", "Could not check for updates: ", "检查更新失败：")
                 + exception.Message;
@@ -668,7 +668,7 @@ internal sealed class SettingsPage : ControlPanelPage
             if (IsDisposed)
                 return;
             _updateProgress.Visible = false;
-            _updateResult.ForeColor = AppTheme.Warning;
+            _updateResult.ForeColor = AppTheme.Danger;
             _updateResult.Text = DescribeUpdateFailure(exception);
         }
         finally

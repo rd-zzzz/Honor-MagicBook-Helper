@@ -23,6 +23,10 @@ Fixed:
 - The About card of the settings page no longer keeps an empty line between the update
   buttons and the log button. The result of an update check appears there only once there
   is one.
+- Labels that can be switched off are drawn in the muted colour while they are disabled.
+  Windows draws a disabled label as a blend of black and the surface, which on the dark
+  card is black on dark: the level caption and the hour values of a schedule that is off,
+  and the colour temperature caption while eye comfort is off, were nearly invisible.
 
 Changed:
 

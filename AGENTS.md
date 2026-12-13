@@ -137,6 +137,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - `FlatActionButton.Active` 是图标按钮的状态（状态栏图钉），不是样式，不要并进变体；`Glyph` 保留给驱动窗口的刷新按钮。
 - 第六种控件是选择器 `FlatPickerButton`（`Controls/FlatPickerButton.cs`）：一行的值来自一长串选项时用（功能键的动作）。它按 Secondary 操作按钮的画法画边框和底色，文字左对齐、箭头在最右；调用处不改它的颜色和尺寸。选项按钮和开关已经把所有取值摆在卡片上，只有这两种都摆不下时才用选择器，不要给 `ActionButtonVariant` 加新成员。
 - 状态行、结论条这类只读控件继续直接用调色板角色（`AppTheme.Danger` 等），不另设色调枚举——它们不是可点击的样式变体。
+- 会被禁用的标签用 `FlatLabel`（`Controls/FlatLabel.cs`），不要用 `Label`：系统画的禁用 `Label` 是系统文字色（黑）与底色的混合，在深色卡片上几乎看不见；`FlatLabel` 自己画文字，禁用时用 `Muted`。不会被禁用的标签继续用 `Label`。
 
 **语言与主题**
 

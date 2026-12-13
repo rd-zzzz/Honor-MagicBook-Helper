@@ -18,7 +18,7 @@ internal sealed class HourStepper : Panel
 {
     private readonly FlatActionButton _down;
     private readonly FlatActionButton _up;
-    private readonly Label _value;
+    private readonly FlatLabel _value;
     private int _current;
 
     internal HourStepper()
@@ -49,7 +49,9 @@ internal sealed class HourStepper : Panel
             Variant = ActionButtonVariant.Icon,
             Margin = Padding.Empty
         };
-        _value = new Label
+        // FlatLabel, not Label: the value has to stay readable while the stepper is disabled
+        // by the row it stands in (a schedule that is switched off).
+        _value = new FlatLabel
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleCenter,
@@ -98,7 +100,8 @@ internal sealed class HourStepper : Panel
 
     protected override void OnEnabledChanged(EventArgs eventArgs)
     {
-        _value.ForeColor = Enabled ? ForeColor : AppTheme.Muted;
+        // The value text switches to the muted colour by itself (FlatLabel); only the surface
+        // under it has to follow the card.
         _value.BackColor = Enabled ? AppTheme.Surface : AppTheme.Card;
         Invalidate();
         base.OnEnabledChanged(eventArgs);

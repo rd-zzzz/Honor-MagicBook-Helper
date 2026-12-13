@@ -529,7 +529,7 @@ internal abstract class ControlPanelPage : Panel
             // that, which is visible next to a switch row on the same card.
             Padding = new Padding(icon is null ? 0 : Owner.Scale(Metrics.CardTextLeft), 0, 0, 0)
         };
-        captionHost.Controls.Add(new Label
+        captionHost.Controls.Add(new FlatLabel
         {
             Text = caption,
             Font = AppTheme.BaseFont,

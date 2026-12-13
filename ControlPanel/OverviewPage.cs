@@ -662,7 +662,12 @@ internal sealed class OverviewPage : ControlPanelPage
             return "0" + unit;
 
         var number = value.ToString("0.0", CultureInfo.CurrentCulture);
-        return withSign ? (value > 0 ? "+" : "-") + number + unit : number + unit;
+        if (!withSign)
+            return number + unit;
+
+        // The sign is added here, so the number is formatted without its own: a negative
+        // value already carries one, and prefixing another printed "--6.8".
+        return (value > 0 ? "+" : "-") + Math.Abs(value).ToString("0.0", CultureInfo.CurrentCulture) + unit;
     }
 
     private string FormatFans(int? first, int? second)

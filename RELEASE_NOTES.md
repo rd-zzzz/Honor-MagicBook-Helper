@@ -38,6 +38,8 @@ Changed:
 
 Fixed:
 
+- The battery power reading on the overview page shows one minus sign while discharging
+  (`-6.8 W` instead of `--6.8 W`), the same way the tray tooltip writes it.
 - A label that fades in takes the colour set while the fade is under way. Opening the panel
   wrote "sensors not refreshed" and "reading sensors…" a few milliseconds apart, and the
   second one kept the warning colour of the first, which reads as a failure.

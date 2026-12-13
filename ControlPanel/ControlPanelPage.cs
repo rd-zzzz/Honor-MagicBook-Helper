@@ -253,7 +253,7 @@ internal abstract class ControlPanelPage : Panel
             if (iconView is not null)
             {
                 iconView.SetBounds(0, Math.Max(0, (header.Height - iconView.Height) / 2), iconView.Width, iconView.Height);
-                left = iconView.Width + Owner.Scale(Metrics.IconGap);
+                left = Owner.Scale(Metrics.CardTextLeft);
             }
 
             titleLabel.Location = new Point(left, Math.Max(0, (header.Height - titleLabel.Height) / 2));

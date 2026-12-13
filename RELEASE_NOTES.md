@@ -35,6 +35,10 @@ Changed:
 - The overview page no longer keeps an empty line under the sensor readings. "Sensors not
   refreshed" and "Reading sensors…" moved to the right of the card title, and the card is
   about 20 points shorter.
+- The overview page lines up on one left edge. Section titles, sensor captions and the
+  titles, values and sub-lines of the tiles start at the same place, the icons sit at the
+  card's own edge, and the tile meters and hairlines run from edge to edge like the
+  hairline in the sensor card.
 
 Fixed:
 

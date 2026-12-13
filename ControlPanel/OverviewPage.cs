@@ -244,7 +244,7 @@ internal sealed class OverviewPage : ControlPanelPage
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
-        var left = iconSize + Owner.Scale(Metrics.SensorGap);
+        var left = Owner.Scale(Metrics.CardTextLeft);
         var captionLabel = new Label
         {
             Text = caption,
@@ -293,7 +293,6 @@ internal sealed class OverviewPage : ControlPanelPage
     {
         // Manual layout instead of a nested table: rows with known heights are easier to
         // keep in a fixed tile, while a table in AutoSize mode would clip the main value.
-        var left = Owner.Scale(Metrics.TilePaddingX);
         var cell = new OverviewTile
         {
             Dock = DockStyle.Fill,
@@ -306,18 +305,19 @@ internal sealed class OverviewPage : ControlPanelPage
         var parts = new List<Control> { cell };
 
         // The icon shares the caption line: the value below keeps the full width of the tile.
-        var captionLeft = left;
+        // The icon sits at the card's own left edge and the text at the card's text edge,
+        // where the section title and the sensor captions start as well.
+        var textLeft = Owner.Scale(Metrics.CardTextLeft);
         var iconView = new PanelIconView(icon)
         {
             Size = new Size(_iconSize, _iconSize),
-            Location = new Point(left, _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2)),
+            Location = new Point(0, _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2)),
             ForeColor = AppTheme.Muted,
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
         cell.Controls.Add(iconView);
         parts.Add(iconView);
-        captionLeft += _iconSize + Owner.Scale(Metrics.Space6);
 
         var captionLabel = new Label
         {
@@ -325,7 +325,7 @@ internal sealed class OverviewPage : ControlPanelPage
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             AutoSize = true,
-            Location = new Point(captionLeft, _captionTop)
+            Location = new Point(textLeft, _captionTop)
         };
         var valueLabel = new FadingLabel
         {
@@ -333,7 +333,7 @@ internal sealed class OverviewPage : ControlPanelPage
             Font = AppTheme.ValueFont,
             ForeColor = AppTheme.Foreground,
             AutoSize = true,
-            Location = new Point(left, _valueTop)
+            Location = new Point(textLeft, _valueTop)
         };
         var subLabel = new FadingLabel
         {
@@ -342,13 +342,16 @@ internal sealed class OverviewPage : ControlPanelPage
             ForeColor = AppTheme.Muted,
             AutoSize = false,
             Height = _subHeight,
-            Location = new Point(left, _subTop),
+            Location = new Point(textLeft, _subTop),
             AutoEllipsis = true
         };
+        // Edge to edge, like the hairlines between the tiles and the one in the sensor card:
+        // a meter that starts further right than the icon above it reads as a second left
+        // edge of the card.
         var meter = new TileMeter(kind)
         {
             Height = _meterHeight,
-            Location = new Point(left, _meterTop),
+            Location = new Point(0, _meterTop),
             Margin = Padding.Empty
         };
 
@@ -376,11 +379,10 @@ internal sealed class OverviewPage : ControlPanelPage
 
         cell.Resize += (_, _) =>
         {
-            var width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), cell.ClientSize.Width - left - Owner.Scale(Metrics.TileSeparatorInset));
-            subLabel.Width = width;
-            meter.Width = width;
+            subLabel.Width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), cell.ClientSize.Width - textLeft);
+            meter.Width = cell.ClientSize.Width;
             chevron.SetBounds(
-                Math.Max(left, cell.ClientSize.Width - _iconSize - Owner.Scale(Metrics.TileSeparatorInset)),
+                Math.Max(textLeft, cell.ClientSize.Width - _iconSize),
                 _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2),
                 _iconSize,
                 _iconSize);
@@ -400,14 +402,15 @@ internal sealed class OverviewPage : ControlPanelPage
         Tint(normal);
 
         // The separators are drawn rather than occupying a column: two equal columns
-        // are easier to keep as percentages.
+        // are easier to keep as percentages. They run from edge to edge of the tile, as the
+        // hairline in the sensor card does across the whole strip.
         cell.Paint += (_, paint) =>
         {
             using var pen = new Pen(AppTheme.Separator);
             if (column > 0)
-                paint.Graphics.DrawLine(pen, 0, Owner.Scale(Metrics.TileSeparatorInset), 0, cell.Height - Owner.Scale(Metrics.TileSeparatorInset));
+                paint.Graphics.DrawLine(pen, 0, 0, 0, cell.Height);
             if (row > 0)
-                paint.Graphics.DrawLine(pen, Owner.Scale(Metrics.TileSeparatorInset), 0, cell.Width - Owner.Scale(Metrics.TileSeparatorInset), 0);
+                paint.Graphics.DrawLine(pen, 0, 0, cell.Width, 0);
         };
 
         foreach (Control target in parts)

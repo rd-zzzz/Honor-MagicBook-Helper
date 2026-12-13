@@ -62,6 +62,12 @@ internal static class Metrics
     // ---- Card -----------------------------------------------------------------
     internal const int CardPaddingX = 12;
     internal const int CardPaddingY = 8;
+    /// <summary>
+    /// Where the text of a card starts when an icon stands in front of it. Icons sit at the
+    /// card's own left edge; every caption, value and tile title begins here, so a card has
+    /// one left edge for text instead of one per kind of row.
+    /// </summary>
+    internal const int CardTextLeft = 24;
 
     // ---- Shapes ---------------------------------------------------------------
     /// <summary>
@@ -150,14 +156,11 @@ internal static class Metrics
     internal const int FooterPinWidth = 34;
 
     // ---- Overview tiles -------------------------------------------------------
-    internal const int TilePaddingX = 14;
     internal const int TilePaddingTop = 12;
     internal const int TilePaddingBottom = 14;
     internal const int TileMeterGap = 10;
     internal const int TileMeterHeight = 4;
     internal const int TileMeterSegmentGap = 3;
-    internal const int TileSeparatorInset = 10;
-    internal const int SensorGap = 8;
 
     // ---- Charge range bar -----------------------------------------------------
     internal const int RangeBarTopPadding = 10;

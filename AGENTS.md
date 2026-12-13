@@ -164,6 +164,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 
 **布局**
 
+- 图标在前面的行（卡片标题、概览读数、磁贴）只有一条文字左边线 `Metrics.CardTextLeft`，图标在 0；刻度条和分隔线这类「线」通栏画到头。某一类行自己再缩进一次，卡片里就多出一条左边线。
 - 布局数值一律用 `Infrastructure/Metrics.cs` 里的常量，调用处不写数字（例如不要写 `Owner.Scale(8)`）。
   - 角色常量（`CardPaddingX`、`SectionGap`、`RowHeight`、`IconInline`、`RailWidth`…）对应版式里的一个具体位置；间距阶梯（`Space2`…`Space18`）是没有独立含义的小间距。
   - 两个角色数值相同时，也保留成两个常量（例如卡片内边距和标题下间距现在都是 12），因为它们不会一直相等。

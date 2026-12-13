@@ -27,7 +27,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     private Label _scheduleStatus = null!;
     private Label _hotkeyStatus = null!;
     private Label _panelKeyNote = null!;
-    private readonly List<(HotkeyKey Key, FlatActionButton Button)> _hotkeyButtons = [];
+    private readonly List<(HotkeyKey Key, FlatPickerButton Button)> _hotkeyButtons = [];
     private bool _updating;
     private bool _busy;
     // A schedule change that arrived while another hardware command was in flight.
@@ -202,16 +202,20 @@ internal sealed class KeyboardPage : ControlPanelPage
                 "为每个键选择动作。"),
             PanelIcon.Keyboard);
 
-        // The button fills the second column instead of shrinking to the longest action
-        // caption: a 150-point button at the left of a 439-point column left a ragged
-        // empty half-row under every key.
-        var rowHeight = Metrics.RowHeight + Metrics.Space2;
+        // The key name keeps a column of its own and the picker fills the rest. The action
+        // is read right after the key name and the chevron sits at the far right: the value
+        // used to be centred in a button as wide as the card, which put it about 140 points
+        // away from the key it belongs to. The rows are separated by a gap, otherwise six
+        // pickers read as one block.
+        var rowHeight = Owner.Scale(Metrics.RowHeight);
+        var gap = Owner.Scale(Metrics.Space4);
+        var rows = HotkeyBindings.Keys.Length;
         var table = new TableLayoutPanel
         {
             ColumnCount = 2,
-            RowCount = HotkeyBindings.Keys.Length,
+            RowCount = rows,
             AutoSize = false,
-            Height = Owner.Scale(rowHeight) * HotkeyBindings.Keys.Length,
+            Height = (rowHeight + gap) * rows - gap,
             BackColor = AppTheme.Card,
             Margin = new Padding(0, 0, 0, 0),
             Padding = Padding.Empty
@@ -222,7 +226,11 @@ internal sealed class KeyboardPage : ControlPanelPage
         var row = 0;
         foreach (var key in HotkeyBindings.Keys)
         {
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, Owner.Scale(rowHeight)));
+            var last = row == rows - 1;
+            // The key name carries the same bottom margin as the picker, so that both are
+            // centred in the same strip and the two texts stay on one line.
+            var margin = new Padding(0, 0, 0, last ? 0 : gap);
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight + margin.Bottom));
 
             table.Controls.Add(new Label
             {
@@ -232,14 +240,15 @@ internal sealed class KeyboardPage : ControlPanelPage
                 AutoSize = false,
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Margin = Padding.Empty
+                Margin = margin
             }, 0, row);
 
-            var button = (FlatActionButton)CreateActionButton(
-                HotkeyActionName(HotkeyBindings.Resolve(key)), Metrics.ActionButtonMinWidth,
-                Metrics.RowHeight, icon: PanelIcon.ChevronDown);
+            var button = new FlatPickerButton
+            {
+                Text = HotkeyActionName(HotkeyBindings.Resolve(key))
+            };
             button.Dock = DockStyle.Fill;
-            button.Margin = Padding.Empty;
+            button.Margin = margin;
             button.Click += (_, _) => OpenHotkeyMenu(key, button);
             _hotkeyButtons.Add((key, button));
             table.Controls.Add(button, 1, row);
@@ -275,7 +284,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     /// The action list of one key. The menu is the tray menu's own control, so it follows the
     /// dark theme; the system menu would draw a light popup next to the card.
     /// </summary>
-    private void OpenHotkeyMenu(HotkeyKey key, FlatActionButton button)
+    private void OpenHotkeyMenu(HotkeyKey key, FlatPickerButton button)
     {
         using var menu = new NativePopupMenu();
         var current = HotkeyBindings.Resolve(key);
@@ -311,7 +320,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     private static bool IsActionAvailable(HotkeyAction action)
         => action != HotkeyAction.Touchscreen || TouchscreenController.IsSupported();
 
-    private void AssignHotkey(HotkeyKey key, HotkeyAction action, FlatActionButton button)
+    private void AssignHotkey(HotkeyKey key, HotkeyAction action, FlatPickerButton button)
     {
         HotkeyBindings.Assign(key, action);
         button.Text = HotkeyActionName(action);

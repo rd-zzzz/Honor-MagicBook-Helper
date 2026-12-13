@@ -135,6 +135,7 @@ Release 说明只发当前版本：`build.yml` 截取 `RELEASE_NOTES.md` 的第�
 - 操作按钮只有 `ActionButtonVariant` 五种（Secondary / Primary / Danger / Icon / Link），选项按钮和磁贴刻度用 `Tone`。调用处只选变体或色调，不传颜色、不自己画边框；`TintColor`、`Borderless` 已删除。每张卡片最多一个 Primary；Danger 的动作必须先弹确认框。
 - 链接是 `Link` 变体：没有边框和底色，按所在单元格的 `TextAlign` 与 `Padding` 画文字。`Underline` 决定下划线——状态栏这种行内链接用 `Hover`，驱动窗口版本列这种「靠下划线才看得出能点」的地方用 `Always`，不可点击的版本号用 `Never`；`LinkColor` 只有驱动窗口版本列会传（`RowStateColour` 的灰/绿/红），其余用 `Accent`。不要再用 `LinkLabel` 或原生 `Button` 画链接。
 - `FlatActionButton.Active` 是图标按钮的状态（状态栏图钉），不是样式，不要并进变体；`Glyph` 保留给驱动窗口的刷新按钮。
+- 第六种控件是选择器 `FlatPickerButton`（`Controls/FlatPickerButton.cs`）：一行的值来自一长串选项时用（功能键的动作）。它按 Secondary 操作按钮的画法画边框和底色，文字左对齐、箭头在最右；调用处不改它的颜色和尺寸。选项按钮和开关已经把所有取值摆在卡片上，只有这两种都摆不下时才用选择器，不要给 `ActionButtonVariant` 加新成员。
 - 状态行、结论条这类只读控件继续直接用调色板角色（`AppTheme.Danger` 等），不另设色调枚举——它们不是可点击的样式变体。
 
 **语言与主题**

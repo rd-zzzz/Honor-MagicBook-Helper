@@ -1,5 +1,16 @@
 ## Honor MagicBook Helper 2.20.0
 
+Added:
+
+- A picker for a row whose value comes from a long list. Each function key on the keyboard
+  page shows its action in one: the action sits next to the key name, and a chevron at the
+  far right opens the list. The action used to be centred in a button as wide as the card,
+  about 140 points away from the key it belongs to.
+
+Changed:
+
+- The function key rows are separated by a small gap instead of running together.
+
 Fixed:
 
 - The display page no longer keeps an empty line between the "On AC" row and the "Skip in

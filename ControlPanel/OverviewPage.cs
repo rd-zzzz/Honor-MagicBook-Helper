@@ -43,6 +43,8 @@ internal sealed class OverviewPage : ControlPanelPage
     private Label _cpuValue = null!;
     private Label _fanValue = null!;
     private Label _batteryTempValue = null!;
+    private Label _batteryPowerValue = null!;
+    private Label? _processorPowerValue;
     private Label _memoryValue = null!;
     private Label _diskValue = null!;
     private Label _networkValue = null!;
@@ -144,11 +146,12 @@ internal sealed class OverviewPage : ControlPanelPage
     /// performance page header, where it was read by nobody who was not already on that
     /// page.
     ///
-    /// Two rows of three: the first row is what the firmware reports (temperature, fans),
-    /// the second what the system reports. The CPU cell carries the load after the
-    /// temperature because the pair is what makes either number meaningful - "62 °C" alone
-    /// does not say whether the fan is spinning because of a load or despite there being
-    /// none.
+    /// Four columns of two: the first row is what the hardware reports (temperature, fans,
+    /// the battery), the second what the operating system reports. The CPU cell carries the
+    /// load after the temperature because the pair is what makes either number meaningful -
+    /// "62 °C" alone does not say whether the fan is spinning because of a load or despite
+    /// there being none - and the two power cells sit in the same rows for the same reason:
+    /// a temperature without the watts behind it says nothing about the machine.
     /// </summary>
     private void BuildSensorCard()
     {
@@ -160,19 +163,24 @@ internal sealed class OverviewPage : ControlPanelPage
             out _,
             PanelIcon.Thermometer);
         var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
+
+        // The package power is an Intel counter: a machine without the RAPL domains gets no
+        // cell instead of one that says "—" forever, and the network cell takes the width.
+        var hasProcessorPower = PowerSensors.ProcessorAvailable();
+        var columns = 4;
         var strip = new TableLayoutPanel
         {
-            ColumnCount = 3,
+            ColumnCount = columns,
             RowCount = 3,
             // Two rows of cells with a hairline between them: the first row is what the
             // firmware reports, the second what the system reports, and without the line
-            // the two ran together as one six-value block.
+            // the two ran together as one block of values.
             Height = rowHeight * 2 + Owner.Scale(Metrics.Space12),
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
         };
-        for (var column = 0; column < 3; column++)
-            strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3));
+        for (var column = 0; column < columns; column++)
+            strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / columns));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
         strip.RowStyles.Add(new RowStyle(SizeType.Absolute, 1));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
@@ -182,21 +190,38 @@ internal sealed class OverviewPage : ControlPanelPage
             BackColor = AppTheme.Separator,
             Margin = Padding.Empty
         }, 0, 1);
-        strip.SetColumnSpan(strip.GetControlFromPosition(0, 1)!, 3);
+        strip.SetColumnSpan(strip.GetControlFromPosition(0, 1)!, columns);
 
         _cpuValue = AddSensor(strip, 0, 0, L.T("Процессор", "CPU", "处理器"), PanelIcon.Thermometer);
         _fanValue = AddSensor(strip, 1, 0, L.T("Вентиляторы", "Fans", "风扇"), PanelIcon.Fan);
         _batteryTempValue = AddSensor(strip, 2, 0, L.T("Батарея", "Battery", "电池温度"), PanelIcon.Thermometer);
-        _memoryValue = AddSensor(strip, 0, 2, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
+        // The sign is the whole meaning here: the same number is a drain on battery and a
+        // charge on AC, and the strip has no room for the sentence that would say so.
+        _batteryPowerValue = AddSensor(strip, 3, 0, L.T("Мощность батареи", "Battery power", "电池功率"), PanelIcon.Battery);
+
+        var systemColumn = 0;
+        if (hasProcessorPower)
+        {
+            _processorPowerValue = AddSensor(strip, systemColumn++, 2,
+                L.T("Мощность ЦП", "CPU power", "CPU 功耗"), PanelIcon.Bolt);
+        }
+
+        _memoryValue = AddSensor(strip, systemColumn++, 2, L.T("Память", "Memory", "内存"), PanelIcon.Memory);
         // The drive is named rather than described: "free space" alone does not say where,
         // and the system volume is the only one the application has an opinion about.
         var systemRoot = Path.GetPathRoot(Environment.SystemDirectory) ?? "C:\\";
         var drive = systemRoot.TrimEnd('\\').TrimEnd(':');
         _diskValue = AddSensor(
-            strip, 1, 2,
-            L.T($"Свободно на {drive}:", $"{drive}: free", $"{drive}盘可用空间"),
+            strip, systemColumn++, 2,
+            L.T($"{drive}: свободно", $"{drive}: free", $"{drive}盘可用空间"),
             PanelIcon.Disk);
-        _networkValue = AddSensor(strip, 2, 2, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
+        _networkValue = AddSensor(strip, systemColumn, 2, L.T("Сеть", "Network", "网络"), PanelIcon.Network);
+        if (!hasProcessorPower)
+        {
+            // Without the processor cell the last row is one short: the network cell takes
+            // the remaining width rather than leaving a hole in the corner.
+            strip.SetColumnSpan(strip.GetControlFromPosition(systemColumn, 2)!, 2);
+        }
 
         card.Controls.Add(strip);
 
@@ -577,9 +602,9 @@ internal sealed class OverviewPage : ControlPanelPage
     }
 
     /// <summary>
-    /// Paints the six values from the two snapshots: the firmware one (CPU and battery
-    /// temperature, fans) and the operating-system one (load, memory, free space, network).
-    /// A stale firmware snapshot only blanks its own three cells - the system values keep
+    /// Paints the values from the two snapshots: the firmware one (CPU and battery
+    /// temperature, fans) and the operating-system one (load, power, memory, free space,
+    /// network). A stale firmware snapshot only blanks its own cells - the system values keep
     /// updating, because they do not depend on the privileged task at all.
     /// </summary>
     private void UpdateSensorValues()
@@ -607,10 +632,15 @@ internal sealed class OverviewPage : ControlPanelPage
             _sensorStale.ForeColor = _sensorRefreshPending ? AppTheme.Muted : AppTheme.Warning;
         }
 
+        // The two power cells come from the operating system, so they stay live while the
+        // firmware snapshot is stale - like the memory and network values below.
+        _batteryPowerValue.Text = FormatPower(system.BatteryPowerWatts, withSign: true);
+        if (_processorPowerValue is not null)
+            _processorPowerValue.Text = FormatPower(system.CpuPackageWatts, withSign: false);
+
         _memoryValue.Text = system is { MemoryUsedBytes: { } used, MemoryTotalBytes: { } total }
             ? $"{Gigabytes(used, "0.0")} / {Gigabytes(total, "0")} " + ByteUnit
-            : "—";
-        _diskValue.Text = system.DiskFreeBytes is { } free ? $"{Gigabytes(free, "0")} " + ByteUnit : "—";
+            : "—";        _diskValue.Text = system.DiskFreeBytes is { } free ? $"{Gigabytes(free, "0")} " + ByteUnit : "—";
         // Both directions in one cell: the arrows are the only thing that distinguishes
         // them, and the pair still fits the third of the card.
         _networkValue.Text = system is { NetworkDownBytesPerSecond: { } down, NetworkUpBytesPerSecond: { } up }
@@ -622,6 +652,26 @@ internal sealed class OverviewPage : ControlPanelPage
         => (temperature is { } value ? $"{value} °C" : "—")
             + " · "
             + (load is { } percent ? $"{percent}%" : "—");
+
+    /// <summary>
+    /// One decimal of watts. The battery keeps its sign: "+12,3 Вт" while charging and
+    /// "-9,9 Вт" while discharging is the only thing that tells the two apart inside one
+    /// cell, and it is the same convention the tooltip uses. Zero is written without a sign
+    /// because the charge limit holds the battery at its threshold and no current flows -
+    /// a bare "+0,0" was read as a broken reading (issue #14).
+    /// </summary>
+    private static string FormatPower(double? watts, bool withSign)
+    {
+        if (watts is not { } value)
+            return "—";
+
+        var unit = L.T(" Вт", " W", " 瓦");
+        if (Math.Abs(value) < 0.05)
+            return "0" + unit;
+
+        var number = value.ToString("0.0", CultureInfo.CurrentCulture);
+        return withSign ? (value > 0 ? "+" : "-") + number + unit : number + unit;
+    }
 
     private string FormatFans(int? first, int? second)
     {

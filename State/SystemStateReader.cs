@@ -6,9 +6,10 @@ namespace HonorMagicBookHelper;
 /// <summary>
 /// What the operating system reports about the machine as a whole, as opposed to the
 /// firmware values in <see cref="DeviceState"/>. Everything here comes from user-mode
-/// APIs - system times, memory info, drive info, interface counters - so it needs neither
-/// the privileged task nor administrator rights; that is also why it lives apart from the
-/// BIOS reads instead of extending <see cref="DeviceState"/>.
+/// APIs - system times, memory info, drive info, interface counters, the battery and the
+/// energy meter counters - so it needs neither the privileged task nor administrator
+/// rights; that is also why it lives apart from the BIOS reads instead of extending
+/// <see cref="DeviceState"/>.
 ///
 /// The rate-based fields (CPU load, network) need two samples and stay null until the
 /// second one; the caller shows a dash rather than an invented zero.
@@ -20,7 +21,9 @@ internal readonly record struct SystemState(
     long? DiskFreeBytes,
     long? DiskTotalBytes,
     long? NetworkDownBytesPerSecond,
-    long? NetworkUpBytesPerSecond)
+    long? NetworkUpBytesPerSecond,
+    double? BatteryPowerWatts,
+    double? CpuPackageWatts)
 {
     internal static SystemState Empty => default;
 }
@@ -63,7 +66,11 @@ internal sealed class SystemStateReader
             disk?.Free,
             disk?.Total,
             down,
-            up);
+            up,
+            // Both are cached by their own readers: the strip samples every second, the
+            // tooltip asks for the battery value again, and neither changes faster than that.
+            PowerSensors.BatteryWatts(),
+            PowerSensors.ProcessorWatts());
     }
 
     private int? ReadCpuLoad()

@@ -1,3 +1,16 @@
+## Honor MagicBook Helper 2.18.5
+
+Added:
+
+- The overview page shows two power readings. "Battery power" is the charge or discharge
+  rate with a sign: positive while charging, negative while discharging, and no current when
+  the charge limit holds the battery. On battery this is also the whole machine's draw;
+  there is no reading of the adapter's input power on AC, so the cell keeps the battery's
+  own number instead of guessing a machine total.
+- "CPU power" is the processor package draw from the Windows energy meter counters. It is
+  the one reading that still reflects the load while the laptop is charging. Machines
+  without the Intel RAPL domains do not get this cell.
+
 ## Honor MagicBook Helper 2.18.4
 
 Added:

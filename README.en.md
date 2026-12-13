@@ -43,7 +43,7 @@
 | Touchpad | Press sensitivity, vibration strength, edge swipes for brightness and volume, corner presses to minimise or close a window | Panel, tray menu, F3 |
 | Touchscreen | Turn the touchscreen off or on | Panel, tray menu |
 | Microphone / camera | Mute the microphone and turn off the camera with one key | F7, F8 |
-| System status | CPU temperature and load, fan speed, memory, free space on drive C, network speed | Overview page, tray icon hover |
+| System status | CPU temperature and load, fan speed, battery power, CPU power, memory, free space on drive C, network speed | Overview page, tray icon hover |
 | Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) | Panel, tray menu |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection | Panel, tray menu |
 | Drivers | Looks up BIOS and driver updates for your model in HONOR's official catalogue, downloads and verifies them | Drivers and BIOS window |
@@ -78,7 +78,7 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 
 | Page | Contents |
 | --- | --- |
-| Overview | CPU temperature and load, fan speed, battery temperature, memory, free space on drive C, network speed; four status tiles (battery, backlight, refresh rate, performance) that open the matching page |
+| Overview | CPU temperature and load, fan speed, battery temperature, battery power (positive while charging, negative while discharging, and the whole machine's draw on battery), CPU power, memory, free space on drive C, network speed; four status tiles (battery, backlight, refresh rate, performance) that open the matching page |
 | Battery & performance | Four charge limits; battery condition (current full charge capacity against design capacity); a button to export the Windows battery report, which can turn on the Diagnostic Policy Service and retry when it is disabled; the performance mode switch |
 | Keyboard | Backlight level, auto-off timeout, backlight schedule; function key actions: one of 21 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, brightness, volume and media keys, lock, screen off and more) |
 | Touchpad & touchscreen | Press sensitivity, vibration strength, gesture switches; the touchscreen has its own card to turn it off or on |

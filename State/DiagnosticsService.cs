@@ -7,13 +7,6 @@ internal static class DiagnosticsService
     // NotifyIcon.Text cannot be longer than 127 characters.
     private const int MaxTooltipLength = 127;
 
-    private const int PowerCacheMilliseconds = 2000;
-
-    /// <summary>Power sample together with the measurement time: read and written as a whole.</summary>
-    private sealed record PowerSample(double? Watts, long Ticks);
-
-    private static PowerSample? _power;
-
     // The tooltip is rebuilt on every hover over the icon, so the strings
     // are accumulated in a buffer, and only literals are localized: interpolating
     // both language variants at once would double the allocations.
@@ -144,42 +137,7 @@ internal static class DiagnosticsService
     }
 
     // Charge/discharge power in watts: positive while charging, negative while
-    // discharging. Read from the standard root\wmi BatteryStatus class, which is
-    // available without administrator rights, and cached briefly so repeated
-    // tooltip refreshes during a hover don't re-query WMI each time.
-    internal static double? ReadBatteryPowerWatts()
-    {
-        // The absence of a value is cached too: otherwise on a machine without a battery WMI
-        // would be queried on every tooltip repaint.
-        var cached = Volatile.Read(ref _power);
-        if (cached is not null && Environment.TickCount64 - cached.Ticks < PowerCacheMilliseconds)
-            return cached.Watts;
-
-        double? result = null;
-        try
-        {
-            var scope = new ManagementScope(@"\\.\root\wmi");
-            scope.Connect();
-            using var searcher = new ManagementObjectSearcher(
-                scope, new ObjectQuery("SELECT ChargeRate, DischargeRate FROM BatteryStatus"));
-            using var items = searcher.Get();
-            foreach (ManagementBaseObject item in items)
-            {
-                using (item)
-                {
-                    var charge = Convert.ToInt64(item["ChargeRate"] ?? 0L);
-                    var discharge = Convert.ToInt64(item["DischargeRate"] ?? 0L);
-                    result = (charge - discharge) / 1000.0;
-                }
-                break;
-            }
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Could not read battery power", exception);
-        }
-
-        Volatile.Write(ref _power, new PowerSample(result, Environment.TickCount64));
-        return result;
-    }
+    // discharging. The reading and its two-second cache live in PowerSensors, which the
+    // overview strip uses as well - one query for both places instead of two.
+    internal static double? ReadBatteryPowerWatts() => PowerSensors.BatteryWatts();
 }

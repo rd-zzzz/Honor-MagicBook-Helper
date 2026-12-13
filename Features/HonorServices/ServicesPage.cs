@@ -64,18 +64,10 @@ internal sealed class HonorServicesPage : ControlPanelPage
         _coreStatus = CreateStatusLabel();
         coreSection.Controls.Add(_coreStatus);
 
-        coreSection.Controls.Add(new Label
-        {
-            Text = L.T(
-                "Защита QiAnXin, улучшение экрана и драйверы не затрагиваются.",
-                "QiAnXin protection, screen enhancement and drivers are left alone.",
-                "不影响奇安信防护、屏幕增强和驱动。"),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, 0)
-        });
+        coreSection.Controls.Add(CreateDescription(L.T(
+            "Защита QiAnXin, улучшение экрана и драйверы не затрагиваются.",
+            "QiAnXin protection, screen enhancement and drivers are left alone.",
+            "不影响奇安信防护、屏幕增强和驱动。")));
 
         var securitySection = CreateSection(
             L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护"),
@@ -295,11 +287,11 @@ internal sealed class HonorServicesPage : ControlPanelPage
         {
             line = result.Enabled
                 ? result.Services == 0
-                    ? $"{time}  {target}: " + L.T("включить не удалось", "could not be re-enabled", "重新启用失败")
-                    : $"{time}  {target}: " + L.T($"включено ({result.Services})", $"re-enabled ({result.Services})", $"已重新启用（{result.Services} 项）")
+                    ? $"{time}  {target} · " + L.T("включить не удалось", "could not be re-enabled", "重新启用失败")
+                    : $"{time}  {target} · " + L.T($"включено · {result.Services}", $"re-enabled · {result.Services}", $"已重新启用 {result.Services} 项")
                 : result.Services == 0
-                    ? $"{time}  {target}: " + L.T("отключить не удалось", "could not be disabled", "禁用失败")
-                    : $"{time}  {target}: " + L.T($"отключено ({result.Services})", $"disabled ({result.Services})", $"已禁用（{result.Services} 项）");
+                    ? $"{time}  {target} · " + L.T("отключить не удалось", "could not be disabled", "禁用失败")
+                    : $"{time}  {target} · " + L.T($"отключено · {result.Services}", $"disabled · {result.Services}", $"已禁用 {result.Services} 项");
         }
         else if (result.Enabled)
         {
@@ -310,16 +302,16 @@ internal sealed class HonorServicesPage : ControlPanelPage
                         "{0}  荣耀服务重新启用失败"),
                     time)
                 : string.Format(
-                    L.T("{0}  службы HONOR включены обратно: {1}",
-                        "{0}  HONOR services re-enabled: {1}",
+                    L.T("{0}  службы HONOR включены обратно · {1}",
+                        "{0}  HONOR services re-enabled · {1}",
                         "{0}  已重新启用 {1} 个荣耀服务"),
                     time, result.Services);
         }
         else
         {
             line = string.Format(
-                L.T("{0}  остановлено служб: {1}, завершено процессов: {2}",
-                    "{0}  services stopped: {1}, processes ended: {2}",
+                L.T("{0}  остановлено служб {1} · завершено процессов {2}",
+                    "{0}  services stopped {1} · processes ended {2}",
                     "{0}  已停用 {1} 个服务，结束 {2} 个进程"),
                 time, result.Services, result.ProcessesStopped);
         }
@@ -360,14 +352,14 @@ internal sealed class HonorServicesPage : ControlPanelPage
         var states = HonorServicesController.QueryCoreServices();
         var installed = states.Count(state => state.Installed);
         if (installed == 0)
-            return L.T("PC Manager не установлен: служб нет.", "PC Manager is not installed: no services.", "电脑管家未安装，无服务可停用。");
+            return L.T("PC Manager не установлен, служб нет.", "PC Manager is not installed, no services.", "电脑管家未安装，无服务可停用。");
 
         var running = states.Count(state => state.Installed && state.Running);
         var autostart = states.Count(state => state.Installed && !state.AutostartDisabled);
         return string.Format(
-            L.T("Проверка: установлено {0}, работает {1}, автозапуск активен {2}.",
-                "Check: {0} installed, {1} running, {2} still starting automatically.",
-                "复核：已安装 {0} 个，运行中 {1} 个，自启动仍启用 {2} 个。"),
+            L.T("Проверка · установлено {0} · работает {1} · автозапуск активен {2}.",
+                "Recheck · {0} installed · {1} running · {2} still starting automatically.",
+                "复核 · 已安装 {0} 个 · 运行中 {1} 个 · 自启动仍启用 {2} 个。"),
             installed, running, autostart);
     }
 }

@@ -154,25 +154,25 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         _brightnessGesture = AddGesture(
             card,
-            L.T("Левый край: яркость", "Left edge: brightness", "左侧边缘：亮度"),
+            L.T("Левый край меняет яркость", "Left edge adjusts brightness", "左侧边缘调亮度"),
             PanelIcon.Sun,
             TouchpadEdgeGesture.Brightness);
         card.Controls.Add(CreateSwitchRule());
         _volumeGesture = AddGesture(
             card,
-            L.T("Правый край: громкость", "Right edge: volume", "右侧边缘：音量"),
+            L.T("Правый край меняет громкость", "Right edge adjusts volume", "右侧边缘调音量"),
             PanelIcon.Speaker,
             TouchpadEdgeGesture.Volume);
         card.Controls.Add(CreateSwitchRule());
         _controlCenterGesture = AddGesture(
             card,
-            L.T("Правый край: открыть панель", "Right edge: open panel", "右侧边缘：打开面板"),
+            L.T("Правый край открывает панель", "Right edge opens the panel", "右侧边缘打开面板"),
             PanelIcon.ControlCenter,
             TouchpadEdgeGesture.ControlCenter);
         card.Controls.Add(CreateSwitchRule());
         _windowCornerGesture = AddGesture(
             card,
-            L.T("Углы: закрыть / свернуть", "Corners: close / minimize", "角落：关闭 / 最小化"),
+            L.T("Углы закрывают или сворачивают", "Corners close or minimize", "角落关闭或最小化"),
             PanelIcon.WindowCorner,
             TouchpadEdgeGesture.WindowCorners);
 

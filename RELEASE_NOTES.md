@@ -41,6 +41,14 @@ Changed:
   card. On the keyboard page the level row is part of the same grid; on the eye comfort
   page the captions of a schedule that is off are dimmed together with the steppers
   instead of staying bright next to them.
+- Several texts follow the panel's writing rules again, without colons or bracketed
+  asides: the battery conclusion line, the four touchpad gesture rows, the result and
+  recheck lines of the HONOR services page and the update result of the settings page.
+  The high performance switch reads "Enable high performance" like every other switch.
+- The gap under the "Reset the position" button on the settings page is the same eight
+  points as under every other button that has a line of explanation below it. The
+  explanation under the HONOR services buttons is drawn by the shared description label,
+  so it wraps like the others.
 
 ## Honor MagicBook Helper 2.19.0
 

@@ -169,7 +169,7 @@ internal sealed class BatteryPage : ControlPanelPage
             PanelIcon.Bolt);
 
         _performanceSwitch = CreateSwitch(
-            L.T("Включить высокую производительность", "Enable high performance", "开启高性能模式"),
+            L.T("Включить высокую производительность", "Enable high performance", "启用高性能模式"),
             PanelIcon.Bolt);
         _performanceSwitch.CheckedChanged += (_, _) =>
         {
@@ -255,12 +255,12 @@ internal sealed class BatteryPage : ControlPanelPage
         _conclusion.BarColor = AppTheme.ToneColor(TintFor(state.BatteryMode.Value));
 
         var text = string.Format(
-            L.T("Сейчас: {0} · заряд до {1}%",
-                "Current: {0} · charge stops at {1}%",
-                "当前：{0} · 充至 {1}% 停止"),
+            L.T("{0} · заряд до {1}%",
+                "{0} · charge stops at {1}%",
+                "{0} · 充至 {1}% 停止"),
             ModeName(state.BatteryMode), range.End);
         if (range.Nominal)
-            text += L.T(" (номинал)", " (nominal)", "（标称）");
+            text += L.T(" · номинал", " · nominal", " · 标称");
         _conclusion.SetText(text);
     }
 

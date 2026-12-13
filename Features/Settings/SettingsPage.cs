@@ -202,7 +202,7 @@ internal sealed class SettingsPage : ControlPanelPage
         var resetText = L.T("Сбросить положение", "Reset the position", "重置窗口位置");
         _resetPosition = CreateActionButton(resetText, ActionButtonWidth(resetText),
             icon: PanelIcon.Restore);
-        _resetPosition.Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, Owner.Scale(Metrics.Space2));
+        _resetPosition.Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, Owner.Scale(Metrics.Space8));
         _resetPosition.Click += (_, _) => ResetPanelPosition();
         section.Controls.Add(_resetPosition);
         section.Controls.Add(CreateDescription(L.T(
@@ -603,8 +603,8 @@ internal sealed class SettingsPage : ControlPanelPage
             _pendingUpdate = null;
             _updateResult.Text = check.LatestVersion is { } latest
                 ? string.Format(
-                    L.T("Установлена последняя версия ({0}).", "The latest version ({0}) is installed.",
-                        "已是最新版本（{0}）。"),
+                    L.T("Установлена последняя версия {0}.", "The latest version {0} is installed.",
+                        "已是最新版本 {0}。"),
                     latest.ToString(3))
                 : L.T("Обновлений нет.", "There is no newer version.", "没有更新的版本。");
         }
@@ -615,7 +615,7 @@ internal sealed class SettingsPage : ControlPanelPage
                 return;
             _updateResult.ForeColor = AppTheme.Danger;
             _updateResult.Text = L.T(
-                "Не удалось проверить обновление: ", "Could not check for updates: ", "检查更新失败：")
+                "Не удалось проверить обновление · ", "Could not check for updates · ", "检查更新失败 · ")
                 + exception.Message;
         }
         finally

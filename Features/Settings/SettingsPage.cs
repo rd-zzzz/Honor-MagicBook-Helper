@@ -51,6 +51,12 @@ internal sealed class SettingsPage : ControlPanelPage
     // Not readonly: the cards are built by the methods below, and a readonly field
     // cannot be assigned from a method the constructor calls.
     private CheckBox _topMost = null!;
+    private CheckBox _wallpaperSync = null!;
+    private FlatPickerButton _lightWallpaper = null!;
+    private FlatPickerButton _darkWallpaper = null!;
+    private Control _wallpaperRows = null!;
+    private Label _wallpaperSlideshowNote = null!;
+    private Label _wallpaperStatus = null!;
     private CheckBox _startup = null!;
     private CheckBox _notifications = null!;
     private Button _resetPosition = null!;
@@ -152,8 +158,132 @@ internal sealed class SettingsPage : ControlPanelPage
             "Switches the theme of Windows itself. This panel is not affected.",
             "切换 Windows 的深浅色，不影响本面板。")));
 
+        section.Controls.Add(CreateSwitchRule());
+
+        _wallpaperSync = CreateSwitch(L.T(
+            "Обои вслед за темой",
+            "Wallpaper follows the theme",
+            "随主题切换壁纸"));
+        _wallpaperSync.CheckedChanged += (_, _) =>
+        {
+            if (!_updating)
+                _ = ApplyWallpaperSyncAsync(_wallpaperSync.Checked);
+        };
+        section.Controls.Add(_wallpaperSync);
+
+        section.Controls.Add(CreateDescription(L.T(
+            "Для светлого и тёмного режима выбирается своя картинка.",
+            "A picture is chosen for each mode and set when the mode changes.",
+            "深浅色各选一张图，切换时换成对应的那张。")));
+
+        // The slideshow warning is a condition, not a rule of the feature: it only appears
+        // where setting a picture would stop something the person is using.
+        _wallpaperSlideshowNote = CreateDescription(L.T(
+            "Сейчас идёт слайд-шоу: выбранная картинка его остановит.",
+            "A slideshow is running: setting a picture stops it.",
+            "当前在放映幻灯片，换成图片会停止放映。"));
+        _wallpaperSlideshowNote.Visible = !DesktopWallpaper.IsSinglePicture;
+        section.Controls.Add(_wallpaperSlideshowNote);
+
+        _wallpaperRows = BuildWallpaperRows();
+        section.Controls.Add(_wallpaperRows);
+
+        _wallpaperStatus = CreateStatusLabel();
+        section.Controls.Add(_wallpaperStatus);
+
         _appearanceStatus = CreateStatusLabel();
         section.Controls.Add(_appearanceStatus);
+    }
+
+    /// <summary>
+    /// The two pictures, one row each: the caption names the mode, and the picker shows the
+    /// chosen picture as a thumbnail in front of its file name. Drawn like the labelled groups
+    /// above - same caption column, same row height - because it is the same kind of row, only
+    /// the value is a file rather than one of a few options.
+    ///
+    /// The value opens a row of thumbnails instead of a menu of file names: the pictures
+    /// Windows keeps as recent backgrounds are named img0.jpg and img20.jpg, so a list of
+    /// names says nothing about which one is which. The thumbnails are the same five Windows
+    /// shows on its own background page, from the same registry list.
+    /// </summary>
+    private Control BuildWallpaperRows()
+    {
+        var rowHeight = Owner.Scale(Metrics.RowHeight * 2) + Owner.Scale(Metrics.Space8);
+        var table = new TableLayoutPanel
+        {
+            ColumnCount = 2,
+            RowCount = 3,
+            AutoSize = false,
+            Height = rowHeight,
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, 0),
+            Padding = Padding.Empty
+        };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Owner.Scale(Metrics.LabeledCaptionWidth)));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        // Three rows of fixed heights, with a spacer between the two settings: as two equal
+        // halves of the table, the gap had to come from a margin on one of them, and the
+        // picker in that row came out shorter than the one below it.
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Owner.Scale(Metrics.RowHeight)));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Owner.Scale(Metrics.Space8)));
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, Owner.Scale(Metrics.RowHeight)));
+        table.Controls.Add(new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        }, 0, 1);
+        table.SetColumnSpan(table.GetControlFromPosition(0, 1)!, 2);
+
+        _lightWallpaper = AddWallpaperRow(table, 0, L.T("Светлая", "Light", "浅色"), dark: false);
+        _darkWallpaper = AddWallpaperRow(table, 2, L.T("Тёмная", "Dark", "深色"), dark: true);
+        return table;
+    }
+
+    private FlatPickerButton AddWallpaperRow(
+        TableLayoutPanel table, int row, string caption, bool dark)
+    {
+        table.Controls.Add(new FlatLabel
+        {
+            Text = caption,
+            Font = AppTheme.BaseFont,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Card,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = Padding.Empty
+        }, 0, row);
+
+        var picker = new FlatPickerButton
+        {
+            Text = L.T("не выбрана", "not chosen", "未选择"),
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty
+        };
+        picker.Click += (_, _) => OpenWallpaperPicker(dark);
+        table.Controls.Add(picker, 1, row);
+        return picker;
+    }
+
+    /// <summary>
+    /// Opens the row of thumbnails under the picker that was clicked. Picking a picture there
+    /// applies it; the last tile reports <see cref="WallpaperPickerPopup.Browse"/> instead and
+    /// opens the file dialog, for pictures that are not among the recent five.
+    /// </summary>
+    private void OpenWallpaperPicker(bool dark)
+    {
+        var picker = dark ? _darkWallpaper : _lightWallpaper;
+        WallpaperPickerPopup.Open(
+            picker,
+            DesktopWallpaper.Recent(),
+            dark ? HardwareSettings.WallpaperDarkPath : HardwareSettings.WallpaperLightPath,
+            chosen =>
+            {
+                if (chosen == WallpaperPickerPopup.Browse)
+                    _ = ChooseWallpaperAsync(dark);
+                else
+                    _ = AssignWallpaperAsync(dark, chosen);
+            });
     }
 
     private void BuildWindowCard()
@@ -457,6 +587,10 @@ internal sealed class SettingsPage : ControlPanelPage
         var dark = SystemTheme.IsDark;
         foreach (var (value, button) in _windowsThemeButtons)
             button.Checked = value == dark;
+
+        _wallpaperSync.Checked = HardwareSettings.WallpaperSyncEnabled;
+        _wallpaperRows.Visible = HardwareSettings.WallpaperSyncEnabled;
+        UpdateWallpaperTexts();
         _updating = false;
     }
 
@@ -514,6 +648,155 @@ internal sealed class SettingsPage : ControlPanelPage
         var dark = SystemTheme.IsDark;
         foreach (var (value, button) in _windowsThemeButtons)
             button.Checked = value == dark;
+    }
+
+    /// <summary>
+    /// Turns the wallpaper switch on or off. Turning it on applies the picture of the mode in
+    /// effect at once: the person has just asked for it, and waiting for the next flip would
+    /// leave the desktop on the picture of the mode they are no longer in.
+    /// </summary>
+    private async Task ApplyWallpaperSyncAsync(bool enabled)
+    {
+        HardwareSettings.WallpaperSyncEnabled = enabled;
+        _wallpaperRows.Visible = enabled;
+        if (!enabled)
+        {
+            SetStatus(_wallpaperStatus, null);
+            return;
+        }
+
+        var result = await Task.Run(WallpaperSync.SwitchToCurrentMode);
+        ReportWallpaperSwitch(result);
+    }
+
+    private async Task ChooseWallpaperAsync(bool dark)
+    {
+        var current = dark ? HardwareSettings.WallpaperDarkPath : HardwareSettings.WallpaperLightPath;
+        using var dialog = new OpenFileDialog
+        {
+            Title = L.T("Выберите обои", "Choose a picture", "选择壁纸图片"),
+            // Only the formats the shell can draw as a desktop picture: a .webp in the list
+            // would be accepted here and then leave the desktop unchanged.
+            Filter = L.T(
+                "Изображения|*.jpg;*.jpeg;*.png;*.bmp;*.gif",
+                "Pictures|*.jpg;*.jpeg;*.png;*.bmp;*.gif",
+                "图片|*.jpg;*.jpeg;*.png;*.bmp;*.gif"),
+            CheckFileExists = true,
+            Multiselect = false,
+            RestoreDirectory = true
+        };
+
+        // Reopens where the picture of this mode already is, and falls back to the pictures
+        // folder so that the first choice does not start from the last place used elsewhere.
+        if (!string.IsNullOrEmpty(current) && File.Exists(current))
+            dialog.FileName = current;
+        else if (Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) is { Length: > 0 } pictures)
+            dialog.InitialDirectory = pictures;
+
+        if (dialog.ShowDialog(Owner) != DialogResult.OK)
+            return;
+
+        await AssignWallpaperAsync(dark, dialog.FileName);
+    }
+
+    private async Task AssignWallpaperAsync(bool dark, string path)
+    {
+        if (dark)
+            HardwareSettings.WallpaperDarkPath = path;
+        else
+            HardwareSettings.WallpaperLightPath = path;
+
+        UpdateWallpaperTexts();
+
+        if (!HardwareSettings.WallpaperSyncEnabled)
+        {
+            SetStatus(_wallpaperStatus, L.T(
+                "Сохранено. Включите переключатель, чтобы обои менялись вместе с темой.",
+                "Saved. Turn the switch on to have the wallpaper follow the theme.",
+                "已保存。打开开关后才会随主题切换。"));
+            return;
+        }
+
+        // A picture chosen for the mode that is not in effect is only stored: it cannot be
+        // shown now without contradicting the mode the desktop is in.
+        if (dark != SystemTheme.IsDark)
+        {
+            SetStatus(_wallpaperStatus, L.T(
+                "Сохранено для другой темы.",
+                "Saved for the other mode.",
+                "已保存，切换到该深浅色时生效。"));
+            return;
+        }
+
+        var result = await Task.Run(WallpaperSync.SwitchToCurrentMode);
+        ReportWallpaperSwitch(result);
+    }
+
+    private void ReportWallpaperSwitch(WallpaperSwitch result)
+    {
+        switch (result)
+        {
+            case WallpaperSwitch.Switched:
+            case WallpaperSwitch.AlreadyThere:
+                SetApplied(_wallpaperStatus);
+                break;
+            case WallpaperSwitch.NotChosen:
+                SetStatus(_wallpaperStatus, L.T(
+                    "Выберите картинку для этого режима.",
+                    "Choose a picture for this mode.",
+                    "先为当前深浅色选一张图。"));
+                break;
+            case WallpaperSwitch.Missing:
+                SetStatus(_wallpaperStatus, L.T(
+                    "Файл обоев не найден.",
+                    "The wallpaper file is missing.",
+                    "找不到这张壁纸的文件。"), AppTheme.Danger);
+                break;
+            default:
+                SetStatus(_wallpaperStatus, L.T(
+                    "Не удалось сменить обои.",
+                    "Could not change the wallpaper.",
+                    "无法设置壁纸。"), AppTheme.Danger);
+                break;
+        }
+    }
+
+    private void UpdateWallpaperTexts()
+    {
+        var none = L.T("не выбрана", "not chosen", "未选择");
+        UpdateWallpaperRow(_lightWallpaper, HardwareSettings.WallpaperLightPath, none);
+        UpdateWallpaperRow(_darkWallpaper, HardwareSettings.WallpaperDarkPath, none);
+    }
+
+    /// <summary>
+    /// One row of the pair: the file name and its thumbnail, or the muted word for a mode
+    /// that has no picture yet. The thumbnail is decoded off the UI thread - a wallpaper takes
+    /// about 130 ms - and the file name stands in for it until it arrives.
+    /// </summary>
+    private void UpdateWallpaperRow(FlatPickerButton picker, string? path, string none)
+    {
+        picker.Tag = path;
+        picker.Preview = null;
+        // A file that was deleted is not a choice any more: the name would only promise a
+        // picture that the switch cannot set.
+        var usable = path is { Length: > 0 } file && File.Exists(file);
+        picker.Text = usable ? Path.GetFileName(path) : none;
+        // A row that has nothing chosen stays quiet: it is a value that happens to be empty,
+        // not a caption.
+        picker.ForeColor = usable ? AppTheme.Foreground : AppTheme.Muted;
+
+        if (usable)
+            _ = LoadWallpaperPreviewAsync(picker, path!);
+    }
+
+    private async Task LoadWallpaperPreviewAsync(FlatPickerButton picker, string path)
+    {
+        var picture = await Task.Run(() => WallpaperThumbnails.Get(path));
+        // The row may have been pointed at another file, or rebuilt for a new language, while
+        // the picture was being decoded.
+        if (IsDisposed || picker.IsDisposed || !string.Equals(picker.Tag as string, path, StringComparison.OrdinalIgnoreCase))
+            return;
+        picker.Preview = picture;
     }
 
     /// <summary>

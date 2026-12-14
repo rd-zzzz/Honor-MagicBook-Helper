@@ -22,6 +22,26 @@ internal sealed class FlatPickerButton : Button
     private bool _hovered;
     private bool _pressed;
 
+    /// <summary>
+    /// A small picture in front of the label, for a picker whose values are pictures: the
+    /// name of a wallpaper file says nothing about how it looks. Null for every other picker,
+    /// where the value is a word and the label starts at the same inset.
+    /// </summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal Image? Preview
+    {
+        get => _preview;
+        set
+        {
+            if (ReferenceEquals(_preview, value))
+                return;
+            _preview = value;
+            Invalidate();
+        }
+    }
+
+    private Image? _preview;
+
     internal FlatPickerButton()
     {
         SetStyle(
@@ -93,8 +113,34 @@ internal sealed class FlatPickerButton : Button
             AppTheme.Separator);
 
         // The label starts one inset from the left edge and ends before the chevron: a
-        // long action name is shortened rather than pushed under it.
+        // long action name is shortened rather than pushed under it. A preview sits in that
+        // inset and moves the label to its right.
         var inset = Metrics.Scale(this, Metrics.Space12);
+        var textLeft = inset;
+        if (Preview is { } preview)
+        {
+            var previewWidth = Metrics.Scale(this, Metrics.WallpaperPreviewWidth);
+            var previewHeight = Math.Max(
+                1, (int)Math.Round(previewWidth * (float)preview.Height / preview.Width));
+            previewHeight = Math.Min(previewHeight, Height - Metrics.Scale(this, Metrics.Space8));
+            var previewWidthActual = Math.Max(
+                1, (int)Math.Round(previewHeight * (float)preview.Width / preview.Height));
+            var bounds = new Rectangle(
+                inset,
+                (Height - previewHeight) / 2,
+                previewWidthActual,
+                previewHeight);
+            // The thumbnail is already 16:9, so it fills the box; the clip only rounds the
+            // corners, the way the picture tiles of the picker are rounded.
+            using var clip = FlatPaint.RoundedRect(bounds, Metrics.Scale(this, Metrics.RadiusSmall));
+            var state = graphics.Save();
+            graphics.SetClip(clip);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.DrawImage(preview, bounds);
+            graphics.Restore(state);
+            textLeft = bounds.Right + Metrics.Scale(this, Metrics.Space8);
+        }
+
         var iconSize = Metrics.Scale(this, Metrics.IconInline);
         var iconLeft = Math.Max(inset, Width - inset - iconSize);
         TextRenderer.DrawText(
@@ -102,9 +148,9 @@ internal sealed class FlatPickerButton : Button
             Text,
             Font,
             new Rectangle(
-                inset,
+                textLeft,
                 0,
-                Math.Max(0, iconLeft - inset - Metrics.Scale(this, Metrics.Space8)),
+                Math.Max(0, iconLeft - textLeft - Metrics.Scale(this, Metrics.Space8)),
                 Height),
             Enabled ? ForeColor : AppTheme.Muted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis

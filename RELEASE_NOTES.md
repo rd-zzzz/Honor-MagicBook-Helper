@@ -1,3 +1,19 @@
+## Honor MagicBook Helper 2.21.0
+
+Added:
+
+- The settings page can switch the desktop picture together with the Windows light and dark
+  mode. One picture is chosen for each mode from a row of thumbnails - the same five Windows
+  shows as recent images, from the same list, plus a tile that opens the file dialog - and the
+  one that matches is set when the mode changes, whether it was changed with the two buttons
+  above or in the Windows settings page, since both raise the same event. The chosen picture
+  is shown as a thumbnail in its row, so the name of a file like img20.jpg is not the only
+  thing on screen. The cell is not something Windows offers: its themes change the picture
+  only when a whole theme is applied, so a per-mode picture has to be swapped by an
+  application.
+- Setting a picture ends a slideshow or Windows Spotlight on that desktop. The card says so,
+  and only while a slideshow is actually running.
+
 ## Honor MagicBook Helper 2.20.0
 
 This release collects everything since 2.18.2. Versions 2.18.3 to 2.19.0 were numbered in

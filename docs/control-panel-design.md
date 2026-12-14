@@ -2615,3 +2615,69 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 | 最小浮动宽度（内容 453.8 pt） | 只算过：时间行两列标题各 122.9 pt，俄语最长标题 64 pt；关于卡三个按钮需要 466 pt，放不下，仍是两行 |
 | 真实屏幕 | 这一轮做的时候机器已锁屏，截图全黑，没有做屏幕对照。离屏渲染走的是 `DrawToBitmap`，与屏幕是同一套绘制代码 |
 | 硬件 | 触控板手势、荣耀服务的停用与启用、驱动窗口都没有实际执行；这一轮只改版式和文案，没有动硬件命令 |
+
+---
+
+## 54. 第三十八轮：壁纸随主题切换（2.21.0）
+
+要解决的问题：Windows 没有「深色一张、浅色一张」的壁纸设置。设置里的「主题」是整套应用（背景、颜色、声音、指针），换了主题壁纸才跟着换；手动在「颜色」里切深浅色，壁纸不动。所以只能由程序自己换图。
+
+### 54.1 实测（ZQC-P，BIOS 1.12，单屏 3120×2080）
+
+| 项 | 结果 |
+|---|---|
+| `SystemParametersInfo(SPI_SETDESKWALLPAPER=0x14)` 加 `SPIF_UPDATEINIFILE`、`SPIF_SENDCHANGE` | 成功，单次 191 / 235 ms；`Control Panel\Desktop\WallPaper` 立刻更新，`WallpaperStyle=10`、`TileWallpaper=0` 不变 |
+| `SPI_GETDESKWALLPAPER=0x73` | 与注册表值一致，可直接判断「已经是这张」 |
+| 整链路时延 | 写 `Personalize` 两个值并广播 `ImmersiveColorSet` 后，`SystemEvents.UserPreferenceChanged` 在 330 ms 到达，设壁纸完成在 606 ms |
+| 事件频率 | 任何系统设置变化都会引发，同一件事会连来几次；只比较 `AppsUseLightTheme` 的值才不重复设图 |
+| `RegNotifyChangeKeyValue` | 也能用（探针 300 ms 内触发），但没必要：托盘本来就订阅了上面那个事件 |
+| 多显示器 | 本机只有一块活动屏（另有 3 个虚拟显示适配器未启用），`IDesktopWallpaper` 的逐屏能力用不上 |
+
+### 54.2 决定
+
+| 事项 | 决定 | 理由 |
+|---|---|---|
+| 触发 | 复用 `SystemEvents.UserPreferenceChanged` | 面板的两个按钮和 Windows 设置页走同一条广播，一条路径覆盖两种来源；托盘图标本来就靠这个事件换深浅图标 |
+| 去重 | 记住上次的 `AppsUseLightTheme`，值没变就返回 | 事件成串到达，否则一次翻转会连设几次壁纸，每次都约 200 ms 且文件被重解码 |
+| 写入方式 | `SPI_SETDESKWALLPAPER` | 单屏够用，`IDesktopWallpaper` 只多出逐屏图片 |
+| 选图 | 行内缩略图 + 点行弹出的缩略图浮层：最近 5 张（`BackgroundHistoryPath0..4`，与 Windows 设置同源）+ 一格「浏览…」进文件对话框 | 文件名叫 `img0.jpg` / `img20.jpg`，看不出是哪张；缩略图是唯一能认出图的形式，而 Windows 的「最近使用的图像」正好就是这五张 |
+| 关掉开关 | 不恢复开之前的壁纸 | 恢复会和用户期间手动换的壁纸打架；关掉只停止后续自动切换 |
+| 幻灯片与聚焦 | 直接覆盖，卡内说明只在当前是幻灯片时出现一句 | 系统行为，不终止幻灯片就换不了图；限制成立时才提示 |
+| 启动时 | 只把当时的深浅色记作基线，不纠正壁纸 | 否则每次开机都会覆盖用户手动设的背景 |
+
+### 54.3 实现与降级
+
+| 项 | 位置 |
+|---|---|
+| 设图、读当前图、最近 5 张、是否幻灯片 | `Infrastructure/DesktopWallpaper.cs` |
+| 缩略图解码与缓存（160×90） | `Infrastructure/WallpaperThumbnails.cs` |
+| 缩略图浮层（6 格，最后格是「浏览…」） | `Controls/WallpaperPickerPopup.cs` |
+| 行内缩略图（`Preview` 属性） | `Controls/FlatPickerButton.cs` |
+| 尺寸常量 | `Infrastructure/Metrics.cs`：`WallpaperPreviewWidth`、`WallpaperTile*` |
+| 观察翻转、按模式取图、去重与串行 | `Features/Settings/WallpaperSync.cs` |
+| 三项设置 | `HardwareSettings.WallpaperSyncEnabled` / `WallpaperLightPath` / `WallpaperDarkPath` |
+| 界面 | `Features/Settings/SettingsPage.cs`，在「Windows 主题」说明下方：开关、两行「浅色 / 深色 + 缩略图 + 文件名」、状态行、幻灯片提示 |
+| 接线 | `HelperApplicationContext`：构造时 `WallpaperSync.Start()`，`OnUserPreferenceChanged` 里 `WallpaperSync.Observe()` |
+
+- 设定图放在 `Task.Run` 里：一次约 200 ms，放在界面线程会让面板卡一下。
+- 串行用一个 `SemaphoreSlim`，进入后再读当前深浅色：连续翻转最后停在最后一次的模式上，旧的那次不会把图换回去。
+- 壁纸文件被删：跳过这次并记一行日志，主题照常切换，状态行显示「找不到这张壁纸的文件」（`Danger`）。
+- 缩略图只用 GDI+（`Image.FromFile` + 高质量缩放）在后台线程解码，一张约 130 ms，五张约 0.65 s；外壳缩略图 `IShellItemImageFactory` 虽快（冷 512 ms、热 58 ms / 5 张），但对某些文件返回失败（`OneDrive` 那张），而且要 STA 线程，收益不值。
+- 缩略图只在内存里缓存一份 160×90（约 57 KB / 张），行内 40×23 与浮层 80×45 都从它缩放：同一张图不会解码两次。
+- 解码失败（文件损坏、格式不支持）：格子里留空，日志记一行，不影响其余格子与选图。
+- 浮层关闭：失焦、Esc，或选中一格；选「浏览…」时先关浮层再开文件对话框。
+- 文件名过长在行内以省略号截断，完整路径不显示；取消文件对话框不改设置，也不动壁纸。
+- 托盘没运行（只跑 `--set-*` 命令行）时该功能不生效：没有消息循环，也就没有这个事件。
+- 三语文案都是内联字符串，没有新增 `static readonly`。
+
+### 54.4 验证
+
+| 验证 | 结果 |
+|---|---|
+| `dotnet build` | 0 警告 0 错误 |
+| 端到端探针（仓库外，已删） | 订阅 `UserPreferenceChanged`、写两个值并广播，深色图在 606 ms 后生效，切回浅色同样生效，结束后恢复原主题与原壁纸 |
+| 最近 5 张的读取 | 本机五条全在，顺序与 Windows 设置页的缩略图行一致（`img0` / `img20` / `img24` / 用户图 / `img28`） |
+| 缩略图耗时（探针，已删） | GDI+ 五张 648 ms（单张解码 66–123 ms + 缩放 54–62 ms）；外壳缩略图冷 512 ms、热 58 ms，但 `OneDrive` 那张失败 |
+| 面板界面（首版，文件名菜单） | 真机截图：只列出 `img0.jpg` / `img20.jpg`，看不出是哪张图 |
+| 面板界面（次版，文件对话框） | 仍不容易找到系统自带壁纸 |
+| 面板界面（本版） | 仓库外探针离屏渲染真实 `ControlPanelForm`（225%、深色与浅色）：两行各 81 px，行内缩略图 90×50、文件名紧随其后；浮层 1224×155 px（6 格 × 180×101），选中的那张是强调色描边，深色与浅色两套配色都可辨 |

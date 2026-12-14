@@ -75,6 +75,11 @@ internal static class Metrics
     /// entries. Cards stay square; the notification card has a larger radius of its own.
     /// </summary>
     internal const int Radius = 4;
+    /// <summary>
+    /// The radius of a picture rather than of a control: a thumbnail in a row or a tile of the
+    /// wallpaper picker, where the full control radius would round away a quarter of the image.
+    /// </summary>
+    internal const int RadiusSmall = 2;
     /// <summary>Inset of the keyboard focus rectangle, the same in every control that draws one.</summary>
     internal const int FocusInset = 2;
 
@@ -116,6 +121,20 @@ internal static class Metrics
     internal const int IconGap = 6;
     /// <summary>Icon size of a navigation entry that carries a caption next to it.</summary>
     internal const int IconNavLabelled = 20;
+
+    // ---- Wallpaper picker -----------------------------------------------------
+    /// <summary>
+    /// A picture in front of a picker label: 16:9 at the height of the row, small enough that
+    /// the file name still fits beside it.
+    /// </summary>
+    internal const int WallpaperPreviewWidth = 40;
+    /// <summary>A tile of the wallpaper picker: the size Windows uses for the same row.</summary>
+    internal const int WallpaperTileWidth = 80;
+    internal const int WallpaperTileHeight = 45;
+    internal const int WallpaperTileGap = 8;
+    internal const int WallpaperPopupPadding = 12;
+    /// <summary>Gap between the row that opened the picker and the picker itself.</summary>
+    internal const int WallpaperPopupOffset = 4;
 
     // ---- Navigation rail ------------------------------------------------------
     internal const int RailWidth = 60;

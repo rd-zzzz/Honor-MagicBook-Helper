@@ -86,7 +86,7 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 | Eye comfort | Eye comfort switch, three colour temperatures (Cool / Standard / Warm), e-book mode or comfort display (one at a time), natural light, an hourly schedule; a notice when HDR or automatic colour management is on |
 | Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection; risky actions ask for confirmation |
-| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, window placement, always on top, reset the window position, start with Windows, notification cards, the Drivers and BIOS window, check for updates, open the log, clean up and exit |
+| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, a wallpaper per mode, window placement, always on top, reset the window position, start with Windows, notification cards, the Drivers and BIOS window, check for updates, open the log, clean up and exit |
 
 The interface is available in Simplified Chinese, English and Russian. It follows the Windows display language by default (other languages fall back to English), and you can fix it to one of the three on the Settings page.
 

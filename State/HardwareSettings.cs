@@ -56,6 +56,9 @@ internal static class HardwareSettings
     private const string ControlPanelPlacementValue = "ControlPanelPlacement";
     private const string InterfaceLanguageValue = "InterfaceLanguage";
     private const string ThemeModeValue = "ThemeMode";
+    private const string WallpaperSyncValue = "WallpaperSync";
+    private const string WallpaperLightValue = "WallpaperLight";
+    private const string WallpaperDarkValue = "WallpaperDark";
     private const string NotificationsEnabledValue = "NotificationsEnabled";
 
     // Access comes from the UI thread, background tasks and the WMI event handler,
@@ -222,6 +225,31 @@ internal static class HardwareSettings
     {
         get => ReadEnum<AppThemeMode>(ThemeModeValue) ?? AppThemeMode.System;
         set => WriteEnum<AppThemeMode>(ThemeModeValue, value);
+    }
+
+    /// <summary>
+    /// Whether the desktop picture follows the Windows light and dark mode. Off by default:
+    /// nothing of this application's should change what the desktop looks like until the
+    /// person asks for it.
+    /// </summary>
+    internal static bool WallpaperSyncEnabled
+    {
+        get => ReadInt(WallpaperSyncValue) is { } value && value != 0;
+        set => WriteInt(WallpaperSyncValue, value ? 1 : 0);
+    }
+
+    /// <summary>The picture for the light mode, null until one has been picked.</summary>
+    internal static string? WallpaperLightPath
+    {
+        get => ReadString(WallpaperLightValue) is { Length: > 0 } path ? path : null;
+        set => WriteString(WallpaperLightValue, value);
+    }
+
+    /// <summary>The picture for the dark mode, null until one has been picked.</summary>
+    internal static string? WallpaperDarkPath
+    {
+        get => ReadString(WallpaperDarkValue) is { Length: > 0 } path ? path : null;
+        set => WriteString(WallpaperDarkValue, value);
     }
 
     /// <summary>

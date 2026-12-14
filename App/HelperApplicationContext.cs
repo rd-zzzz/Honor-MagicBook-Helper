@@ -138,6 +138,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _hidNotification = NativeMethods.RegisterHidDeviceNotification(_window.Handle);
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        // The mode this process starts in is the baseline, not a change: the first event that
+        // disagrees with it is what puts a wallpaper on screen.
+        WallpaperSync.Start();
         _displayNotification = NativeMethods.RegisterPowerSettingNotification(
             _window.Handle, NativeMethods.GuidConsoleDisplayState, NativeMethods.DeviceNotifyWindowHandle);
 
@@ -1563,6 +1566,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
         catch (InvalidOperationException)
         {
         }
+
+        // The same event is what a light/dark flip arrives as. The value is compared inside,
+        // so the rest of the burst - any change of system settings raises this - costs one
+        // registry read.
+        WallpaperSync.Observe();
     }
 
     private void UpdateTheme() => UpdateTrayIcon();

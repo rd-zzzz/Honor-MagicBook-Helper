@@ -140,35 +140,49 @@ internal sealed class SystemStateReader
 
     private (long? Down, long? Up) ReadNetwork(long elapsedMilliseconds)
     {
-        // Only the adapter Windows would actually use for the internet: a machine with a
-        // Hyper-V or a WSL switch has several adapters that are "up" and see the same
-        // packets, and summing them reports the traffic twice. With no route at all there
-        // is nothing to show either way.
-        var active = ActiveInterfaceIndex();
-        long received = 0;
-        long sent = 0;
-        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+        long received;
+        long sent;
+        try
         {
-            if (adapter.OperationalStatus != OperationalStatus.Up
-                || adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
-                continue;
-
-            try
+            // Only the adapter Windows would actually use for the internet: a machine with a
+            // Hyper-V or a WSL switch has several adapters that are "up" and see the same
+            // packets, and summing them reports the traffic twice. With no route at all there
+            // is nothing to show either way.
+            var active = ActiveInterfaceIndex();
+            received = 0;
+            sent = 0;
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (active is { } index && adapter.GetIPProperties().GetIPv4Properties()?.Index != index)
+                if (adapter.OperationalStatus != OperationalStatus.Up
+                    || adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
                     continue;
 
-                // The counters are 32-bit in the IP helper API even though the wrapper
-                // exposes them as long: the cast makes a wrap of the counter count as a
-                // reset instead of a huge number.
-                var statistics = adapter.GetIPv4Statistics();
-                received += unchecked((uint)statistics.BytesReceived);
-                sent += unchecked((uint)statistics.BytesSent);
+                try
+                {
+                    if (active is { } index && adapter.GetIPProperties().GetIPv4Properties()?.Index != index)
+                        continue;
+
+                    // The counters are 32-bit in the IP helper API even though the wrapper
+                    // exposes them as long: the cast makes a wrap of the counter count as a
+                    // reset instead of a huge number.
+                    var statistics = adapter.GetIPv4Statistics();
+                    received += unchecked((uint)statistics.BytesReceived);
+                    sent += unchecked((uint)statistics.BytesSent);
+                }
+                catch (NetworkInformationException)
+                {
+                    // An adapter that disappeared between enumeration and the query.
+                }
             }
-            catch (NetworkInformationException)
-            {
-                // An adapter that disappeared between enumeration and the query.
-            }
+        }
+        catch (NetworkInformationException exception)
+        {
+            // Enumerating the interfaces itself failed - the whole stack was reset between
+            // two samples. One missing reading is worth less than a second of the strip, and
+            // the next sample starts its own baseline.
+            AppLog.Info($"Could not enumerate the network interfaces: {exception.Message}");
+            _hasNetworkBaseline = false;
+            return (null, null);
         }
 
         if (!_hasNetworkBaseline || elapsedMilliseconds <= 0)

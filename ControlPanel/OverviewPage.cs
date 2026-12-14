@@ -99,8 +99,20 @@ internal sealed class OverviewPage : ControlPanelPage
         // is looking at.
         _systemTimer.Tick += (_, _) =>
         {
-            SystemSensors.Refresh();
-            UpdateSensorValues();
+            try
+            {
+                SystemSensors.Refresh();
+                UpdateSensorValues();
+            }
+            catch (Exception exception)
+            {
+                // A reading that fails must not reach the interface thread handler: the timer
+                // fires every second, and a card would appear once per half minute for as long
+                // as the failure lasts. The run stops instead and starts again the next time
+                // the page is shown or the panel finishes sliding in.
+                AppLog.Error("Updating the system sensor strip failed", exception);
+                _systemTimer.Stop();
+            }
         };
 
         var card = CreateSection(
@@ -526,7 +538,18 @@ internal sealed class OverviewPage : ControlPanelPage
         if (_systemTimer.Enabled)
             return;
 
-        SystemSensors.Refresh();
+        try
+        {
+            SystemSensors.Refresh();
+        }
+        catch (Exception exception)
+        {
+            // Same rule as in the tick above: the first sample of a run must not throw out of
+            // a visibility handler either, and without it there is nothing to show.
+            AppLog.Error("Sampling the system sensors failed", exception);
+            return;
+        }
+
         _systemTimer.Start();
     }
 

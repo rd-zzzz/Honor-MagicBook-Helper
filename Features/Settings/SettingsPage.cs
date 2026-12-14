@@ -666,6 +666,10 @@ internal sealed class SettingsPage : ControlPanelPage
         }
 
         var result = await Task.Run(WallpaperSync.SwitchToCurrentMode);
+        // The page is rebuilt when the language or the theme changes, and the switch can be
+        // flipped just before that: the status line would then belong to a disposed page.
+        if (IsDisposed)
+            return;
         ReportWallpaperSwitch(result);
     }
 
@@ -729,6 +733,10 @@ internal sealed class SettingsPage : ControlPanelPage
         }
 
         var result = await Task.Run(WallpaperSync.SwitchToCurrentMode);
+        // Same reason as in ApplyWallpaperSyncAsync: the write is the last thing this page
+        // does, and it must not land on a page that a rebuild has disposed.
+        if (IsDisposed)
+            return;
         ReportWallpaperSwitch(result);
     }
 

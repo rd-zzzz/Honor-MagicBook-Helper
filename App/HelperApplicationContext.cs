@@ -295,9 +295,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _disposed = true;
             Program.ReportFailure = null;
             // The window is closed before the services stop: its handlers still
-            // access the backlight scheduler and the registry.
+            // access the backlight scheduler and the registry. Not Close(): a user closing
+            // would be answered with a slide out, and the message loop is ending, so the
+            // animation would be cut off halfway. This is also what lets FormClosed run,
+            // which is where the static subscriptions and the frame thread are taken down.
             foreach (var panel in Application.OpenForms.OfType<ControlPanelForm>().ToArray())
-                panel.Close();
+                panel.CloseWithoutAnimation();
             _touchpadService.Dispose();
             _powerModeEvents?.Dispose();
             _backlightSchedule.Dispose();
@@ -1484,13 +1487,25 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         if (eventArgs.Button == MouseButtons.Right)
         {
-            Action? action;
             using var menu = CreateMenu();
             var commandId = menu.Show(_window.Handle);
             HideNativeTooltip();
-            action = menu.GetCallback(commandId);
-            if (action is not null)
+            var action = menu.GetCallback(commandId);
+            if (action is null)
+                return;
+
+            if (_disposed || _uiDispatcher.IsDisposed)
+                return;
+
+            try
+            {
                 _uiDispatcher.BeginInvoke(action);
+            }
+            catch (InvalidOperationException)
+            {
+                // The tray is leaving between the menu and the post: like the other twelve
+                // marshalling points, a closed dispatcher is not an error to report.
+            }
         }
     }
 

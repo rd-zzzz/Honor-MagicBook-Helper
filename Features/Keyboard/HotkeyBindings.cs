@@ -49,7 +49,8 @@ internal enum HotkeyAction
     LockScreen,
     ScreenOff,
     Calculator,
-    SystemTheme
+    SystemTheme,
+    KeepAwake
 }
 
 /// <summary>
@@ -106,7 +107,8 @@ internal static class HotkeyBindings
             HotkeyAction.LockScreen,
             HotkeyAction.ScreenOff,
             HotkeyAction.Calculator,
-            HotkeyAction.SystemTheme
+            HotkeyAction.SystemTheme,
+            HotkeyAction.KeepAwake
         ],
         [
             HotkeyAction.None

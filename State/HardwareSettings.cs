@@ -62,6 +62,8 @@ internal static class HardwareSettings
     private const string WallpaperLightValue = "WallpaperLight";
     private const string WallpaperDarkValue = "WallpaperDark";
     private const string NotificationsEnabledValue = "NotificationsEnabled";
+    private const string KeepAwakeDurationValue = "KeepAwakeDuration";
+    private const string KeepAwakeStopOnUnplugValue = "KeepAwakeStopOnUnplug";
 
     // Access comes from the UI thread, background tasks and the WMI event handler,
     // so access to the shared key is serialized.
@@ -586,6 +588,18 @@ internal static class HardwareSettings
     {
         get => ReadString(OneTimeFullChargeBootStampValue);
         set => WriteString(OneTimeFullChargeBootStampValue, value);
+    }
+
+    internal static KeepAwakeDuration KeepAwakeDuration
+    {
+        get => ReadEnum<KeepAwakeDuration>(KeepAwakeDurationValue) ?? KeepAwakeDuration.Indefinite;
+        set => WriteEnum<KeepAwakeDuration>(KeepAwakeDurationValue, value);
+    }
+
+    internal static bool KeepAwakeStopOnUnplug
+    {
+        get => ReadInt(KeepAwakeStopOnUnplugValue) is not 0;
+        set => WriteInt(KeepAwakeStopOnUnplugValue, value ? 1 : 0);
     }
 
     /// <summary>

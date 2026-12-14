@@ -70,6 +70,7 @@ internal enum PanelIcon
     UpdateCheck,
     Window,
     Trash,
+    Awake,
 }
 
 /// <summary>
@@ -186,6 +187,7 @@ internal static class PanelIcons
             case PanelIcon.UpdateCheck: UpdateCheck(stroke, fill); break;
             case PanelIcon.Window: Window(stroke, fill); break;
             case PanelIcon.Trash: Trash(stroke, fill); break;
+            case PanelIcon.Awake: Awake(stroke, fill); break;
         }
     }
 
@@ -794,5 +796,16 @@ internal static class PanelIcons
         Polyline(stroke, 4.3F, 4.4F, 5.2F, 13.2F, 10.8F, 13.2F, 11.7F, 4.4F);
         Line(stroke, 6.9F, 6.6F, 7.1F, 11.2F);
         Line(stroke, 9.1F, 6.6F, 8.9F, 11.2F);
+    }
+
+    /// <summary>A coffee cup with two short steam lines: keeps the screen awake.</summary>
+    private static void Awake(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Polyline(stroke, 3.0F, 6.4F, 3.0F, 11.4F, 10.6F, 11.4F, 10.6F, 6.4F, 3.0F, 6.4F);
+        stroke.StartFigure();
+        stroke.AddArc(9.0F, 7.2F, 3.8F, 3.2F, -90, 180);
+        Line(stroke, 2.4F, 13.4F, 11.2F, 13.4F);
+        Line(stroke, 5.4F, 2.8F, 5.4F, 4.6F);
+        Line(stroke, 8.2F, 2.8F, 8.2F, 4.6F);
     }
 }

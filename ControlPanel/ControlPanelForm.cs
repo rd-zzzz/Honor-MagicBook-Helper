@@ -62,6 +62,7 @@ internal sealed class ControlPanelForm : Form
 
     private readonly BacklightScheduleService _schedule;
     private readonly EyeCareService _eyeCare;
+    private readonly KeepAwakeService _keepAwake;
     private readonly Func<DriverManagerForm> _showDriverManager;
     private readonly Func<Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
@@ -117,6 +118,7 @@ internal sealed class ControlPanelForm : Form
     internal ControlPanelForm(
         BacklightScheduleService schedule,
         EyeCareService eyeCare,
+        KeepAwakeService keepAwake,
         Func<DriverManagerForm> showDriverManager,
         Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
@@ -126,6 +128,7 @@ internal sealed class ControlPanelForm : Form
     {
         _schedule = schedule;
         _eyeCare = eyeCare;
+        _keepAwake = keepAwake;
         _showDriverManager = showDriverManager;
         _applyRefreshRate = applyRefreshRate;
         _performanceModeChanged = performanceModeChanged;
@@ -659,6 +662,9 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>The eye-care service is needed by the display &amp; eye comfort page.</summary>
     internal EyeCareService EyeCare => _eyeCare;
+
+    /// <summary>The keep-awake service is needed by the settings page.</summary>
+    internal KeepAwakeService KeepAwake => _keepAwake;
 
     /// <summary>Converts design points (96 dpi) into physical screen pixels.</summary>
     internal int Scale(int value) => (int)Math.Round(value * _scale);

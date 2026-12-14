@@ -35,6 +35,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly CameraMuteService _cameraMute;
     private readonly RefreshRateService _refreshRate;
     private readonly EyeCareService _eyeCare;
+    private readonly KeepAwakeService _keepAwake;
     private readonly ApplicationUpdateWatcher _applicationUpdates;
     private Icon _trayIcon;
     private IntPtr _tooltipText;
@@ -98,6 +99,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _cameraMute = new CameraMuteService();
         _refreshRate = new RefreshRateService();
         _eyeCare = new EyeCareService();
+        _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, Glyphs.Display));
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
         // A choice made before a separate registry value appeared
@@ -324,6 +326,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // Drops the gamma curve: a tinted screen after the tray icon is gone would look
             // like a bug the person cannot undo.
             _eyeCare.Dispose();
+            _keepAwake.Dispose();
             _micMute.Dispose();
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
             _applicationUpdates.Dispose();
@@ -412,6 +415,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
             AudioMenu.Build(audioSub);
         }
 
+        var keepAwakeSub = menu.AddSubMenu(
+            L.T("Не усыплять", "Keep awake", "保持亮屏"),
+            L.T("Не даёт экрану погаснуть и компьютеру уснуть.",
+                "Keeps the screen on and prevents sleep.",
+                "保持屏幕常亮并阻止系统休眠。"));
+        KeepAwakeMenu.Build(keepAwakeSub, _keepAwake);
+
         if (ApplicationUpdateWatcher.Available is { } applicationUpdate)
         {
             var version = applicationUpdate.Version.ToString(3);
@@ -460,6 +470,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             form = new ControlPanelForm(
                 _backlightSchedule,
                 _eyeCare,
+                _keepAwake,
                 ShowDriverManager,
                 () => _refreshRate.ApplyAsync("panel", force: true),
                 UpdateTrayIcon,
@@ -967,6 +978,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             case HotkeyAction.SystemTheme:
                 _ = Task.Run(ToggleSystemTheme);
                 break;
+            case HotkeyAction.KeepAwake:
+                ToggleKeepAwake();
+                break;
             default:
                 AppLog.Info($"Function key {key} does nothing");
                 break;
@@ -1427,6 +1441,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         _lastTooltipUpdate = now;
         var text = DiagnosticsService.BuildCompactToolTip();
+        if (_keepAwake.IsActive)
+        {
+            var awakeLine = L.T("Не усыплять: ", "Keep awake: ", "保持亮屏：") + _keepAwake.FormatStatus();
+            var combined = $"{text}\n{awakeLine}";
+            // NotifyIcon.Text has a 127-character Win32 limit.
+            if (combined.Length <= 127)
+                text = combined;
+        }
         if (text == _tooltipCache)
             return;
 
@@ -1676,6 +1698,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // the rate: at other times the person's choice is not touched.
             _ = _refreshRate.ApplyAsync("power");
             _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("power", NotifyOneTimeFullChargeRestored);
+            _keepAwake.OnPowerStatusChanged();
             return;
         }
 
@@ -1689,6 +1712,38 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // devices and the icon, and the power event arrives from another thread.
             PostRestoreAfterResume();
         }
+    }
+
+    private void RunOnUiThread(Action action)
+    {
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+        try
+        {
+            if (!_uiDispatcher.InvokeRequired)
+            {
+                action();
+                return;
+            }
+            _uiDispatcher.BeginInvoke(() =>
+            {
+                if (!_disposed)
+                    action();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private void ToggleKeepAwake()
+    {
+        var active = _keepAwake.Toggle();
+        ShowNotification(
+            active
+                ? L.T("Режим «Не усыплять» включён", "Keep awake is on", "保持亮屏已开启")
+                : L.T("Режим «Не усыплять» выключен", "Keep awake is off", "保持亮屏已关闭"),
+            Glyphs.Display);
     }
 
     private void NotifyOneTimeFullChargeRestored(BatteryProtectionMode mode)

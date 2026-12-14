@@ -356,6 +356,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         HotkeyAction.ScreenOff => L.T("Погасить экран", "Screen off", "关闭屏幕"),
         HotkeyAction.Calculator => L.T("Калькулятор", "Calculator", "计算器"),
         HotkeyAction.SystemTheme => L.T("Тёмная тема Windows", "Windows dark mode", "Windows 深色模式"),
+        HotkeyAction.KeepAwake => L.T("Не усыплять", "Keep awake", "保持亮屏"),
         _ => L.T("Ничего", "Nothing", "无动作")
     };
 

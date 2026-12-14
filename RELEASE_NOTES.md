@@ -1,3 +1,21 @@
+## Honor MagicBook Helper 2.21.1
+
+Changed:
+
+- The short feedback animations now run from elapsed time instead of a fixed number of
+  timer steps: the status line spinner and fade-out, the notification card fade, the value
+  cross-fade and the driver progress marquee. A late UI timer message used to stretch a
+  fixed-step animation, and on a 120 Hz panel the 15 ms timer only advanced every second
+  frame. The busy arc also turned about five and a half turns a second in 30-degree jumps,
+  which read as flicker; it now turns once a second at a continuous angle. The panel slide
+  already followed the compositor clock, and these smaller animations use the same idea.
+
+Fixed:
+
+- The badge in front of a fading status line - the tick for "Applied" or the warning dot -
+  stayed fully opaque while the text faded and then vanished together with the whole line.
+  It now fades with the text.
+
 ## Honor MagicBook Helper 2.21.0
 
 Added:

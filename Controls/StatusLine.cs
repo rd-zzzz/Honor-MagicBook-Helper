@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
 namespace HonorMagicBookHelper;
@@ -17,14 +18,19 @@ namespace HonorMagicBookHelper;
 internal sealed class StatusLine : Label
 {
     private const int HoldMilliseconds = 2500;
-    private const int StepMilliseconds = 15;
-    private const int FadeSteps = 12;
+    private const int TimerIntervalMilliseconds = 15;
+    // The fade used to be a fixed twelve steps; run it for a wall-clock duration so a late UI
+    // timer message cannot stretch how long the line takes to disappear.
+    private const int FadeDurationMilliseconds = 180;
+    // The busy arc used to jump 30 degrees every 15 ms, twelve steps a turn (~5.5 turns a
+    // second), which read as flicker rather than a spinner. The angle is now derived from
+    // elapsed time, one turn a second, and stays continuous on a 120 Hz panel.
+    private const int SpinnerPeriodMilliseconds = 1000;
 
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = StepMilliseconds };
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = TimerIntervalMilliseconds };
     private Color _target = AppTheme.Muted;
-    private long _holdUntil;
-    private int _fadeStep;
-    private int _phase;
+    // Stopwatch timestamp of the current hold/fade or busy run; every frame is derived from it.
+    private long _startTimestamp;
     private bool _busy;
 
     internal StatusLine()
@@ -53,8 +59,7 @@ internal sealed class StatusLine : Label
         if (string.IsNullOrEmpty(Text))
             return;
 
-        _holdUntil = Environment.TickCount64 + HoldMilliseconds;
-        _fadeStep = 0;
+        _startTimestamp = Stopwatch.GetTimestamp();
         _timer.Start();
     }
 
@@ -67,7 +72,7 @@ internal sealed class StatusLine : Label
         if (string.IsNullOrEmpty(Text))
             return;
 
-        _phase = 0;
+        _startTimestamp = Stopwatch.GetTimestamp();
         _timer.Start();
     }
 
@@ -119,16 +124,19 @@ internal sealed class StatusLine : Label
     {
         if (_busy)
         {
-            _phase = (_phase + 1) % 12;
+            // The angle is read from the run clock in OnPaint; a tick only requests the next frame.
             Invalidate();
             return;
         }
 
-        if (Environment.TickCount64 < _holdUntil)
+        var elapsed = ElapsedMilliseconds(_startTimestamp);
+
+        // Full strength for the hold; only the time after that fades. Both run from one clock.
+        if (elapsed < HoldMilliseconds)
             return;
 
-        _fadeStep++;
-        var progress = Math.Min(1f, _fadeStep / (float)FadeSteps);
+        var progress = Math.Clamp(
+            (elapsed - HoldMilliseconds) / (float)FadeDurationMilliseconds, 0f, 1f);
         ForeColor = FlatPaint.Interpolate(_target, BackColor, progress);
         if (progress < 1f)
             return;
@@ -137,6 +145,9 @@ internal sealed class StatusLine : Label
         Text = string.Empty;
         Visible = false;
     }
+
+    private static long ElapsedMilliseconds(long startTimestamp)
+        => (Stopwatch.GetTimestamp() - startTimestamp) * 1000 / Stopwatch.Frequency;
 
     protected override void OnPaint(PaintEventArgs paint)
     {
@@ -150,13 +161,18 @@ internal sealed class StatusLine : Label
 
         if (_busy)
         {
+            var elapsed = ElapsedMilliseconds(_startTimestamp);
+            var startAngle = (float)(elapsed % SpinnerPeriodMilliseconds)
+                / SpinnerPeriodMilliseconds * 360f;
             using var pen = new Pen(AppTheme.Accent, Math.Max(1.5F, size / 7F));
-            graphics.DrawArc(pen, 0, top, size, size, _phase * 30, 270);
+            graphics.DrawArc(pen, 0, top, size, size, startAngle, 270);
             left = BadgeSlot;
         }
         else if (HasBadge)
         {
-            DrawBadge(graphics, size, top, _target, warning: _target == AppTheme.Danger);
+            // Paint with the fading foreground, not the fixed target colour, so the badge leaves
+            // together with the text instead of staying fully opaque until the line is hidden.
+            DrawBadge(graphics, size, top, ForeColor, warning: _target == AppTheme.Danger);
             left = BadgeSlot;
         }
 

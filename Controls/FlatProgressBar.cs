@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 
 namespace HonorMagicBookHelper;
 
@@ -10,8 +11,14 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class FlatProgressBar : Control
 {
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 30 };
+    private const int TimerIntervalMilliseconds = 30;
+    // One marquee cycle in 1.5 s. The phase advances by elapsed time instead of a fixed 0.02
+    // per tick, so a late timer message does not slow the bar down.
+    private const int CycleDurationMilliseconds = 1500;
+
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = TimerIntervalMilliseconds };
     private float _phase;
+    private long _lastTickTimestamp;
     private int _value;
     private int _minimum;
     private int _maximum = 100;
@@ -27,9 +34,13 @@ internal sealed class FlatProgressBar : Control
             true);
         _timer.Tick += (_, _) =>
         {
-            // One cycle per second and a half: fast enough to read as "working", slow enough
-            // not to distract from the list that is being filled.
-            _phase = (_phase + 0.02F) % 1F;
+            var now = Stopwatch.GetTimestamp();
+            if (_lastTickTimestamp != 0)
+            {
+                var elapsed = (now - _lastTickTimestamp) * 1000 / Stopwatch.Frequency;
+                _phase = (_phase + elapsed / (float)CycleDurationMilliseconds) % 1F;
+            }
+            _lastTickTimestamp = now;
             Invalidate();
         };
     }
@@ -126,7 +137,12 @@ internal sealed class FlatProgressBar : Control
     private void UpdateAnimation()
     {
         if (_style == ProgressBarStyle.Marquee && Visible)
+        {
+            // Reset the delta base so the first tick after the bar is shown does not count the
+            // time it spent hidden.
+            _lastTickTimestamp = Stopwatch.GetTimestamp();
             _timer.Start();
+        }
         else
             _timer.Stop();
     }

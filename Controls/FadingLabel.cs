@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 
 namespace HonorMagicBookHelper;
 
@@ -13,12 +14,13 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class FadingLabel : Label
 {
-    private const int StepMilliseconds = 18;
-    private const int Steps = 8;
+    private const int TimerIntervalMilliseconds = 18;
+    // Eight 18 ms steps expressed as one duration; a late tick no longer lengthens the fade.
+    private const int FadeDurationMilliseconds = 144;
 
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = StepMilliseconds };
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = TimerIntervalMilliseconds };
     private Color _target = AppTheme.Foreground;
-    private int _step;
+    private long _startTimestamp;
     // True while the fade itself assigns ForeColor: its own steps must not be mistaken for
     // a new target, or the fade would chase them.
     private bool _stepping;
@@ -50,7 +52,7 @@ internal sealed class FadingLabel : Label
         if (!Animate || string.IsNullOrEmpty(Text) || !Visible)
             return;
 
-        _step = 0;
+        _startTimestamp = Stopwatch.GetTimestamp();
         _stepping = true;
         ForeColor = BackColor;
         _stepping = false;
@@ -60,8 +62,8 @@ internal sealed class FadingLabel : Label
 
     private void OnTick(object? sender, EventArgs eventArgs)
     {
-        _step++;
-        var progress = Math.Min(1f, _step / (float)Steps);
+        var progress = Math.Clamp(
+            ElapsedMilliseconds(_startTimestamp) / (float)FadeDurationMilliseconds, 0f, 1f);
         _stepping = true;
         ForeColor = FlatPaint.Interpolate(BackColor, _target, progress);
         _stepping = false;
@@ -70,6 +72,9 @@ internal sealed class FadingLabel : Label
 
         _timer.Stop();
     }
+
+    private static long ElapsedMilliseconds(long startTimestamp)
+        => (Stopwatch.GetTimestamp() - startTimestamp) * 1000 / Stopwatch.Frequency;
 
     protected override void Dispose(bool disposing)
     {

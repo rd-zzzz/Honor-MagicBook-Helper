@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
 namespace HonorMagicBookHelper;
@@ -32,7 +33,9 @@ internal sealed class NotificationOverlay : Form
     private const double VerticalBias = 0.86;
     private const int HoldMilliseconds = 3_000;
     private const int FadeIntervalMilliseconds = 15;
-    private const double FadeStep = 0.10;
+    // Fade from ShownOpacity to zero over this long, driven by elapsed time rather than a fixed
+    // opacity step per tick.
+    private const int FadeOutDurationMilliseconds = 150;
     // Translucency as in HONOR's former indicator: the card is readable, but
     // the content of the window underneath shows through it.
     private const double ShownOpacity = 0.90;
@@ -50,6 +53,7 @@ internal sealed class NotificationOverlay : Form
     private readonly Label _iconLabel;
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
+    private long _fadeStartTimestamp;
     private readonly float _scale;
     private readonly Screen _screen;
     // Whether the current message carries a glyph. Kept separately from _iconLabel.Visible:
@@ -313,22 +317,25 @@ internal sealed class NotificationOverlay : Form
     private void OnHoldTimerTick(object? sender, EventArgs eventArgs)
     {
         _holdTimer.Stop();
+        _fadeStartTimestamp = Stopwatch.GetTimestamp();
         _fadeTimer.Start();
     }
 
     private void OnFadeTimerTick(object? sender, EventArgs eventArgs)
     {
-        var next = Opacity - FadeStep;
-        if (next > 0)
-        {
-            Opacity = next;
+        var progress = Math.Clamp(
+            ElapsedMilliseconds(_fadeStartTimestamp) / (float)FadeOutDurationMilliseconds, 0f, 1f);
+        Opacity = ShownOpacity * (1.0 - progress);
+        if (progress < 1f)
             return;
-        }
 
         _fadeTimer.Stop();
         Hide();
         Opacity = ShownOpacity;
     }
+
+    private static long ElapsedMilliseconds(long startTimestamp)
+        => (Stopwatch.GetTimestamp() - startTimestamp) * 1000 / Stopwatch.Frequency;
 
     private void OnCardClick(object? sender, EventArgs eventArgs) => Dismiss();
 

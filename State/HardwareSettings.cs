@@ -67,6 +67,9 @@ internal static class HardwareSettings
     private const string WindowsPowerModeAutoSwitchValue = "WindowsPowerModeAutoSwitch";
     private const string WindowsPowerModeOnBatteryValue = "WindowsPowerModeOnBattery";
     private const string WindowsPowerModeOnAcValue = "WindowsPowerModeOnAc";
+    private const string LowBatteryAlertEnabledValue = "LowBatteryAlertEnabled";
+    private const string LowBatteryAlertPercentValue = "LowBatteryAlertPercent";
+    private const string LowPowerChargerAlertEnabledValue = "LowPowerChargerAlertEnabled";
 
     // Access comes from the UI thread, background tasks and the WMI event handler,
     // so access to the shared key is serialized.
@@ -621,6 +624,24 @@ internal static class HardwareSettings
     {
         get => ReadEnum<WindowsPowerMode>(WindowsPowerModeOnAcValue) ?? WindowsPowerMode.Balanced;
         set => WriteEnum<WindowsPowerMode>(WindowsPowerModeOnAcValue, value);
+    }
+
+    internal static bool LowBatteryAlertEnabled
+    {
+        get => ReadInt(LowBatteryAlertEnabledValue) is { } value && value != 0;
+        set => WriteInt(LowBatteryAlertEnabledValue, value ? 1 : 0);
+    }
+
+    internal static int LowBatteryAlertPercent
+    {
+        get => ReadInt(LowBatteryAlertPercentValue) is { } value && value is 15 or 20 or 25 ? value : 20;
+        set => WriteInt(LowBatteryAlertPercentValue, value is 15 or 20 or 25 ? value : 20);
+    }
+
+    internal static bool LowPowerChargerAlertEnabled
+    {
+        get => ReadInt(LowPowerChargerAlertEnabledValue) is { } value && value != 0;
+        set => WriteInt(LowPowerChargerAlertEnabledValue, value ? 1 : 0);
     }
 
     /// <summary>

@@ -36,6 +36,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly RefreshRateService _refreshRate;
     private readonly EyeCareService _eyeCare;
     private readonly KeepAwakeService _keepAwake;
+    private readonly PowerAlertService _powerAlerts;
     private readonly ApplicationUpdateWatcher _applicationUpdates;
     private Icon _trayIcon;
     private IntPtr _tooltipText;
@@ -100,6 +101,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _refreshRate = new RefreshRateService();
         _eyeCare = new EyeCareService();
         _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, Glyphs.Display));
+        _powerAlerts = new PowerAlertService(message => ShowNotification(message, Glyphs.Battery));
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
         // A choice made before a separate registry value appeared
@@ -272,6 +274,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // End a one-time full charge if the machine was shut down or unplugged while away.
         _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("startup", NotifyOneTimeFullChargeRestored);
         WindowsPowerModeService.ApplyForCurrentPowerSource("startup");
+        _powerAlerts.Observe();
 
         _ = RefreshSensorsAsync();
 
@@ -1701,6 +1704,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("power", NotifyOneTimeFullChargeRestored);
             _keepAwake.OnPowerStatusChanged();
             WindowsPowerModeService.ApplyForCurrentPowerSource("power");
+            _powerAlerts.Observe();
             return;
         }
 

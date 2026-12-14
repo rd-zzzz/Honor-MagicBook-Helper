@@ -54,6 +54,10 @@ internal sealed class BatteryPage : ControlPanelPage
     private CheckBox? _powerModeAutoSwitch;
     private Control? _powerModeAutoPanel;
     private Label? _powerModeStatus;
+    private readonly List<(int Percent, RadioButton Button)> _lowBatteryThresholds = [];
+    private CheckBox _lowBatteryAlertSwitch = null!;
+    private CheckBox _lowChargerAlertSwitch = null!;
+    private Label _alertsStatus = null!;
     private bool _reportBusy;
     private bool _performanceBusy;
     private bool _updating;
@@ -171,6 +175,7 @@ internal sealed class BatteryPage : ControlPanelPage
         BuildPerformanceCard();
         if (WindowsPowerModeController.IsOverlaySupported)
             BuildWindowsPowerModeCard();
+        BuildPowerAlertsCard();
 
         RefreshState();
     }
@@ -312,6 +317,85 @@ internal sealed class BatteryPage : ControlPanelPage
         section.Controls.Add(_powerModeStatus);
     }
 
+    private void BuildPowerAlertsCard()
+    {
+        var section = CreateSection(
+            L.T("Уведомления о питании", "Battery & power alerts", "电量与供电提醒"),
+            null,
+            PanelIcon.Notifications);
+
+        _lowBatteryAlertSwitch = CreateSwitch(
+            L.T("Предупреждать о низком заряде", "Low battery alert", "低电量提醒"),
+            PanelIcon.Battery);
+        _lowBatteryAlertSwitch.CheckedChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            HardwareSettings.LowBatteryAlertEnabled = _lowBatteryAlertSwitch.Checked;
+            SetApplied(_alertsStatus);
+            RefreshPowerAlerts();
+        };
+        section.Controls.Add(_lowBatteryAlertSwitch);
+
+        var thresholdChoices = new List<RadioButton>();
+        foreach (var threshold in new[] { 15, 20, 25 })
+        {
+            var value = threshold;
+            var button = CreateChoice($"{value}%");
+            button.CheckedChanged += (_, _) =>
+            {
+                if (_updating || !button.Checked)
+                    return;
+
+                HardwareSettings.LowBatteryAlertPercent = value;
+                SetApplied(_alertsStatus);
+            };
+            _lowBatteryThresholds.Add((value, button));
+            thresholdChoices.Add(button);
+        }
+        section.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("Порог заряда", "Threshold", "提醒阈值"), thresholdChoices));
+
+        section.Controls.Add(CreateRule());
+
+        _lowChargerAlertSwitch = CreateSwitch(
+            L.T("Предупреждать о слабой зарядке", "Alert when charger power is insufficient", "充电器功率不足时提醒"),
+            PanelIcon.Plug);
+        _lowChargerAlertSwitch.CheckedChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            HardwareSettings.LowPowerChargerAlertEnabled = _lowChargerAlertSwitch.Checked;
+            SetApplied(_alertsStatus);
+        };
+        section.Controls.Add(_lowChargerAlertSwitch);
+
+        section.Controls.Add(CreateDescription(L.T(
+            "Показывает карточку, если при подключённом питании батарея продолжает разряжаться.",
+            "Shows a card when the battery keeps discharging while plugged in.",
+            "接通电源但电池持续掉电时弹出通知。")));
+
+        _alertsStatus = CreateStatusLabel();
+        section.Controls.Add(_alertsStatus);
+    }
+
+    private void RefreshPowerAlerts()
+    {
+        _updating = true;
+        var lowEnabled = HardwareSettings.LowBatteryAlertEnabled;
+        _lowBatteryAlertSwitch.Checked = lowEnabled;
+        var threshold = HardwareSettings.LowBatteryAlertPercent;
+        foreach (var (percent, button) in _lowBatteryThresholds)
+        {
+            button.Enabled = lowEnabled;
+            button.Checked = percent == threshold;
+        }
+        _lowChargerAlertSwitch.Checked = HardwareSettings.LowPowerChargerAlertEnabled;
+        _updating = false;
+    }
+
     private List<RadioButton> BuildPowerModeChoices(
         List<(WindowsPowerMode Mode, RadioButton Button)> target,
         Action<WindowsPowerMode> onSelected)
@@ -413,6 +497,7 @@ internal sealed class BatteryPage : ControlPanelPage
         // not answer, and the performance switch must still show its own state.
         RefreshPerformance(state);
         RefreshWindowsPowerMode();
+        RefreshPowerAlerts();
         _updating = true;
         foreach (var (mode, button) in _buttons)
             button.Checked = state.BatteryMode == mode;

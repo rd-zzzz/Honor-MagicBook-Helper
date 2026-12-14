@@ -28,9 +28,23 @@ internal sealed class HonorWmiSession : IDisposable
         {
             if (instance["InstanceName"] is string name
                 && name.EndsWith(PreferredInstance, StringComparison.OrdinalIgnoreCase))
+            {
+                // The one held back is not used after all: the sensor read creates a session
+                // every second, and leaving a COM object to the finalizer on that path is a
+                // slow leak rather than a harmless one.
+                first?.Dispose();
                 return instance;
-            first ??= instance;
+            }
+
+            if (first is null)
+            {
+                first = instance;
+                continue;
+            }
+
+            instance.Dispose();
         }
+
         return first;
     }
 

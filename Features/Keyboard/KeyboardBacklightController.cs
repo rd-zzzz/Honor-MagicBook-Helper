@@ -17,6 +17,16 @@ internal sealed class KeyboardBacklightController
     private const byte ModeHigh = 0x04;
     private const byte ModeAuto = 0x10;
 
+    /// <summary>
+    /// The longest timeout offered on the page. A command line or an older build can carry
+    /// any ushort; the value is clamped rather than rejected, because the caller is as often
+    /// the restore after wake-up as it is a person, and one bad value must not fail it.
+    /// </summary>
+    internal const ushort MaxTimeoutSeconds = 300;
+
+    internal static ushort ClampTimeout(ushort seconds)
+        => seconds > MaxTimeoutSeconds ? MaxTimeoutSeconds : seconds;
+
     internal void SetLevel(KeyboardBacklightLevel level)
     {
         using var session = new HonorWmiSession();
@@ -29,7 +39,7 @@ internal sealed class KeyboardBacklightController
     {
         using var session = new HonorWmiSession();
         SetLevel(session, level);
-        session.Call(SetTimeoutCommand | ((ulong)timeoutSeconds << 16));
+        session.Call(SetTimeoutCommand | ((ulong)ClampTimeout(timeoutSeconds) << 16));
         HardwareSensorController.NoteWrittenBacklight(level);
     }
 
@@ -64,6 +74,6 @@ internal sealed class KeyboardBacklightController
 
     internal void SetTimeout(ushort seconds)
     {
-        HonorWmi.Call(SetTimeoutCommand | ((ulong)seconds << 16));
+        HonorWmi.Call(SetTimeoutCommand | ((ulong)ClampTimeout(seconds) << 16));
     }
 }

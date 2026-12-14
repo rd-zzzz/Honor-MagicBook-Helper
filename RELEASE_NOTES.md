@@ -31,6 +31,10 @@ Fixed:
 - The update replaces the application file in one step. Before, the old file was renamed
   aside and the new one moved in, and a failure between the two could leave the folder
   without an exe.
+- A setting restored after wake-up is no longer skipped while the privileged task is still
+  busy with the previous command. The task is registered so that a new start waits for the
+  running one instead of being dropped, and the caller waits for the instance to finish
+  before asking for it.
 
 ## Honor MagicBook Helper 2.20.0
 

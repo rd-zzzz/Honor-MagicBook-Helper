@@ -66,6 +66,22 @@ internal static class PrivilegedHardware
     /// would leave a caller waiting for a result that can no longer arrive.
     /// </summary>
     private const string TaskTimeLimit = "PT5M";
+
+    /// <summary>
+    /// TASK_INSTANCES_QUEUE. A start that arrives while an instance is running waits for it
+    /// instead of being refused. The default is IgnoreNew, which drops the start silently, and
+    /// a dropped start is what made a setting restored after wake-up disappear while another
+    /// command was still writing.
+    /// </summary>
+    private const int TaskInstancesQueue = 1;
+
+    /// <summary>TASK_STATE_RUNNING.</summary>
+    private const int TaskStateRunning = 4;
+
+    // A write takes well under a second, so the wait is over almost at once in the normal
+    // case. The limit is what a person is willing to watch before being told the task is busy.
+    private const int RunningTaskWaitMilliseconds = 5_000;
+    private const int TaskStatePollMilliseconds = 50;
     private const char CommandSeparator = '\u001F';
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
@@ -131,6 +147,10 @@ internal static class PrivilegedHardware
             // task at this limit, and the caller would then wait for a result that
             // can no longer arrive.
             definition.Settings.ExecutionTimeLimit = TaskTimeLimit;
+            // Queue rather than the default: a start that arrives while a command is still
+            // writing has to be held, not thrown away. Two instances would read the same slot
+            // and could both take the command, so this is not set to run them in parallel.
+            definition.Settings.MultipleInstances = TaskInstancesQueue;
 
             action = definition.Actions.Create(0);
             action.Path = GetExecutablePath();
@@ -225,26 +245,40 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Makes the scheduler's own limit visible when it is not the one this build registers.
-    /// It is not rewritten from here: changing a task needs administrator rights, and this
-    /// check runs in the tray. A task killed at a shorter limit looks exactly like one that
-    /// never ran, so the number has to be findable in the log.
+    /// Makes the settings of the registered task visible when they are not the ones this build
+    /// writes. Neither is rewritten from here: changing a task needs administrator rights, and
+    /// this check runs in the tray. Both numbers matter for the same reason - a task killed at a
+    /// shorter limit, or one whose start is dropped because another instance is running, looks
+    /// exactly like a task that never ran.
     /// </summary>
     private static void ReportTimeLimit(dynamic definition)
     {
         try
         {
-            var registered = Convert.ToString(definition.Settings.ExecutionTimeLimit);
-            if (string.Equals(registered, TaskTimeLimit, StringComparison.OrdinalIgnoreCase))
+            var limit = Convert.ToString(definition.Settings.ExecutionTimeLimit);
+            var instances = InstancePolicyName(Convert.ToInt32(definition.Settings.MultipleInstances));
+            if (string.Equals(limit, TaskTimeLimit, StringComparison.OrdinalIgnoreCase)
+                && instances == InstancePolicyName(TaskInstancesQueue))
                 return;
 
-            AppLog.Info($"Privileged task limit is {registered}; it becomes {TaskTimeLimit} the next time the task is registered");
+            AppLog.Info(
+                $"Privileged task is registered as {limit} / {instances}; it becomes {TaskTimeLimit} / {InstancePolicyName(TaskInstancesQueue)} the next time it is registered");
         }
         catch (Exception exception)
         {
-            AppLog.Error("Could not read the privileged task time limit", exception);
+            AppLog.Error("Could not read the settings of the privileged task", exception);
         }
     }
+
+    /// <summary>TASK_INSTANCES_POLICY as the name the task definition uses.</summary>
+    private static string InstancePolicyName(int policy) => policy switch
+    {
+        0 => "Parallel",
+        1 => "Queue",
+        2 => "IgnoreNew",
+        3 => "StopExisting",
+        _ => "Unknown"
+    };
 
     internal static void RemoveRegistered()
     {
@@ -444,8 +478,10 @@ internal static class PrivilegedHardware
         var command = HardwareSettings.PendingHardwareCommand;
         if (string.IsNullOrEmpty(command))
         {
-            // The task managed to start after the caller had already given up and withdrawn the command.
-            AppLog.Error("Privileged instance found no pending command");
+            // Normal with a queued task: an instance started for a command that was already
+            // taken by the instance before it, or withdrawn by a caller that gave up. An error
+            // line here would suggest something is wrong when nothing is.
+            AppLog.Info("Privileged instance found no pending command");
             return 2;
         }
 
@@ -646,6 +682,10 @@ internal static class PrivilegedHardware
                 service = CreateService();
                 folder = service.GetFolder("\\");
                 task = folder.GetTask(TaskName);
+                // The wait sits before the start, not around the pickup: a start the scheduler
+                // drops is not an error the caller can see, so the state is what has to be
+                // looked at.
+                WaitWhileTaskRunning(task, elevation);
                 HardwareSettings.HardwareCommandResult = null;
                 runningTask = task.Run(null);
 
@@ -814,6 +854,49 @@ internal static class PrivilegedHardware
         var now = Environment.TickCount64;
         var stamp = HardwareSettings.PendingHardwareCommandStamp;
         return stamp is { } written && written <= now && now - written < StaleSlotMilliseconds;
+    }
+
+    /// <summary>
+    /// Waits for the instance of a previous command to finish before starting this one.
+    ///
+    /// The scheduler's policy decides what a start does while another instance runs: the one
+    /// this build registers queues it, and an older registration carries the default, which
+    /// throws the start away without a word. A dropped start is invisible to the caller - the
+    /// command sits in its slot until the pickup wait expires, which looks exactly like a task
+    /// that never ran. Five seconds covers every write; the long commands stop services for
+    /// about a minute, and those are the ones a person should hear about rather than wait out.
+    /// </summary>
+    private static void WaitWhileTaskRunning(dynamic task, Elevation elevation)
+    {
+        var deadline = Environment.TickCount64 + RunningTaskWaitMilliseconds;
+        while (TaskIsRunning(task))
+        {
+            if (Environment.TickCount64 >= deadline)
+            {
+                AppLog.Info("The privileged task was still running a previous command after 5 s; the step is skipped");
+                // The same outcome as an occupied slot: a menu action hears about it, a
+                // background step drops the cycle. Neither goes for an elevation prompt.
+                ReportConflict(null, elevation);
+                return;
+            }
+
+            Thread.Sleep(TaskStatePollMilliseconds);
+        }
+    }
+
+    private static bool TaskIsRunning(dynamic task)
+    {
+        try
+        {
+            return Convert.ToInt32(task.State) == TaskStateRunning;
+        }
+        catch (Exception exception)
+        {
+            // A state that cannot be read is not a reason to refuse the command: the start
+            // itself works or it does not, and that answer arrives below.
+            AppLog.Error("Could not read the state of the privileged task", exception);
+            return false;
+        }
     }
 
     private static void ClearStaleSlot()

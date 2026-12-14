@@ -1,7 +1,27 @@
 ## Honor MagicBook Helper 2.20.0
 
+This release collects everything since 2.18.2. Versions 2.18.3 to 2.19.0 were numbered in
+this file but never published on their own.
+
 Added:
 
+- Settings has an Uninstall card. "Clean up and exit" removes the scheduled task, the
+  autostart entry and the saved settings in one go, with a single elevation prompt for the
+  scheduled task - the only leftover that needs administrator rights. The confirmation says
+  that the charge limit lives in the hardware and stays as it is, so it has to be set before
+  the cleanup, and that the exe file is deleted by hand afterwards.
+- The overview page shows two power readings. The battery cell has the charge or discharge
+  rate with a sign: positive while charging, negative while discharging, and no current when
+  the charge limit holds the battery. On battery this is also the whole machine's draw;
+  there is no reading of the adapter's input power on AC, so the cell keeps the battery's
+  own number instead of guessing a machine total. The processor cell has the package draw
+  from the Windows energy meter counters, the one reading that still reflects the load while
+  the laptop is charging. Machines without the Intel RAPL domains show temperature and load
+  only.
+- The HONOR services page shows the live state of both groups next to the title of their
+  card: how many background services are running, and whether QiAnXin protection is running,
+  disabled or stopped. It is read from the system without administrator rights when the page
+  opens and after each action.
 - A picker for a row whose value comes from a long list. Each function key on the keyboard
   page shows its action in one: the action sits next to the key name, and a chevron at the
   far right opens the list. The action used to be centred in a button as wide as the card,
@@ -9,6 +29,41 @@ Added:
 
 Changed:
 
+- One colour per role. The card border and the selected border were separate entries with
+  the same values as the separator and a muted accent, so "selected" and "applied" were
+  drawn with two greens; both use the accent now. The warning colour is called `Danger`: it
+  marks a failure, an action that asks for confirmation first, and an available driver
+  update.
+- The selected option is a single accent stroke instead of a muted border with a second
+  hairline inside it. It is one device pixel wider than the hairline of its neighbours and
+  the tint above it is slightly stronger, so the selected option is easier to tell apart at
+  225 %.
+- Action buttons have five fixed looks and choice groups pick a semantic tone instead of a
+  colour, so no page can draw a button of its own. The fifth look is the link, described
+  below. "Update now" in the About card is the primary action of that card; the danger look
+  marks the three actions that ask for confirmation first.
+- Buttons, the stepper and the navigation rail share one corner radius (buttons had 3, the
+  rail 4). A disabled action button sinks into its card now, as a disabled option already
+  did, instead of keeping the lighter surface.
+- Links are one control in both windows. The update prompt in the status bar underlines
+  itself under the pointer instead of being a flat system button, and the version column of
+  the driver window is drawn by the same link button: a version that can be downloaded is
+  still underlined, one that cannot is not.
+- Borders are a single flat stroke. The lighter top edge every button used to have is gone,
+  and hovering or pressing an option changes only its background, not its border; the tint
+  above the selected option stays.
+- The overview page no longer keeps an empty line under the sensor readings. "Sensors not
+  refreshed" and "Reading sensors…" moved to the right of the card title, and the card is
+  about 20 points shorter.
+- The overview page lines up on one left edge. Section titles, sensor captions and the
+  titles, values and sub-lines of the tiles start at the same place, the icons sit at the
+  card's own edge, and the tile meters and hairlines run from edge to edge like the hairline
+  in the sensor card.
+- The readings on the overview page are grouped by subject in three columns, one cell per
+  subject: processor (temperature, load and power), fans, battery (temperature and power),
+  memory, system drive and network. Two readings that were cut off at the centered panel
+  width now fit (two network rates, a pair of four-digit fan speeds), and a network rate in
+  the same unit is written once for both directions.
 - The function key rows are separated by a small gap instead of running together.
 - The heading of a group inside a card looks the same everywhere: small, muted and without
   an icon, like the colour groups of the display page. The timeout and schedule groups of
@@ -42,6 +97,15 @@ Changed:
 
 Fixed:
 
+- The colour mode card no longer appears on a machine without an Intel GPU. The tray menu
+  already checked for the Intel 3D LUT; the panel page only checked for the calibration
+  files, so on another GPU with PC Manager installed every button answered with an error.
+- A colour mode that has neither its factory table nor the panel measurement from the ICC
+  profile gets no button in the panel or the tray menu. It used to write the identity
+  table, so the picture did not change and nothing said why.
+- A label that fades in takes the colour set while the fade is under way. Opening the panel
+  wrote "sensors not refreshed" and "reading sensors…" a few milliseconds apart, and the
+  second one kept the warning colour of the first, which reads as a failure.
 - The display page no longer keeps an empty line between the "On AC" row and the "Skip in
   full screen" switch. The notice that says a saved refresh rate is currently unavailable
   takes space only while it has something to say.
@@ -51,95 +115,6 @@ Fixed:
   Windows draws a disabled label as a blend of black and the surface, which on the dark
   card is black on dark: the level caption and the hour values of a schedule that is off,
   and the colour temperature caption while eye comfort is off, were nearly invisible.
-
-## Honor MagicBook Helper 2.19.0
-
-Added:
-
-- The HONOR services page shows the live state of both groups next to the title of their
-  card: how many background services are running, and whether QiAnXin protection is
-  running, disabled or stopped. It is read from the system without administrator rights
-  when the page opens and after each action.
-
-Changed:
-
-- One colour per role. The card border and the selected border were separate entries with
-  the same values as the separator and a muted accent, so "selected" and "applied" were
-  drawn with two greens; both use the accent now. The warning colour is called `Danger`:
-  it marks a failure, an action that asks for confirmation first, and an available driver
-  update.
-- The selected option is a single accent stroke instead of a muted border with a second
-  hairline inside it. It is one device pixel wider than the hairline of its neighbours and
-  the tint above it is slightly stronger, so the selected option is easier to tell apart
-  at 225 %.
-- Action buttons have five fixed looks and choice groups pick a semantic tone instead of a
-  colour, so no page can draw a button of its own. The fifth look is the link, described
-  below. "Update now" in the About card is the primary action of that card; the danger
-  look marks the three actions that ask for confirmation first.
-- Buttons, the stepper and the navigation rail share one corner radius (buttons had 3, the
-  rail 4). A disabled action button sinks into its card now, as a disabled option already
-  did, instead of keeping the lighter surface.
-- Links are one control in both windows. The update prompt in the status bar underlines
-  itself under the pointer instead of being a flat system button, and the version column of
-  the driver window is drawn by the same link button: a version that can be downloaded is
-  still underlined, one that cannot is not.
-- Borders are a single flat stroke. The lighter top edge every button used to have is gone,
-  and hovering or pressing an option changes only its background, not its border; the tint
-  above the selected option stays.
-- The overview page no longer keeps an empty line under the sensor readings. "Sensors not
-  refreshed" and "Reading sensors…" moved to the right of the card title, and the card is
-  about 20 points shorter.
-- The overview page lines up on one left edge. Section titles, sensor captions and the
-  titles, values and sub-lines of the tiles start at the same place, the icons sit at the
-  card's own edge, and the tile meters and hairlines run from edge to edge like the
-  hairline in the sensor card.
-- The readings on the overview page are grouped by subject in three columns instead of
-  four: the processor cell shows temperature, load and power, the battery cell temperature
-  and power. Two readings that were cut off at the centered panel width now fit (two
-  network rates, a pair of four-digit fan speeds), and a network rate in the same unit is
-  written once for both directions.
-
-Fixed:
-
-- The battery power reading on the overview page shows one minus sign while discharging
-  (`-6.8 W` instead of `--6.8 W`), the same way the tray tooltip writes it.
-- A label that fades in takes the colour set while the fade is under way. Opening the panel
-  wrote "sensors not refreshed" and "reading sensors…" a few milliseconds apart, and the
-  second one kept the warning colour of the first, which reads as a failure.
-
-## Honor MagicBook Helper 2.18.5
-
-Added:
-
-- The overview page shows two power readings. "Battery power" is the charge or discharge
-  rate with a sign: positive while charging, negative while discharging, and no current when
-  the charge limit holds the battery. On battery this is also the whole machine's draw;
-  there is no reading of the adapter's input power on AC, so the cell keeps the battery's
-  own number instead of guessing a machine total.
-- "CPU power" is the processor package draw from the Windows energy meter counters. It is
-  the one reading that still reflects the load while the laptop is charging. Machines
-  without the Intel RAPL domains do not get this cell.
-
-## Honor MagicBook Helper 2.18.4
-
-Added:
-
-- Settings has an Uninstall card. "Clean up and exit" removes the scheduled task, the
-  autostart entry and the saved settings in one go, with a single elevation prompt for the
-  scheduled task - the only leftover that needs administrator rights. The confirmation says
-  that the charge limit lives in the hardware and stays as it is, so it has to be set before
-  the cleanup, and that the exe file is deleted by hand afterwards.
-
-## Honor MagicBook Helper 2.18.3
-
-Fixed:
-
-- The colour mode card no longer appears on a machine without an Intel GPU. The tray menu
-  already checked for the Intel 3D LUT; the panel page only checked for the calibration
-  files, so on another GPU with PC Manager installed every button answered with an error.
-- A colour mode that has neither its factory table nor the panel measurement from the ICC
-  profile gets no button in the panel or the tray menu. It used to write the identity
-  table, so the picture did not change and nothing said why.
 
 ## Honor MagicBook Helper 2.18.2
 

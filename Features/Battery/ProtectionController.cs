@@ -43,7 +43,29 @@ internal sealed class BatteryProtectionController
             Thread.Sleep(1000);
         }
 
-        SetThresholds(session, thresholds.Start, thresholds.End);
+        try
+        {
+            SetThresholds(session, thresholds.Start, thresholds.End);
+        }
+        catch (Exception exception) when (mode == BatteryProtectionMode.Disabled)
+        {
+            // The (0,0) written above is the intermediate step of turning the limit off, not a
+            // setting of its own. If the real value does not go in, the firmware is left
+            // holding a pair that nothing in the application interprets - and the worst of
+            // the possibilities is a battery that does not charge at all. One retry, and if
+            // that fails as well the log says what the EC may still be holding.
+            AppLog.Error("Turning the charge limit off failed between the two writes; the final thresholds are retried", exception);
+            try
+            {
+                SetThresholds(session, thresholds.Start, thresholds.End);
+            }
+            catch (Exception retryException)
+            {
+                AppLog.Error($"The charge thresholds may have been left at 0,0 by the first write: {retryException.Message}");
+                throw;
+            }
+        }
+
         // The cached sensor snapshot still holds the previous thresholds and is preferred
         // while fresh; without this the page that just wrote a mode reads the old one back.
         HardwareSensorController.NoteWrittenBatteryThresholds(thresholds.Start, thresholds.End);
@@ -71,6 +93,12 @@ internal sealed class BatteryProtectionController
         {
             return false;
         }
+
+        // (0,0) is the intermediate step of turning the limit off, never a pair a person
+        // chooses: written on its own it leaves the battery with no charge window at all.
+        // The four modes go through SetMode, which writes the pair this one must not accept.
+        if (start == 0 && end == 0)
+            return false;
 
         return start is >= 0 and <= 100 && end is >= 0 and <= 100 && start <= end;
     }

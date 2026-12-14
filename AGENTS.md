@@ -109,13 +109,20 @@
 
 ### 硬件写入与特权命令
 
-- 等结果的时长不能短于被调用方的最长耗时：普通写入 30 秒，荣耀服务启停 120 秒，任务自身的 `ExecutionTimeLimit` 还要更长。等太短会把「还在执行」当成「没有执行」，触发 UAC 回退，同一条命令跑两遍。
+- 等结果的时长不能短于被调用方的最长耗时：普通写入 30 秒，荣耀服务启停 120 秒，任务自身的 `ExecutionTimeLimit`（`PT5M`）还要更长。超时不等于「没有执行」：槽位空了说明任务已经取走命令，这时抛 `HardwareCommandUnconfirmedException`，界面说「可能还在应用」，不退回去提权——同一条命令跑两遍会写两次寄存器。只有任务根本没取走时才走 UAC 回退。
 - 等结果用 `RegNotifyChangeKeyValue`，不 sleep 轮询；先注册通知再检查结果，否则中间那一刻的写入会被漏掉。
 - 写入成功后在特权实例里顺带读一次传感器回填快照（`RefreshSensorsBestEffort`），并保留快照里刚写入的阈值、背光、性能模式：EC 可能还没反映，页面会读回旧值。
 - 固件事件不等于固件动作：触控板 `0E` 报告只上报手势和按压，窗口最小化、关闭这类动作要自己实现（`WindowCornerActions`）。只写一个开关不等于功能实现了。收到不认识的 `0E` 字节至少记一行日志。
 - 需要管理员的一次性系统工具（例如 `powercfg /batteryreport`）加一个命令参数交给特权任务执行，不另开一次 UAC，页面也不自己提权。
 - 每次传感器读取都会起一个特权进程：托盘悬停先等指针停住 400 ms，之后 30 秒一次，不要更频繁。
 - 卸载清理只删本程序自己的东西：计划任务走一次 `runas`（`--remove-privileged-task`），Run 值、`HKCU\Software\HonorMagicBookHelper` 和 `%LocalAppData%\HonorMagicBookHelper` 由托盘进程自己删。设置键要在 `Application.Run` 返回之后删，运行期间删会被重建。充电上限在硬件里，清理不替用户改。
+
+### 桌面壁纸
+
+- 壁纸写 `HKCU` 和 `SystemParametersInfo`，不需要管理员权限，也不经特权任务。它和硬件写入是两条平行的路，不要把壁纸命令塞进 `HardwareCommand`。
+- `SPI_SETDESKWALLPAPER` 一次 190–235 ms，只在后台线程调用；设之前先比 `DesktopWallpaper.Current()`，已经是要设的那张就跳过。
+- 跟随深浅色用托盘已有的 `UserPreferenceChanged` 订阅，不新增订阅也不轮询。判断值取 `AppsUseLightTheme`，并和上一次的值比较：改一次设置会连着发好几个事件。
+- 设一张图会结束幻灯片和 Windows 聚焦，这是系统行为；提示只在真的在放幻灯片时出现，不当成功能规则。
 
 ### 状态与读数
 

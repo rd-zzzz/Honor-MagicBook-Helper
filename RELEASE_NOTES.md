@@ -1,3 +1,10 @@
+## Honor MagicBook Helper 2.21.2
+
+Changed:
+
+- Redesigned the application icon (`Assets/HonorMagicBookHelper.ico`) to match the panel's dark charcoal and teal visual language, with tuned strokes for small sizes (16-32 px).
+- Smoothed the system tray icon with an antialiased rounded-square frame and rounded `H` strokes while keeping the filled silhouette for performance mode and the top-right update dot.
+
 ## Honor MagicBook Helper 2.21.1
 
 Added:

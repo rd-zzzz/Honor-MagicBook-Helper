@@ -51,45 +51,49 @@ internal static class TrayIconFactory
         using var bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(bitmap))
         {
-            graphics.SmoothingMode = SmoothingMode.None;
-            graphics.PixelOffsetMode = PixelOffsetMode.None;
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
             graphics.Clear(Color.Transparent);
+
             var foreground = dark ? Color.White : Color.FromArgb(30, 30, 30);
-            var scale = size / 16f;
-            var stroke = Math.Max(1f, MathF.Round(scale));
-            var outer = RectangleF.FromLTRB(2 * scale, 2 * scale, 14 * scale, 14 * scale);
-            var left = new RectangleF(5.5f * scale - stroke / 2, 4 * scale, stroke, 8 * scale);
-            var right = new RectangleF(10.5f * scale - stroke / 2, 4 * scale, stroke, 8 * scale);
-            var crossbar = new RectangleF(
-                5.5f * scale - stroke / 2,
-                8 * scale - stroke / 2,
-                5 * scale + stroke,
-                stroke);
+            var scale = size / 16F;
+            var stroke = Math.Max(1.2F, MathF.Round(scale * 1.25F * 2F) / 2F);
+            var outer = RectangleF.FromLTRB(2F * scale, 2F * scale, 14F * scale, 14F * scale);
+            using var outerPath = FlatPaint.RoundedRect(outer, 2.8F * scale);
+
+            var leftX = 5.75F * scale;
+            var rightX = 10.25F * scale;
+            var topY = (performanceMode ? 5.1F : 5.2F) * scale;
+            var bottomY = (performanceMode ? 10.9F : 10.8F) * scale;
+            var midY = 8F * scale;
 
             if (performanceMode)
             {
                 using var fill = new SolidBrush(foreground);
-                graphics.FillRectangle(fill, outer);
+                graphics.FillPath(fill, outerPath);
                 graphics.CompositingMode = CompositingMode.SourceCopy;
-                using var transparent = new SolidBrush(Color.Transparent);
-                graphics.FillRectangle(transparent, left);
-                graphics.FillRectangle(transparent, right);
-                graphics.FillRectangle(transparent, crossbar);
+                using var cutout = new Pen(Color.Transparent, Math.Max(1.25F, stroke * 1.05F))
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                };
+                DrawLetterH(graphics, cutout, leftX, rightX, topY, bottomY, midY);
+                graphics.CompositingMode = CompositingMode.SourceOver;
             }
             else
             {
-                using var fill = new SolidBrush(foreground);
-                graphics.FillRectangle(fill, outer.Left, outer.Top, outer.Width, stroke);
-                graphics.FillRectangle(fill, outer.Left, outer.Bottom - stroke, outer.Width, stroke);
-                graphics.FillRectangle(fill, outer.Left, outer.Top, stroke, outer.Height);
-                graphics.FillRectangle(fill, outer.Right - stroke, outer.Top, stroke, outer.Height);
-                graphics.FillRectangle(fill, left);
-                graphics.FillRectangle(fill, right);
-                graphics.FillRectangle(fill, crossbar);
+                using var pen = new Pen(foreground, stroke) { LineJoin = LineJoin.Round };
+                graphics.DrawPath(pen, outerPath);
+                using var letterPen = new Pen(foreground, stroke)
+                {
+                    StartCap = LineCap.Round,
+                    EndCap = LineCap.Round,
+                };
+                DrawLetterH(graphics, letterPen, leftX, rightX, topY, bottomY, midY);
             }
 
             if (updateAvailable)
-                DrawUpdateDot(graphics, size, scale, stroke);
+                DrawUpdateDot(graphics, size, scale, Math.Max(1F, MathF.Round(scale)));
         }
 
         var handle = bitmap.GetHicon();
@@ -102,6 +106,14 @@ internal static class TrayIconFactory
         {
             NativeMethods.DestroyIcon(handle);
         }
+    }
+
+    private static void DrawLetterH(
+        Graphics graphics, Pen pen, float leftX, float rightX, float topY, float bottomY, float midY)
+    {
+        graphics.DrawLine(pen, leftX, topY, leftX, bottomY);
+        graphics.DrawLine(pen, rightX, topY, rightX, bottomY);
+        graphics.DrawLine(pen, leftX, midY, rightX, midY);
     }
 
     /// <summary>

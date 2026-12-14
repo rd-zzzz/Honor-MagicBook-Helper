@@ -12,7 +12,7 @@
 - **Lightweight**: a tray icon and a panel that opens when you need it. No background service.
 - **No data collection**: no telemetry. It goes online only to check for updates and look up drivers, see [Network and privacy](#network-and-privacy).
 
-![Honor MagicBook Helper control panel](Assets/Screenshot.png)
+![Honor MagicBook Helper control panel](Assets/Screenshot.en.png)
 
 ## Contents
 

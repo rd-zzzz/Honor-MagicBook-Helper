@@ -2732,6 +2732,13 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 | 每 2 秒在 UI 线程的 WMI 查询 | 待实测 `ReadBatteryWatts` 的中位耗时再定级别与改法 |
 | 损坏图片设为壁纸 | 待真机确认 `SPI_SETDESKWALLPAPER` 对不可解码文件的返回值 |
 
+### 55.7 审查之外的两个发现（本轮不改）
+
+| 发现 | 证据与判断 |
+| --- | --- |
+| 唤醒后的后续命令被饿死 | 计划任务的 `MultipleInstancesPolicy` 是默认的 `IgnoreNew`：前一个实例还在运行时，新的一次启动被静默忽略，命令留在槽位里直到取走超时。本机日志里出现两次（`12:47:23`、`13:53:16`，都是唤醒后的背光恢复）。改 `Queue` 是调度语义的变化，改 `Parallel` 更危险——`RunPendingCommand` 的「读槽位—清空」不是原子的，两个实例会执行同一条命令。需要先决定取舍，本轮只记录 |
+| 两个同名的遗留计划任务 | `Honor Magic Book Helper Privileged Hardware`（名字里 `Magic Book` 分开，指向 `dist\`）与 `Honor PC Helper Privileged Hardware`（旧程序名，指向 `dist\HonorPCHelper.exe`）都还在。两者都没有触发器，代码只按 `Honor MagicBook Helper ...` 启动任务，所以它们不会被执行；卸载清理也只删后者。属于历史残留，不在本轮范围 |
+
 ### 55.6 验证
 
 | 验证 | 结果 |

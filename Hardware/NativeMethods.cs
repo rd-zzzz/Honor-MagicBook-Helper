@@ -172,6 +172,17 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     internal static partial int GetSystemMetrics(int index);
 
+    [LibraryImport("user32.dll", EntryPoint = "PrivateExtractIconsW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial uint PrivateExtractIcons(
+        string fileName,
+        int iconIndex,
+        int cxIcon,
+        int cyIcon,
+        out IntPtr icon,
+        out uint iconId,
+        uint count,
+        uint flags);
+
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool DestroyIcon(IntPtr icon);

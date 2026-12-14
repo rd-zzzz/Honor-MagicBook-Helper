@@ -123,7 +123,9 @@ internal static class PrivilegedHardware
     // Also volatile: the check runs on the pool and in the tray, and a torn read here would
     // mean the same explanation written to the log more than once per run.
     private static volatile bool _taskMismatchReported;
-    private static volatile bool _taskSettingsReported;
+    // An int rather than a flag: the settings check reads two COM properties before it is
+    // done, and two threads arrive there at once on startup. Exchange makes the first one win.
+    private static int _taskSettingsReported;
 
     internal static void EnsureRegistered()
     {
@@ -161,7 +163,7 @@ internal static class PrivilegedHardware
             // The task is now ours: if another build takes it over again,
             // that is worth reporting once more.
             _taskMismatchReported = false;
-            _taskSettingsReported = false;
+            Interlocked.Exchange(ref _taskSettingsReported, 0);
         }
         finally
         {
@@ -258,9 +260,8 @@ internal static class PrivilegedHardware
         // Reading two properties of the task definition is a COM round trip each, which is
         // long enough for a second thread to arrive at the same unchecked flag and log the
         // same line: this check runs on the pool and in the tray.
-        if (_taskSettingsReported)
+        if (Interlocked.Exchange(ref _taskSettingsReported, 1) == 1)
             return;
-        _taskSettingsReported = true;
 
         try
         {
@@ -270,8 +271,11 @@ internal static class PrivilegedHardware
                 && instances == InstancePolicyName(TaskInstancesQueue))
                 return;
 
+            // "After --install-privileged-tasks" rather than "next time it is registered": a
+            // task that keeps working is never registered again, so the old values would stay
+            // for the life of the installation. The line says what actually changes them.
             AppLog.Info(
-                $"Privileged task is registered as {limit} / {instances}; it becomes {TaskTimeLimit} / {InstancePolicyName(TaskInstancesQueue)} the next time it is registered");
+                $"Privileged task is registered as {limit} / {instances}; Queue and {TaskTimeLimit} take effect after --install-privileged-tasks");
         }
         catch (Exception exception)
         {

@@ -89,6 +89,10 @@ internal static class PrivilegedHardware
     // registry: the task is only started after a slot is taken. A value older than
     // this is treated as such a leftover.
     private const int StaleSlotMilliseconds = 120_000;
+    // How long a second command waits for the pipeline before it is told the pipeline is
+    // busy. The lock is held for a whole run, which can be five minutes, and a person who
+    // pressed a button cannot be left watching a setting that does nothing.
+    private const int LockWaitMilliseconds = 2_000;
     private static readonly object RunLock = new();
 
     // A human closed the UAC prompt. Background actions no longer ask
@@ -605,7 +609,18 @@ internal static class PrivilegedHardware
     private static bool TryRunTask(Elevation elevation, string argument, string value,
         int resultTimeoutMilliseconds = ResultTimeoutMilliseconds)
     {
-        lock (RunLock)
+        if (!Monitor.TryEnter(RunLock, LockWaitMilliseconds))
+        {
+            // The lock covers the whole run, including an elevation wait of up to five
+            // minutes, so a caller that cannot get in must not wait invisibly: an action a
+            // person started hears that the pipeline is busy, and a background step skips
+            // the cycle. The result slot is shared by every command, which is why the wait
+            // cannot simply be moved outside the lock.
+            ReportConflict(HardwareSettings.PendingHardwareCommand, elevation);
+            return false;
+        }
+
+        try
         {
             if (!AreTasksAvailable())
                 return CanElevate(elevation) && RunElevatedAndInstall(argument, value);
@@ -662,6 +677,10 @@ internal static class PrivilegedHardware
             }
 
             return WaitForResult(requestId, argument, elevation, resultTimeoutMilliseconds);
+        }
+        finally
+        {
+            Monitor.Exit(RunLock);
         }
     }
 

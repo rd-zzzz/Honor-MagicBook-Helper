@@ -22,6 +22,9 @@ Fixed:
   still in flight. It is now reported as still applying, and the state is read back so the
   panel shows what the hardware actually took. A machine where the firmware never answers
   therefore sees no further prompt: the setting stays unconfirmed until the next read.
+- Pressing a second setting while one is still being applied now says so straight away
+  instead of looking like nothing happened. One command can hold the pipeline for minutes,
+  and a window that does not react reads as a frozen application.
 
 ## Honor MagicBook Helper 2.20.0
 

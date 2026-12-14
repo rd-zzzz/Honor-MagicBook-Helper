@@ -1,5 +1,23 @@
 ## Honor MagicBook Helper 2.21.1
 
+Added:
+
+- One-time 100% charge on the Battery & performance page and in the Charge limit tray submenu:
+  temporarily lifts the active charge limit to 100% and automatically restores the previous
+  limit when the charger is unplugged or on the next boot after shutdown (staying at 100%
+  while still plugged in).
+- Keep awake mode on the Settings page, in the tray menu, and as a remappable function-key
+  action: keeps the display on and prevents sleep using `SetThreadExecutionState` without
+  modifying Windows power timeouts, with optional 30-minute / 1-hour / 2-hour timers and
+  automatic stop when unplugged.
+- Windows power mode card on the Battery & performance page: switches Windows' Best
+  efficiency / Balanced / Best performance overlay in user mode, supports automatic AC/battery
+  switching, and offers a one-click return to the Balanced power plan when the machine is left
+  on a custom plan such as Honor Performance.
+- Event-driven battery and power alerts on the Battery & performance page: optional low
+  battery notification (15% / 20% / 25% with hysteresis) and an alert when the battery keeps
+  discharging while plugged in to an underpowered charger.
+
 Changed:
 
 - The short feedback animations now run from elapsed time instead of a fixed number of

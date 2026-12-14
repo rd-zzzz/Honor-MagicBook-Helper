@@ -35,9 +35,9 @@
 
 | Feature | What it does | Where |
 | --- | --- | --- |
-| Battery | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%); battery condition and export of the Windows battery report | Panel, tray menu |
+| Battery | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%), one-time 100% charge (restores on unplug or next boot), battery condition and Windows battery report export; low-battery and low-power charger alerts | Panel, tray menu |
 | Keyboard | Three backlight levels, auto-off timeout, backlight on a schedule; the actions of the function keys (F7, F8, F10, F12, Fn+R, YOYO) can be changed | Panel, tray menu, Fn+Space |
-| Performance | Performance mode switch, on the same page as the charge limit | Battery & performance page, tray menu, Fn+P |
+| Performance | Performance mode switch, Windows power mode (Best efficiency / Balanced / Best performance) with AC/battery auto-switching, on the same page as the charge limit | Battery & performance page, tray menu, Fn+P |
 | Display | Switches between 60 and 120 Hz when the charger is plugged in or out, or by hand; 13 calibrated colour modes that also switch the Windows colour profile | Panel (Display & colour), tray menu, Fn+R |
 | Eye comfort | Eye comfort mode with adjustable colour temperature (less blue light), e-book mode, comfort display, natural light; can turn on and off on a schedule | Panel, tray menu |
 | Touchpad | Press sensitivity, vibration strength, edge swipes for brightness and volume, corner presses to minimise or close a window | Panel, tray menu, F3 |
@@ -79,14 +79,14 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 | Page | Contents |
 | --- | --- |
 | Overview | CPU temperature and load, fan speed, battery temperature, battery power (positive while charging, negative while discharging, and the whole machine's draw on battery), CPU power, memory, free space on drive C, network speed; four status tiles (battery, backlight, refresh rate, performance) that open the matching page |
-| Battery & performance | Four charge limits; battery condition (current full charge capacity against design capacity); a button to export the Windows battery report, which can turn on the Diagnostic Policy Service and retry when it is disabled; the performance mode switch |
-| Keyboard | Backlight level, auto-off timeout, backlight schedule; function key actions: one of 21 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, brightness, volume and media keys, lock, screen off and more) |
+| Battery & performance | Four charge limits and one-time 100% charge; battery condition and Windows battery report export; performance mode switch; Windows power mode with AC/battery auto-switching and one-click return to Balanced; low-battery and low-power charger alerts |
+| Keyboard | Backlight level, auto-off timeout, backlight schedule; function key actions: one of 22 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, keep awake, brightness, volume and media keys, lock, screen off and more) |
 | Touchpad & touchscreen | Press sensitivity, vibration strength, gesture switches; the touchscreen has its own card to turn it off or on |
 | Display & colour | Refresh rate that follows the power source, and whether to skip full-screen apps; native plus 13 calibrated colour modes (Web & office, Photography, Cinema, Graphic design, HDTV, SDTV, Game, MagicP3, Vivid and more), each also switching the Windows colour profile |
 | Eye comfort | Eye comfort switch, three colour temperatures (Cool / Standard / Warm), e-book mode or comfort display (one at a time), natural light, an hourly schedule; a notice when HDR or automatic colour management is on |
 | Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection; risky actions ask for confirmation |
-| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, a wallpaper per mode, window placement, always on top, reset the window position, start with Windows, notification cards, the Drivers and BIOS window, check for updates, open the log, clean up and exit |
+| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, a wallpaper per mode, window placement, always on top, reset the window position, start with Windows, notification cards, keep awake (with timer and stop-on-unplug), the Drivers and BIOS window, check for updates, open the log, clean up and exit |
 
 The interface is available in Simplified Chinese, English and Russian. It follows the Windows display language by default (other languages fall back to English), and you can fix it to one of the three on the Settings page.
 
@@ -97,7 +97,7 @@ The tray menu is for switching a single setting quickly.
 | Item | Description |
 | --- | --- |
 | **Open control panel** | See [Control panel](#control-panel). Always on top is switched with the pin button at the bottom right of the panel or on the Settings page |
-| **Charge limit** | Sets the charge limit. It is stored in the power controller, so it survives a restart and works while the app is not running |
+| **Charge limit** | Sets the charge limit, or lifts it to 100% once until unplugged or restarted. Stored in the power controller, so it survives a restart and works while the app is not running |
 | **Keyboard** | Backlight (off / low / high), auto-off timeout (never to 5 minutes, 1 minute by default), backlight on the hour by schedule |
 | **Touchpad** | Press sensitivity (low / high), vibration strength (low / medium / high), gestures: swipe along the left edge for brightness, the right edge for volume, two fingers left from the right edge to open the panel, press the top-left corner to minimise and the top-right corner to close the current window |
 | **Touchscreen** | Turns the touchscreen off or on; the state survives a restart |
@@ -105,6 +105,7 @@ The tray menu is for switching a single setting quickly.
 | **Refresh rate** | Switches the refresh rate when the charger is plugged in or out. Off by default. Works only on the built-in screen; with an external monitor attached the rate is left alone |
 | **Display & eye comfort** | Eye comfort switch and colour temperature; e-book mode, comfort display, natural light. E-book mode and comfort display need Intel graphics; eye comfort has no effect with HDR on, see [Known limitations](#known-limitations) |
 | **Audio** | Five speaker profiles, three microphone modes |
+| **Keep awake** | Keeps the screen on and prevents sleep (indefinitely / 30 min / 1 h / 2 h), with optional stop when unplugged |
 | **HONOR services** | Stops the HONOR PC Manager background services and ends its leftover processes; re-enabling restores how they started before. QiAnXin protection, bundled with PC Manager, is disabled or restored separately in the same submenu |
 | **Drivers** | Opens the Drivers and BIOS window |
 | **Start with Windows** | Runs the app after you sign in |
@@ -126,7 +127,7 @@ Hover over the tray icon to see the current mode, backlight, charge limit, charg
 
 After a key press, a small card at the bottom of the screen shows the new state. You can turn the cards off on the Settings page, but the microphone and camera keys have no light of their own, so without the cards a press gives no feedback at all.
 
-The app itself performs the actions of F7, F8, F10, F12, Fn+R and the YOYO key, so you can change them on the Keyboard page: microphone, camera, screenshot, control panel, refresh rate, eye comfort, performance mode, brightness, keyboard backlight, touchscreen, volume and playback, lock, screen off, calculator, Windows dark mode, or nothing to silence the key. The brightness, volume, backlight and touchpad keys are handled by the firmware and cannot be changed, but their actions can be given to the keys above.
+The app itself performs the actions of F7, F8, F10, F12, Fn+R and the YOYO key, so you can change them on the Keyboard page: microphone, camera, screenshot, control panel, refresh rate, eye comfort, performance mode, brightness, keyboard backlight, touchscreen, volume and playback, lock, screen off, calculator, Windows dark mode, keep awake, or nothing to silence the key. The brightness, volume, backlight and touchpad keys are handled by the firmware and cannot be changed, but their actions can be given to the keys above.
 
 After the laptop wakes from sleep, the app restores the backlight, touchpad, charge limit and refresh rate settings.
 

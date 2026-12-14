@@ -61,6 +61,20 @@ internal static class PrivilegedHardware
     private const string TaskName = "Honor MagicBook Helper Privileged Hardware";
 
     /// <summary>
+    /// The names this application registered the same task under before the current one. Older
+    /// builds pointed them at their own executable; nothing starts them, since neither carries
+    /// a trigger, but they outlive an uninstall as long as they are not deleted by name.
+    ///
+    /// Both are named in docs/control-panel-design.md. A survey of the machine found no other
+    /// task name belonging to this application.
+    /// </summary>
+    private static readonly string[] LegacyTaskNames =
+    [
+        "Honor Magic Book Helper Privileged Hardware",
+        "Honor PC Helper Privileged Hardware"
+    ];
+
+    /// <summary>
     /// The scheduler's own limit for one run. Longer than the longest result budget below,
     /// so that the caller gives up before the task is killed: a task killed at this limit
     /// would leave a caller waiting for a result that can no longer arrive.
@@ -164,6 +178,10 @@ internal static class PrivilegedHardware
             // that is worth reporting once more.
             _taskMismatchReported = false;
             Interlocked.Exchange(ref _taskSettingsReported, 0);
+            // After the current task, so that a refused deletion cannot take the registration
+            // with it. This is the only moment an installation of this application is sure to
+            // hold administrator rights, which is what deleting a task needs.
+            DeleteLegacyTasks(folder);
         }
         finally
         {
@@ -302,7 +320,10 @@ internal static class PrivilegedHardware
             service = CreateService();
             folder = service.GetFolder("\\");
             _tasksVerified = false;
-            DeleteTask(folder, TaskName);
+            DeleteTaskIfPresent(folder, TaskName);
+            // The uninstall has to leave no task behind, including the ones registered under a
+            // name this application no longer uses.
+            DeleteLegacyTasks(folder);
         }
         finally
         {
@@ -1053,17 +1074,49 @@ internal static class PrivilegedHardware
         }
     }
 
-    private static void DeleteTask(dynamic folder, string name)
+    /// <summary>
+    /// Deletes the task, or reports false when there was none to delete. A task folder that
+    /// never held it is the ordinary case for the names this application used to register.
+    /// </summary>
+    private static bool DeleteTaskIfPresent(dynamic folder, string name)
     {
         try
         {
             folder.DeleteTask(name, 0);
+            return true;
         }
         catch (FileNotFoundException)
         {
+            return false;
         }
         catch (COMException exception) when ((uint)exception.HResult == 0x80070002)
         {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Deletes the tasks that earlier names of this application registered. They point at an
+    /// executable that may be gone, and nothing starts them - neither carries a trigger - but
+    /// they stay in the task folder, and an uninstall is supposed to leave none behind.
+    ///
+    /// A failure is only written down. The current task has been registered by the time this
+    /// runs, and a leftover from an old name is not a reason to report the hardware control as
+    /// broken or to fail the registration over it.
+    /// </summary>
+    private static void DeleteLegacyTasks(dynamic folder)
+    {
+        foreach (var name in LegacyTaskNames)
+        {
+            try
+            {
+                if (DeleteTaskIfPresent(folder, name))
+                    AppLog.Info($"Deleted a privileged task left by an earlier name: {name}");
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info($"Could not delete a privileged task left by an earlier name ({name}): {exception.Message}");
+            }
         }
     }
 

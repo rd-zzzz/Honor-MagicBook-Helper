@@ -455,29 +455,32 @@ internal sealed class ApplicationUpdateService
     private static bool TryReplaceInPlace(string downloadedPath, string targetPath, string backupPath)
     {
         // A previous attempt could leave a backup without a target: without restoring it,
-        // File.Move below would fail with FileNotFoundException and go to UAC again.
+        // the replacement below would fail with FileNotFoundException and go to UAC again.
         if (!File.Exists(targetPath))
             TryRestore(backupPath, targetPath);
 
+        var stagingPath = targetPath + TempSuffix;
         try
         {
-            File.Move(targetPath, backupPath);
-        }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
-        {
-            AppLog.Info($"In-place application update is unavailable: {exception.Message}");
-            return false;
-        }
-
-        try
-        {
-            File.Move(downloadedPath, targetPath);
+            // The download sits under the local application data, usually on another volume,
+            // and Replace works only inside one: the file is copied next to the target first.
+            // That copy is also the first thing that fails when the directory is closed for
+            // writing, and at that point nothing has been touched yet.
+            File.Copy(downloadedPath, stagingPath, overwrite: true);
+            // One call rather than two moves: the pair leaves a moment where the target does
+            // not exist, and a failure between them - twice in a row - would leave the
+            // application directory with no exe at all. Replace puts the copy of the old file
+            // aside and the new file in place as one operation.
+            File.Replace(stagingPath, targetPath, backupPath, ignoreMetadataErrors: true);
             return true;
         }
-        catch
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
         {
-            TryRestore(backupPath, targetPath);
-            throw;
+            // The directory is closed for writing (Program Files), or the file system refuses
+            // the replace: the elevated path copies and then moves, which handles both.
+            TryDeleteFile(stagingPath);
+            AppLog.Info($"In-place application update is unavailable: {exception.Message}");
+            return false;
         }
     }
 

@@ -385,7 +385,7 @@ internal sealed partial class DriverUpdateService
         if (IsZipPackage(packagePath))
         {
             Directory.CreateDirectory(extractDirectory);
-            ExtractSafely(packagePath, extractDirectory);
+            DriverArchive.Extract(packagePath, extractDirectory);
             ExtractNestedArchivesSafely(extractDirectory);
             var installer = Directory.GetFiles(extractDirectory, "*.exe", SearchOption.AllDirectories)
                 .OrderByDescending(path => new FileInfo(path).Length)
@@ -1216,39 +1216,6 @@ internal sealed partial class DriverUpdateService
         => host.Equals(domain, StringComparison.OrdinalIgnoreCase)
             || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
 
-    private static void ExtractSafely(string archivePath, string destinationDirectory)
-    {
-        const int maxEntries = 20_000;
-        const long maxTotalBytes = 8L * 1024 * 1024 * 1024;
-        const long maxEntryBytes = 2L * 1024 * 1024 * 1024;
-
-        var destinationRoot = Path.GetFullPath(destinationDirectory) + Path.DirectorySeparatorChar;
-        using var archive = ZipFile.OpenRead(archivePath);
-        if (archive.Entries.Count > maxEntries)
-            throw new InvalidDataException("The driver package contains too many files.");
-
-        long totalBytes = 0;
-        foreach (var entry in archive.Entries)
-        {
-            if (entry.Length < 0 || entry.Length > maxEntryBytes)
-                throw new InvalidDataException("The driver package contains an oversized file.");
-            totalBytes += entry.Length;
-            if (totalBytes > maxTotalBytes)
-                throw new InvalidDataException("The driver package is too large to extract.");
-
-            var destinationPath = Path.GetFullPath(Path.Combine(destinationDirectory, entry.FullName));
-            if (!destinationPath.StartsWith(destinationRoot, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The driver package contains an unsafe path.");
-            if (string.IsNullOrEmpty(entry.Name))
-            {
-                Directory.CreateDirectory(destinationPath);
-                continue;
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-            entry.ExtractToFile(destinationPath, overwrite: true);
-        }
-    }
-
     private static void ExtractNestedArchivesSafely(string rootDirectory)
     {
         var extracted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1264,7 +1231,7 @@ internal sealed partial class DriverUpdateService
                 var destination = Path.Combine(Path.GetDirectoryName(archive)!,
                     Path.GetFileNameWithoutExtension(archive));
                 Directory.CreateDirectory(destination);
-                ExtractSafely(archive, destination);
+                DriverArchive.Extract(archive, destination);
             }
         }
     }

@@ -168,7 +168,7 @@ internal static class DriverTransferService
                 if (File.Exists(sourcePath))
                 {
                     staging = CreateStagingDirectory("DriverImport");
-                    ExtractSafely(sourcePath, staging);
+                    DriverArchive.Extract(sourcePath, staging);
                     directory = staging;
                 }
                 else if (!Directory.Exists(sourcePath))
@@ -295,28 +295,6 @@ internal static class DriverTransferService
         var path = Path.Combine(Path.GetTempPath(), "HonorMagicBookHelper", $"{name}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
-    }
-
-    private static void ExtractSafely(string archivePath, string destinationDirectory)
-    {
-        var destinationRoot = Path.GetFullPath(destinationDirectory) + Path.DirectorySeparatorChar;
-        using var archive = ZipFile.OpenRead(archivePath);
-        foreach (var entry in archive.Entries)
-        {
-            var destinationPath = Path.GetFullPath(Path.Combine(destinationDirectory, entry.FullName));
-            if (!destinationPath.StartsWith(destinationRoot, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(L.T(
-                    "Архив драйверов содержит небезопасный путь.",
-                    "The driver archive contains an unsafe path.",
-                    "驱动压缩包包含不安全的路径。"));
-            if (string.IsNullOrEmpty(entry.Name))
-            {
-                Directory.CreateDirectory(destinationPath);
-                continue;
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-            entry.ExtractToFile(destinationPath, overwrite: true);
-        }
     }
 
     private static void TryDelete(string path)

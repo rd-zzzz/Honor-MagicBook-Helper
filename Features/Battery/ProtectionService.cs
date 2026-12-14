@@ -14,7 +14,95 @@ internal sealed class BatteryProtectionService : IDisposable
     private const int CheckDelayMilliseconds = 3000;
     private const int CheckCount = 3;
     private readonly SemaphoreSlim _restoreLock = new(1, 1);
+    private readonly SemaphoreSlim _oneTimeLock = new(1, 1);
     private bool _disposed;
+
+    internal static void StartOneTimeFullCharge(BatteryProtectionMode restoreMode)
+    {
+        HardwareSettings.OneTimeFullChargeRestoreMode = restoreMode;
+        HardwareSettings.OneTimeFullChargeBootStamp = CurrentBootStamp();
+        HardwareSettings.BatteryProtection = BatteryProtectionMode.Disabled;
+    }
+
+    internal static void ClearOneTimeFullCharge()
+    {
+        HardwareSettings.OneTimeFullChargeRestoreMode = null;
+        HardwareSettings.OneTimeFullChargeBootStamp = null;
+    }
+
+    /// <summary>
+    /// Restores the saved charge limit once the charger is unplugged or after a reboot.
+    /// Reaching 100% while still on AC intentionally keeps the limit off so the machine
+    /// stays topped up until it is actually unplugged or shut down.
+    /// </summary>
+    internal async Task<bool> CheckOneTimeFullChargeRestoreAsync(
+        string trigger, Action<BatteryProtectionMode>? onRestored = null)
+    {
+        if (_disposed || HardwareSettings.OneTimeFullChargeRestoreMode is not { } restoreMode)
+            return false;
+
+        var unplugged = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline;
+        var rebooted = HasRebootedSince(HardwareSettings.OneTimeFullChargeBootStamp);
+        if (!unplugged && !rebooted)
+            return false;
+
+        if (!PrivilegedHardware.AreTasksAvailable() || !await _oneTimeLock.WaitAsync(0))
+            return false;
+
+        try
+        {
+            if (_disposed || HardwareSettings.OneTimeFullChargeRestoreMode is not { } pending)
+                return false;
+
+            AppLog.Info($"Ending one-time full charge ({trigger}: unplugged={unplugged}, rebooted={rebooted}), restoring {pending}");
+            if (!await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(pending))
+            {
+                AppLog.Error($"Could not restore charge limit {pending} after one-time full charge; will retry on the next power event");
+                return false;
+            }
+
+            ClearOneTimeFullCharge();
+            HardwareSettings.BatteryProtection = pending;
+            HardwareSettings.PreferredBatteryProtection = pending;
+            onRestored?.Invoke(pending);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Restoring charge limit after one-time full charge failed", exception);
+            return false;
+        }
+        finally
+        {
+            _oneTimeLock.Release();
+        }
+    }
+
+    private static string CurrentBootStamp()
+    {
+        var tick = Environment.TickCount64;
+        var bootUtcTicks = DateTime.UtcNow.Ticks - tick * TimeSpan.TicksPerMillisecond;
+        return $"{bootUtcTicks}|{tick}";
+    }
+
+    private static bool HasRebootedSince(string? stamp)
+    {
+        if (string.IsNullOrEmpty(stamp))
+            return true;
+
+        var parts = stamp.Split('|');
+        if (parts.Length != 2
+            || !long.TryParse(parts[0], out var savedBootUtcTicks)
+            || !long.TryParse(parts[1], out var savedTick))
+            return true;
+
+        var currentTick = Environment.TickCount64;
+        if (currentTick < savedTick)
+            return true;
+
+        var currentBootUtcTicks = DateTime.UtcNow.Ticks - currentTick * TimeSpan.TicksPerMillisecond;
+        return Math.Abs(currentBootUtcTicks - savedBootUtcTicks) > TimeSpan.FromMinutes(2).Ticks;
+    }
 
     internal async Task RestoreAfterResumeAsync()
     {
@@ -35,9 +123,12 @@ internal sealed class BatteryProtectionService : IDisposable
                 if (_disposed)
                     return;
 
-                // Re-read the preferred mode on every iteration so a choice the user made
-                // right after wake-up is not overwritten with the pre-change value.
-                if (HardwareSettings.PreferredBatteryProtection is not { } current)
+                // While one-time full charge is active and still plugged in, keep 0-100% instead
+                // of reverting back to the saved preferred range on wake-up.
+                var target = HardwareSettings.OneTimeFullChargeRestoreMode.HasValue
+                    ? BatteryProtectionMode.Disabled
+                    : HardwareSettings.PreferredBatteryProtection;
+                if (target is not { } current)
                     return;
 
                 var expected = BatteryProtectionController.Thresholds(current);

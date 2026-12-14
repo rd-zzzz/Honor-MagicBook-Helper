@@ -267,6 +267,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // 120 Hz even if the person chose 60. The check is delayed: right after
         // sign-in the driver is still applying the mode and answers with stale data.
         _ = ApplyRefreshRateAfterStartupAsync();
+        // End a one-time full charge if the machine was shut down or unplugged while away.
+        _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("startup", NotifyOneTimeFullChargeRestored);
 
         _ = RefreshSensorsAsync();
 
@@ -1673,6 +1675,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // Unplugging and plugging in the charger is the only reason to change
             // the rate: at other times the person's choice is not touched.
             _ = _refreshRate.ApplyAsync("power");
+            _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("power", NotifyOneTimeFullChargeRestored);
             return;
         }
 
@@ -1685,6 +1688,38 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // debounce. It runs on the UI thread: some steps touch
             // devices and the icon, and the power event arrives from another thread.
             PostRestoreAfterResume();
+        }
+    }
+
+    private void NotifyOneTimeFullChargeRestored(BatteryProtectionMode mode)
+    {
+        var name = mode switch
+        {
+            BatteryProtectionMode.Home => L.T("Дом", "Home", "居家"),
+            BatteryProtectionMode.Office => L.T("Офис", "Office", "办公"),
+            BatteryProtectionMode.Travel => L.T("Путешествия", "Travel", "出行"),
+            _ => mode.ToString()
+        };
+        ShowNotification(
+            string.Format(
+                L.T("Ограничение заряда возвращено: {0}",
+                    "Charge limit restored to {0}",
+                    "充电上限已恢复为{0}"),
+                name),
+            Glyphs.Battery);
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+        try
+        {
+            _uiDispatcher.BeginInvoke(() =>
+            {
+                if (_disposed)
+                    return;
+                Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.RefreshCurrentAndOverview();
+            });
+        }
+        catch (InvalidOperationException)
+        {
         }
     }
 

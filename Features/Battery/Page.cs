@@ -34,6 +34,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly Label _titleStatus;
     private readonly RangeBar _rangeBar;
     private readonly InfoRow _conclusion;
+    private readonly Button _oneTimeButton;
     private readonly Label _status;
     private readonly Label _healthValue;
     private readonly Label _healthNote;
@@ -85,6 +86,15 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _conclusion = CreateInfoRow(AppTheme.Accent);
         section.Controls.Add(_conclusion);
+
+        var startOneTimeText = L.T("Зарядить до 100% один раз", "Charge to 100% once", "临时充满一次");
+        var cancelOneTimeText = L.T("Отменить и вернуть лимит", "Cancel and restore limit", "取消临时充满");
+        var oneTimeWidth = ActionButtonWidth(startOneTimeText, cancelOneTimeText);
+        var oneTimeRow = CreateRow();
+        _oneTimeButton = CreateActionButton(startOneTimeText, oneTimeWidth, icon: PanelIcon.BatteryFull);
+        _oneTimeButton.Click += async (_, _) => await ToggleOneTimeFullChargeAsync();
+        oneTimeRow.Controls.Add(_oneTimeButton);
+        section.Controls.Add(oneTimeRow);
 
         _status = CreateStatusLabel();
         section.Controls.Add(_status);
@@ -234,6 +244,25 @@ internal sealed class BatteryPage : ControlPanelPage
             ? (int)Math.Round(power.BatteryLifePercent * 100)
             : null);
         RefreshCapacity();
+
+        var oneTimeRestore = HardwareSettings.OneTimeFullChargeRestoreMode;
+        if (oneTimeRestore is { } restoreMode)
+        {
+            _oneTimeButton.Text = L.T("Отменить и вернуть лимит", "Cancel and restore limit", "取消临时充满");
+            _oneTimeButton.Visible = true;
+            _rangeBar.Visible = true;
+            _rangeBar.SetRange(0, 100);
+            _conclusion.BarColor = AppTheme.Caution;
+            _conclusion.SetText(string.Format(
+                L.T("Временный заряд до 100% · вернёт «{0}» после отключения питания или перезагрузки",
+                    "Charging to 100% once · restores {0} when unplugged or restarted",
+                    "临时充满至 100% · 拔掉电源或下次开机后恢复为{0}"),
+                ModeName(restoreMode)));
+            return;
+        }
+
+        _oneTimeButton.Text = L.T("Зарядить до 100% один раз", "Charge to 100% once", "临时充满一次");
+        _oneTimeButton.Visible = state.BatteryMode is not null and not BatteryProtectionMode.Disabled;
 
         if (state.BatteryMode is null)
         {
@@ -563,6 +592,7 @@ internal sealed class BatteryPage : ControlPanelPage
         _busy = true;
         SetBusy(_status, L.T("Применяется…", "Applying…", "正在应用…"));
         SetButtonsEnabled(false);
+        _oneTimeButton.Enabled = false;
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
             () => PrivilegedHardware.TryRunBatteryTaskAsync(mode),
             "--set-battery-mode",
@@ -571,6 +601,7 @@ internal sealed class BatteryPage : ControlPanelPage
 
         if (outcome == HardwareApplyOutcome.Applied)
         {
+            BatteryProtectionService.ClearOneTimeFullCharge();
             HardwareSettings.BatteryProtection = mode;
             // The person's choice is needed after wake-up: polling the sensors will overwrite
             // BatteryProtection with what is left in the EC.
@@ -581,6 +612,7 @@ internal sealed class BatteryPage : ControlPanelPage
             return;
 
         SetButtonsEnabled(true);
+        _oneTimeButton.Enabled = true;
 
         if (outcome == HardwareApplyOutcome.Applied)
         {
@@ -592,6 +624,52 @@ internal sealed class BatteryPage : ControlPanelPage
 
         SetStatus(_status, DescribeOutcome(outcome, error), outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         RestoreSelection(previous);
+    }
+
+    private async Task ToggleOneTimeFullChargeAsync()
+    {
+        if (_busy)
+            return;
+
+        if (HardwareSettings.OneTimeFullChargeRestoreMode is { } restore)
+        {
+            await ApplyAsync(restore);
+            return;
+        }
+
+        var current = HardwareSettings.PreferredBatteryProtection ?? HardwareSettings.BatteryProtection;
+        if (current is not { } restoreMode || restoreMode == BatteryProtectionMode.Disabled)
+            return;
+
+        _busy = true;
+        SetBusy(_status, L.T("Применяется…", "Applying…", "正在应用…"));
+        SetButtonsEnabled(false);
+        _oneTimeButton.Enabled = false;
+        var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+            () => PrivilegedHardware.TryRunBatteryTaskAsync(BatteryProtectionMode.Disabled),
+            "--set-battery-mode",
+            BatteryProtectionMode.Disabled.ToString());
+        _busy = false;
+
+        if (outcome == HardwareApplyOutcome.Applied)
+            BatteryProtectionService.StartOneTimeFullCharge(restoreMode);
+
+        if (IsDisposed)
+            return;
+
+        SetButtonsEnabled(true);
+        _oneTimeButton.Enabled = true;
+
+        if (outcome == HardwareApplyOutcome.Applied)
+        {
+            SetApplied(_status);
+            Owner.RefreshOverview();
+            RefreshState();
+            return;
+        }
+
+        SetStatus(_status, DescribeOutcome(outcome, error), outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+        RefreshState();
     }
 
     private void RestoreSelection(BatteryProtectionMode? previous)

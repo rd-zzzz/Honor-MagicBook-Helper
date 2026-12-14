@@ -1134,7 +1134,7 @@ internal sealed class ControlPanelForm : Form
             _navButtons[_selected].Checked = true;
     }
 
-    private void RefreshCurrentAndOverview()
+    internal void RefreshCurrentAndOverview()
     {
         if (IsDisposed || _selected < 0)
             return;

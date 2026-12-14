@@ -21,6 +21,8 @@ internal static class HardwareSettings
     private const string HunterModeValue = "HunterModeActive";
     private const string BatteryProtectionValue = "BatteryProtectionMode";
     private const string PreferredBatteryProtectionValue = "PreferredBatteryProtectionMode";
+    private const string OneTimeFullChargeRestoreValue = "OneTimeFullChargeRestoreMode";
+    private const string OneTimeFullChargeBootStampValue = "OneTimeFullChargeBootStamp";
     private const string PowerUnlockValue = "PowerUnlockEnabled";
     private const string BacklightScheduleEnabledValue = "BacklightScheduleEnabled";
     private const string BacklightOnHourValue = "BacklightOnHour";
@@ -568,6 +570,22 @@ internal static class HardwareSettings
     {
         get => ReadInt(HunterModeValue) is { } value && value != 0;
         set => WriteInt(HunterModeValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Non-null while "charge to 100% once" is active: stores the limit to restore when the
+    /// adapter is unplugged or on the next boot after shutdown.
+    /// </summary>
+    internal static BatteryProtectionMode? OneTimeFullChargeRestoreMode
+    {
+        get => ReadEnum<BatteryProtectionMode>(OneTimeFullChargeRestoreValue);
+        set => WriteEnum(OneTimeFullChargeRestoreValue, value);
+    }
+
+    internal static string? OneTimeFullChargeBootStamp
+    {
+        get => ReadString(OneTimeFullChargeBootStampValue);
+        set => WriteString(OneTimeFullChargeBootStampValue, value);
     }
 
     /// <summary>

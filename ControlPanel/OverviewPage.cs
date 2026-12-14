@@ -458,7 +458,10 @@ internal sealed class OverviewPage : ControlPanelPage
         var percentText = percent is { } value ? $"{value}%" : "—";
 
         _batteryValue.Text = percentText;
-        _batterySub.Text = $"{PowerWord(power)} · {ModeName(state.BatteryMode)}";
+        var batteryModeText = HardwareSettings.OneTimeFullChargeRestoreMode.HasValue
+            ? L.T("Разовый 100%", "100% once", "临时充满")
+            : ModeName(state.BatteryMode);
+        _batterySub.Text = $"{PowerWord(power)} · {batteryModeText}";
         var range = state.ChargeStart.HasValue && state.ChargeEnd.HasValue
             ? (Start: state.ChargeStart.Value, End: state.ChargeEnd.Value)
             : DeviceState.NominalRange(state.BatteryMode) ?? (0, 100);

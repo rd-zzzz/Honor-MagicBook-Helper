@@ -100,6 +100,21 @@ internal sealed class ApplicationUpdateService
     private static readonly Uri LatestReleaseApi =
         new("https://api.github.com/repos/rd-zzzz/Honor-MagicBook-Helper/releases/latest");
 
+    /// <summary>
+    /// The only address the application file may come from: this repository's release assets.
+    /// The version and the checksum arrive in the same answer as the address, so neither can
+    /// guard it - whoever rewrites one rewrites all three. What is left is the address itself
+    /// and the TLS connection it is read over.
+    /// </summary>
+    private const string ReleaseDownloadPrefix = "/rd-zzzz/Honor-MagicBook-Helper/releases/download/";
+
+    // Where GitHub itself sends a release asset: the api answer names github.com, and the
+    // redirect that serves the bytes goes to one of the asset stores.
+    private static readonly string[] ReleaseAssetHosts =
+    [
+        "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"
+    ];
+
     private static readonly HttpClient Http = CreateHttpClient();
 
     private static string UpdateRoot => Path.Combine(
@@ -147,6 +162,12 @@ internal sealed class ApplicationUpdateService
                 || !Uri.TryCreate(downloadText.GetString(), UriKind.Absolute, out var downloadUrl))
                 continue;
 
+            if (!IsReleaseDownloadUrl(downloadUrl))
+            {
+                AppLog.Error($"Ignoring an application download address outside the release assets: {downloadUrl}");
+                continue;
+            }
+
             var pageText = root.TryGetProperty("html_url", out var page) ? page.GetString() : null;
             var releasePage = Uri.TryCreate(pageText, UriKind.Absolute, out var pageUrl)
                 ? pageUrl
@@ -160,6 +181,8 @@ internal sealed class ApplicationUpdateService
             var sha256 = digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true
                 ? digest[7..]
                 : null;
+            if (sha256 is null)
+                AppLog.Info("The release carries no sha256 digest for the application file; only its size and its version will be checked");
             return new ApplicationUpdateCheck(latestVersion,
                 new ApplicationUpdate(latestVersion, downloadUrl, releasePage, size, sha256));
         }
@@ -221,6 +244,20 @@ internal sealed class ApplicationUpdateService
         progress?.Report(new ApplicationUpdateProgress(ApplicationUpdatePhase.Connecting, 0, 0, 0));
         using var response = await ConnectAsync(update.DownloadUrl, cancellationToken);
         response.EnsureSuccessStatusCode();
+
+        // The handler follows redirects, so the address that answered is not necessarily the
+        // one that was asked. The bytes are only taken from GitHub's own asset stores: the
+        // answer names github.com, and the transfer itself is served from a store address.
+        var finalHost = response.RequestMessage?.RequestUri?.Host;
+        if (finalHost is null || !IsReleaseAssetHost(finalHost))
+        {
+            AppLog.Error($"The application update was redirected to {finalHost ?? "an unknown host"}");
+            throw new InvalidOperationException(L.T(
+                "Файл обновления пришёл с чужого адреса. Загрузка остановлена.",
+                "The update file came from a foreign address. The download was stopped.",
+                "更新文件来自其他地址，已停止下载。"));
+        }
+
         var total = response.Content.Headers.ContentLength ?? update.Size;
         await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
         await using var destination = new FileStream(
@@ -620,6 +657,19 @@ internal sealed class ApplicationUpdateService
             value = value[..suffix];
         return Version.TryParse(value, out version!);
     }
+
+    private static bool IsReleaseDownloadUrl(Uri url)
+        => string.Equals(url.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            && IsHostWithin(url.Host, "github.com")
+            && url.AbsolutePath.StartsWith(ReleaseDownloadPrefix, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsReleaseAssetHost(string host)
+        => ReleaseAssetHosts.Any(domain => IsHostWithin(host, domain));
+
+    /// <summary>Equal to the domain or below it: "github.com" matches, "notgithub.com" does not.</summary>
+    private static bool IsHostWithin(string host, string domain)
+        => string.Equals(host, domain, StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
 
     private static HttpClient CreateHttpClient()
     {

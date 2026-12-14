@@ -45,9 +45,27 @@ internal sealed class ElevationHandledException : Exception;
 /// </summary>
 internal sealed class HardwareCommandBusyException(string message) : InvalidOperationException(message);
 
+/// <summary>
+/// The privileged instance took the command, but no result arrived in time.
+///
+/// This is neither a refusal nor a command that never ran: the task may still be writing,
+/// or it was killed at the scheduler's own time limit. Repeating the command through UAC
+/// would write the same registers a second time, and the second write can land after the
+/// first one and leave the setting at a value the person did not choose. The caller reports
+/// that the outcome is not confirmed and lets the next sensor read tell what happened.
+/// </summary>
+internal sealed class HardwareCommandUnconfirmedException(string message) : InvalidOperationException(message);
+
 internal static class PrivilegedHardware
 {
     private const string TaskName = "Honor MagicBook Helper Privileged Hardware";
+
+    /// <summary>
+    /// The scheduler's own limit for one run. Longer than the longest result budget below,
+    /// so that the caller gives up before the task is killed: a task killed at this limit
+    /// would leave a caller waiting for a result that can no longer arrive.
+    /// </summary>
+    private const string TaskTimeLimit = "PT5M";
     private const char CommandSeparator = '\u001F';
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
@@ -106,7 +124,7 @@ internal static class PrivilegedHardware
             // Longer than the longest result budget below: the scheduler kills the
             // task at this limit, and the caller would then wait for a result that
             // can no longer arrive.
-            definition.Settings.ExecutionTimeLimit = "PT3M";
+            definition.Settings.ExecutionTimeLimit = TaskTimeLimit;
 
             action = definition.Actions.Create(0);
             action.Path = GetExecutablePath();
@@ -156,6 +174,10 @@ internal static class PrivilegedHardware
                 // run had re-registered it.
                 ReportTaskMismatch(executablePath);
             }
+            else
+            {
+                ReportTimeLimit(definition);
+            }
             return _tasksVerified;
         }
         catch
@@ -194,6 +216,28 @@ internal static class PrivilegedHardware
                 "Hardware changes will fall back to an elevation prompt until the task is registered from this executable.");
         else
             AppLog.Error($"Privileged task '{TaskName}' has unexpected arguments.");
+    }
+
+    /// <summary>
+    /// Makes the scheduler's own limit visible when it is not the one this build registers.
+    /// It is not rewritten from here: changing a task needs administrator rights, and this
+    /// check runs in the tray. A task killed at a shorter limit looks exactly like one that
+    /// never ran, so the number has to be findable in the log.
+    /// </summary>
+    private static void ReportTimeLimit(dynamic definition)
+    {
+        try
+        {
+            var registered = Convert.ToString(definition.Settings.ExecutionTimeLimit);
+            if (string.Equals(registered, TaskTimeLimit, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            AppLog.Info($"Privileged task limit is {registered}; it becomes {TaskTimeLimit} the next time the task is registered");
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not read the privileged task time limit", exception);
+        }
     }
 
     internal static void RemoveRegistered()
@@ -811,6 +855,19 @@ internal static class PrivilegedHardware
             if (!string.IsNullOrEmpty(occupant)
                 && !occupant.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
                 ReportConflict(occupant, elevation);
+
+            // The slot is empty or still ours: the task took the command and is either still
+            // working on it or was killed at the scheduler's time limit. The hardware may
+            // already have been written, and a second write through UAC can land after the
+            // first one with a different value. So this is reported as unconfirmed rather
+            // than as a command that did not run - only the caller that a person drove
+            // needs to hear about it.
+            if (elevation == Elevation.Interactive)
+                throw new HardwareCommandUnconfirmedException(L.T(
+                    "Настройка, возможно, ещё применяется. Проверьте состояние через несколько секунд.",
+                    "The setting may still be applying. Check its state in a few seconds.",
+                    "设置可能仍在应用中，请几秒后查看状态。"));
+
             return false;
         }
 

@@ -14,6 +14,15 @@ Added:
 - Setting a picture ends a slideshow or Windows Spotlight on that desktop. The card says so,
   and only while a slideshow is actually running.
 
+Fixed:
+
+- A setting that the background task took but did not answer within the wait used to be
+  treated as one that never ran, and the same command was repeated through an elevation
+  prompt - writing the same firmware registers a second time while the first write was
+  still in flight. It is now reported as still applying, and the state is read back so the
+  panel shows what the hardware actually took. A machine where the firmware never answers
+  therefore sees no further prompt: the setting stays unconfirmed until the next read.
+
 ## Honor MagicBook Helper 2.20.0
 
 This release collects everything since 2.18.2. Versions 2.18.3 to 2.19.0 were numbered in

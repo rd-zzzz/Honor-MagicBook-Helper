@@ -50,6 +50,15 @@ internal static class HardwareCommand
             MessageBox.Show(exception.Message, "Honor MagicBook Helper",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
+        catch (HardwareCommandUnconfirmedException exception)
+        {
+            // The command reached the privileged task, so a UAC fallback would write the
+            // hardware a second time. The person is told that the state is not confirmed
+            // instead, and a silent sensor read brings the real value to the panel.
+            _ = PrivilegedHardware.TryReadSensorsSilentlyAsync();
+            MessageBox.Show(exception.Message, "Honor MagicBook Helper",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
             // The user cancelled the UAC prompt - exit silently.
@@ -92,6 +101,14 @@ internal static class HardwareCommand
         }
         catch (HardwareCommandBusyException exception)
         {
+            return (HardwareApplyOutcome.Busy, exception.Message);
+        }
+        catch (HardwareCommandUnconfirmedException exception)
+        {
+            // The same rule as in the menu path: the command is already in the privileged
+            // task, so no second UAC. Busy is the closest outcome the section can show -
+            // the command is in flight, not refused and not failed.
+            _ = PrivilegedHardware.TryReadSensorsSilentlyAsync();
             return (HardwareApplyOutcome.Busy, exception.Message);
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)

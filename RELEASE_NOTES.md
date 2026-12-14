@@ -25,6 +25,12 @@ Fixed:
 - Pressing a second setting while one is still being applied now says so straight away
   instead of looking like nothing happened. One command can hold the pipeline for minutes,
   and a window that does not react reads as a frozen application.
+- The application update is now taken only from this repository's release assets over
+  https, and the address it is redirected to is checked as well. The version and the
+  checksum arrive in the same answer as the address, so they could not vouch for it.
+- The update replaces the application file in one step. Before, the old file was renamed
+  aside and the new one moved in, and a failure between the two could leave the folder
+  without an exe.
 
 ## Honor MagicBook Helper 2.20.0
 

@@ -4,6 +4,7 @@ Changed:
 
 - Redesigned the application icon (`Assets/HonorMagicBookHelper.ico`) to match the panel's dark charcoal and teal visual language, with tuned strokes for small sizes (16-32 px), and attached the executable's large icon (`ICON_BIG`) to taskbar windows so updates show immediately without waiting for the Explorer icon cache.
 - Smoothed the system tray icon with an antialiased rounded-square frame and rounded `H` strokes while keeping the filled silhouette for performance mode and the top-right update dot.
+- Unified driver window and on-screen notification icons onto vector `PanelIcons` (removing the dependency on `Segoe MDL2 Assets`) and added vertical breathing room below overview quick-tile meters.
 
 ## Honor MagicBook Helper 2.21.1
 

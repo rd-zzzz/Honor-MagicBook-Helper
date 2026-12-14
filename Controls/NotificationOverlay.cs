@@ -48,15 +48,14 @@ internal sealed class NotificationOverlay : Form
     private static NotificationOverlay? _current;
 
     private readonly Font _titleFont;
-    private readonly Font? _iconFont;
     private readonly Label _titleLabel;
-    private readonly Label _iconLabel;
+    private readonly PanelIconView _iconView;
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
     private long _fadeStartTimestamp;
     private readonly float _scale;
     private readonly Screen _screen;
-    // Whether the current message carries a glyph. Kept separately from _iconLabel.Visible:
+    // Whether the current message carries an icon. Kept separately from _iconView.Visible:
     // the Visible getter reports the *effective* visibility, and while the card is hidden -
     // which is exactly when Present lays it out - a child of a hidden form reads false even
     // after its own Visible was set. The icon then got no gutter, was never positioned, and
@@ -66,10 +65,10 @@ internal sealed class NotificationOverlay : Form
 
     /// <summary>
     /// Shows the card, replacing the previous one. false - the card could not be
-    /// created, and the caller falls back to the shell balloon. The glyph is optional:
+    /// created, and the caller falls back to the shell balloon. The icon is optional:
     /// a message that is a sentence rather than a state of a device passes none.
     /// </summary>
-    internal static bool TryPresent(string title, char glyph = '\0')
+    internal static bool TryPresent(string title, PanelIcon? icon = null)
     {
         NotificationOverlay? overlay = null;
         try
@@ -88,7 +87,7 @@ internal sealed class NotificationOverlay : Form
             if (overlay is null || overlay.IsDisposed)
                 _current = overlay = new NotificationOverlay();
 
-            overlay.Present(title, glyph);
+            overlay.Present(title, icon);
             return true;
         }
         catch (Exception exception)
@@ -153,24 +152,16 @@ internal sealed class NotificationOverlay : Form
 
         var baseFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
         _titleFont = new Font(baseFont.FontFamily, baseFont.Size * TitleFontScale, FontStyle.Bold);
-        // The icon has to read as large as the text next to it, so it takes the size of the
-        // title font rather than the size the panel uses for its own icons.
-        _iconFont = AppTheme.IconFont is { } iconFont
-            ? new Font(iconFont.FontFamily, _titleFont.Size, FontStyle.Regular)
-            : null;
+        var iconSize = Math.Max(Scale(Metrics.IconTile), _titleFont.Height);
 
-        _iconLabel = new Label
+        _iconView = new PanelIconView(PanelIcon.Overview)
         {
-            AutoSize = true,
+            Size = new Size(iconSize, iconSize),
             ForeColor = Color.White,
-            BackColor = Color.Transparent,
-            UseCompatibleTextRendering = false,
-            TextAlign = ContentAlignment.MiddleCenter,
+            BackColor = BackColor,
             Visible = false
         };
-        if (_iconFont is not null)
-            _iconLabel.Font = _iconFont;
-        Controls.Add(_iconLabel);
+        Controls.Add(_iconView);
 
         _titleLabel = new Label
         {
@@ -193,7 +184,7 @@ internal sealed class NotificationOverlay : Form
         // early, but it does not get in the way of working underneath.
         Click += OnCardClick;
         _titleLabel.Click += OnCardClick;
-        _iconLabel.Click += OnCardClick;
+        _iconView.Click += OnCardClick;
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -225,17 +216,17 @@ internal sealed class NotificationOverlay : Form
     private bool Fits(Screen screen)
         => WindowDpi.ScaleOf(screen) is not { } scale || Math.Abs(scale - _scale) < 0.01F;
 
-    private void Present(string title, char glyph)
+    private void Present(string title, PanelIcon? icon)
     {
         _holdTimer.Stop();
         _fadeTimer.Stop();
         Opacity = ShownOpacity;
 
         _titleLabel.Text = title;
-        _hasIcon = glyph != '\0' && _iconFont is not null;
-        _iconLabel.Visible = _hasIcon;
-        if (_hasIcon)
-            _iconLabel.Text = glyph.ToString();
+        _hasIcon = icon.HasValue;
+        _iconView.Visible = _hasIcon;
+        if (icon is { } value)
+            _iconView.Icon = value;
         LayoutCard();
 
         PositionCard();
@@ -252,16 +243,13 @@ internal sealed class NotificationOverlay : Form
     private void LayoutCard()
     {
         var padding = Scale(Metrics.NotificationPadding);
-        var iconWidth = _hasIcon ? _iconLabel.PreferredSize.Width + Scale(Metrics.NotificationIconGap) : 0;
+        var iconWidth = _hasIcon ? _iconView.Width + Scale(Metrics.NotificationIconGap) : 0;
         _titleLabel.MaximumSize = new Size(Scale(Metrics.NotificationMaxWidth) - 2 * padding - iconWidth, 0);
 
         var content = _titleLabel.PreferredSize;
         _titleLabel.Location = new Point(padding + iconWidth, padding);
         if (_hasIcon)
-        {
-            var icon = _iconLabel.PreferredSize;
-            _iconLabel.Location = new Point(padding, padding + Math.Max(0, (content.Height - icon.Height) / 2));
-        }
+            _iconView.Location = new Point(padding, padding + Math.Max(0, (content.Height - _iconView.Height) / 2));
 
         ClientSize = new Size(
             Math.Min(Scale(Metrics.NotificationMaxWidth), content.Width + iconWidth + 2 * padding),
@@ -355,10 +343,9 @@ internal sealed class NotificationOverlay : Form
             _fadeTimer.Tick -= OnFadeTimerTick;
             _holdTimer.Dispose();
             _fadeTimer.Dispose();
-            _iconLabel.Dispose();
+            _iconView.Dispose();
             _titleLabel.Dispose();
             _titleFont.Dispose();
-            _iconFont?.Dispose();
             Region?.Dispose();
             Region = null;
         }

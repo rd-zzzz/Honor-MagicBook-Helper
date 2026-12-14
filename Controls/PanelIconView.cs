@@ -10,9 +10,11 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class PanelIconView : Control
 {
+    private PanelIcon _icon;
+
     internal PanelIconView(PanelIcon icon)
     {
-        Icon = icon;
+        _icon = icon;
         SetStyle(
             ControlStyles.UserPaint
             | ControlStyles.AllPaintingInWmPaint
@@ -22,7 +24,18 @@ internal sealed class PanelIconView : Control
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal PanelIcon Icon { get; set; }
+    internal PanelIcon Icon
+    {
+        get => _icon;
+        set
+        {
+            if (_icon == value)
+                return;
+
+            _icon = value;
+            Invalidate();
+        }
+    }
 
     protected override void OnPaint(PaintEventArgs eventArgs)
     {

@@ -100,8 +100,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _cameraMute = new CameraMuteService();
         _refreshRate = new RefreshRateService();
         _eyeCare = new EyeCareService();
-        _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, Glyphs.Display));
-        _powerAlerts = new PowerAlertService(message => ShowNotification(message, Glyphs.Battery));
+        _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, PanelIcon.Awake));
+        _powerAlerts = new PowerAlertService(message => ShowNotification(message, PanelIcon.Battery));
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
         // A choice made before a separate registry value appeared
@@ -664,7 +664,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 off
                     ? L.T("Сенсорный экран выключен", "Touchscreen is off", "触摸屏已关闭")
                     : L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏已开启"),
-                Glyphs.Touch));
+                PanelIcon.Touchscreen));
     }
 
     private void ToggleStartup()
@@ -754,7 +754,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 : L.T("Режим производительности выключен",
                     "Performance mode is off",
                     "高性能模式已关闭"),
-            Glyphs.Bolt);
+            PanelIcon.Bolt);
 
     private void HandlePowerModeChanged(bool enabled)
     {
@@ -881,7 +881,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 "Подсветка клавиатуры: сильная",
                 "Keyboard backlight: strong",
                 "键盘背光：强")
-        }, Glyphs.Keyboard);
+        }, PanelIcon.Keyboard);
     }
 
     /// <summary>
@@ -1134,7 +1134,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             muted
                 ? L.T("Микрофон выключен", "Microphone is off", "麦克风已关闭")
                 : L.T("Микрофон включён", "Microphone is on", "麦克风已开启"),
-            Glyphs.Mic);
+            PanelIcon.Microphone);
     }
 
     // The camera switch, the action F8 carries by default. Writing to the registry and, on
@@ -1162,7 +1162,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             off
                 ? L.T("Камера выключена", "Camera is off", "摄像头已关闭")
                 : L.T("Камера включена", "Camera is on", "摄像头已开启"),
-            Glyphs.Camera);
+            PanelIcon.Camera);
     }
 
     // The F3 key. The firmware turns the panel off and on itself, and the event already carries
@@ -1178,7 +1178,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             disabled
                 ? L.T("Тачпад выключен", "Touchpad is off", "触控板已关闭")
                 : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"),
-            Glyphs.Laptop);
+            PanelIcon.Touchpad);
     }
 
     // The refresh rate cycle, the action Fn+R carries by default. While Honor PC Manager was
@@ -1215,7 +1215,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 ShowNotification(L.T(
                     $"Частота обновления: {next} Гц",
                     $"Refresh rate: {next} Hz",
-                    $"刷新率：{next} Hz"), Glyphs.Display);
+                    $"刷新率：{next} Hz"), PanelIcon.RefreshRate);
             }
             catch (Exception exception)
             {
@@ -1307,7 +1307,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // First our own card is tried: the shell balloon does not replace the previous
     // message but queues it, and with frequent presses of the microphone
     // and camera keys the second notification was several seconds late.
-    private void ShowNotification(string title, char glyph = '\0', bool force = false)
+    private void ShowNotification(string title, PanelIcon? icon = null, bool force = false)
     {
         // The switch is on the settings page. A person who turned the cards off has no
         // light on the camera and microphone keys either, but that is their choice:
@@ -1319,21 +1319,21 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         try
         {
-            _uiDispatcher.BeginInvoke(() => PresentNotification(title, glyph));
+            _uiDispatcher.BeginInvoke(() => PresentNotification(title, icon));
         }
         catch (InvalidOperationException)
         {
         }
     }
 
-    private void PresentNotification(string title, char glyph)
+    private void PresentNotification(string title, PanelIcon? icon)
     {
         try
         {
             if (_disposed)
                 return;
 
-            if (NotificationOverlay.TryPresent(title, glyph))
+            if (NotificationOverlay.TryPresent(title, icon))
                 return;
 
             _notifyIcon.ShowBalloonTip(
@@ -1362,7 +1362,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         {
             if (!_uiDispatcher.InvokeRequired)
             {
-                PresentNotification(message, '\0');
+                PresentNotification(message, null);
                 return;
             }
 
@@ -1371,7 +1371,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             {
                 try
                 {
-                    PresentNotification(message, '\0');
+                    PresentNotification(message, null);
                 }
                 finally
                 {
@@ -1749,7 +1749,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             active
                 ? L.T("Режим «Не усыплять» включён", "Keep awake is on", "保持亮屏已开启")
                 : L.T("Режим «Не усыплять» выключен", "Keep awake is off", "保持亮屏已关闭"),
-            Glyphs.Display);
+            PanelIcon.Awake);
     }
 
     private void NotifyOneTimeFullChargeRestored(BatteryProtectionMode mode)
@@ -1767,7 +1767,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     "Charge limit restored to {0}",
                     "充电上限已恢复为{0}"),
                 name),
-            Glyphs.Battery);
+            PanelIcon.Battery);
         if (_disposed || _uiDispatcher.IsDisposed)
             return;
         try

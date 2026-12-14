@@ -71,6 +71,8 @@ internal enum PanelIcon
     Window,
     Trash,
     Awake,
+    Package,
+    Camera,
 }
 
 /// <summary>
@@ -188,6 +190,8 @@ internal static class PanelIcons
             case PanelIcon.Window: Window(stroke, fill); break;
             case PanelIcon.Trash: Trash(stroke, fill); break;
             case PanelIcon.Awake: Awake(stroke, fill); break;
+            case PanelIcon.Package: Package(stroke, fill); break;
+            case PanelIcon.Camera: Camera(stroke, fill); break;
         }
     }
 
@@ -807,5 +811,25 @@ internal static class PanelIcons
         Line(stroke, 2.4F, 13.4F, 11.2F, 13.4F);
         Line(stroke, 5.4F, 2.8F, 5.4F, 4.6F);
         Line(stroke, 8.2F, 2.8F, 8.2F, 4.6F);
+    }
+
+    private static void Package(GraphicsPath stroke, GraphicsPath fill)
+    {
+        stroke.StartFigure();
+        stroke.AddLines([
+            new PointF(8, 2.2F), new PointF(13.2F, 5.1F), new PointF(13.2F, 10.9F),
+            new PointF(8, 13.8F), new PointF(2.8F, 10.9F), new PointF(2.8F, 5.1F),
+        ]);
+        stroke.CloseFigure();
+        Line(stroke, 8, 8, 2.8F, 5.1F);
+        Line(stroke, 8, 8, 13.2F, 5.1F);
+        Line(stroke, 8, 8, 8, 13.8F);
+    }
+
+    private static void Camera(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 2.0F, 4.8F, 12.0F, 8.4F, 1.5F);
+        Polyline(stroke, 5.4F, 4.8F, 6.3F, 2.8F, 9.7F, 2.8F, 10.6F, 4.8F);
+        Circle(stroke, 8.0F, 9.0F, 2.2F);
     }
 }

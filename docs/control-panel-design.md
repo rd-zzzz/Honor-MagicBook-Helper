@@ -2748,3 +2748,12 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 | 任务时限检测 | 启动日志出现 `Privileged task limit is PT3M; it becomes PT5M the next time the task is registered`，检测生效，且旧任务确实是 `PT3M` |
 | 未做的真机项 | 「未确认」在菜单与状态行的实际显示、1 ms 预算下不再弹 UAC、退出时是否闪烁、损坏图片的返回值 |
 
+---
+
+## 56. 图标统一：驱动窗口与通知卡片迁入 PanelIcons，主图标与托盘图标改版
+
+- **应用图标与托盘图标**：主图标（`Assets/HonorMagicBookHelper.ico` / `.png`）改用深炭灰笔记本轮廓 + 青绿 `H`，并对 16–32 px 小尺寸帧单独加粗；`TrayIconFactory` 改用抗锯齿圆角方框（复用 `FlatPaint.RoundedRect`）与圆头几何 `H`，保留高性能态实心镂空与右上角更新红点。`WindowChrome.Apply` 在窗体加载后通过 `PrivateExtractIconsW` 为 `ShowInTaskbar` 的无标题图标窗体设置 `WM_SETICON(ICON_BIG)`，避免覆盖升级后任务栏按钮停留在资源管理器旧缓存上。
+- **全应用图标统一到 `PanelIcons`**：`PanelIcon` 新增 `Package`、`Camera`；`DriverManagerForm`（BIOS/驱动卡片标题与刷新按钮改用 `PanelIconView` 和 `PanelIcon.Restore`）与 `NotificationOverlay`（由 `char glyph` + `Segoe MDL2 Assets` 改为 `PanelIconView` + `PanelIcon?`，并在 `PanelIconView.Icon` 属性变更时重绘）全部切换为矢量图标，`FlatActionButton` 对带边框纯图标按钮统一取 `Metrics.IconInline`；退役 `Controls/Glyphs.cs`、`AppTheme.IconFont` 与 `FlatActionButton.Glyph`。
+- **概览快捷入口留白**：`Metrics.TilePaddingBottom` 由 14 调至 16、`Metrics.TileMeterGap` 由 10 调至 12（均为 4 的倍数），增加刻度条与横向分割线之间的呼吸感。
+
+

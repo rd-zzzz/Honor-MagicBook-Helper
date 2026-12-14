@@ -144,7 +144,7 @@
 - 链接用 `Link` 变体，不用 `LinkLabel` 或原生 `Button`。
 - 边框宽度按设备像素取整（1 或 2），不写 1.5 这种在非整数缩放下会发虚的值。
 - 会被禁用的标签用 `FlatLabel`：系统画的禁用 `Label` 在深色卡片上几乎看不见。
-- 面板图标只来自 `Controls/PanelIcons.cs`（16 单位网格、1.25 描边、圆头线帽），新图标加进 `PanelIcon` 枚举。字体图标 `Glyphs` / `AppTheme.IconFont` 只给托盘菜单、驱动窗口和通知卡片，面板不依赖图标字体。
+- 界面与通知图标只来自 `Controls/PanelIcons.cs`（16 单位网格、1.25 描边、圆头线帽），新图标加进 `PanelIcon` 枚举；驱动窗口与通知卡片已一并迁移过来，整个应用不再依赖 `Segoe MDL2 Assets` 图标字体。
 
 **布局**
 

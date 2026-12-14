@@ -183,8 +183,8 @@ internal static class Metrics
 
     // ---- Overview tiles -------------------------------------------------------
     internal const int TilePaddingTop = 12;
-    internal const int TilePaddingBottom = 14;
-    internal const int TileMeterGap = 10;
+    internal const int TilePaddingBottom = 16;
+    internal const int TileMeterGap = 12;
     internal const int TileMeterHeight = 4;
     internal const int TileMeterSegmentGap = 3;
 

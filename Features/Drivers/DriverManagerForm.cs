@@ -100,11 +100,11 @@ internal sealed class DriverManagerForm : Form
         WindowChrome.Apply(this);
 
         _headerPanel = CreateHeader();
-        _biosTitle = CreateTitle("BIOS", Glyphs.Chip, includeRefresh: true);
+        _biosTitle = CreateTitle("BIOS", PanelIcon.Chip, includeRefresh: true);
         _biosCard = CreateCard(_biosTitle, _biosTable);
         _driversTitle = CreateTitle(
             L.T("Драйверы и программы", "Drivers and Software", "驱动与软件"),
-            Glyphs.Package,
+            PanelIcon.Package,
             includeRefresh: false);
         _driversCard = CreateCard(_driversTitle, _driversTable);
         _spacer = new Panel { Dock = DockStyle.Top, Height = Scale(Metrics.DriverCardGap), BackColor = _background };
@@ -291,7 +291,7 @@ internal sealed class DriverManagerForm : Form
         card.Arrange();
     }
 
-    private Panel CreateTitle(string title, char glyph, bool includeRefresh)
+    private Panel CreateTitle(string title, PanelIcon icon, bool includeRefresh)
     {
         var panel = new Panel
         {
@@ -301,21 +301,14 @@ internal sealed class DriverManagerForm : Form
             Height = Scale(Metrics.DriverTitleHeight),
             BackColor = _card
         };
-        if (AppTheme.IconFont is { } iconFont)
+        var iconSize = Scale(Metrics.DriverTitleIconSize);
+        panel.Controls.Add(new PanelIconView(icon)
         {
-            panel.Controls.Add(new Label
-            {
-                Text = glyph.ToString(),
-                Font = iconFont,
-                AutoSize = false,
-                Size = new Size(
-                    Scale(Metrics.DriverTitleIconSize), Scale(Metrics.DriverTitleIconSize)),
-                Location = new Point(0, (panel.Height - Scale(Metrics.DriverTitleIconSize)) / 2),
-                TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = _muted,
-                BackColor = _card
-            });
-        }
+            Size = new Size(iconSize, iconSize),
+            Location = new Point(0, (panel.Height - iconSize) / 2),
+            ForeColor = _muted,
+            BackColor = _card
+        });
 
         panel.Controls.Add(new Label
         {
@@ -337,7 +330,7 @@ internal sealed class DriverManagerForm : Form
         _updatesLabel.BackColor = _card;
         _refreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _refreshButton.Text = string.Empty;
-        _refreshButton.Glyph = Glyphs.Refresh;
+        _refreshButton.Icon = PanelIcon.Restore;
         _refreshButton.Size = new Size(Scale(Metrics.DriverRefreshButtonWidth), Scale(Metrics.DriverButtonHeight));
         _toolTip.SetToolTip(_refreshButton, L.T("Обновить список", "Refresh list", "刷新列表"));
         panel.Controls.Add(_updatesLabel);

@@ -120,17 +120,8 @@ internal sealed class FlatActionButton : Button
     }
 
     /// <summary>
-    /// An icon drawn instead of the label, for a square button whose meaning is obvious (the
-    /// refresh button of the driver window). Ignored while the button has a label, and
-    /// nothing is drawn when the icon font is missing.
-    /// </summary>
-    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal char? Glyph { get; set; }
-
-    /// <summary>
-    /// A vector icon of the control panel: centred in a square button, or placed in front
-    /// of the label with the pair centred as one block. <see cref="Glyph"/> is kept for the
-    /// driver window, which still draws the icon font.
+    /// A vector icon of the control panel: centred in an icon-only button, or placed in
+    /// front of the label with the pair centred as one block.
     /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal PanelIcon? Icon { get; set; }
@@ -274,10 +265,14 @@ internal sealed class FlatActionButton : Button
         }
         else if (string.IsNullOrEmpty(Text))
         {
-            // Square icon button: the icon is centred in the box.
+            // Icon-only button: borderless buttons fill their frame with Space4 padding;
+            // bordered buttons keep the standard inline icon size instead of scaling to the
+            // full button height.
             if (Icon is { } squareIcon)
             {
-                var size = Math.Max(1, Math.Min(bounds.Width, bounds.Height) - Metrics.Scale(this, Metrics.Space4));
+                var size = Variant == ActionButtonVariant.Icon
+                    ? Math.Max(1, Math.Min(bounds.Width, bounds.Height) - Metrics.Scale(this, Metrics.Space4))
+                    : Metrics.Scale(this, Metrics.IconInline);
                 PanelIcons.Draw(
                     graphics,
                     squareIcon,
@@ -287,16 +282,6 @@ internal sealed class FlatActionButton : Button
                         size,
                         size),
                     iconColor);
-            }
-            else if (Glyph is { } glyph && AppTheme.IconFont is { } iconFont)
-            {
-                TextRenderer.DrawText(
-                    graphics,
-                    glyph.ToString(),
-                    iconFont,
-                    new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3),
-                    contentColor,
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
         else if (Icon is { } icon)

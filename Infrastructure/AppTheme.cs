@@ -45,16 +45,6 @@ internal static class AppTheme
     internal static readonly Font ValueFont = new("Segoe UI", 12F, FontStyle.Bold);
 
     /// <summary>
-    /// Font of the icons in the sidebar and in the section titles. Null when the
-    /// family is not installed: the controls then draw no icon at all, because a
-    /// fallback font renders the code points as empty boxes.
-    /// </summary>
-    internal static readonly Font? IconFont = FontFamily.Families
-        .Any(family => family.Name == "Segoe MDL2 Assets")
-        ? new Font("Segoe MDL2 Assets", 10F)
-        : null;
-
-    /// <summary>
     /// A single value set: the dark and light themes differ only in it. One entry per role:
     /// the card border and the selected border used to have entries of their own, the first
     /// equal to <see cref="Separator"/> and the second a muted <see cref="Accent"/>, so the

@@ -414,7 +414,7 @@ internal sealed class DriverManagerForm : Form
         using var dialog = new SaveFileDialog
         {
             Title = L.T("Экспорт драйверов", "Export drivers", "导出驱动程序"),
-            FileName = $"{ReadModel()}-drivers-{DateTime.Now:yyyy-MM-dd}.zip",
+            FileName = $"{SanitizeFileName(ReadModel())}-drivers-{DateTime.Now:yyyy-MM-dd}.zip",
             Filter = $"{L.T("Архив драйверов", "Driver archive", "驱动压缩包")} (*.zip)|*.zip",
             AddExtension = true,
             DefaultExt = "zip",
@@ -659,12 +659,17 @@ internal sealed class DriverManagerForm : Form
             var result = check.Drivers;
             if (!result.IsComplete)
             {
+                ClearUpdateCheckCache(attempted);
                 _updatesLabel.Text = L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后重试");
                 _updatesLabel.ForeColor = _turbo;
                 return;
             }
+            var countChanged = result.Components.Count != _components.Count;
             _components = result.Components;
-            ApplyUpdates(result.Updates);
+            if (countChanged)
+                RenderRows(_components, result.Updates);
+            else
+                ApplyUpdates(result.Updates);
 
             var count = result.Updates.Count(update => update.IsUpdate
                 && _driverRows.ContainsKey(update.Component.Id));
@@ -1029,13 +1034,16 @@ internal sealed class DriverManagerForm : Form
 
     private async Task DownloadDriverAsync(DriverUpdate update, FlatActionButton link)
     {
+        if (_busyWithTransfer)
+            return;
+
         var versionText = link.Text;
-        link.Enabled = false;
+        _busyWithTransfer = true;
+        SetDownloadInteractionEnabled(false);
         link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载… 0%");
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Value = 0;
         _progress.Visible = true;
-        _busyWithTransfer = true;
         try
         {
             await _service.DownloadAsync(update, new Progress<int>(percent =>
@@ -1065,11 +1073,27 @@ internal sealed class DriverManagerForm : Form
                 _progress.Visible = false;
                 _progress.Style = ProgressBarStyle.Marquee;
                 link.Text = versionText;
-                link.Enabled = true;
+                SetDownloadInteractionEnabled(true);
             }
 
             RebuildWhenIdle();
         }
+    }
+
+    private void SetDownloadInteractionEnabled(bool enabled)
+    {
+        _refreshButton.Enabled = enabled;
+        _exportButton.Enabled = enabled;
+        _importButton.Enabled = enabled;
+        foreach (var row in _driverRows.Values)
+            row.Version.Enabled = enabled;
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        return string.IsNullOrEmpty(cleaned) ? "Honor" : cleaned;
     }
 
     private void SetBusy(bool busy)

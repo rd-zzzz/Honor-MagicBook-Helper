@@ -23,7 +23,15 @@ internal static class BrightnessController
             {
                 // The cache is stale (monitor change, WMI restart) - reinitialize and retry once.
                 Reset();
-                return ChangeCore(delta);
+                try
+                {
+                    return ChangeCore(delta);
+                }
+                catch (ManagementException)
+                {
+                    Reset();
+                    return -1;
+                }
             }
         }
     }

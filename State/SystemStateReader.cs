@@ -47,6 +47,7 @@ internal sealed class SystemStateReader
     private long _lastReceived;
     private long _lastSent;
     private bool _hasNetworkBaseline;
+    private uint? _lastActiveInterface;
 
     private long _lastTimestamp;
 
@@ -142,13 +143,22 @@ internal sealed class SystemStateReader
     {
         long received;
         long sent;
+        uint? active;
+        var matched = false;
         try
         {
             // Only the adapter Windows would actually use for the internet: a machine with a
             // Hyper-V or a WSL switch has several adapters that are "up" and see the same
             // packets, and summing them reports the traffic twice. With no route at all there
             // is nothing to show either way.
-            var active = ActiveInterfaceIndex();
+            active = ActiveInterfaceIndex();
+            if (active is null)
+            {
+                _hasNetworkBaseline = false;
+                _lastActiveInterface = null;
+                return (null, null);
+            }
+
             received = 0;
             sent = 0;
             foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
@@ -159,7 +169,7 @@ internal sealed class SystemStateReader
 
                 try
                 {
-                    if (active is { } index && adapter.GetIPProperties().GetIPv4Properties()?.Index != index)
+                    if (adapter.GetIPProperties().GetIPv4Properties()?.Index != active.Value)
                         continue;
 
                     // The counters are 32-bit in the IP helper API even though the wrapper
@@ -168,6 +178,7 @@ internal sealed class SystemStateReader
                     var statistics = adapter.GetIPv4Statistics();
                     received += unchecked((uint)statistics.BytesReceived);
                     sent += unchecked((uint)statistics.BytesSent);
+                    matched = true;
                 }
                 catch (NetworkInformationException)
                 {
@@ -182,12 +193,21 @@ internal sealed class SystemStateReader
             // the next sample starts its own baseline.
             AppLog.Info($"Could not enumerate the network interfaces: {exception.Message}");
             _hasNetworkBaseline = false;
+            _lastActiveInterface = null;
             return (null, null);
         }
 
-        if (!_hasNetworkBaseline || elapsedMilliseconds <= 0)
+        if (!matched)
+        {
+            _hasNetworkBaseline = false;
+            _lastActiveInterface = null;
+            return (null, null);
+        }
+
+        if (!_hasNetworkBaseline || _lastActiveInterface != active || elapsedMilliseconds <= 0)
         {
             _hasNetworkBaseline = true;
+            _lastActiveInterface = active;
             _lastReceived = received;
             _lastSent = sent;
             return (null, null);

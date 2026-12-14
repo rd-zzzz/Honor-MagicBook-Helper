@@ -21,6 +21,10 @@ internal static class FlatPaint
     internal static GraphicsPath RoundedRect(RectangleF bounds, float radius)
     {
         var path = new GraphicsPath();
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+            return path;
+
+        radius = Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2F);
         if (radius <= 0)
         {
             path.AddRectangle(bounds);

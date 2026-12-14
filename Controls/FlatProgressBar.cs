@@ -64,6 +64,7 @@ internal sealed class FlatProgressBar : Control
         set
         {
             _minimum = value;
+            _maximum = Math.Max(_maximum, _minimum);
             _value = Math.Clamp(_value, _minimum, _maximum);
             Invalidate();
         }

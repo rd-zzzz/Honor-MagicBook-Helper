@@ -81,7 +81,7 @@ internal static class EyeCareMenu
                 continue;
 
             var value = entry.Space;
-            menu.AddItem(
+            colorSpace.AddItem(
                 ColorModeController.ModeName(value),
                 () => eyeCare.SetColorSpace(value),
                 @checked: space == value);

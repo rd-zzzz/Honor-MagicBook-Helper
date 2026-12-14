@@ -101,8 +101,11 @@ internal sealed class HourStepper : Panel
     protected override void OnEnabledChanged(EventArgs eventArgs)
     {
         // The value text switches to the muted colour by itself (FlatLabel); only the surface
-        // under it has to follow the card.
-        _value.BackColor = Enabled ? AppTheme.Surface : AppTheme.Card;
+        // under it and the step buttons has to follow the card.
+        var surface = Enabled ? AppTheme.Surface : AppTheme.Card;
+        _value.BackColor = surface;
+        _down.BackColor = surface;
+        _up.BackColor = surface;
         Invalidate();
         base.OnEnabledChanged(eventArgs);
     }

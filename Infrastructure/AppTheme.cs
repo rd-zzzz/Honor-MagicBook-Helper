@@ -159,9 +159,21 @@ internal static class AppTheme
     }
 
     /// <summary>What is selected in the system - regardless of the colors we draw with.</summary>
-    internal static bool SystemPrefersDark() => Convert.ToInt32(Registry.GetValue(
-        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        "AppsUseLightTheme", 1)) == 0;
+    internal static bool SystemPrefersDark()
+    {
+        try
+        {
+            var value = Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "AppsUseLightTheme", 1);
+            // Registry.GetValue returns null (not defaultValue) when the subkey is missing.
+            return value is not null && Convert.ToInt32(value) == 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     private static bool Resolve(AppThemeMode mode) => mode switch
     {

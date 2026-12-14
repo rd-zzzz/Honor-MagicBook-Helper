@@ -386,13 +386,14 @@ internal static partial class HonorServicesController
         var handled = 0;
         foreach (var name in names)
         {
+            var installed = QueryService(name).Installed;
             // Stopping and disabling autostart are separate attempts: if the
             // service did not manage to stop in time, disabling autostart
             // must still go through, otherwise after a failed stop the service
             // would keep starting up on every boot.
             var stopped = TryStopService(name);
             var disabled = TryDisableAutostart(name);
-            if (stopped && disabled)
+            if (installed && stopped && disabled)
                 handled++;
             if (!stopped || !disabled)
                 ok = false;
@@ -412,22 +413,25 @@ internal static partial class HonorServicesController
     /// </summary>
     private static ActionOutcome DisableSecuritySdk()
     {
+        var installed = QueryService(SecuritySdkServiceName).Installed;
         var disabled = TryDisableAutostart(SecuritySdkServiceName);
         var root = SecuritySdkRoot();
         if (root is null)
         {
             AppLog.Error("Could not determine the QiAnXin installation directory");
-            return new ActionOutcome(false, disabled ? 1 : 0, 0, -1);
+            return new ActionOutcome(false, installed && disabled ? 1 : 0, 0, -1);
         }
 
-        var killed = KillUnderRoots([root], includeKept: true);
+        // Only sweep the QiAnXin directory: matching KnownComponentProcessNames here would
+        // pull in unrelated PC Manager core processes when their MainModule is inaccessible.
+        var killed = KillUnderRoots([root], includeKept: true, matchKnownComponents: false);
         Thread.Sleep(500);
-        var remaining = RemainingUnderRoots([root], includeKept: true);
+        var remaining = RemainingUnderRoots([root], includeKept: true, matchKnownComponents: false);
         if (remaining.Count > 0)
         {
-            killed += KillUnderRoots([root], includeKept: true);
+            killed += KillUnderRoots([root], includeKept: true, matchKnownComponents: false);
             Thread.Sleep(500);
-            remaining = RemainingUnderRoots([root], includeKept: true);
+            remaining = RemainingUnderRoots([root], includeKept: true, matchKnownComponents: false);
         }
 
         // The service only reaches Stopped after its process is gone; give the
@@ -438,7 +442,7 @@ internal static partial class HonorServicesController
 
         var stopped = !QueryService(SecuritySdkServiceName).Running;
         var ok = disabled && stopped && remaining.Count == 0;
-        return new ActionOutcome(ok, disabled ? 1 : 0, killed, remaining.Count);
+        return new ActionOutcome(ok, installed && disabled ? 1 : 0, killed, remaining.Count);
     }
 
     private static string? SecuritySdkRoot()
@@ -496,10 +500,10 @@ internal static partial class HonorServicesController
         return (remaining.Count == 0, killed, remaining.Count);
     }
 
-    private static List<string> RemainingUnderRoots(List<string> roots, bool includeKept = false)
+    private static List<string> RemainingUnderRoots(List<string> roots, bool includeKept = false, bool matchKnownComponents = true)
     {
         var remaining = new List<string>();
-        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept))
+        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept, matchKnownComponents))
         {
             using (process)
                 remaining.Add($"{process.ProcessName} ({process.Id}) {path}");
@@ -513,7 +517,7 @@ internal static partial class HonorServicesController
     /// exactly was closed if some hardware feature stops
     /// working.
     /// </summary>
-    private static List<(Process Process, string Path)> ProcessesUnderRoots(List<string> roots, bool includeKept = false)
+    private static List<(Process Process, string Path)> ProcessesUnderRoots(List<string> roots, bool includeKept = false, bool matchKnownComponents = true)
     {
         var result = new List<(Process, string)>();
         foreach (var process in Process.GetProcesses())
@@ -529,7 +533,7 @@ internal static partial class HonorServicesController
                 var path = process.MainModule?.FileName;
                 if (path is null)
                 {
-                    if (IsKnownComponentProcess(process.ProcessName))
+                    if (matchKnownComponents && IsKnownComponentProcess(process.ProcessName))
                         result.Add((process, "<unknown>"));
                     else
                         process.Dispose();
@@ -549,7 +553,7 @@ internal static partial class HonorServicesController
                 // rights. A known PC Manager component must still be attempted:
                 // protected components are exactly the ones that would otherwise
                 // survive the sweep while the UI reports success.
-                if (IsKnownComponentProcess(process.ProcessName))
+                if (matchKnownComponents && IsKnownComponentProcess(process.ProcessName))
                     result.Add((process, "<unknown>"));
                 else
                     process.Dispose();
@@ -589,10 +593,10 @@ internal static partial class HonorServicesController
         return string.Equals(System.IO.Path.GetFileName(path), "HonorMagicBookHelper.exe", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int KillUnderRoots(List<string> roots, bool includeKept = false)
+    private static int KillUnderRoots(List<string> roots, bool includeKept = false, bool matchKnownComponents = true)
     {
         var killed = 0;
-        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept))
+        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept, matchKnownComponents))
         {
             using (process)
             {
@@ -675,12 +679,13 @@ internal static partial class HonorServicesController
         // actually notices. Start it last.
         foreach (var name in EnableOrder(names))
         {
+            var installed = QueryService(name).Installed;
             // Autostart is restored before the service starts: on the verified machine
             // GuardService starts up and immediately exits, and waiting for
             // Running always times out for it, but that is not counted as a failure.
             var restored = TryRestoreAutostart(name);
             var started = TryStartService(name);
-            if (restored && started)
+            if (installed && restored && started)
                 handled++;
             if (!restored || !started)
                 ok = false;

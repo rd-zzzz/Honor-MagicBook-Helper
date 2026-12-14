@@ -238,10 +238,10 @@ internal sealed class NotificationOverlay : Form
             _iconLabel.Text = glyph.ToString();
         LayoutCard();
 
+        PositionCard();
         if (!Visible)
             Show();
 
-        PositionCard();
         _holdTimer.Start();
     }
 
@@ -359,6 +359,8 @@ internal sealed class NotificationOverlay : Form
             _titleLabel.Dispose();
             _titleFont.Dispose();
             _iconFont?.Dispose();
+            Region?.Dispose();
+            Region = null;
         }
 
         base.Dispose(disposing);

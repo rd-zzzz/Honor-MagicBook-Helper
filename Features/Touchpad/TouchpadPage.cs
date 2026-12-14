@@ -329,9 +329,9 @@ internal sealed class TouchpadPage : ControlPanelPage
         try
         {
             await Task.Run(() => TouchpadPressureController.SetLevel(level));
+            HardwareSettings.TouchpadPressure = level;
             if (IsDisposed)
                 return;
-            HardwareSettings.TouchpadPressure = level;
             SetApplied(_feelStatus);
             RefreshState();
         }
@@ -364,9 +364,9 @@ internal sealed class TouchpadPage : ControlPanelPage
         try
         {
             await Task.Run(() => TouchpadHapticsController.SetLevel(level));
+            HardwareSettings.TouchpadHaptics = level;
             if (IsDisposed)
                 return;
-            HardwareSettings.TouchpadHaptics = level;
             SetApplied(_feelStatus);
             RefreshState();
         }
@@ -459,7 +459,15 @@ internal sealed class TouchpadPage : ControlPanelPage
     private async Task ApplyTouchscreenAsync(bool off)
     {
         if (_busy)
+        {
+            if (_touchscreen is not null)
+            {
+                _updating = true;
+                _touchscreen.Checked = TouchscreenController.IsEnabled() != false;
+                _updating = false;
+            }
             return;
+        }
 
         _busy = true;
         if (_touchscreenStatus is not null)

@@ -50,7 +50,6 @@ internal sealed class RefreshRateService
             // meant for event storms.
             if (!force && now - Interlocked.Read(ref _lastApply) < DebounceMilliseconds)
                 return RefreshRateApplyOutcome.Skipped;
-            Interlocked.Exchange(ref _lastApply, now);
 
             if (RefreshRatePolicy.Target() is not { } target)
                 return RefreshRateApplyOutcome.Skipped;
@@ -71,6 +70,8 @@ internal sealed class RefreshRateService
             var hertz = RefreshRateController.Nearest(available, target);
             if (mode.Hertz == hertz)
                 return RefreshRateApplyOutcome.NoChange;
+
+            Interlocked.Exchange(ref _lastApply, now);
 
             for (var attempt = 1; attempt <= Attempts; attempt++)
             {

@@ -38,6 +38,7 @@ internal sealed class PanelSlideAnimator : IDisposable
     // The elapsed time of the newest frame and whether a callback is already on its way.
     private long _pending;
     private int _posted;
+    private int _generation;
 
     private volatile bool _running;
     private volatile bool _disposed;
@@ -60,12 +61,17 @@ internal sealed class PanelSlideAnimator : IDisposable
         if (_disposed)
             return;
 
+        Interlocked.Increment(ref _generation);
         Volatile.Write(ref _origin, Stopwatch.GetTimestamp());
         _running = true;
         _wake.Set();
     }
 
-    internal void Stop() => _running = false;
+    internal void Stop()
+    {
+        _running = false;
+        Interlocked.Increment(ref _generation);
+    }
 
     public void Dispose()
     {
@@ -99,12 +105,13 @@ internal sealed class PanelSlideAnimator : IDisposable
                 if (!_running || _disposed)
                     break;
 
-                Post((Stopwatch.GetTimestamp() - Volatile.Read(ref _origin)) * 1000 / Stopwatch.Frequency);
+                var generation = Volatile.Read(ref _generation);
+                Post((Stopwatch.GetTimestamp() - Volatile.Read(ref _origin)) * 1000 / Stopwatch.Frequency, generation);
             }
         }
     }
 
-    private void Post(long elapsed)
+    private void Post(long elapsed, int generation)
     {
         Volatile.Write(ref _pending, elapsed);
         if (Interlocked.Exchange(ref _posted, 1) != 0)
@@ -121,7 +128,7 @@ internal sealed class PanelSlideAnimator : IDisposable
             _window.BeginInvoke(() =>
             {
                 Interlocked.Exchange(ref _posted, 0);
-                if (_disposed || !_window.IsHandleCreated)
+                if (_disposed || !_window.IsHandleCreated || generation != Volatile.Read(ref _generation))
                     return;
                 _onFrame(Volatile.Read(ref _pending));
             });

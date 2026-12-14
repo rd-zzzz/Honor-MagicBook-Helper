@@ -45,6 +45,7 @@ internal sealed partial class DriverUpdateService
         "https://update.platform.hihonorcloud.com/hid_and_common/v2/CheckEx.action?latest=true&verType=true&defenceHijack=true";
     private const string LaptopProductId = "CMCG10000120";
     private const int SupportRequestConcurrency = 6;
+    private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromMinutes(1);
 
     // Driver endpoints must not inherit a stale local WinINET proxy.  A number
     // of VPN/proxy clients leave 127.0.0.1 configured after they stop, which
@@ -352,9 +353,26 @@ internal sealed partial class DriverUpdateService
             await using var destination = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
             var buffer = new byte[81920];
             long written = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+            while (true)
             {
+                using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                stall.CancelAfter(DownloadStallTimeout);
+                int read;
+                try
+                {
+                    read = await source.ReadAsync(buffer, stall.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException(L.T(
+                        "Загрузка драйвера остановилась и превысила время ожидания.",
+                        "The driver download stalled and timed out.",
+                        "驱动下载停滞并已超时。"));
+                }
+
+                if (read == 0)
+                    break;
+
                 await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                 written += read;
                 if (total > 0)

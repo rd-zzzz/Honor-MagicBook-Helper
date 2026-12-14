@@ -39,7 +39,8 @@ internal sealed class EyeCareService : IDisposable
     private int _lutHourBlock = -1;
     private bool _profileCaptured;
     private string? _previousProfile;
-    private string? _error;
+    private string? _gammaError;
+    private string? _lutError;
 
     internal EyeCareService()
     {
@@ -53,7 +54,7 @@ internal sealed class EyeCareService : IDisposable
 
     internal string? Error
     {
-        get { lock (_gate) return _error; }
+        get { lock (_gate) return _gammaError ?? _lutError; }
     }
 
     /// <summary>
@@ -102,7 +103,7 @@ internal sealed class EyeCareService : IDisposable
     internal EyeCareOutcome SetTemperature(EyeCareTemperature temperature)
     {
         HardwareSettings.EyeCareTemperature = temperature;
-        lock (_gate) return _applied ? ApplyLocked("temperature") : new EyeCareOutcome(false, _error);
+        lock (_gate) return _applied ? ApplyLocked("temperature") : new EyeCareOutcome(false, _gammaError);
     }
 
     /// <summary>Re-reads the schedule settings and applies whatever they mean right now.</summary>
@@ -123,9 +124,20 @@ internal sealed class EyeCareService : IDisposable
         lock (_gate)
         {
             if (enabled)
+            {
                 _rhythm.Start();
+                if (!_rhythm.IsActive)
+                {
+                    return new EyeCareOutcome(false, L.T(
+                        "Управление яркостью недоступно на этом экране.",
+                        "Brightness control is unavailable on this display.",
+                        "当前屏幕不支持亮度调节。"));
+                }
+            }
             else
+            {
                 _rhythm.Stop();
+            }
             return new EyeCareOutcome(enabled, null);
         }
     }
@@ -268,6 +280,9 @@ internal sealed class EyeCareService : IDisposable
     /// </summary>
     private void ArmLocked()
     {
+        if (_disposed)
+            return;
+
         var now = DateTime.Now;
         if (NextChangeLocked(now) is not { } next)
         {
@@ -314,17 +329,17 @@ internal sealed class EyeCareService : IDisposable
 
         var wanted = WantsEffect(DateTime.Now);
         if (!force && wanted == _applied)
-            return new EyeCareOutcome(_applied, _error);
+            return new EyeCareOutcome(_applied, _gammaError);
 
         if (wanted)
             return ApplyLocked(reason);
 
         if (!_applied)
-            return new EyeCareOutcome(false, _error);
+            return new EyeCareOutcome(false, _gammaError);
 
         GammaRamp.Restore();
         _applied = false;
-        _error = null;
+        _gammaError = null;
         AppLog.Info($"Eye care restored ({reason})");
         return new EyeCareOutcome(false, null);
     }
@@ -335,20 +350,20 @@ internal sealed class EyeCareService : IDisposable
         if (result.Outcome == GammaRampOutcome.Applied)
         {
             _applied = true;
-            _error = null;
+            _gammaError = null;
             AppLog.Info($"Eye care applied ({reason}), displays: {result.Displays}");
             return new EyeCareOutcome(true, null);
         }
 
         _applied = false;
-        _error = result.Outcome == GammaRampOutcome.NoDisplay
+        _gammaError = result.Outcome == GammaRampOutcome.NoDisplay
             ? L.T("Экран не найден.", "No display was found.", "未找到可用的显示器。")
             : L.T(
                 "Драйвер не принял кривые гаммы: включён HDR или автоматическое управление цветом.",
                 "HDR or automatic colour management is on, so eye comfort has no effect.",
                 "HDR 或自动色彩管理已开启，护眼暂不生效。");
-        AppLog.Error($"Eye care was not applied ({reason}): {_error}");
-        return new EyeCareOutcome(false, _error);
+        AppLog.Error($"Eye care was not applied ({reason}): {_gammaError}");
+        return new EyeCareOutcome(false, _gammaError);
     }
 
     private static bool WantsEffect(DateTime now) =>
@@ -374,13 +389,13 @@ internal sealed class EyeCareService : IDisposable
             return new EyeCareOutcome(false, null);
 
         if (!WantsLut)
-            return _lutActive ? RestoreLutLocked() : new EyeCareOutcome(false, _error);
+            return _lutActive ? RestoreLutLocked() : new EyeCareOutcome(false, _lutError);
 
         if (!force
             && _lutActive
             && _lutSpace == HardwareSettings.EyeCareColorSpace
             && _lutMode == HardwareSettings.EyeCareColorMode)
-            return new EyeCareOutcome(true, _error);
+            return new EyeCareOutcome(true, _lutError);
 
         return ApplyLutLocked(reason);
     }
@@ -395,8 +410,9 @@ internal sealed class EyeCareService : IDisposable
         var result = PixelTransformation.Apply(ColorModeController.Build(space, mode, hour));
         if (result.Outcome != PixelTransformationOutcome.Applied)
         {
-            _lutActive = false;
-            _error = result.Outcome == PixelTransformationOutcome.Unavailable
+            // Keep _lutActive as it was: if an earlier LUT was active, it is still loaded on
+            // the display and must still be restored when returning to native or exiting.
+            _lutError = result.Outcome == PixelTransformationOutcome.Unavailable
                 ? L.T(
                     "Дисплей не поддерживает 3D-LUT (нужен Intel).",
                     "This display has no 3D LUT (an Intel GPU is required).",
@@ -405,15 +421,15 @@ internal sealed class EyeCareService : IDisposable
                     "Драйвер отклонил цветовую таблицу.",
                     "The driver rejected the colour table.",
                     "驱动拒绝了颜色表。");
-            AppLog.Error($"Colour pipeline was not applied ({reason}): {_error}");
-            return new EyeCareOutcome(false, _error);
+            AppLog.Error($"Colour pipeline was not applied ({reason}): {_lutError}");
+            return new EyeCareOutcome(false, _lutError);
         }
 
         _lutActive = true;
         _lutSpace = space;
         _lutMode = mode;
         _lutHourBlock = hour / 6;
-        _error = null;
+        _lutError = null;
         ApplyProfileLocked(space);
         AppLog.Info($"Colour pipeline applied ({reason}): {space}/{mode}, error {result.Error:0.000000}");
         return new EyeCareOutcome(true, null);
@@ -427,15 +443,15 @@ internal sealed class EyeCareService : IDisposable
         _lutHourBlock = -1;
         if (!restored)
         {
-            _error = L.T(
+            _lutError = L.T(
                 "Не удалось вернуть исходный цветовой профиль.",
                 "The original colour profile could not be restored.",
                 "无法恢复原来的色彩配置。");
             AppLog.Error("Colour pipeline could not be restored");
-            return new EyeCareOutcome(false, _error);
+            return new EyeCareOutcome(false, _lutError);
         }
 
-        _error = null;
+        _lutError = null;
         AppLog.Info("Colour pipeline restored");
         return new EyeCareOutcome(false, null);
     }

@@ -409,7 +409,10 @@ internal sealed class KeyboardPage : ControlPanelPage
     private async Task ApplyLevelAsync(KeyboardBacklightLevel level)
     {
         if (_busy)
+        {
+            RestoreLevelSelection(HardwareSettings.KeyboardBacklight);
             return;
+        }
 
         var previous = HardwareSettings.KeyboardBacklight;
         _busy = true;
@@ -418,16 +421,20 @@ internal sealed class KeyboardPage : ControlPanelPage
             () => PrivilegedHardware.TryRunBacklightTaskAsync(level),
             "--set-keyboard-backlight",
             level.ToString());
-        FinishBusy();
-
-        if (IsDisposed)
-            return;
 
         if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.KeyboardBacklight = level;
             // Otherwise the schedule would overwrite the person's choice at the next boundary.
             _schedule.SetManualOverride();
+        }
+
+        FinishBusy();
+        if (IsDisposed)
+            return;
+
+        if (outcome == HardwareApplyOutcome.Applied)
+        {
             SetApplied(_levelStatus);
             Owner.RefreshOverview();
             RefreshState();
@@ -436,16 +443,16 @@ internal sealed class KeyboardPage : ControlPanelPage
 
         SetStatus(_levelStatus, DescribeOutcome(outcome, error),
             outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
-        _updating = true;
-        foreach (var (value, button) in _levelButtons)
-            button.Checked = previous == value;
-        _updating = false;
+        RestoreLevelSelection(previous);
     }
 
     private async Task ApplyTimeoutAsync(ushort seconds)
     {
         if (_busy)
+        {
+            RestoreTimeoutSelection(HardwareSettings.KeyboardBacklightTimeout);
             return;
+        }
 
         var previous = HardwareSettings.KeyboardBacklightTimeout;
         _busy = true;
@@ -454,14 +461,16 @@ internal sealed class KeyboardPage : ControlPanelPage
             () => PrivilegedHardware.TryRunBacklightTimeoutTaskAsync(seconds),
             "--set-keyboard-backlight-timeout",
             seconds.ToString());
-        FinishBusy();
 
+        if (outcome == HardwareApplyOutcome.Applied)
+            HardwareSettings.KeyboardBacklightTimeout = seconds;
+
+        FinishBusy();
         if (IsDisposed)
             return;
 
         if (outcome == HardwareApplyOutcome.Applied)
         {
-            HardwareSettings.KeyboardBacklightTimeout = seconds;
             SetApplied(_timeoutStatus);
             Owner.RefreshOverview();
             return;
@@ -469,6 +478,19 @@ internal sealed class KeyboardPage : ControlPanelPage
 
         SetStatus(_timeoutStatus, DescribeOutcome(outcome, error),
             outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+        RestoreTimeoutSelection(previous);
+    }
+
+    private void RestoreLevelSelection(KeyboardBacklightLevel? previous)
+    {
+        _updating = true;
+        foreach (var (value, button) in _levelButtons)
+            button.Checked = previous == value;
+        _updating = false;
+    }
+
+    private void RestoreTimeoutSelection(ushort previous)
+    {
         _updating = true;
         foreach (var (value, button) in _timeoutButtons)
             button.Checked = value == previous;
@@ -489,14 +511,21 @@ internal sealed class KeyboardPage : ControlPanelPage
         SetBusy(_scheduleStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         try
         {
-            await _schedule.SettingsChangedAsync();
-            if (!IsDisposed)
+            var (outcome, error) = await _schedule.ApplySettingsInlineAsync();
+            if (IsDisposed)
+                return;
+
+            if (outcome == HardwareApplyOutcome.Applied)
+            {
                 SetApplied(_scheduleStatus);
-        }
-        catch (HardwareCommandBusyException exception)
-        {
-            if (!IsDisposed)
-                SetStatus(_scheduleStatus, exception.Message, AppTheme.Danger);
+                Owner.RefreshOverview();
+                RefreshState();
+            }
+            else
+            {
+                SetStatus(_scheduleStatus, DescribeOutcome(outcome, error),
+                    outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+            }
         }
         catch (Exception exception)
         {

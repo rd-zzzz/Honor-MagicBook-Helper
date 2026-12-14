@@ -383,8 +383,13 @@ internal sealed class NativePopupMenu : IDisposable
             ? text
             : null;
 
+    private bool _disposed;
+
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
         // DestroyMenu destroys nested submenus recursively.
         if (_ownsHandle && Handle != IntPtr.Zero)
             NativeMethods.DestroyMenu(Handle);

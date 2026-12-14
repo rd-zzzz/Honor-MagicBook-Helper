@@ -123,7 +123,7 @@ internal static class Program
     // fill the screen when the exception comes from a paint handler.
     private const int FailureReportIntervalMilliseconds = 30_000;
     private static readonly object FailureReportLock = new();
-    private static long _lastFailureReport;
+    private static long _lastFailureReport = -FailureReportIntervalMilliseconds;
 
     private static int UnknownArgument(string argument)
     {

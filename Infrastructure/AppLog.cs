@@ -36,6 +36,11 @@ internal static class AppLog
                 {
                     try
                     {
+                        // Move the active log first: if another process holds it open, we fail
+                        // before shifting or deleting .1/.2/.3 so historical logs stay intact.
+                        var staged = FilePath + ".rotating";
+                        file.MoveTo(staged, overwrite: true);
+
                         // Three past logs: one is too few to see where
                         // a recurring problem started.
                         var oldest = new FileInfo(FilePath + ".3");
@@ -47,7 +52,7 @@ internal static class AppLog
                             if (source.Exists)
                                 source.MoveTo($"{FilePath}.{index + 1}", overwrite: true);
                         }
-                        file.MoveTo(FilePath + ".1", overwrite: true);
+                        File.Move(staged, FilePath + ".1", overwrite: true);
                     }
                     catch (IOException)
                     {

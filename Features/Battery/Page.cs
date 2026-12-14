@@ -223,11 +223,14 @@ internal sealed class BatteryPage : ControlPanelPage
         _updating = false;
 
         var power = SystemInformation.PowerStatus;
-        var percent = power.BatteryLifePercent >= 0
+        var hasBatteryPercent =
+            (power.BatteryChargeStatus & (BatteryChargeStatus.NoSystemBattery | BatteryChargeStatus.Unknown)) == 0
+            && power.BatteryLifePercent is >= 0 and <= 1f;
+        var percent = hasBatteryPercent
             ? $"{Math.Round(power.BatteryLifePercent * 100)}%"
             : "—";
         _titleStatus.Text = $"{percent} · {PowerWord(power)}";
-        _rangeBar.SetMarker(power.BatteryLifePercent >= 0
+        _rangeBar.SetMarker(hasBatteryPercent
             ? (int)Math.Round(power.BatteryLifePercent * 100)
             : null);
         RefreshCapacity();
@@ -284,8 +287,11 @@ internal sealed class BatteryPage : ControlPanelPage
         }
         else
         {
-            _performanceSwitch.Enabled = true;
-            _performanceSwitch.Checked = state.PerformanceModeActive;
+            if (!_performanceBusy)
+            {
+                _performanceSwitch.Enabled = true;
+                _performanceSwitch.Checked = state.PerformanceModeActive;
+            }
             _performanceTitleStatus.Text = state.PerformanceModeActive
                 ? L.T("Высокая", "High", "高性能")
                 : L.T("Обычный", "Standard", "标准");
@@ -322,14 +328,18 @@ internal sealed class BatteryPage : ControlPanelPage
             enabled.ToString());
         _performanceBusy = false;
 
+        if (outcome == HardwareApplyOutcome.Applied)
+        {
+            HardwareSettings.PerformanceModeActive = enabled;
+            Owner.NotifyPerformanceModeChanged();
+        }
+
         if (IsDisposed)
             return;
 
         if (outcome == HardwareApplyOutcome.Applied)
         {
-            HardwareSettings.PerformanceModeActive = enabled;
             SetApplied(_performanceStatus);
-            Owner.NotifyPerformanceModeChanged();
             RefreshState();
             return;
         }
@@ -558,22 +568,27 @@ internal sealed class BatteryPage : ControlPanelPage
             "--set-battery-mode",
             mode.ToString());
         _busy = false;
-        SetButtonsEnabled(true);
 
-        if (outcome == HardwareApplyOutcome.Applied && !IsDisposed)
+        if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.BatteryProtection = mode;
             // The person's choice is needed after wake-up: polling the sensors will overwrite
             // BatteryProtection with what is left in the EC.
             HardwareSettings.PreferredBatteryProtection = mode;
+        }
+
+        if (IsDisposed)
+            return;
+
+        SetButtonsEnabled(true);
+
+        if (outcome == HardwareApplyOutcome.Applied)
+        {
             SetApplied(_status);
             Owner.RefreshOverview();
             RefreshState();
             return;
         }
-
-        if (IsDisposed)
-            return;
 
         SetStatus(_status, DescribeOutcome(outcome, error), outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         RestoreSelection(previous);

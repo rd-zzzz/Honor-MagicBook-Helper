@@ -39,7 +39,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private Icon _trayIcon;
     private IntPtr _tooltipText;
     private bool _tooltipAdded;
-    private bool _disposed;
+    private volatile bool _disposed;
     private int _sensorRefreshInProgress;
     // The Fn+P key shows the card only when the mode has been applied, so
     // the "this was a key press" flag survives the transition to the UI thread.
@@ -183,7 +183,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed)
             return;
 
-        _touchpadService.Start();
+        try
+        {
+            _touchpadService.Start();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
         // The tray menu asks whether a touchpad is present every time it opens - let
         // the answer already be in the cache by the moment the user clicks the icon.
         TouchpadHapticsController.IsSupported();
@@ -242,7 +249,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed)
             return;
 
-        _applicationUpdates.Start();
+        try
+        {
+            _applicationUpdates.Start();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
 
         // Write permission for the camera switch is granted in advance and aside from
         // the rest of the startup: otherwise the second spent on the privileged task
@@ -617,6 +631,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private void ToggleTouchscreen()
     {
         var off = TouchscreenController.IsEnabled() != false;
+        ApplyTouchscreenToggle(off);
+    }
+
+    private void ApplyTouchscreenToggle(bool off)
+    {
         _ = HardwareCommand.ApplyAsync(
             () => PrivilegedHardware.TryRunTouchscreenTaskAsync(off),
             "--set-touchscreen-off",
@@ -898,7 +917,23 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _ = Task.Run(CycleBacklightAsync);
                 break;
             case HotkeyAction.Touchscreen:
-                ToggleTouchscreen();
+                _ = Task.Run(() =>
+                {
+                    var off = TouchscreenController.IsEnabled() != false;
+                    if (_disposed || _uiDispatcher.IsDisposed)
+                        return;
+                    try
+                    {
+                        _uiDispatcher.BeginInvoke(() =>
+                        {
+                            if (!_disposed)
+                                ApplyTouchscreenToggle(off);
+                        });
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                });
                 break;
             case HotkeyAction.VolumeUp:
                 SystemKeys.Press(Keys.VolumeUp);
@@ -922,7 +957,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 SystemKeys.LockScreen();
                 break;
             case HotkeyAction.ScreenOff:
-                SystemKeys.TurnOffScreen();
+                _ = Task.Run(SystemKeys.TurnOffScreen);
                 break;
             case HotkeyAction.Calculator:
                 StartCalculator();
@@ -1311,7 +1346,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 return;
             }
 
-            using var presented = new ManualResetEventSlim();
+            var presented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _uiDispatcher.BeginInvoke(() =>
             {
                 try
@@ -1320,10 +1355,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 }
                 finally
                 {
-                    presented.Set();
+                    presented.TrySetResult();
                 }
             });
-            _ = presented.Wait(FailureNotificationWaitMilliseconds);
+            _ = presented.Task.Wait(FailureNotificationWaitMilliseconds);
         }
         catch (InvalidOperationException)
         {

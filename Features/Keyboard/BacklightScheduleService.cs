@@ -4,9 +4,11 @@ internal sealed class BacklightScheduleService : IDisposable
 {
     private readonly SemaphoreSlim _applyLock = new(1, 1);
     private readonly SemaphoreSlim _restoreLock = new(1, 1);
+    private readonly Lock _timerLock = new();
     private readonly System.Threading.Timer _timer;
     private DateTime? _manualOverrideUntil;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private volatile bool _pendingSettingsChange;
 
     internal BacklightScheduleService()
     {
@@ -85,7 +87,52 @@ internal sealed class BacklightScheduleService : IDisposable
     internal async Task SettingsChangedAsync()
     {
         _manualOverrideUntil = null;
+        _pendingSettingsChange = true;
         await ApplyIfNeededAsync(force: true, Elevation.Interactive);
+    }
+
+    /// <summary>
+    /// Interactive schedule change from the control panel: reports the real hardware outcome
+    /// instead of swallowing failures behind a background-style catch.
+    /// </summary>
+    internal async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplySettingsInlineAsync()
+    {
+        if (_disposed)
+            return (HardwareApplyOutcome.Failed, null);
+
+        _manualOverrideUntil = null;
+        await _applyLock.WaitAsync();
+        try
+        {
+            if (_disposed)
+                return (HardwareApplyOutcome.Failed, null);
+
+            _pendingSettingsChange = false;
+            if (!HardwareSettings.BacklightScheduleEnabled)
+            {
+                StopTimer();
+                return (HardwareApplyOutcome.Applied, null);
+            }
+
+            var now = DateTime.Now;
+            var level = ShouldBeOn(now)
+                ? HardwareSettings.BacklightScheduleLevel
+                : KeyboardBacklightLevel.Off;
+
+            var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+                () => PrivilegedHardware.TryRunBacklightTaskAsync(level),
+                "--set-keyboard-backlight",
+                level.ToString());
+            if (outcome == HardwareApplyOutcome.Applied && !ManualOverrideActive)
+                HardwareSettings.KeyboardBacklight = level;
+
+            ScheduleNextCheck(DateTime.Now);
+            return (outcome, error);
+        }
+        finally
+        {
+            _applyLock.Release();
+        }
     }
 
     internal void SetManualOverride()
@@ -109,45 +156,52 @@ internal sealed class BacklightScheduleService : IDisposable
 
         try
         {
-            if (!HardwareSettings.BacklightScheduleEnabled)
+            do
             {
-                _timer.Change(Timeout.Infinite, Timeout.Infinite);
-                return;
-            }
+                var rerun = _pendingSettingsChange;
+                _pendingSettingsChange = false;
 
-            var now = DateTime.Now;
-            if (_manualOverrideUntil.HasValue && now < _manualOverrideUntil.Value)
-            {
-                ScheduleNextCheck(now);
-                return;
-            }
-
-            _manualOverrideUntil = null;
-            var level = ShouldBeOn(now)
-                ? HardwareSettings.BacklightScheduleLevel
-                : KeyboardBacklightLevel.Off;
-
-            try
-            {
-                var needed = force || HardwareSettings.KeyboardBacklight != level;
-                if (needed && await PrivilegedHardware.TryRunBacklightTaskAsync(level, elevation)
-                    && !ManualOverrideActive)
+                if (!HardwareSettings.BacklightScheduleEnabled)
                 {
-                    // A manual choice made while the command was in flight wins. The
-                    // restore path below checks this too - without it, a person who
-                    // pressed Fn+Space during a slow privileged command would see the
-                    // stored level jump back to the schedule's.
-                    HardwareSettings.KeyboardBacklight = level;
+                    StopTimer();
+                    return;
                 }
-            }
-            catch (Exception exception)
-            {
-                AppLog.Error("Backlight schedule hardware command failed", exception);
-            }
 
-            // The command may have crossed a boundary: schedule from the current time,
-            // not from the moment the level was computed.
-            ScheduleNextCheck(DateTime.Now);
+                var now = DateTime.Now;
+                if (_manualOverrideUntil.HasValue && now < _manualOverrideUntil.Value)
+                {
+                    ScheduleNextCheck(now);
+                    return;
+                }
+
+                _manualOverrideUntil = null;
+                var level = ShouldBeOn(now)
+                    ? HardwareSettings.BacklightScheduleLevel
+                    : KeyboardBacklightLevel.Off;
+
+                try
+                {
+                    var needed = force || rerun || HardwareSettings.KeyboardBacklight != level;
+                    if (needed && await PrivilegedHardware.TryRunBacklightTaskAsync(level, rerun ? Elevation.Interactive : elevation)
+                        && !ManualOverrideActive)
+                    {
+                        // A manual choice made while the command was in flight wins. The
+                        // restore path below checks this too - without it, a person who
+                        // pressed Fn+Space during a slow privileged command would see the
+                        // stored level jump back to the schedule's.
+                        HardwareSettings.KeyboardBacklight = level;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    AppLog.Error("Backlight schedule hardware command failed", exception);
+                }
+
+                // The command may have crossed a boundary: schedule from the current time,
+                // not from the moment the level was computed.
+                ScheduleNextCheck(DateTime.Now);
+            }
+            while (_pendingSettingsChange && !_disposed);
         }
         finally
         {
@@ -157,8 +211,13 @@ internal sealed class BacklightScheduleService : IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
-        _timer.Dispose();
+        lock (_timerLock)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _timer.Dispose();
+        }
     }
 
     private async void OnTimer(object? state)
@@ -166,28 +225,39 @@ internal sealed class BacklightScheduleService : IDisposable
         try
         {
             await ApplyIfNeededAsync(force: true);
+            if (!_disposed && HardwareSettings.BacklightScheduleEnabled)
+                ScheduleNextCheck(DateTime.Now);
         }
         catch (Exception exception)
         {
             AppLog.Error("Backlight schedule failed", exception);
         }
-        finally
+    }
+
+    private void StopTimer()
+    {
+        lock (_timerLock)
         {
-            if (!_disposed && HardwareSettings.BacklightScheduleEnabled)
-                ScheduleNextCheck(DateTime.Now);
+            if (!_disposed)
+                _timer.Change(Timeout.Infinite, Timeout.Infinite);
         }
     }
 
     private void ScheduleNextCheck(DateTime now)
     {
-        if (_disposed || !HardwareSettings.BacklightScheduleEnabled)
-            return;
+        lock (_timerLock)
+        {
+            if (_disposed || !HardwareSettings.BacklightScheduleEnabled)
+                return;
 
-        var next = _manualOverrideUntil.HasValue && _manualOverrideUntil.Value > now
-            ? _manualOverrideUntil.Value
-            : GetNextBoundary(now);
-        var due = next - now;
-        _timer.Change(due < TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : due, Timeout.InfiniteTimeSpan);
+            var next = _manualOverrideUntil.HasValue && _manualOverrideUntil.Value > now
+                ? _manualOverrideUntil.Value
+                : GetNextBoundary(now);
+            // Subtract in UTC so a DST transition between now and the next boundary does not
+            // shift the timer by an hour.
+            var due = next.ToUniversalTime() - now.ToUniversalTime();
+            _timer.Change(due < TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : due, Timeout.InfiniteTimeSpan);
+        }
     }
 
     private static bool ShouldBeOn(DateTime now)

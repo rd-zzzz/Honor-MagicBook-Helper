@@ -31,6 +31,7 @@ internal static class DriverArchive
                 "驱动压缩包里的文件太多。"));
 
         long totalBytes = 0;
+        var buffer = new byte[81920];
         foreach (var entry in archive.Entries)
         {
             // A negative length is an entry that announces no size: it cannot be bounded, so
@@ -40,13 +41,6 @@ internal static class DriverArchive
                     "Архив драйверов содержит слишком большой файл.",
                     "The driver archive contains an oversized file.",
                     "驱动压缩包里有超大文件。"));
-
-            totalBytes += entry.Length;
-            if (totalBytes > MaxTotalBytes)
-                throw new InvalidDataException(L.T(
-                    "Архив драйверов слишком велик для распаковки.",
-                    "The driver archive is too large to extract.",
-                    "驱动压缩包解压后体积过大。"));
 
             // GetFullPath resolves ".." and drops a rooted name, so the comparison below sees
             // where the entry would really land. The trailing separator keeps a sibling
@@ -66,7 +60,27 @@ internal static class DriverArchive
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
-            entry.ExtractToFile(destinationPath, overwrite: true);
+            // Enforce size limits on actual decompressed bytes, not only the header metadata.
+            long entryBytes = 0;
+            using var source = entry.Open();
+            using var destination = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            int read;
+            while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                entryBytes += read;
+                totalBytes += read;
+                if (entryBytes > MaxEntryBytes)
+                    throw new InvalidDataException(L.T(
+                        "Архив драйверов содержит слишком большой файл.",
+                        "The driver archive contains an oversized file.",
+                        "驱动压缩包里有超大文件。"));
+                if (totalBytes > MaxTotalBytes)
+                    throw new InvalidDataException(L.T(
+                        "Архив драйверов слишком велик для распаковки.",
+                        "The driver archive is too large to extract.",
+                        "驱动压缩包解压后体积过大。"));
+                destination.Write(buffer, 0, read);
+            }
         }
     }
 }

@@ -9,7 +9,8 @@ internal sealed record DriverTransferResult(
     bool Succeeded,
     int PackageCount,
     bool RebootRequired,
-    string? Error);
+    string? Error,
+    DateTime? WrittenAtUtc = null);
 
 /// <summary>
 /// Export and import of third-party Windows drivers through pnputil.
@@ -60,6 +61,7 @@ internal static class DriverTransferService
                 "无法确定 HonorMagicBookHelper.exe 的路径。"));
 
         TryDelete(ResultPath);
+        var startedAtUtc = DateTime.UtcNow;
         var startInfo = new ProcessStartInfo(executable)
         {
             UseShellExecute = true,
@@ -77,7 +79,7 @@ internal static class DriverTransferService
                     "Could not start the driver transfer.",
                     "无法启动驱动程序传输。"));
             await process.WaitForExitAsync(cancellationToken);
-            return ReadResult() ?? new DriverTransferResult(false, 0, false, L.T(
+            return ReadResult(startedAtUtc) ?? new DriverTransferResult(false, 0, false, L.T(
                 $"Перенос драйверов завершился с кодом {process.ExitCode}.",
                 $"The driver transfer exited with code {process.ExitCode}.",
                 $"驱动程序传输失败，退出代码 {process.ExitCode}。"));
@@ -89,14 +91,20 @@ internal static class DriverTransferService
         }
     }
 
-    private static DriverTransferResult? ReadResult()
+    private static DriverTransferResult? ReadResult(DateTime startedAtUtc)
     {
         try
         {
             if (!File.Exists(ResultPath))
                 return null;
             using var stream = File.OpenRead(ResultPath);
-            return JsonSerializer.Deserialize<DriverTransferResult>(stream);
+            var result = JsonSerializer.Deserialize<DriverTransferResult>(stream);
+            // The elevated child owns the ProgramData file, so an unelevated parent cannot
+            // always delete it. Reject any file written before this run started so a stale
+            // result from an earlier transfer can never mask a crash in the current one.
+            if (result?.WrittenAtUtc is not { } writtenAt || writtenAt < startedAtUtc)
+                return null;
+            return result;
         }
         catch (Exception exception)
         {
@@ -280,7 +288,7 @@ internal static class DriverTransferService
         {
             Directory.CreateDirectory(Path.GetDirectoryName(ResultPath)!);
             using var stream = File.Create(ResultPath);
-            JsonSerializer.Serialize(stream, result);
+            JsonSerializer.Serialize(stream, result with { WrittenAtUtc = DateTime.UtcNow });
             return true;
         }
         catch (Exception exception)

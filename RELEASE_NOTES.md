@@ -12,9 +12,38 @@ Changed:
 
 Fixed:
 
-- The badge in front of a fading status line - the tick for "Applied" or the warning dot -
-  stayed fully opaque while the text faded and then vanished together with the whole line.
-  It now fades with the text.
+- The badge in front of a fading status line - both the circle and the tick or warning mark
+  inside it - now fades together with the text, the busy spinner stops ticking when the page
+  is hidden, and busy messages reserve space for the spinner when wrapping.
+- HDR and Windows automatic colour management detection now passes a mode buffer to
+  `QueryDisplayConfig` and checks the return code, so the eye-comfort page shows its HDR/ACM
+  notice instead of always reporting them off.
+- Applying a battery charge limit or keyboard backlight level when the cached sensor snapshot
+  is older than 30 seconds no longer snaps the panel and tooltip back to the previous setting
+  for 30 seconds.
+- Background privileged commands that hit the 5-second running-task wait now actually skip the
+  cycle instead of continuing into `task.Run`.
+- The colour modes in the tray menu are now placed inside the "Colour mode" submenu instead of
+  directly under "Display & eye comfort".
+- Disabling QiAnXin protection no longer matches unrelated HONOR PC Manager core processes
+  when a process module path is inaccessible, and uninstalled services are no longer counted
+  as handled.
+- Backlight schedule changes from the control panel now report real hardware outcomes
+  (applied, declined, busy, failed) instead of always showing "Applied", coalesce concurrent
+  changes, avoid an exit-time timer disposal crash, and handle DST transitions in UTC.
+- Closing or rebuilding the control panel while a battery, performance, keyboard, or touchpad
+  write is in flight no longer drops the registry persistence of the applied setting.
+- Driver downloads now enforce a 1-minute stall timeout and serialize active transfers, the
+  driver window retries incomplete catalog checks and renders newly discovered catalog
+  components, driver archive extraction enforces size limits on actual decompressed bytes, and
+  driver transfer results reject stale files left in `ProgramData`.
+- Additional stability and UI fixes: guarded native HID path buffer sizing, preferred the
+  internal panel for ICC association, protected `PixelTransformation` against missing Intel
+  libraries, kept touchpad HID reads off the UI thread after reconnect, filtered ACPI unknown
+  battery power sentinels and NIC-switch speed spikes, separated eye-care gamma and 3D-LUT
+  error states, stopped overwriting `RefreshRateService` debounce on skipped events, kept
+  in-place update progress updating while on another page, prevented failed log rotation from
+  wiping backup logs, and eliminated stale frames on panel slide reversal.
 
 ## Honor MagicBook Helper 2.21.0
 

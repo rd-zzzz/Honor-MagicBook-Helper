@@ -84,17 +84,40 @@ internal sealed class FlatActionButton : Button
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal ActionButtonVariant Variant { get; set; } = ActionButtonVariant.Secondary;
 
+    private Color? _linkColor;
+    private LinkUnderline _underline = LinkUnderline.Hover;
+
     /// <summary>
     /// Text colour of a <see cref="ActionButtonVariant.Link"/> button; the accent when null.
     /// The one caller that sets it is the version column of the driver window, which passes
     /// the colour of the row's state: there the link is coloured by what it says.
     /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal Color? LinkColor { get; set; }
+    internal Color? LinkColor
+    {
+        get => _linkColor;
+        set
+        {
+            if (_linkColor == value)
+                return;
+            _linkColor = value;
+            Invalidate();
+        }
+    }
 
     /// <summary>When a link underlines its text; under the pointer by default.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal LinkUnderline Underline { get; set; } = LinkUnderline.Hover;
+    internal LinkUnderline Underline
+    {
+        get => _underline;
+        set
+        {
+            if (_underline == value)
+                return;
+            _underline = value;
+            Invalidate();
+        }
+    }
 
     /// <summary>
     /// An icon drawn instead of the label, for a square button whose meaning is obvious (the

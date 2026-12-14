@@ -31,6 +31,8 @@ internal sealed class StatusLine : Label
     private Color _target = AppTheme.Muted;
     // Stopwatch timestamp of the current hold/fade or busy run; every frame is derived from it.
     private long _startTimestamp;
+    private float _fadeProgress;
+    private bool _transient;
     private bool _busy;
 
     internal StatusLine()
@@ -46,6 +48,8 @@ internal sealed class StatusLine : Label
     internal void Show(string? text, Color? color)
     {
         _busy = false;
+        _transient = false;
+        _fadeProgress = 0f;
         _timer.Stop();
         Apply(text, color ?? AppTheme.Muted);
     }
@@ -54,26 +58,32 @@ internal sealed class StatusLine : Label
     internal void ShowTransient(string? text, Color? color)
     {
         _busy = false;
+        _transient = true;
+        _fadeProgress = 0f;
         _timer.Stop();
         Apply(text, color ?? AppTheme.Muted);
         if (string.IsNullOrEmpty(Text))
             return;
 
         _startTimestamp = Stopwatch.GetTimestamp();
-        _timer.Start();
+        if (Visible)
+            _timer.Start();
     }
 
     /// <summary>Shows the text with a spinner in front of it.</summary>
     internal void ShowBusy(string? text)
     {
         _busy = true;
+        _transient = false;
+        _fadeProgress = 0f;
         _timer.Stop();
         Apply(text, AppTheme.Muted);
         if (string.IsNullOrEmpty(Text))
             return;
 
         _startTimestamp = Stopwatch.GetTimestamp();
-        _timer.Start();
+        if (Visible)
+            _timer.Start();
     }
 
 
@@ -105,7 +115,7 @@ internal sealed class StatusLine : Label
         if (string.IsNullOrEmpty(Text) || Width <= 0)
             return LineHeight;
 
-        var available = Math.Max(1, Width - (HasBadge ? BadgeSlot : 0));
+        var available = Math.Max(1, Width - (_busy || HasBadge ? BadgeSlot : 0));
         var size = TextRenderer.MeasureText(
             Text, Font, new Size(available, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
         var lines = Math.Clamp((int)Math.Ceiling(size.Height / (float)Font.Height), 1, 2);
@@ -118,6 +128,15 @@ internal sealed class StatusLine : Label
         var height = MeasureHeight();
         if (height != Height)
             Height = height;
+    }
+
+    protected override void OnVisibleChanged(EventArgs eventArgs)
+    {
+        base.OnVisibleChanged(eventArgs);
+        if (Visible && (_busy || _transient) && !string.IsNullOrEmpty(Text))
+            _timer.Start();
+        else
+            _timer.Stop();
     }
 
     private void OnTick(object? sender, EventArgs eventArgs)
@@ -137,10 +156,12 @@ internal sealed class StatusLine : Label
 
         var progress = Math.Clamp(
             (elapsed - HoldMilliseconds) / (float)FadeDurationMilliseconds, 0f, 1f);
+        _fadeProgress = progress;
         ForeColor = FlatPaint.Interpolate(_target, BackColor, progress);
         if (progress < 1f)
             return;
 
+        _transient = false;
         _timer.Stop();
         Text = string.Empty;
         Visible = false;
@@ -170,9 +191,12 @@ internal sealed class StatusLine : Label
         }
         else if (HasBadge)
         {
-            // Paint with the fading foreground, not the fixed target colour, so the badge leaves
-            // together with the text instead of staying fully opaque until the line is hidden.
-            DrawBadge(graphics, size, top, ForeColor, warning: _target == AppTheme.Danger);
+            // Paint with the fading foreground and fade the inner mark toward BackColor too,
+            // so both leave together instead of leaving a white tick floating on a dark card.
+            var markColor = _fadeProgress > 0f
+                ? FlatPaint.Interpolate(Color.White, BackColor, _fadeProgress)
+                : Color.White;
+            DrawBadge(graphics, size, top, ForeColor, markColor, warning: _target == AppTheme.Danger);
             left = BadgeSlot;
         }
 
@@ -187,12 +211,12 @@ internal sealed class StatusLine : Label
     }
 
     /// <summary>A filled dot with a mark inside: an exclamation for a failure, a tick for "applied".</summary>
-    private static void DrawBadge(Graphics graphics, int size, int top, Color color, bool warning)
+    private static void DrawBadge(Graphics graphics, int size, int top, Color color, Color markColor, bool warning)
     {
         using var fill = new SolidBrush(color);
         graphics.FillEllipse(fill, 0, top, size, size);
 
-        using var mark = new Pen(Color.White, Math.Max(1.5F, size / 7F));
+        using var mark = new Pen(markColor, Math.Max(1.5F, size / 7F));
         if (warning)
         {
             var center = size / 2F;

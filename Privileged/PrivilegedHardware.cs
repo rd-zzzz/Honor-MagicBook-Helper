@@ -536,7 +536,7 @@ internal static class PrivilegedHardware
             // The result goes first so the caller's wait ends as early as it used to; the
             // readings follow, because they are the slower half and nobody is waiting on them.
             if (exitCode == 0 && argument != "--read-sensors")
-                RefreshSensorsBestEffort();
+                RefreshSensorsBestEffort(argument, value);
             return exitCode;
         }
         catch (Exception exception)
@@ -553,7 +553,7 @@ internal static class PrivilegedHardware
     /// and the snapshot the panel reads next is the one the new setting produced instead of
     /// the one from before it.
     /// </summary>
-    private static void RefreshSensorsBestEffort()
+    private static void RefreshSensorsBestEffort(string argument, string value)
     {
         try
         {
@@ -563,15 +563,49 @@ internal static class PrivilegedHardware
             var requestId = raw?.Split('|') is [var first, ..] && first.Length > 0
                 ? first
                 : Guid.NewGuid().ToString("N");
-            var cached = HardwareSensorSnapshot.TryParse(raw, out var parsed)
+            // Only keep fields from a fresh snapshot: an older snapshot holds stale values
+            // that NoteWritten* intentionally did not update, and passing it through would
+            // resurrect those stale settings under a fresh timestamp.
+            var cached = HardwareSensorSnapshot.TryParse(raw, out var parsed) && parsed.IsFresh
                 ? parsed
                 : (HardwareSensorSnapshot?)null;
-            HardwareSensorController.ReadAndStore(requestId, cached);
+            var patch = SnapshotPatchFor(argument, value);
+            HardwareSensorController.ReadAndStore(requestId, cached, patch, updateFallbacks: false);
         }
         catch (Exception exception)
         {
             // The setting is applied and reported: a refresh that fails changes nothing.
             AppLog.Error("Could not refresh the sensor snapshot after a hardware command", exception);
+        }
+    }
+
+    /// <summary>
+    /// Preserves the setting that was just written when no fresh snapshot existed to carry it,
+    /// because the EC may still report the previous value immediately after the write.
+    /// </summary>
+    private static Func<HardwareSensorSnapshot, HardwareSensorSnapshot>? SnapshotPatchFor(string argument, string value)
+    {
+        switch (argument)
+        {
+            case "--apply-keyboard-backlight" when Enum.TryParse<KeyboardBacklightLevel>(value, true, out var level):
+                var mode = level switch
+                {
+                    KeyboardBacklightLevel.Off => 0x02,
+                    KeyboardBacklightLevel.Low => 0x03,
+                    KeyboardBacklightLevel.High => 0x04,
+                    _ => (int?)null
+                };
+                return mode is { } m ? s => s with { KeyboardBacklightMode = m } : null;
+
+            case "--apply-battery-mode" when Enum.TryParse<BatteryProtectionMode>(value, true, out var batteryMode):
+                var (start, end) = BatteryProtectionController.Thresholds(batteryMode);
+                return s => s with { ChargeStart = start, ChargeEnd = end };
+
+            case "--apply-battery-thresholds" when BatteryProtectionController.TryParseThresholds(value, out var tStart, out var tEnd):
+                return s => s with { ChargeStart = tStart, ChargeEnd = tEnd };
+
+            default:
+                return null;
         }
     }
 
@@ -719,7 +753,8 @@ internal static class PrivilegedHardware
                 // The wait sits before the start, not around the pickup: a start the scheduler
                 // drops is not an error the caller can see, so the state is what has to be
                 // looked at.
-                WaitWhileTaskRunning(task, elevation);
+                if (!WaitWhileTaskRunning(task, elevation))
+                    return false;
                 HardwareSettings.HardwareCommandResult = null;
                 runningTask = task.Run(null);
 
@@ -900,7 +935,7 @@ internal static class PrivilegedHardware
     /// that never ran. Five seconds covers every write; the long commands stop services for
     /// about a minute, and those are the ones a person should hear about rather than wait out.
     /// </summary>
-    private static void WaitWhileTaskRunning(dynamic task, Elevation elevation)
+    private static bool WaitWhileTaskRunning(dynamic task, Elevation elevation)
     {
         var deadline = Environment.TickCount64 + RunningTaskWaitMilliseconds;
         while (TaskIsRunning(task))
@@ -911,11 +946,13 @@ internal static class PrivilegedHardware
                 // The same outcome as an occupied slot: a menu action hears about it, a
                 // background step drops the cycle. Neither goes for an elevation prompt.
                 ReportConflict(null, elevation);
-                return;
+                return false;
             }
 
             Thread.Sleep(TaskStatePollMilliseconds);
         }
+
+        return true;
     }
 
     private static bool TaskIsRunning(dynamic task)

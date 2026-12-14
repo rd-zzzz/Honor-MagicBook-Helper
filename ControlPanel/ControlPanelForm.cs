@@ -149,8 +149,7 @@ internal sealed class ControlPanelForm : Form
         var screen = saved is { } remembered
             ? Screen.FromPoint(new Point(remembered.Left + remembered.Width / 2, remembered.Top + remembered.Height / 2))
             : Screen.FromPoint(Cursor.Position);
-        using (var graphics = CreateGraphics())
-            _scale = WindowDpi.ScaleOf(screen) ?? Math.Max(1F, graphics.DpiX / 96F);
+        _scale = WindowDpi.ScaleOf(screen) ?? WindowDpi.ScaleOf(this);
         // On a small screen with a high scale, the design size of 760×470 may not
         // fit in physical pixels: the window must not open past the edge. A docked panel
         // may use the whole working area - it does not need a gap to be dragged by.

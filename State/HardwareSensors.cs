@@ -13,7 +13,14 @@ internal readonly record struct HardwareSensorSnapshot(
     int? Fan2TargetRpm,
     int? PerformanceMode)
 {
-    internal bool IsFresh => DateTime.UtcNow - SampledAt < TimeSpan.FromSeconds(30);
+    internal bool IsFresh
+    {
+        get
+        {
+            var age = DateTime.UtcNow - SampledAt;
+            return age >= TimeSpan.Zero && age < TimeSpan.FromSeconds(30);
+        }
+    }
 
     internal string Serialize(string requestId)
         => string.Join('|', requestId, SampledAt.Ticks, Fan1Rpm, Fan2Rpm, CpuTemperature,
@@ -79,7 +86,11 @@ internal static class HardwareSensorController
     /// instead of the hardware, because the EC may still report the values from before the
     /// write. The stored fallbacks are left alone for the same reason.
     /// </summary>
-    internal static void ReadAndStore(string requestId, HardwareSensorSnapshot? keep = null)
+    internal static void ReadAndStore(
+        string requestId,
+        HardwareSensorSnapshot? keep = null,
+        Func<HardwareSensorSnapshot, HardwareSensorSnapshot>? patch = null,
+        bool updateFallbacks = true)
     {
         using var session = new HonorWmiSession();
         var backlightMode = ReadValue(session, KeyboardBacklightModeGetCommand, 1, "keyboard backlight mode");
@@ -104,8 +115,11 @@ internal static class HardwareSensorController
             };
         }
 
+        if (patch is not null)
+            snapshot = patch(snapshot);
+
         HardwareSettings.SensorSnapshot = snapshot.Serialize(requestId);
-        if (keep is not null)
+        if (!updateFallbacks || keep is not null)
             return;
 
         // The mode could have changed outside the application: from PC Manager or before it started.

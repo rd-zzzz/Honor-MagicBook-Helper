@@ -484,11 +484,21 @@ internal static partial class NativeMethods
 
     internal static string GetDevicePath(IntPtr set, ref SpDeviceInterfaceData data)
     {
-        SetupDiGetDeviceInterfaceDetailSize(set, ref data, IntPtr.Zero, 0, out var size, IntPtr.Zero);
-        var buffer = Marshal.AllocHGlobal((int)size);
+        var headerSize = IntPtr.Size == 8 ? 8 : 6;
+        if (!SetupDiGetDeviceInterfaceDetailSize(set, ref data, IntPtr.Zero, 0, out var size, IntPtr.Zero))
+        {
+            var error = Marshal.GetLastWin32Error();
+            if (error != 122) // ERROR_INSUFFICIENT_BUFFER
+                throw new Win32Exception(error);
+        }
+
+        if (size < headerSize)
+            throw new Win32Exception(122);
+
+        var buffer = Marshal.AllocHGlobal(checked((int)size));
         try
         {
-            Marshal.WriteInt32(buffer, IntPtr.Size == 8 ? 8 : 6);
+            Marshal.WriteInt32(buffer, headerSize);
             if (!SetupDiGetDeviceInterfaceDetail(set, ref data, buffer, size, out _, IntPtr.Zero))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
             return Marshal.PtrToStringUni(buffer + 4)!;

@@ -119,6 +119,7 @@ internal static class PixelTransformation
         {
             var init = Alloc(36);
             IntPtr api = IntPtr.Zero;
+            var owned = false;
             try
             {
                 Put(init, 0, 36);
@@ -132,14 +133,20 @@ internal static class PixelTransformation
                     var block = FindLutBlock(display);
                     if (block == IntPtr.Zero)
                         continue;
+                    owned = true;
                     return new Session(api, display, block);
                 }
 
-                ctlClose(api);
+                return null;
+            }
+            catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
+            {
                 return null;
             }
             finally
             {
+                if (!owned && api != IntPtr.Zero)
+                    ctlClose(api);
                 Marshal.FreeHGlobal(init);
             }
         }

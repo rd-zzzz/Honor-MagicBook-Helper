@@ -100,9 +100,16 @@ internal static class PowerSensors
             {
                 using (item)
                 {
-                    var charge = Convert.ToInt64(item["ChargeRate"] ?? 0L);
-                    var discharge = Convert.ToInt64(item["DischargeRate"] ?? 0L);
-                    return (charge - discharge) / 1000.0;
+                    var charge = Convert.ToUInt32(item["ChargeRate"] ?? 0u);
+                    var discharge = Convert.ToUInt32(item["DischargeRate"] ?? 0u);
+                    // ACPI reports BATTERY_UNKNOWN_RATE (0x80000000) or 0xFFFFFFFF right after
+                    // an AC transition or wake; reject sentinel and implausible readings.
+                    const uint unknownRate = 0x80000000u;
+                    const uint maxPlausibleMilliwatts = 500_000u;
+                    if (charge == unknownRate || discharge == unknownRate
+                        || charge > maxPlausibleMilliwatts || discharge > maxPlausibleMilliwatts)
+                        return null;
+                    return ((long)charge - discharge) / 1000.0;
                 }
             }
         }

@@ -170,9 +170,10 @@ internal static class MicrophoneSceneController
                 list == IntPtr.Zero)
                 return ids;
 
+            Collection? collection = null;
             try
             {
-                var collection = (Collection)Marshal.GetObjectForIUnknown(list);
+                collection = (Collection)Marshal.GetObjectForIUnknown(list);
                 collection.GetCount(out var count);
                 for (var index = 0; index < count; index++)
                 {
@@ -196,6 +197,8 @@ internal static class MicrophoneSceneController
             }
             finally
             {
+                if (collection is not null)
+                    Marshal.ReleaseComObject(collection);
                 Marshal.Release(list);
             }
         }
@@ -245,6 +248,7 @@ internal static class MicrophoneSceneController
             var contextBytes = context.ToByteArray();
             var clsid = Marshal.AllocHGlobal(contextBytes.Length);
             var variant = Marshal.AllocHGlobal(24);
+            object? instance = null;
             try
             {
                 Marshal.Copy(contextBytes, 0, clsid, contextBytes.Length);
@@ -254,7 +258,7 @@ internal static class MicrophoneSceneController
                 Marshal.WriteIntPtr(variant, 8, clsid);
 
                 var iid = EffectsStoreId;
-                if (_device.Activate(ref iid, ContextAll, variant, out var instance) != 0 ||
+                if (_device.Activate(ref iid, ContextAll, variant, out instance) != 0 ||
                     instance is null)
                     return null;
 
@@ -263,11 +267,9 @@ internal static class MicrophoneSceneController
                     ? effects.OpenVolatilePropertyStore(access, out var store)
                     : effects.OpenUserPropertyStore(access, out store);
                 if (opened != 0 || store is null)
-                {
-                    Marshal.ReleaseComObject(effects);
                     return null;
-                }
 
+                instance = null;
                 return new StoreHandle(store, effects);
             }
             catch (Exception exception)
@@ -277,6 +279,8 @@ internal static class MicrophoneSceneController
             }
             finally
             {
+                if (instance is not null)
+                    Marshal.ReleaseComObject(instance);
                 Marshal.FreeHGlobal(variant);
                 Marshal.FreeHGlobal(clsid);
             }
@@ -300,10 +304,17 @@ internal static class MicrophoneSceneController
         internal uint? Read()
         {
             var key = new PropertyKey { Format = SceneSet, Id = 0 };
-            if (_store.GetValue(ref key, out var value) != 0 || value.VariantType != VariantUInt32)
+            if (_store.GetValue(ref key, out var value) != 0)
                 return null;
 
-            return value.UInt32;
+            try
+            {
+                return value.VariantType == VariantUInt32 ? value.UInt32 : null;
+            }
+            finally
+            {
+                _ = PropVariantClear(ref value);
+            }
         }
 
         internal bool Write(uint scene)
@@ -351,6 +362,9 @@ internal static class MicrophoneSceneController
         [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
         [PreserveSig] int Commit();
     }
+
+    [DllImport("ole32.dll")]
+    private static extern int PropVariantClear(ref PropVariant value);
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface Collection

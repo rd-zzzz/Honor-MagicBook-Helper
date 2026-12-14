@@ -451,11 +451,13 @@ internal sealed class DisplayPage : ControlPanelPage
                     "Internal display {0}×{1}",
                     "内置屏幕 {0}×{1}"),
                 display.Width, display.Height);
+            _modeLabel.Visible = true;
         }
         else
         {
             _titleStatus.Text = L.T("экран не найден", "no display", "未找到内置屏幕");
             _modeLabel.Text = string.Empty;
+            _modeLabel.Visible = false;
         }
 
         // The saved value may be missing from the list of available ones

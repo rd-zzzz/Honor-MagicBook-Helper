@@ -139,11 +139,14 @@ internal static class DisplayColorProfile
         // ICC stores the colorants adapted to the D50 profile connection space and keeps the
         // adaptation in `chad`. Using them as they are makes white map to D50 and every
         // mapping tints the picture; the display matrix is one chad^-1 away.
-        return chad is null ? adapted : Multiply(Invert(chad), adapted);
+        var inverted = chad is null ? null : Invert(chad);
+        return inverted is null ? adapted : Multiply(inverted, adapted);
     }
 
     private static double[,]? ReadChad(byte[] bytes, int offset)
     {
+        if (offset < 0 || offset + 44 > bytes.Length)
+            return null;
         if (Encoding.ASCII.GetString(bytes, offset, 4) != "sf32")
             return null;
 
@@ -168,7 +171,7 @@ internal static class DisplayColorProfile
         return result;
     }
 
-    private static double[,] Invert(double[,] source)
+    private static double[,]? Invert(double[,] source)
     {
         var matrix = (double[,])source.Clone();
         var inverse = new double[3, 3];
@@ -185,7 +188,7 @@ internal static class DisplayColorProfile
             }
 
             if (Math.Abs(matrix[pivot, column]) < 1e-12)
-                return inverse;
+                return null;
 
             if (pivot != column)
             {
@@ -287,14 +290,27 @@ internal static class DisplayColorProfile
                 if (result != 0)
                     return false;
 
+                PathInfo? fallback = null;
                 for (var index = 0; index < pathCount; index++)
                 {
                     var path = Marshal.PtrToStructure<PathInfo>(IntPtr.Add(paths, index * pathSize));
                     if (path.TargetInfo.TargetAvailable == 0)
                         continue;
 
-                    adapter = path.SourceInfo.AdapterId;
-                    source = path.SourceInfo.Id;
+                    if (IsInternalOutput(path.TargetInfo.OutputTechnology))
+                    {
+                        adapter = path.SourceInfo.AdapterId;
+                        source = path.SourceInfo.Id;
+                        return true;
+                    }
+
+                    fallback ??= path;
+                }
+
+                if (fallback is { } first)
+                {
+                    adapter = first.SourceInfo.AdapterId;
+                    source = first.SourceInfo.Id;
                     return true;
                 }
 
@@ -309,6 +325,12 @@ internal static class DisplayColorProfile
 
         return false;
     }
+
+    private static bool IsInternalOutput(uint technology) => technology is
+        0x80000000 // DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL
+        or 11      // DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED
+        or 13      // DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED
+        or 6;      // DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS
 
     private static uint ReadUInt32(byte[] bytes, int offset) =>
         (uint)(bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]);

@@ -14,7 +14,10 @@ internal static class PerformanceModePolicy
             return false;
         }
 
-        if (status.BatteryLifePercent >= 0 && status.BatteryLifePercent < 0.20f)
+        var unknownCharge =
+            (status.BatteryChargeStatus & (BatteryChargeStatus.NoSystemBattery | BatteryChargeStatus.Unknown)) != 0
+            || status.BatteryLifePercent < 0;
+        if (!unknownCharge && status.BatteryLifePercent < 0.20f)
         {
             reason = L.T(
                 "Для производительного режима заряд батареи должен быть не менее 20%.",
@@ -23,7 +26,7 @@ internal static class PerformanceModePolicy
             return false;
         }
 
-        if (status.BatteryLifePercent < 0)
+        if (unknownCharge)
             AppLog.Info("Battery charge is unknown; performance mode allowed because AC power is connected");
 
         reason = string.Empty;

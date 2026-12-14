@@ -29,22 +29,27 @@ internal sealed class BatteryProtectionService : IDisposable
 
         try
         {
-            var expected = BatteryProtectionController.Thresholds(preferred);
             for (var attempt = 0; attempt < CheckCount && !_disposed; attempt++)
             {
                 await Task.Delay(CheckDelayMilliseconds);
                 if (_disposed)
                     return;
 
+                // Re-read the preferred mode on every iteration so a choice the user made
+                // right after wake-up is not overwritten with the pre-change value.
+                if (HardwareSettings.PreferredBatteryProtection is not { } current)
+                    return;
+
+                var expected = BatteryProtectionController.Thresholds(current);
                 try
                 {
                     if (await ReadThresholdsAsync() == expected)
                         continue;
 
-                    AppLog.Info($"Charge thresholds were lost after resume, restoring {preferred}");
-                    if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(preferred))
+                    AppLog.Info($"Charge thresholds were lost after resume, restoring {current}");
+                    if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(current))
                     {
-                        HardwareSettings.BatteryProtection = preferred;
+                        HardwareSettings.BatteryProtection = current;
                     }
                     else
                     {

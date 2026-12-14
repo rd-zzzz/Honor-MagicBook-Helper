@@ -137,7 +137,7 @@ internal sealed class TouchpadBrightnessService : IDisposable
             var buffer = new byte[Math.Max(device.InputReportLength, (ushort)64)];
             while (!cancellation.IsCancellationRequested)
             {
-                var count = await stream.ReadAsync(buffer, cancellation);
+                var count = await stream.ReadAsync(buffer, cancellation).ConfigureAwait(false);
                 // Zero means end of stream; without breaking out the loop would spin idle.
                 if (count == 0)
                     break;

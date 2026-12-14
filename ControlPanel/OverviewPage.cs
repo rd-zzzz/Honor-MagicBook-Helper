@@ -99,6 +99,12 @@ internal sealed class OverviewPage : ControlPanelPage
         // is looking at.
         _systemTimer.Tick += (_, _) =>
         {
+            if (Owner.IsSliding)
+            {
+                _systemTimer.Stop();
+                return;
+            }
+
             try
             {
                 SystemSensors.Refresh();
@@ -443,7 +449,10 @@ internal sealed class OverviewPage : ControlPanelPage
         var state = DeviceState.Read();
         _state = state;
         var power = SystemInformation.PowerStatus;
-        var percent = power.BatteryLifePercent >= 0
+        var hasBatteryPercent =
+            (power.BatteryChargeStatus & (BatteryChargeStatus.NoSystemBattery | BatteryChargeStatus.Unknown)) == 0
+            && power.BatteryLifePercent is >= 0 and <= 1f;
+        var percent = hasBatteryPercent
             ? (int)Math.Round(power.BatteryLifePercent * 100)
             : (int?)null;
         var percentText = percent is { } value ? $"{value}%" : "—";

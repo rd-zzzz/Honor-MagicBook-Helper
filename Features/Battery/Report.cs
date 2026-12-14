@@ -114,9 +114,8 @@ internal static class BatteryReport
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException(L.T(
                 "Не удалось запустить powercfg.", "Could not start powercfg.", "无法启动 powercfg。"));
-        // Both streams are read before the wait: powercfg writes a few lines, well under
-        // the pipe buffer, but reading first cannot deadlock either way.
-        var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(30_000))
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
@@ -124,6 +123,8 @@ internal static class BatteryReport
                 "powercfg не ответил за 30 секунд.", "powercfg did not finish within 30 seconds.",
                 "powercfg 在 30 秒内没有完成。"));
         }
+
+        var output = stdoutTask.GetAwaiter().GetResult() + stderrTask.GetAwaiter().GetResult();
 
         if (process.ExitCode != 0 || !File.Exists(path))
             throw new InvalidOperationException(
@@ -145,22 +146,28 @@ internal static class BatteryReport
         if (service.Status == ServiceControllerStatus.Running)
             return;
 
-        try
+        if (service.Status != ServiceControllerStatus.StartPending)
         {
-            service.Start();
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
-        {
-            // Starting a service that is already running is not a failure: check once more
-            // before turning a harmless race into an error message.
-            service.Refresh();
-            if (service.Status == ServiceControllerStatus.Running)
-                return;
+            try
+            {
+                service.Start();
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+            {
+                // Starting a service that is already running or starting is not a failure: check
+                // once more before turning a harmless race into an error message.
+                service.Refresh();
+                if (service.Status == ServiceControllerStatus.Running)
+                    return;
 
-            throw new InvalidOperationException(
-                L.T("Не удалось запустить службу: ", "Could not start the service: ",
-                    "无法启动诊断策略服务：")
-                + (exception.InnerException?.Message ?? exception.Message));
+                if (service.Status != ServiceControllerStatus.StartPending)
+                {
+                    throw new InvalidOperationException(
+                        L.T("Не удалось запустить службу: ", "Could not start the service: ",
+                            "无法启动诊断策略服务：")
+                        + (exception.InnerException?.Message ?? exception.Message));
+                }
+            }
         }
 
         var deadline = Environment.TickCount64 + 15_000;
@@ -198,7 +205,8 @@ internal static class BatteryReport
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException(L.T(
                 "Не удалось запустить sc.exe.", "Could not start sc.exe.", "无法启动 sc.exe。"));
-        var output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(30_000))
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
@@ -206,6 +214,8 @@ internal static class BatteryReport
                 "sc.exe не ответил за 30 секунд.", "sc.exe did not finish within 30 seconds.",
                 "sc.exe 在 30 秒内没有完成。"));
         }
+
+        var output = stdoutTask.GetAwaiter().GetResult() + stderrTask.GetAwaiter().GetResult();
 
         if (process.ExitCode != 0)
             throw new InvalidOperationException(

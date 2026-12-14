@@ -108,8 +108,19 @@ internal sealed class CameraMuteService
             return false;
         _accessRequested = true;
 
-        if (!PrivilegedHardware.TryRunGrantCameraAccessTask(elevation))
-            return false;
+        try
+        {
+            if (!PrivilegedHardware.TryRunGrantCameraAccessTask(elevation))
+            {
+                _accessRequested = false;
+                return false;
+            }
+        }
+        catch
+        {
+            _accessRequested = false;
+            throw;
+        }
 
         AppLog.Info("Camera switch write access granted");
         return true;

@@ -21,6 +21,7 @@ internal static class AdvancedColor
     private const uint GetAdvancedColorInfo = 9;
     private const uint AdvancedColorEnabledFlag = 0x0002;
     private const int MaxPaths = 64;
+    private const int ModeInfoSize = 64;
 
     internal static bool IsEnabled()
     {
@@ -37,50 +38,60 @@ internal static class AdvancedColor
 
     private static bool QueryAnyEnabled()
     {
-        if (GetDisplayConfigBufferSizes(QueryOnlyActivePaths, out var pathCount, out var modeCount) != 0)
-            return false;
-
-        if (pathCount is 0 or > MaxPaths)
-            return false;
-
-        var size = Marshal.SizeOf<PathInfo>();
-        var paths = Marshal.AllocHGlobal(checked((int)pathCount * size));
-        try
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            if (QueryDisplayConfig(QueryOnlyActivePaths, ref pathCount, paths, ref modeCount, IntPtr.Zero, IntPtr.Zero)
-                == ErrorInsufficientBuffer)
-                return false;
-            if (pathCount > MaxPaths)
+            if (GetDisplayConfigBufferSizes(QueryOnlyActivePaths, out var pathCount, out var modeCount) != 0)
                 return false;
 
-            for (var index = 0; index < pathCount; index++)
+            if (pathCount is 0 or > MaxPaths)
+                return false;
+
+            var size = Marshal.SizeOf<PathInfo>();
+            var paths = Marshal.AllocHGlobal(checked((int)pathCount * size));
+            // QueryDisplayConfig requires a mode buffer whenever modeCount is non-zero; passing
+            // IntPtr.Zero fails with ERROR_INSUFFICIENT_BUFFER even though only paths are read.
+            var modes = modeCount > 0 ? Marshal.AllocHGlobal(checked((int)modeCount * ModeInfoSize)) : IntPtr.Zero;
+            try
             {
-                var path = Marshal.PtrToStructure<PathInfo>(IntPtr.Add(paths, index * size));
-                if (path.TargetInfo.TargetAvailable == 0)
+                var result = QueryDisplayConfig(QueryOnlyActivePaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+                if (result == ErrorInsufficientBuffer)
                     continue;
+                if (result != 0 || pathCount > MaxPaths)
+                    return false;
 
-                var info = new AdvancedColorInfo
+                for (var index = 0; index < pathCount; index++)
                 {
-                    Header = new DeviceInfoHeader
+                    var path = Marshal.PtrToStructure<PathInfo>(IntPtr.Add(paths, index * size));
+                    if (path.TargetInfo.TargetAvailable == 0)
+                        continue;
+
+                    var info = new AdvancedColorInfo
                     {
-                        Type = GetAdvancedColorInfo,
-                        Size = (uint)Marshal.SizeOf<AdvancedColorInfo>(),
-                        AdapterId = path.TargetInfo.AdapterId,
-                        Id = path.TargetInfo.Id
-                    }
-                };
+                        Header = new DeviceInfoHeader
+                        {
+                            Type = GetAdvancedColorInfo,
+                            Size = (uint)Marshal.SizeOf<AdvancedColorInfo>(),
+                            AdapterId = path.TargetInfo.AdapterId,
+                            Id = path.TargetInfo.Id
+                        }
+                    };
 
-                if (DisplayConfigGetDeviceInfo(ref info) == 0
-                    && (info.Value & AdvancedColorEnabledFlag) != 0)
-                    return true;
+                    if (DisplayConfigGetDeviceInfo(ref info) == 0
+                        && (info.Value & AdvancedColorEnabledFlag) != 0)
+                        return true;
+                }
+
+                return false;
             }
+            finally
+            {
+                Marshal.FreeHGlobal(paths);
+                if (modes != IntPtr.Zero)
+                    Marshal.FreeHGlobal(modes);
+            }
+        }
 
-            return false;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(paths);
-        }
+        return false;
     }
 
     [StructLayout(LayoutKind.Sequential)]

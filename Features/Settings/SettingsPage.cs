@@ -590,6 +590,7 @@ internal sealed class SettingsPage : ControlPanelPage
 
         _wallpaperSync.Checked = HardwareSettings.WallpaperSyncEnabled;
         _wallpaperRows.Visible = HardwareSettings.WallpaperSyncEnabled;
+        _wallpaperSlideshowNote.Visible = HardwareSettings.WallpaperSyncEnabled && DesktopWallpaper.IsSlideshow;
         UpdateWallpaperTexts();
         _updating = false;
     }
@@ -746,6 +747,7 @@ internal sealed class SettingsPage : ControlPanelPage
         {
             case WallpaperSwitch.Switched:
             case WallpaperSwitch.AlreadyThere:
+                _wallpaperSlideshowNote.Visible = HardwareSettings.WallpaperSyncEnabled && DesktopWallpaper.IsSlideshow;
                 SetApplied(_wallpaperStatus);
                 break;
             case WallpaperSwitch.NotChosen:
@@ -966,6 +968,14 @@ internal sealed class SettingsPage : ControlPanelPage
             // Success ends the process: the new build is already started and the previous
             // exe has been renamed for removal by it.
         }
+        catch (OperationCanceledException exception) when (exception is not TaskCanceledException)
+        {
+            if (IsDisposed)
+                return;
+            _updateProgress.Visible = false;
+            _updateResult.ForeColor = AppTheme.Muted;
+            _updateResult.Text = L.T("Обновление отменено.", "Update cancelled.", "已取消更新。");
+        }
         catch (Exception exception)
         {
             AppLog.Error("Application update failed", exception);
@@ -990,7 +1000,7 @@ internal sealed class SettingsPage : ControlPanelPage
 
     private void ShowUpdateProgress(ApplicationUpdateProgress progress)
     {
-        if (IsDisposed || !_updateProgress.Visible)
+        if (IsDisposed || !_applying)
             return;
 
         // Connecting has no share to show yet: the bar stays empty until the first bytes

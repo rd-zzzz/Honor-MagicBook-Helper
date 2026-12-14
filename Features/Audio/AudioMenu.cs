@@ -17,7 +17,14 @@ internal static class AudioMenu
                 var value = profile;
                 menu.AddItem(
                     NahimicAudio.Name(value),
-                    () => _ = AudioController.ApplyAsync(value),
+                    () => _ = HardwareCommand.ApplyAsync(
+                        () => PrivilegedHardware.TryRunAudioProfileTaskAsync(value),
+                        "--set-audio-profile",
+                        value.ToString(),
+                        L.T("Не удалось применить звуковой профиль.",
+                            "Could not apply the audio profile.",
+                            "无法应用音效模式。"),
+                        () => { }),
                     @checked: current == value);
             }
         }
@@ -33,7 +40,11 @@ internal static class AudioMenu
             var target = value;
             microphone.AddItem(
                 MicrophoneSceneController.Name(target),
-                () => MicrophoneSceneController.Write(target),
+                () =>
+                {
+                    if (!MicrophoneSceneController.Write(target))
+                        AppLog.Error($"Could not switch microphone pickup mode to {target}");
+                },
                 @checked: scene == target);
         }
     }

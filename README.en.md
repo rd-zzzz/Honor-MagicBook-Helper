@@ -184,7 +184,7 @@ or choose Balanced in Control Panel → Power Options.
 <summary><b>Some menu items are missing</b></summary>
 <br>
 
-Your model does not support those features, so the app hides them.
+Your model does not support those features, so the app hides them. The charge limit, keyboard backlight and high performance mode are the exception: they are shown on every model, and on a model that does not support them the setting fails with the reason in the log.
 </details>
 
 <details>
@@ -241,7 +241,7 @@ The cleanup removes only what the app registered itself and changes no hardware 
 
 ## Known limitations
 
-- **Very few models have been tested.** Only the HONOR MagicBook Pro 14 2026 (`ZQC-P`, BIOS 1.12) has been tested in full. Which features work on other models depends on their BIOS; unsupported items are hidden.
+- **Very few models have been tested.** Only the HONOR MagicBook Pro 14 2026 (`ZQC-P`, BIOS 1.12) has been tested in full. Which features work on other models depends on their BIOS. Most unsupported features are hidden, but the charge limit, keyboard backlight and high performance mode are always shown, and the BIOS rejects them on a model that does not support them.
 - **HUNTER mode can only be switched in HONOR PC Manager.** On the MagicBook Pro 16 HUNTER, the app's performance mode switch is unavailable while HUNTER is on.
 - **Disabling or uninstalling PC Manager stops TurboX's per-scenario tuning.** Part of the TurboX battery optimization HONOR advertises is done by PC Manager's background processes, which adjust the power policy to the load and to what you are doing. The parts in the firmware and the Intel Dynamic Tuning driver keep working, and so do this app's own features. How much battery life this costs has not been measured across the board: at idle with the panel at 50 %, the high-performance scheme draws about 68 % more (about 5 W), and the heavier the load, the smaller that share.
 - **Corner presses and the two-finger swipe to open the panel** need the HONOR PC Manager services to be stopped.

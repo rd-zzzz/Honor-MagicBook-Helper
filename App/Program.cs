@@ -75,6 +75,7 @@ internal static class Program
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
             "--apply-honor-services" => Silent(SetHonorServices, value),
             "--apply-camera-off" => Silent(SetCameraOff, value),
+            "--apply-touchscreen-off" => Silent(SetTouchscreenOff, value),
             "--apply-honor-security-sdk" => Silent(SetHonorSecuritySdk, value),
             // The Nahimic settings live under HKLM: the tray reads them by itself, but writing
             // one needs administrator rights, so the speaker presets go through the task.
@@ -286,8 +287,11 @@ internal static class Program
         {
             return action(value) ? 0 : 2;
         }
-        catch
+        catch (Exception exception)
         {
+            // No window here, so the log is the only place the reason can appear at all. The
+            // exit code alone says that something failed, never what.
+            AppLog.Error("A hardware command launched without a window failed", exception);
             return 1;
         }
     }

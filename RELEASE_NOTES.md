@@ -22,6 +22,10 @@ Fixed:
   still in flight. It is now reported as still applying, and the state is read back so the
   panel shows what the hardware actually took. A machine where the firmware never answers
   therefore sees no further prompt: the setting stays unconfirmed until the next read.
+- A setting restored after wake-up is no longer skipped while the privileged task is still
+  busy with the previous command. The task is registered so that a new start waits for the
+  running one instead of being dropped, and the caller waits for the instance to finish
+  before asking for it.
 - Pressing a second setting while one is still being applied now says so straight away
   instead of looking like nothing happened. One command can hold the pipeline for minutes,
   and a window that does not react reads as a frozen application.
@@ -31,10 +35,9 @@ Fixed:
 - The update replaces the application file in one step. Before, the old file was renamed
   aside and the new one moved in, and a failure between the two could leave the folder
   without an exe.
-- A setting restored after wake-up is no longer skipped while the privileged task is still
-  busy with the previous command. The task is registered so that a new start waits for the
-  running one instead of being dropped, and the caller waits for the instance to finish
-  before asking for it.
+- The uninstall also removes the scheduled tasks that earlier versions of this application
+  registered under their old names. The cleanup only knew the current one, so those were
+  left behind, without a trigger and pointing at an executable that may be gone.
 
 ## Honor MagicBook Helper 2.20.0
 

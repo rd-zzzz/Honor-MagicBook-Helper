@@ -104,7 +104,9 @@ internal static class PrivilegedHardware
     // sensor poll. The result is cached and reset as soon as running the
     // task fails - then the next attempt checks the registration again.
     private static volatile bool _tasksVerified;
-    private static bool _taskMismatchReported;
+    // Also volatile: the check runs on the pool and in the tray, and a torn read here would
+    // mean the same explanation written to the log more than once per run.
+    private static volatile bool _taskMismatchReported;
 
     internal static void EnsureRegistered()
     {
@@ -390,8 +392,9 @@ internal static class PrivilegedHardware
             if (RegNotifyChangeKeyValue(key.Handle, false, RegNotifyChangeLastSet, changed.SafeWaitHandle, true) != 0)
             {
                 // A key that cannot be watched (a policy, a service account) still has to work:
-                // the poll is slower, but it is the same answer.
-                return PollFor(completed, timeoutMilliseconds);
+                // the poll is slower, but it is the same answer. Only what is left of the
+                // budget is handed over - the time already spent waiting is spent.
+                return PollFor(completed, (int)Math.Max(0, deadline - Environment.TickCount64));
             }
 
             if (completed())
@@ -772,7 +775,11 @@ internal static class PrivilegedHardware
     private static void ReleasePendingCommand(string requestId)
     {
         var current = HardwareSettings.PendingHardwareCommand;
-        if (current is not null && !current.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
+        // An empty slot needs nothing done to it, and writing null into it would also erase a
+        // command that arrived between the read and the write.
+        if (current is null)
+            return;
+        if (!current.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
             return;
         HardwareSettings.PendingHardwareCommand = null;
         HardwareSettings.PendingHardwareCommandStamp = null;

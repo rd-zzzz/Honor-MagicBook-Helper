@@ -22,3 +22,6 @@ HonorControl-main/
 
 # One-off mockup used while redrawing the control panel; not part of the app.
 panel-redraw-sample.html
+
+# Local computer-use guide for recording/editing tutorial videos & posts; not part of the app.
+media_production_guide.md

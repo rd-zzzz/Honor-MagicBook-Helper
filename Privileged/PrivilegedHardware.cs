@@ -123,6 +123,7 @@ internal static class PrivilegedHardware
     // Also volatile: the check runs on the pool and in the tray, and a torn read here would
     // mean the same explanation written to the log more than once per run.
     private static volatile bool _taskMismatchReported;
+    private static volatile bool _taskSettingsReported;
 
     internal static void EnsureRegistered()
     {
@@ -160,6 +161,7 @@ internal static class PrivilegedHardware
             // The task is now ours: if another build takes it over again,
             // that is worth reporting once more.
             _taskMismatchReported = false;
+            _taskSettingsReported = false;
         }
         finally
         {
@@ -253,6 +255,13 @@ internal static class PrivilegedHardware
     /// </summary>
     private static void ReportTimeLimit(dynamic definition)
     {
+        // Reading two properties of the task definition is a COM round trip each, which is
+        // long enough for a second thread to arrive at the same unchecked flag and log the
+        // same line: this check runs on the pool and in the tray.
+        if (_taskSettingsReported)
+            return;
+        _taskSettingsReported = true;
+
         try
         {
             var limit = Convert.ToString(definition.Settings.ExecutionTimeLimit);

@@ -64,6 +64,9 @@ internal static class HardwareSettings
     private const string NotificationsEnabledValue = "NotificationsEnabled";
     private const string KeepAwakeDurationValue = "KeepAwakeDuration";
     private const string KeepAwakeStopOnUnplugValue = "KeepAwakeStopOnUnplug";
+    private const string WindowsPowerModeAutoSwitchValue = "WindowsPowerModeAutoSwitch";
+    private const string WindowsPowerModeOnBatteryValue = "WindowsPowerModeOnBattery";
+    private const string WindowsPowerModeOnAcValue = "WindowsPowerModeOnAc";
 
     // Access comes from the UI thread, background tasks and the WMI event handler,
     // so access to the shared key is serialized.
@@ -600,6 +603,24 @@ internal static class HardwareSettings
     {
         get => ReadInt(KeepAwakeStopOnUnplugValue) is not 0;
         set => WriteInt(KeepAwakeStopOnUnplugValue, value ? 1 : 0);
+    }
+
+    internal static bool WindowsPowerModeAutoSwitch
+    {
+        get => ReadInt(WindowsPowerModeAutoSwitchValue) is { } value && value != 0;
+        set => WriteInt(WindowsPowerModeAutoSwitchValue, value ? 1 : 0);
+    }
+
+    internal static WindowsPowerMode WindowsPowerModeOnBattery
+    {
+        get => ReadEnum<WindowsPowerMode>(WindowsPowerModeOnBatteryValue) ?? WindowsPowerMode.BestPowerEfficiency;
+        set => WriteEnum<WindowsPowerMode>(WindowsPowerModeOnBatteryValue, value);
+    }
+
+    internal static WindowsPowerMode WindowsPowerModeOnAc
+    {
+        get => ReadEnum<WindowsPowerMode>(WindowsPowerModeOnAcValue) ?? WindowsPowerMode.Balanced;
+        set => WriteEnum<WindowsPowerMode>(WindowsPowerModeOnAcValue, value);
     }
 
     /// <summary>

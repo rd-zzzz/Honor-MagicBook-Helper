@@ -271,6 +271,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _ = ApplyRefreshRateAfterStartupAsync();
         // End a one-time full charge if the machine was shut down or unplugged while away.
         _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("startup", NotifyOneTimeFullChargeRestored);
+        WindowsPowerModeService.ApplyForCurrentPowerSource("startup");
 
         _ = RefreshSensorsAsync();
 
@@ -1699,6 +1700,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _ = _refreshRate.ApplyAsync("power");
             _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("power", NotifyOneTimeFullChargeRestored);
             _keepAwake.OnPowerStatusChanged();
+            WindowsPowerModeService.ApplyForCurrentPowerSource("power");
             return;
         }
 

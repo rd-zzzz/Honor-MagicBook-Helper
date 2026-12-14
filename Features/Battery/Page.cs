@@ -45,6 +45,15 @@ internal sealed class BatteryPage : ControlPanelPage
     private Label _performanceStatus = null!;
     private Label _performanceTitleStatus = null!;
     private CheckBox _performanceSwitch = null!;
+    private readonly List<(WindowsPowerMode Mode, RadioButton Button)> _powerModeButtons = [];
+    private readonly List<(WindowsPowerMode Mode, RadioButton Button)> _batteryPowerModeButtons = [];
+    private readonly List<(WindowsPowerMode Mode, RadioButton Button)> _acPowerModeButtons = [];
+    private Label? _powerModeTitleStatus;
+    private InfoRow? _powerPlanNote;
+    private Button? _switchBalancedButton;
+    private CheckBox? _powerModeAutoSwitch;
+    private Control? _powerModeAutoPanel;
+    private Label? _powerModeStatus;
     private bool _reportBusy;
     private bool _performanceBusy;
     private bool _updating;
@@ -160,6 +169,8 @@ internal sealed class BatteryPage : ControlPanelPage
         condition.Controls.Add(_enableDiagnosticsButton);
 
         BuildPerformanceCard();
+        if (WindowsPowerModeController.IsOverlaySupported)
+            BuildWindowsPowerModeCard();
 
         RefreshState();
     }
@@ -203,6 +214,180 @@ internal sealed class BatteryPage : ControlPanelPage
         section.Controls.Add(_performanceStatus);
     }
 
+    private void BuildWindowsPowerModeCard()
+    {
+        var section = CreateSection(
+            L.T("Режим питания Windows", "Windows power mode", "Windows 电源模式"),
+            L.T("Управляет схемой энергопотребления Windows без прав администратора.",
+                "Controls the Windows power mode without administrator rights.",
+                "调节 Windows 电源模式，无需管理员权限。"),
+            out var titleStatus,
+            PanelIcon.Power);
+        _powerModeTitleStatus = titleStatus;
+
+        _powerPlanNote = CreateInfoRow(AppTheme.Caution);
+        _powerPlanNote.Visible = false;
+        section.Controls.Add(_powerPlanNote);
+
+        var switchBalancedText = L.T("Переключить на «Сбалансированную»", "Switch to Balanced plan", "切回平衡电源计划");
+        var balancedRow = CreateRow();
+        _switchBalancedButton = CreateActionButton(
+            switchBalancedText, ActionButtonWidth(switchBalancedText), icon: PanelIcon.Restore);
+        _switchBalancedButton.Visible = false;
+        _switchBalancedButton.Click += (_, _) =>
+        {
+            if (WindowsPowerModeController.TrySwitchToBalancedScheme())
+            {
+                WindowsPowerModeService.ApplyForCurrentPowerSource("balanced");
+                SetApplied(_powerModeStatus!);
+            }
+            else
+            {
+                SetStatus(_powerModeStatus!, L.T(
+                    "Не удалось переключить схему питания.",
+                    "Could not switch the power plan.",
+                    "无法切换电源计划。"), AppTheme.Danger);
+            }
+            RefreshWindowsPowerMode();
+        };
+        balancedRow.Controls.Add(_switchBalancedButton);
+        section.Controls.Add(balancedRow);
+
+        var currentChoices = BuildPowerModeChoices(_powerModeButtons, mode =>
+        {
+            if (WindowsPowerModeController.TrySetMode(mode))
+                SetApplied(_powerModeStatus!);
+            else
+                SetStatus(_powerModeStatus!, L.T(
+                    "Не удалось применить режим питания.",
+                    "Could not apply the power mode.",
+                    "无法应用电源模式。"), AppTheme.Danger);
+            RefreshWindowsPowerMode();
+        });
+        section.Controls.Add(CreateChoiceGroup(currentChoices));
+
+        section.Controls.Add(CreateRule());
+
+        _powerModeAutoSwitch = CreateSwitch(
+            L.T("Переключать при смене питания", "Switch automatically on AC / battery", "插拔电源时自动切换"),
+            PanelIcon.Plug);
+        _powerModeAutoSwitch.CheckedChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            HardwareSettings.WindowsPowerModeAutoSwitch = _powerModeAutoSwitch.Checked;
+            if (_powerModeAutoSwitch.Checked)
+                WindowsPowerModeService.ApplyForCurrentPowerSource("panel");
+            SetApplied(_powerModeStatus!);
+            RefreshWindowsPowerMode();
+        };
+        section.Controls.Add(_powerModeAutoSwitch);
+
+        var autoPanel = new VerticalStack { BackColor = AppTheme.Card };
+        var batteryChoices = BuildPowerModeChoices(_batteryPowerModeButtons, mode =>
+        {
+            HardwareSettings.WindowsPowerModeOnBattery = mode;
+            WindowsPowerModeService.ApplyForCurrentPowerSource("panel");
+            SetApplied(_powerModeStatus!);
+            RefreshWindowsPowerMode();
+        });
+        autoPanel.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("От батареи", "On battery", "电池供电"), batteryChoices));
+
+        var acChoices = BuildPowerModeChoices(_acPowerModeButtons, mode =>
+        {
+            HardwareSettings.WindowsPowerModeOnAc = mode;
+            WindowsPowerModeService.ApplyForCurrentPowerSource("panel");
+            SetApplied(_powerModeStatus!);
+            RefreshWindowsPowerMode();
+        });
+        autoPanel.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("От сети", "On AC power", "接通电源"), acChoices));
+
+        _powerModeAutoPanel = autoPanel;
+        section.Controls.Add(autoPanel);
+
+        _powerModeStatus = CreateStatusLabel();
+        section.Controls.Add(_powerModeStatus);
+    }
+
+    private List<RadioButton> BuildPowerModeChoices(
+        List<(WindowsPowerMode Mode, RadioButton Button)> target,
+        Action<WindowsPowerMode> onSelected)
+    {
+        var choices = new List<RadioButton>();
+        foreach (var (mode, tone) in new[]
+                 {
+                     (WindowsPowerMode.BestPowerEfficiency, Tone.Accent),
+                     (WindowsPowerMode.Balanced, Tone.Info),
+                     (WindowsPowerMode.BestPerformance, Tone.Caution)
+                 })
+        {
+            var value = mode;
+            var button = CreateChoice(WindowsPowerModeController.ModeName(value), tone);
+            button.CheckedChanged += (_, _) =>
+            {
+                if (!_updating && button.Checked)
+                    onSelected(value);
+            };
+            target.Add((value, button));
+            choices.Add(button);
+        }
+        return choices;
+    }
+
+    private void RefreshWindowsPowerMode()
+    {
+        if (_powerModeTitleStatus is null)
+            return;
+
+        var activeScheme = WindowsPowerModeController.GetActiveScheme();
+        var isBalanced = activeScheme == WindowsPowerModeController.BalancedSchemeGuid;
+        var currentMode = WindowsPowerModeController.GetCurrentMode();
+
+        if (!isBalanced)
+        {
+            var planName = activeScheme is { } id
+                ? WindowsPowerModeController.GetActiveSchemeName(id) ?? L.T("Другая схема", "Custom plan", "自定义计划")
+                : L.T("Другая схема", "Custom plan", "自定义计划");
+            _powerModeTitleStatus.Text = planName;
+            _powerPlanNote!.SetText(string.Format(
+                L.T("Сейчас активна схема «{0}». Режим питания работает только в «Сбалансированной».",
+                    "Active plan is {0}. Power mode only takes effect on the Balanced plan.",
+                    "当前电源计划为「{0}」，切换回「平衡」后电源模式才会生效，且用电池更省电。"),
+                planName));
+            _powerPlanNote.Visible = true;
+            _switchBalancedButton!.Visible = true;
+        }
+        else
+        {
+            _powerModeTitleStatus.Text = currentMode is { } mode
+                ? WindowsPowerModeController.ModeName(mode)
+                : string.Empty;
+            _powerPlanNote!.Visible = false;
+            _switchBalancedButton!.Visible = false;
+        }
+
+        _updating = true;
+        foreach (var (mode, button) in _powerModeButtons)
+        {
+            button.Enabled = isBalanced;
+            button.Checked = isBalanced && currentMode == mode;
+        }
+
+        var auto = HardwareSettings.WindowsPowerModeAutoSwitch;
+        _powerModeAutoSwitch!.Checked = auto;
+        _powerModeAutoPanel!.Visible = auto;
+        var onBattery = HardwareSettings.WindowsPowerModeOnBattery;
+        foreach (var (mode, button) in _batteryPowerModeButtons)
+            button.Checked = mode == onBattery;
+        var onAc = HardwareSettings.WindowsPowerModeOnAc;
+        foreach (var (mode, button) in _acPowerModeButtons)
+            button.Checked = mode == onAc;
+        _updating = false;
+    }
+
     /// <summary>
     /// Tone of the selected mode: grey for "off", accent for the two everyday ranges and
     /// caution for the travel range. Office used to be the one preset of the panel whose
@@ -227,6 +412,7 @@ internal sealed class BatteryPage : ControlPanelPage
         // Performance first: the charge block below returns early when the controller does
         // not answer, and the performance switch must still show its own state.
         RefreshPerformance(state);
+        RefreshWindowsPowerMode();
         _updating = true;
         foreach (var (mode, button) in _buttons)
             button.Checked = state.BatteryMode == mode;

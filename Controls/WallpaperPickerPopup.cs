@@ -101,7 +101,7 @@ internal sealed class WallpaperPickerPopup : Form
         if (form is null)
             return;
 
-        var popup = new WallpaperPickerPopup(recent, selected, ScaleOf(form), chosen);
+        var popup = new WallpaperPickerPopup(recent, selected, ScaleOf(anchor), chosen);
         // Owned rather than free-standing: the picker then closes with the panel it belongs
         // to, including the rebuild that a language or theme change performs.
         popup.Owner = form;
@@ -109,10 +109,13 @@ internal sealed class WallpaperPickerPopup : Form
         _ = popup.LoadThumbnailsAsync();
     }
 
-    private static float ScaleOf(Form form)
+    private static float ScaleOf(Control anchor)
     {
-        using var graphics = form.CreateGraphics();
-        return Math.Max(1F, graphics.DpiX / 96F);
+        // The popup opens on the screen the row is on, which is not necessarily the one the
+        // panel's handle was created on: asking the panel for its dots per inch would size
+        // the radius, the offset and the edge clamp for the wrong monitor. The process is
+        // per-monitor aware, so the monitor itself is the only correct source.
+        return WindowDpi.ScaleOf(Screen.FromControl(anchor)) ?? 1F;
     }
 
     private void ShowAt(Control anchor)

@@ -74,6 +74,8 @@ internal enum PanelIcon
     Package,
     Camera,
     FnLock,
+    SelfTest,
+    Copy,
 }
 
 /// <summary>
@@ -194,6 +196,8 @@ internal static class PanelIcons
             case PanelIcon.Package: Package(stroke, fill); break;
             case PanelIcon.Camera: Camera(stroke, fill); break;
             case PanelIcon.FnLock: FnLock(stroke, fill); break;
+            case PanelIcon.SelfTest: SelfTest(stroke, fill); break;
+            case PanelIcon.Copy: Copy(stroke, fill); break;
         }
     }
 
@@ -843,5 +847,25 @@ internal static class PanelIcons
         Line(stroke, 5.0F, 5.0F, 5.0F, 7.0F);
         Line(stroke, 11.0F, 5.0F, 11.0F, 7.0F);
         Dot(fill, 8.0F, 10.5F, 0.95F);
+    }
+
+    private static void SelfTest(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 2.6F, 2.4F, 10.8F, 11.2F, 1.5F);
+        Polyline(stroke, 4.4F, 8.4F, 6.4F, 8.4F, 7.6F, 5.4F, 9.0F, 10.8F, 10.2F, 8.4F, 11.6F, 8.4F);
+        Dot(fill, 5.2F, 4.8F, 0.7F);
+    }
+
+    private static void Copy(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 5.2F, 2.4F, 8.2F, 9.2F, 1.2F);
+        stroke.StartFigure();
+        stroke.AddLine(5.2F, 4.4F, 3.6F, 4.4F);
+        stroke.AddLine(3.6F, 4.4F, 2.6F, 5.4F);
+        stroke.AddLine(2.6F, 5.4F, 2.6F, 12.6F);
+        stroke.AddLine(2.6F, 12.6F, 3.6F, 13.6F);
+        stroke.AddLine(3.6F, 13.6F, 10.0F, 13.6F);
+        stroke.AddLine(10.0F, 13.6F, 11.0F, 12.6F);
+        stroke.AddLine(11.0F, 12.6F, 11.0F, 11.6F);
     }
 }

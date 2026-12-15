@@ -39,6 +39,7 @@ internal static class HardwareSettings
     private const string BatteryRefreshRateValue = "BatteryRefreshRate";
     private const string AcRefreshRateValue = "AcRefreshRate";
     private const string SkipFullScreenRefreshRateValue = "SkipRefreshRateInFullScreen";
+    private const string ExternalBrightnessSyncValue = "ExternalBrightnessSync";
     private const string EyeCareEnabledValue = "EyeCareEnabled";
     private const string EyeCareTemperatureValue = "EyeCareTemperature";
     private const string EyeCareScheduleEnabledValue = "EyeCareScheduleEnabled";
@@ -432,6 +433,12 @@ internal static class HardwareSettings
         set => WriteInt(RefreshRateSwitchValue, value ? 1 : 0);
     }
 
+    internal static bool HasStoredBatteryRefreshRate
+        => ReadInt(BatteryRefreshRateValue) is >= 0;
+
+    internal static bool HasStoredAcRefreshRate
+        => ReadInt(AcRefreshRateValue) is >= 0;
+
     /// <summary>Refresh rate on battery, Hz. 0 - do not switch.</summary>
     internal static uint BatteryRefreshRate
     {
@@ -451,6 +458,30 @@ internal static class HardwareSettings
     }
 
     /// <summary>
+    /// Resolves the battery target against the panel's actual rates: when unset, picks the
+    /// rate closest to 60 Hz instead of forcing 60 onto e.g. 48/90 Hz panels.
+    /// </summary>
+    internal static uint ResolveBatteryRefreshRate(IReadOnlyList<uint> available)
+    {
+        if (HasStoredBatteryRefreshRate)
+            return BatteryRefreshRate;
+        return available.Count > 0
+            ? RefreshRateController.Nearest(available, DefaultBatteryRefreshRate)
+            : DefaultBatteryRefreshRate;
+    }
+
+    /// <summary>
+    /// Resolves the AC target against the panel's actual rates: when unset, picks the
+    /// panel's highest supported rate (90/120/144/165/240 Hz...) instead of hardcoding 120 Hz.
+    /// </summary>
+    internal static uint ResolveAcRefreshRate(IReadOnlyList<uint> available)
+    {
+        if (HasStoredAcRefreshRate)
+            return AcRefreshRate;
+        return available.Count > 0 ? available[^1] : DefaultAcRefreshRate;
+    }
+
+    /// <summary>
     /// Do not touch the refresh rate while a full-screen application is on screen: switching
     /// the mode rips a frame out of the game and restarts video output.
     /// </summary>
@@ -458,6 +489,12 @@ internal static class HardwareSettings
     {
         get => ReadInt(SkipFullScreenRefreshRateValue) is not { } value || value != 0;
         set => WriteInt(SkipFullScreenRefreshRateValue, value ? 1 : 0);
+    }
+
+    internal static bool ExternalBrightnessSync
+    {
+        get => ReadInt(ExternalBrightnessSyncValue) is { } value && value != 0;
+        set => WriteInt(ExternalBrightnessSyncValue, value ? 1 : 0);
     }
 
     /// <summary>

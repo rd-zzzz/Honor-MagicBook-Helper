@@ -18,18 +18,21 @@ internal static class RefreshRatePolicy
 
     /// <summary>
     /// The rate for the current power source, in Hz. null - there is nothing to switch:
-    /// the feature is off, no rate is set for this source, or a full-screen
-    /// application is on screen.
+    /// the feature is off, an external display is connected during an automatic pass,
+    /// no rate is set for this source, or a full-screen application is on screen.
     /// </summary>
-    internal static uint? Target()
+    internal static uint? Target(IReadOnlyList<uint> available, bool allowMultiDisplay = false)
     {
         if (!HardwareSettings.RefreshRateSwitch)
             return null;
 
+        if (!allowMultiDisplay && !RefreshRateController.IsSingleDisplay())
+            return null;
+
         var onBattery = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline;
         var target = onBattery
-            ? HardwareSettings.BatteryRefreshRate
-            : HardwareSettings.AcRefreshRate;
+            ? HardwareSettings.ResolveBatteryRefreshRate(available)
+            : HardwareSettings.ResolveAcRefreshRate(available);
         if (target == 0)
             return null;
 

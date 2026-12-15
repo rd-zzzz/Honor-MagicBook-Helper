@@ -35,6 +35,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly CameraMuteService _cameraMute;
     private readonly RefreshRateService _refreshRate;
     private readonly EyeCareService _eyeCare;
+    private readonly ExternalBrightnessService _externalBrightness;
     private readonly KeepAwakeService _keepAwake;
     private readonly PowerAlertService _powerAlerts;
     private readonly ApplicationUpdateWatcher _applicationUpdates;
@@ -100,6 +101,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _cameraMute = new CameraMuteService();
         _refreshRate = new RefreshRateService();
         _eyeCare = new EyeCareService();
+        _externalBrightness = new ExternalBrightnessService();
         _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, PanelIcon.Awake));
         _powerAlerts = new PowerAlertService(message => ShowNotification(message, PanelIcon.Battery));
         _applicationUpdates = new ApplicationUpdateWatcher();
@@ -138,7 +140,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _deviceChangeTimer.Tick += OnDeviceChangeTimerTick;
 
         _touchpadService = new TouchpadBrightnessService(
-            ShowError, ToggleControlPanelFromTouchpad, HandleTouchpadWindowCorner);
+            ShowError,
+            ToggleControlPanelFromTouchpad,
+            HandleTouchpadWindowCorner,
+            delta => _externalBrightness.StepAllIfSynced(delta));
         _hidNotification = NativeMethods.RegisterHidDeviceNotification(_window.Handle);
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -150,6 +155,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         _backlightSchedule.Start();
         _eyeCare.Start();
+        _externalBrightness.Start();
         _ = Task.Delay(DriverInventoryDelay).ContinueWith(
             _ =>
             {
@@ -330,6 +336,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // Drops the gamma curve: a tinted screen after the tray icon is gone would look
             // like a bug the person cannot undo.
             _eyeCare.Dispose();
+            _externalBrightness.Dispose();
             _keepAwake.Dispose();
             _micMute.Dispose();
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
@@ -407,7 +414,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         var displaySub = menu.AddSubMenu(
             L.T("Частота обновления", "Refresh rate", "刷新率"));
-        RefreshRateMenu.Build(displaySub, () => _ = _refreshRate.ApplyAsync("menu", force: true));
+        RefreshRateMenu.Build(
+            displaySub,
+            () => _ = _refreshRate.ApplyAsync("menu", force: true, allowMultiDisplay: true),
+            rate => _ = _refreshRate.ApplyManualAsync(rate, "menu-now"));
 
         var eyeCareSub = menu.AddSubMenu(
             L.T("Экран и зрение", "Display & eye comfort", "屏幕与护眼"));
@@ -475,9 +485,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
             form = new ControlPanelForm(
                 _backlightSchedule,
                 _eyeCare,
+                _externalBrightness,
                 _keepAwake,
                 ShowDriverManager,
-                () => _refreshRate.ApplyAsync("panel", force: true),
+                allowMultiDisplay => _refreshRate.ApplyAsync("panel", force: true, allowMultiDisplay),
                 UpdateTrayIcon,
                 // The overview asks for a read when the panel is opened some way that does
                 // not touch the tray icon - a function key or the touchpad gesture - and its
@@ -1033,12 +1044,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // Same order as PC Manager: the firmware makes the step and Windows draws the standard
     // OSD. The WMI fallback changes the value without an OSD, which is still better than a
     // dead key.
-    private static void StepBrightness(bool up)
+    private void StepBrightness(bool up)
     {
         try
         {
             if (!HonorAcpiBrightness.TryStep(up))
                 BrightnessController.Change(up ? 10 : -10);
+            _externalBrightness.StepAllIfSynced(up ? 10 : -10);
         }
         catch (Exception exception)
         {

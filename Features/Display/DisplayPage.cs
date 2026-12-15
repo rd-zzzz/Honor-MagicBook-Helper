@@ -37,6 +37,7 @@ internal sealed class DisplayPage : ControlPanelPage
     ];
 
     private readonly EyeCareService _eyeCare;
+    private readonly ExternalBrightnessService _externalBrightness;
     private CheckBox _switch = null!;
     private CheckBox _skipFullScreen = null!;
     private Label _titleStatus = null!;
@@ -48,6 +49,13 @@ internal sealed class DisplayPage : ControlPanelPage
     private readonly List<(uint Rate, RadioButton Button)> _acRates = [];
     private Label _savedUnavailable = null!;
 
+    private Card? _externalSection;
+    private string _externalSignature = string.Empty;
+    private readonly Dictionary<string, (FlatSlider Slider, Label ValueLabel)> _externalControls = [];
+    private CheckBox? _externalSync;
+    private Label? _externalStatus;
+
+    private Card? _colorSection;
     private readonly List<(EyeCareColorSpace Space, RadioButton Button)> _colorButtons = [];
     private Label? _colorStatus;
     private Label? _colorTitleStatus;
@@ -56,13 +64,23 @@ internal sealed class DisplayPage : ControlPanelPage
     internal DisplayPage(ControlPanelForm owner) : base(owner)
     {
         _eyeCare = owner.EyeCare;
+        _externalBrightness = owner.ExternalBrightness;
 
         BuildHeader(
             L.T("Дисплей и цвет", "Display & colour", "显示与色彩"));
 
         BuildRefreshRateSection();
+        SyncExternalBrightnessSection();
         BuildColorSection();
+        _externalBrightness.Changed += OnExternalBrightnessChanged;
         RefreshState();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _externalBrightness.Changed -= OnExternalBrightnessChanged;
+        base.Dispose(disposing);
     }
 
     private void BuildRefreshRateSection()
@@ -96,15 +114,7 @@ internal sealed class DisplayPage : ControlPanelPage
             if (_updating)
                 return;
             HardwareSettings.RefreshRateSwitch = _switch.Checked;
-            if (!_switch.Checked)
-            {
-                SetStatus(_status, L.T(
-                    "Автоматическое переключение выключено.",
-                    "Automatic switching is off.",
-                    "自动切换已关闭。"));
-                return;
-            }
-            await ApplyRefreshRateAsync();
+            await ApplyRefreshRateAsync(allowMultiDisplay: false);
         };
         section.Controls.Add(_switch);
         section.Controls.Add(CreateSwitchRule());
@@ -181,11 +191,216 @@ internal sealed class DisplayPage : ControlPanelPage
                 "切换屏幕的色彩校准。"),
             out _colorTitleStatus,
             PanelIcon.Palette);
+        _colorSection = card;
 
         card.Controls.Add(CreateColorGrid());
 
         _colorStatus = CreateStatusLabel();
         card.Controls.Add(_colorStatus);
+    }
+
+    private void OnExternalBrightnessChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                    SyncExternalBrightnessSection();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private void SyncExternalBrightnessSection()
+    {
+        var monitors = _externalBrightness.Monitors;
+        if (monitors.Count == 0)
+        {
+            if (_externalSection is not null)
+            {
+                RemoveFromStack(_externalSection);
+                _externalSection = null;
+                _externalControls.Clear();
+                _externalSync = null;
+                _externalStatus = null;
+                _externalSignature = string.Empty;
+            }
+            return;
+        }
+
+        var signature = string.Join("|", monitors.Select(monitor => $"{monitor.Key}:{monitor.SupportsBrightness}"));
+        if (_externalSection is null || !string.Equals(signature, _externalSignature, StringComparison.Ordinal))
+            RebuildExternalBrightnessSection(monitors, signature);
+
+        UpdateExternalBrightnessValues(monitors);
+    }
+
+    private void RebuildExternalBrightnessSection(
+        IReadOnlyList<ExternalMonitorBrightness.MonitorSnapshot> monitors, string signature)
+    {
+        if (_externalSection is not null)
+        {
+            RemoveFromStack(_externalSection);
+            _externalSection = null;
+        }
+
+        _externalControls.Clear();
+        _externalSignature = signature;
+
+        var section = CreateSection(
+            L.T("Яркость внешних мониторов", "External display brightness", "外接显示器亮度"),
+            L.T("Аппаратная регулировка через DDC/CI.",
+                "Hardware brightness over DDC/CI.",
+                "通过 DDC/CI 调节外接屏硬件亮度。"),
+            PanelIcon.Display);
+        _externalSection = section;
+        if (_colorSection is not null)
+            PlaceBefore(section, _colorSection);
+
+        for (var index = 0; index < monitors.Count; index++)
+        {
+            if (index > 0)
+                section.Controls.Add(CreateSwitchRule());
+
+            var monitor = monitors[index];
+            var header = new TableLayoutPanel
+            {
+                ColumnCount = 2,
+                RowCount = 1,
+                AutoSize = false,
+                Height = LineHeight(AppTheme.BaseFont),
+                BackColor = AppTheme.Card,
+                Margin = new Padding(0, Owner.Scale(Metrics.Space2), 0, Owner.Scale(Metrics.Space2)),
+                Padding = Padding.Empty
+            };
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Owner.Scale(Metrics.SliderValueWidth * 2)));
+            header.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            var nameLabel = new FlatLabel
+            {
+                Text = monitor.DisplayName,
+                Font = AppTheme.BaseFont,
+                ForeColor = AppTheme.Foreground,
+                BackColor = AppTheme.Card,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = Padding.Empty
+            };
+            var valueLabel = new Label
+            {
+                Font = AppTheme.LegendFont,
+                ForeColor = AppTheme.Muted,
+                BackColor = AppTheme.Card,
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleRight,
+                Margin = Padding.Empty
+            };
+            header.Controls.Add(nameLabel, 0, 0);
+            header.Controls.Add(valueLabel, 1, 0);
+            section.Controls.Add(header);
+
+            var slider = new FlatSlider
+            {
+                Enabled = monitor.SupportsBrightness,
+                Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
+            };
+            var key = monitor.Key;
+            slider.ValueChanged += (_, _) =>
+            {
+                if (_updating)
+                    return;
+
+                valueLabel.Text = $"{slider.Value} %";
+                _externalBrightness.SetMonitorPercent(key, slider.Value);
+                if (_externalStatus is not null)
+                    SetBusy(_externalStatus, L.T("Применяю…", "Applying…", "正在应用…"));
+            };
+            section.Controls.Add(slider);
+            _externalControls[key] = (slider, valueLabel);
+        }
+
+        section.Controls.Add(CreateRule());
+
+        _externalSync = CreateSwitch(
+            L.T("Синхронизировать с яркостью экрана", "Sync with display brightness", "随亮度调节联动"),
+            PanelIcon.Sun);
+        _externalSync.Enabled = monitors.Any(monitor => monitor.SupportsBrightness);
+        _externalSync.CheckedChanged += (_, _) =>
+        {
+            if (_updating || _externalSync is null)
+                return;
+
+            _externalBrightness.UpdateSyncSetting(_externalSync.Checked);
+            if (_externalStatus is not null)
+                SetApplied(_externalStatus);
+        };
+        section.Controls.Add(_externalSync);
+        section.Controls.Add(CreateDescription(L.T(
+            "Клавиши яркости, жест тачпада и изменение яркости встроенного экрана меняют внешние мониторы.",
+            "Brightness hotkeys, the touchpad gesture and internal panel brightness changes follow onto external displays.",
+            "亮度快捷键、触控板亮度手势和内置屏幕亮度变化同步调节外接屏。")));
+
+        _externalStatus = CreateStatusLabel();
+        section.Controls.Add(_externalStatus);
+    }
+
+    private void UpdateExternalBrightnessValues(IReadOnlyList<ExternalMonitorBrightness.MonitorSnapshot> monitors)
+    {
+        var wasUpdating = _updating;
+        _updating = true;
+        try
+        {
+            foreach (var monitor in monitors)
+            {
+                if (!_externalControls.TryGetValue(monitor.Key, out var controls))
+                    continue;
+
+                controls.Slider.Enabled = monitor.SupportsBrightness;
+                if (monitor.SupportsBrightness)
+                {
+                    controls.Slider.Value = monitor.Percent;
+                    controls.ValueLabel.Text = $"{monitor.Percent} %";
+                    controls.ValueLabel.ForeColor = AppTheme.Muted;
+                }
+                else
+                {
+                    controls.Slider.Value = 0;
+                    controls.ValueLabel.Text = L.T("нет DDC/CI", "no DDC/CI", "不支持 DDC/CI");
+                    controls.ValueLabel.ForeColor = AppTheme.Muted;
+                }
+            }
+
+            if (_externalSync is not null)
+            {
+                _externalSync.Checked = HardwareSettings.ExternalBrightnessSync;
+                _externalSync.Enabled = monitors.Any(monitor => monitor.SupportsBrightness);
+            }
+        }
+        finally
+        {
+            _updating = wasUpdating;
+        }
+
+        if (_externalStatus is not null)
+        {
+            if (_externalBrightness.LastWriteSucceeded == false)
+            {
+                SetStatus(_externalStatus, L.T(
+                    "Монитор отклонил DDC/CI. Проверьте меню монитора или кабель.",
+                    "Monitor rejected DDC/CI. Check the monitor OSD settings or cable.",
+                    "显示器未响应 DDC/CI，请检查显示器菜单设置或连接线。"), AppTheme.Danger);
+            }
+            else if (_externalBrightness.LastWriteSucceeded == true)
+            {
+                SetApplied(_externalStatus);
+            }
+        }
     }
 
     /// <summary>
@@ -309,9 +524,9 @@ internal sealed class DisplayPage : ControlPanelPage
     /// the display is not the single internal one - claiming "applied" in those cases
     /// would leave a button that says one thing and a screen that does another.
     /// </summary>
-    private async Task ApplyRefreshRateAsync()
+    private async Task ApplyRefreshRateAsync(bool allowMultiDisplay = false)
     {
-        var outcome = await Owner.ApplyRefreshRateSetting();
+        var outcome = await Owner.ApplyRefreshRateSetting(allowMultiDisplay);
         if (IsDisposed)
             return;
 
@@ -320,6 +535,12 @@ internal sealed class DisplayPage : ControlPanelPage
             case RefreshRateApplyOutcome.Applied:
             case RefreshRateApplyOutcome.NoChange:
                 SetApplied(_status);
+                break;
+            case RefreshRateApplyOutcome.SkippedMultiDisplay:
+                SetStatus(_status, L.T(
+                    "Сохранено; автопереключение сработает при работе только со встроенным экраном.",
+                    "Saved; automatic switching will resume when using the built-in screen alone.",
+                    "已保存；将在仅使用内置屏幕时自动切换。"));
                 break;
             case RefreshRateApplyOutcome.Busy:
                 SetStatus(_status, L.T(
@@ -347,26 +568,31 @@ internal sealed class DisplayPage : ControlPanelPage
         List<(uint Rate, RadioButton Button)> target, Action<uint> save)
     {
         var choices = new List<RadioButton>();
-        var slowest = rates.Count > 0 ? rates.Min() : 0;
+        var slowest = rates.Count > 0 ? rates[0] : 0;
+        var fastest = rates.Count > 0 ? rates[^1] : 0;
+        var compact = rates.Count > 3;
         foreach (var rate in rates)
         {
             var value = rate;
-            // One chevron for the lowest rate and two for everything above it: the row is
-            // a scale, and the arrows say which end of it an option sits on.
-            var button = CreateChoice(
-                $"{value} Hz", icon: value == slowest ? PanelIcon.SpeedSlow : PanelIcon.SpeedFast);
+            // On 4+ rate panels, drop per-button icons so rates like 144/165/240 Hz fit cleanly in 3 columns.
+            PanelIcon? rateIcon = compact
+                ? null
+                : value == slowest && value != fastest ? PanelIcon.SpeedSlow : PanelIcon.SpeedFast;
+            var button = CreateChoice($"{value} Hz", icon: rateIcon);
             button.CheckedChanged += async (_, _) =>
             {
                 if (_updating || !button.Checked)
                     return;
                 save(value);
-                await ApplyRefreshRateAsync();
+                await ApplyRefreshRateAsync(allowMultiDisplay: true);
             };
             target.Add((value, button));
             choices.Add(button);
         }
 
-        return CreateLabeledChoiceGroup(caption, choices, icon: icon);
+        return compact
+            ? CreateLabeledChoiceGrid(caption, choices, columns: 3, icon: icon)
+            : CreateLabeledChoiceGroup(caption, choices, icon: icon);
     }
 
     private void ApplyAvailability(RefreshRateController.DisplayMode? mode, IReadOnlyList<uint> rates)
@@ -379,15 +605,18 @@ internal sealed class DisplayPage : ControlPanelPage
         foreach (var (_, button) in _acRates)
             button.Enabled = available;
 
+        var danger = false;
         if (mode is null)
         {
+            danger = true;
             _notice.Text = L.T(
                 "Встроенный экран не найден, частота не переключается.",
                 "Internal display not found, so the refresh rate is left alone.",
-                "未找到内置屏幕，不会自动切换刷新率。");
+                "未找到内置屏幕，无法切换刷新率。");
         }
         else if (rates.Count == 0)
         {
+            danger = true;
             _notice.Text = L.T(
                 "Экран не сообщил доступных частот в текущем разрешении.",
                 "The display reported no available rates at the current resolution.",
@@ -395,6 +624,7 @@ internal sealed class DisplayPage : ControlPanelPage
         }
         else if (_batteryRates.Count == 0)
         {
+            danger = true;
             // The page was built while the display was away, so there are no rows to
             // populate now. Reopening the panel builds them.
             _notice.Text = L.T(
@@ -402,10 +632,19 @@ internal sealed class DisplayPage : ControlPanelPage
                 "The display reports its rates again. Reopen the panel to choose one.",
                 "屏幕已重新报告刷新率，重新打开面板后即可选择。");
         }
+        else if (!RefreshRateController.IsSingleDisplay())
+        {
+            _notice.Text = L.T(
+                "Подключён внешний экран: автопереключение от питания приостановлено, но режим встроенного экрана можно задать вручную.",
+                "External display connected: automatic switching pauses until only the built-in display is active, though manual selection still works.",
+                "已连接外接显示器：随电源自动切换已暂停，手动切换仍可调节内置屏幕。");
+        }
         else
         {
             _notice.Text = string.Empty;
         }
+
+        _notice.ForeColor = danger ? AppTheme.Danger : AppTheme.Muted;
         _notice.Visible = _notice.Text.Length > 0;
     }
 
@@ -414,12 +653,15 @@ internal sealed class DisplayPage : ControlPanelPage
         if (IsDisposed)
             return;
 
+        var mode = RefreshRateController.Query();
+        var rates = mode is { } current ? RefreshRateController.AvailableRates(current) : [];
+
         _updating = true;
         _switch.Checked = HardwareSettings.RefreshRateSwitch;
         _skipFullScreen.Checked = HardwareSettings.SkipRefreshRateInFullScreen;
 
-        var battery = HardwareSettings.BatteryRefreshRate;
-        var ac = HardwareSettings.AcRefreshRate;
+        var battery = HardwareSettings.ResolveBatteryRefreshRate(rates);
+        var ac = HardwareSettings.ResolveAcRefreshRate(rates);
         foreach (var (rate, button) in _batteryRates)
             button.Checked = rate == battery;
         foreach (var (rate, button) in _acRates)
@@ -435,11 +677,6 @@ internal sealed class DisplayPage : ControlPanelPage
         }
         _updating = false;
 
-        // Availability is re-read on every refresh: plugging in an external display while
-        // the panel is open used to leave the switch enabled and the title saying the
-        // internal screen was missing.
-        var mode = RefreshRateController.Query();
-        var rates = mode is { } current ? RefreshRateController.AvailableRates(current) : [];
         ApplyAvailability(mode, rates);
 
         if (mode is { } display)
@@ -460,13 +697,12 @@ internal sealed class DisplayPage : ControlPanelPage
             _modeLabel.Visible = false;
         }
 
-        // The saved value may be missing from the list of available ones
-        // (for example, the display was switched to another resolution): then no
-        // button is selected, and this is said outright.
         var missing = new List<string>();
-        if (_batteryRates.Count > 0 && _batteryRates.All(pair => pair.Rate != battery))
+        if (_batteryRates.Count > 0 && HardwareSettings.HasStoredBatteryRefreshRate
+            && _batteryRates.All(pair => pair.Rate != battery))
             missing.Add($"{L.T("от батареи", "on battery", "电池供电")} {battery} Hz");
-        if (_acRates.Count > 0 && _acRates.All(pair => pair.Rate != ac))
+        if (_acRates.Count > 0 && HardwareSettings.HasStoredAcRefreshRate
+            && _acRates.All(pair => pair.Rate != ac))
             missing.Add($"{L.T("от сети", "on AC", "接通电源")} {ac} Hz");
         _savedUnavailable.Text = missing.Count == 0
             ? string.Empty
@@ -478,5 +714,8 @@ internal sealed class DisplayPage : ControlPanelPage
         // An empty label still takes its line and its margins: without this the card
         // keeps a gap of about forty points between the rate rows and the switch below.
         _savedUnavailable.Visible = _savedUnavailable.Text.Length > 0;
+
+        SyncExternalBrightnessSection();
+        _ = _externalBrightness.RefreshAsync();
     }
 }

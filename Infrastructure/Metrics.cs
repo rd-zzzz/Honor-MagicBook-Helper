@@ -110,6 +110,12 @@ internal static class Metrics
     internal const int SwitchTrackWidth = 34;
     internal const int SwitchTrackHeight = 18;
     internal const int SwitchKnobSize = 12;
+    internal const int SliderHeight = 28;
+    internal const int SliderTrackHeight = 4;
+    internal const int SliderTrackRadius = 2;
+    internal const int SliderThumbSize = 12;
+    internal const int SliderThumbMargin = 8;
+    internal const int SliderValueWidth = 44;
     internal const int StatusBadgeSize = 10;
     internal const int StatusBadgeGap = 6;
     internal const int InfoRowBarWidth = 3;

@@ -2762,5 +2762,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **硬件接口与能力探测**：经本机 DSDT 反编译确认，`OemWMIMethod` 的 `0x0604`（`GFRS`）读 EC `INVR` 位、`0x0704`（`SFRS`）写 `INVR`（参数 `1` = F1–F12 直接触发快捷键、`2` = Fn + F1–F12 触发快捷键）。在带实体 `Fn` 锁存灯的机型（如 `ZQC-P`）上，键盘实体 `Fn` 白灯由键盘固件独立控制、等价于按住 `Fn` 键，与 BIOS `INVR` 构成异或关系，因此界面按“快捷键如何触发”及白灯亮起时的结果命名并附带副文字，不控制白灯亮灭。由特权传感器读取（`HardwareSensorController.ReadAndStore`）以 `logFailure: false` 探测 `GFRS`，将支持结果缓存到 `HardwareSettings.FnLockSupported` 并把当前值写入第 13 段快照及 `DeviceState.FnLock`。不支持的机型或尚未探测完成时，`FnLockController.IsSupported()` 返回假，不显示分区与托盘子菜单项；若首次启动探测在键盘页打开后才返回支持，`RefreshState()` 会通过 `ControlPanelPage.PlaceBefore` 把分区插在「功能键」卡片之前。
 - **界面、弹窗与命令**：`KeyboardPage` 在「背光」与「功能键」卡片之间增加 `F1–F12 快捷键模式` 卡片（`PanelIcon.FnLock` + 两个带副文字的 `FlatChoiceButton`），按 §51.7 不在标题行重复状态；`KeyboardBacklightMenu` 在托盘「键盘」子菜单末尾同步增加对应分组；切换成功时通过 `ControlPanelForm.Notify` / `ShowNotification` 弹出底部通知卡片；命令经 `HardwareCommand` / `PrivilegedHardware`（`--set-fn-lock` / `--apply-fn-lock`）执行，写入后回填快照保留刚设置的档位。
 
+---
+
+## 58. 全量动态刷新率、外接屏 DDC/CI 亮度与硬件兼容性自检（2.22.0）
+
+- **全量动态刷新率**：`RefreshRateController.AvailableRates` 过滤 `DM_INTERLACED` 并经 `NormalizeRates` 去重小数值（存在 `r+1` 时折叠 `r`）；`HardwareSettings` 在未写入过注册表时分别以最接近 `60 Hz` 和面板最高支持档作为电池/接电默认值，避免 90/144/165/240 Hz 面板首次打开错报“保存值不可用”。`DisplayPage` 在超过 3 档时改用 `CreateLabeledChoiceGrid`（3 列）防挤压；`OverviewPage` 刷新率磁贴按面板真实档位数渲染分段；通过 `DisplayTopology` 精确定位 `Internal` 输出端，使接有外接屏时面板手动点击、托盘「当前刷新率」与 `Fn+R` 仍可切换内置屏，仅「随电源自动切换」保持单屏限制。
+- **外接屏硬件亮度（DDC/CI）**：`ExternalMonitorBrightness` 基于 `EnumDisplayMonitors` + `DisplayTopology` 排除内置屏后调用 `dxva2.dll` 按每次调用即时创建/销毁物理显示器句柄；`ExternalBrightnessService` 在后台串行 80 ms 合并防抖写 I2C，不阻塞 UI，失败时只报真实错误状态；`Controls/FlatSlider.cs` 按 §51 规范自绘交互滑块（禁用滚轮以防滚动页面误改亮度）；`DisplayPage` 仅在存在外接屏时创建「外接显示器亮度」卡片，可开启「随亮度调节联动」同步响应快捷键、触控板亮度手势及 `WmiMonitorBrightnessEvent`（内置屏亮度变化防重放窗口 500 ms）。
+- **硬件兼容性自检**：`HardwareSelfTestService` 以纯只读、零联网、零主动提权/UAC 方式探测系统环境、荣耀服务、`OemWMIMethod` / `FnLock`、ACPI ACL、`WmiMonitorBrightness`、电源功耗/电池容量、触控板/触摸屏 HID、显示拓扑/刷新率/DDC/CI/ICC/Intel 3D LUT/GammaRamp 与音频能力，在脱敏用户名、主机名、用户路径且不查询序列号与蓝牙音频设备名后写入 `%LOCALAPPDATA%\HonorMagicBookHelper\hardware-self-test.txt`。`SettingsPage` 在驱动与关于卡片之间提供一键自检、复制与打开报告按钮。
+- **实机验证**：`ZQC-P`（BIOS 1.12，单屏 `3120×2080 @ 120 Hz`）实测自检报告（支持 19 项 / 不支持 1 项 / 需关注 1 项，均无脱敏泄漏）、多档 `NormalizeRates` 与离屏 `ControlPanelForm` 页面构建通过。**未做的真机项**：连接实体外接显示器下的 DDC/CI 亮度读写、`WmiMonitorBrightnessEvent` 联动效果，以及 4 档以上刷新率硬件面板的实际切换未在本机复测。
+
+
 
 

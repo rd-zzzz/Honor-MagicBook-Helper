@@ -62,9 +62,10 @@ internal sealed class ControlPanelForm : Form
 
     private readonly BacklightScheduleService _schedule;
     private readonly EyeCareService _eyeCare;
+    private readonly ExternalBrightnessService _externalBrightness;
     private readonly KeepAwakeService _keepAwake;
     private readonly Func<DriverManagerForm> _showDriverManager;
-    private readonly Func<Task<RefreshRateApplyOutcome>> _applyRefreshRate;
+    private readonly Func<bool, Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
     private readonly Action _requestSensorRefresh;
     private readonly Action<string, PanelIcon?> _notify;
@@ -119,9 +120,10 @@ internal sealed class ControlPanelForm : Form
     internal ControlPanelForm(
         BacklightScheduleService schedule,
         EyeCareService eyeCare,
+        ExternalBrightnessService externalBrightness,
         KeepAwakeService keepAwake,
         Func<DriverManagerForm> showDriverManager,
-        Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
+        Func<bool, Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
         Action requestSensorRefresh,
         Action<string, PanelIcon?> notify,
@@ -130,6 +132,7 @@ internal sealed class ControlPanelForm : Form
     {
         _schedule = schedule;
         _eyeCare = eyeCare;
+        _externalBrightness = externalBrightness;
         _keepAwake = keepAwake;
         _showDriverManager = showDriverManager;
         _applyRefreshRate = applyRefreshRate;
@@ -666,6 +669,9 @@ internal sealed class ControlPanelForm : Form
     /// <summary>The eye-care service is needed by the display &amp; eye comfort page.</summary>
     internal EyeCareService EyeCare => _eyeCare;
 
+    /// <summary>The external monitor DDC/CI brightness service used by the display page.</summary>
+    internal ExternalBrightnessService ExternalBrightness => _externalBrightness;
+
     /// <summary>The keep-awake service is needed by the settings page.</summary>
     internal KeepAwakeService KeepAwake => _keepAwake;
 
@@ -696,7 +702,8 @@ internal sealed class ControlPanelForm : Form
             settings.StartUpdate(update);
     }
 
-    internal Task<RefreshRateApplyOutcome> ApplyRefreshRateSetting() => _applyRefreshRate();
+    internal Task<RefreshRateApplyOutcome> ApplyRefreshRateSetting(bool allowMultiDisplay = false)
+        => _applyRefreshRate(allowMultiDisplay);
 
     internal void NotifyPerformanceModeChanged()
     {

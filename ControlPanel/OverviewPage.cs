@@ -479,16 +479,28 @@ internal sealed class OverviewPage : ControlPanelPage
 
         if (RefreshRateController.Query() is { } display)
         {
+            var rates = RefreshRateController.AvailableRates(display);
             // The refresh rate is the main value, the resolution goes into the caption:
             // the string «3120×2080 @ 120 Hz» does not fit into half of the window.
             _displayValue.Text = $"{display.Hertz} Hz";
-            _displaySub.Text = $"{display.Width}×{display.Height} · " + (power.PowerLineStatus == PowerLineStatus.Online
-                ? L.T("от сети", "on AC power", "接通电源")
-                : L.T("от батареи", "on battery", "使用电池"));
-            // The two segments are the pair the automatic switching works with: which of
-            // the two saved rates is in force right now. It answers the question the
-            // number alone cannot - "is this the battery rate or the AC rate?".
-            _displayMeter.SetSegments(2, power.PowerLineStatus == PowerLineStatus.Online ? 1 : 0);
+            var suffix = RefreshRateController.IsSingleDisplay()
+                ? (power.PowerLineStatus == PowerLineStatus.Online
+                    ? L.T("от сети", "on AC power", "接通电源")
+                    : L.T("от батареи", "on battery", "使用电池"))
+                : L.T("несколько экранов", "multi-display", "多屏显示");
+            _displaySub.Text = $"{display.Width}×{display.Height} · {suffix}";
+
+            var segments = Math.Max(2, rates.Count);
+            var activeIndex = -1;
+            for (var index = 0; index < rates.Count; index++)
+            {
+                if (rates[index] == display.Hertz)
+                {
+                    activeIndex = index;
+                    break;
+                }
+            }
+            _displayMeter.SetSegments(segments, activeIndex >= 0 ? activeIndex : null);
         }
         else
         {

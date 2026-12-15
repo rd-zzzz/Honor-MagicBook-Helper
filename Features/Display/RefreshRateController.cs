@@ -5,16 +5,9 @@ namespace HonorMagicBookHelper;
 /// <summary>
 /// Refresh rate of the built-in panel.
 ///
-/// The ZQC-P panel runs at 3120x2080 and supports only 60 and 120 Hz,
-/// so the mode is set with a single rate within the current resolution.
-/// Changing the mode does not need administrator rights: ChangeDisplaySettingsEx
-/// runs on behalf of an ordinary user.
-///
-/// The application touches the mode only when exactly one screen is connected.
-/// A dock with an external monitor, extended desktop mode and virtual
-/// displays (wireless monitor, IDD) yield several output devices, and the
-/// application does not know which of them the person considers primary:
-/// in that case the rate stays the one the system has chosen.
+/// The mode is changed via ChangeDisplaySettingsExW on the user's behalf without
+/// administrator rights. All available 32-bit progressive rates at the active resolution
+/// are discovered dynamically from EnumDisplaySettingsW.
 /// </summary>
 internal static class RefreshRateController
 {
@@ -22,14 +15,25 @@ internal static class RefreshRateController
     internal readonly record struct DisplayMode(string DeviceName, uint Width, uint Height, uint Hertz);
 
     /// <summary>
-    /// The current mode, if exactly one screen is connected to the system.
-    /// null - there are several screens or the mode could not be read.
+    /// True when only the single built-in screen is attached to the desktop (no extended
+    /// monitor or cloned projection active). Automatic power-based switching stays scoped
+    /// to single-screen use so connecting a projector or external display never triggers
+    /// unexpected mode switches.
+    /// </summary>
+    internal static bool IsSingleDisplay() => SingleDisplayDevice() is not null;
+
+    /// <summary>
+    /// The current mode of the built-in panel, even when an external display is attached in
+    /// extended mode. Returns null when the internal panel is inactive or cloned.
     /// </summary>
     internal static DisplayMode? Query()
     {
-        if (SingleDisplayDevice() is not { } device)
-            return null;
+        var device = FindInternalDisplayDevice();
+        return device is null ? null : QueryDevice(device);
+    }
 
+    internal static DisplayMode? QueryDevice(string device)
+    {
         var current = NewMode();
         if (!NativeMethods.EnumDisplaySettingsW(device, NativeMethods.EnumCurrentSettings, ref current))
             return null;
@@ -39,12 +43,10 @@ internal static class RefreshRateController
         return new DisplayMode(device, current.PelsWidth, current.PelsHeight, current.DisplayFrequency);
     }
 
-    /// <summary>The rates the panel supports at the current resolution.</summary>
+    /// <summary>The progressive rates the panel supports at the current resolution.</summary>
     internal static IReadOnlyList<uint> AvailableRates(DisplayMode mode)
     {
-        // SortedSet: enumerating the modes returns each rate several times,
-        // once per color depth and scan mode.
-        var rates = new SortedSet<uint>();
+        var raw = new SortedSet<uint>();
         for (var index = 0; ; index++)
         {
             var candidate = NewMode();
@@ -54,17 +56,40 @@ internal static class RefreshRateController
                 continue;
             if (candidate.BitsPerPel != 32)
                 continue;
+            if ((candidate.DisplayFlags & NativeMethods.DmInterlaced) != 0)
+                continue;
             if (candidate.DisplayFrequency == 0)
                 continue;
-            rates.Add(candidate.DisplayFrequency);
+            raw.Add(candidate.DisplayFrequency);
         }
 
-        return [.. rates];
+        return NormalizeRates(raw);
     }
 
     /// <summary>
-    /// The nearest supported rate: 120 Hz chosen in the menu on a panel
-    /// that only does 60 turns into 60 rather than into a refusal to switch.
+    /// Drops NTSC-truncated twins such as 59 when 60 exists, 119 when 120 exists, or
+    /// 143/164/239 alongside 144/165/240, while keeping distinct panel rates intact.
+    /// </summary>
+    internal static IReadOnlyList<uint> NormalizeRates(IEnumerable<uint> rawRates)
+    {
+        var sorted = new SortedSet<uint>(rawRates.Where(rate => rate > 0));
+        if (sorted.Count == 0)
+            return [];
+
+        var result = new List<uint>(sorted.Count);
+        foreach (var rate in sorted)
+        {
+            if (sorted.Contains(rate + 1))
+                continue;
+            result.Add(rate);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The nearest supported rate: e.g. 120 Hz on a panel that only does 60/90 turns
+    /// into 90 rather than a refusal to switch.
     /// </summary>
     internal static uint Nearest(IReadOnlyList<uint> available, uint desired)
     {
@@ -80,8 +105,7 @@ internal static class RefreshRateController
 
     /// <summary>
     /// Switches the rate within the current resolution and verifies the result by reading
-    /// the mode: the Intel driver accepts the request and in rare cases keeps
-    /// the previous rate, so a successful return code alone means nothing.
+    /// the mode back: drivers can accept the call and silently keep the previous rate.
     /// </summary>
     internal static bool TrySet(DisplayMode mode, uint hertz)
     {
@@ -90,7 +114,8 @@ internal static class RefreshRateController
             return false;
 
         requested.DisplayFrequency = hertz;
-        requested.Fields |= NativeMethods.DmDisplayFrequency;
+        requested.DisplayFlags &= ~NativeMethods.DmInterlaced;
+        requested.Fields |= NativeMethods.DmDisplayFrequency | NativeMethods.DmDisplayFlags;
         if (NativeMethods.ChangeDisplaySettingsExW(
                 mode.DeviceName, ref requested, IntPtr.Zero, NativeMethods.CdsTest, IntPtr.Zero)
             != NativeMethods.DispChangeSuccessful)
@@ -101,7 +126,7 @@ internal static class RefreshRateController
         if (result != NativeMethods.DispChangeSuccessful)
             return false;
 
-        return Query() is { } applied && applied.Hertz == hertz;
+        return QueryDevice(mode.DeviceName) is { } applied && applied.Hertz == hertz;
     }
 
     private static NativeMethods.DevMode NewMode() => new()
@@ -114,10 +139,17 @@ internal static class RefreshRateController
         Size = Marshal.SizeOf<NativeMethods.DisplayDevice>()
     };
 
+    private static string? FindInternalDisplayDevice()
+    {
+        if (DisplayTopology.FindInternalPath() is { } internalPath)
+            return internalPath.IsClone ? null : internalPath.SourceDeviceName;
+
+        return SingleDisplayDevice();
+    }
+
     /// <summary>
-    /// The output device name of the single screen. Adapters without a connected
-    /// monitor (virtual displays included) are skipped: they have no
-    /// mode that could be switched.
+    /// The output device name when only one desktop screen is active. Adapters without a
+    /// connected monitor are skipped so inactive virtual displays do not count.
     /// </summary>
     private static string? SingleDisplayDevice()
     {

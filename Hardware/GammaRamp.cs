@@ -141,6 +141,34 @@ internal static class GammaRamp
         }
     }
 
+    internal static (int Total, int Readable) ProbeReadSupport()
+    {
+        var devices = ActiveDevices();
+        if (devices.Length == 0)
+            return (0, 0);
+
+        var readable = 0;
+        var curve = new ushort[Entries * 3];
+        foreach (var device in devices)
+        {
+            var dc = CreateDCW(device, null, null, IntPtr.Zero);
+            if (dc == IntPtr.Zero)
+                continue;
+
+            try
+            {
+                if (GetDeviceGammaRamp(dc, curve))
+                    readable++;
+            }
+            finally
+            {
+                DeleteDC(dc);
+            }
+        }
+
+        return (devices.Length, readable);
+    }
+
     private static bool Matches(ushort[] readback, ushort[] expected)
     {
         for (var i = 0; i < expected.Length; i++)

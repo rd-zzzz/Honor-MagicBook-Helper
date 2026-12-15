@@ -69,6 +69,12 @@ internal sealed class SettingsPage : ControlPanelPage
     private FlatProgressBar _updateProgress = null!;
     private Button _checkButton = null!;
     private Button _installButton = null!;
+    private Button _selfTestRun = null!;
+    private Button _selfTestCopy = null!;
+    private Button _selfTestOpen = null!;
+    private Label _selfTestStatus = null!;
+    private SelfTestReport? _selfTestReport;
+    private bool _selfTesting;
     private Button _uninstall = null!;
     private Label _appearanceStatus = null!;
     private Label _windowStatus = null!;
@@ -92,6 +98,7 @@ internal sealed class SettingsPage : ControlPanelPage
         BuildStartupCard();
         BuildKeepAwakeCard();
         BuildDriversCard();
+        BuildSelfTestCard();
         BuildAboutCard();
         BuildUninstallCard();
 
@@ -487,6 +494,144 @@ internal sealed class SettingsPage : ControlPanelPage
         var open = CreateActionButton(openText, ActionButtonWidth(openText), icon: PanelIcon.Open);
         open.Click += (_, _) => Owner.OpenDriverManager();
         section.Controls.Add(open);
+    }
+
+    private void BuildSelfTestCard()
+    {
+        var section = CreateSection(
+            L.T("Проверка оборудования", "Hardware self-test", "硬件兼容性自检"),
+            L.T("Локально проверяет поддерживаемые интерфейсы и сохраняет обезличенный отчёт.",
+                "Probes supported interfaces locally and saves a sanitized report.",
+                "本地只读探测本机支持的硬件接口，并生成已脱敏报告。"),
+            PanelIcon.SelfTest);
+
+        var runText = L.T("Запустить тест", "Run self-test", "开始自检");
+        var copyText = L.T("Копировать", "Copy report", "复制报告");
+        var openText = L.T("Открыть файл", "Open report", "打开报告");
+        var buttonWidth = ActionButtonWidth(runText, copyText, openText);
+
+        var row = CreateRow();
+        _selfTestRun = CreateActionButton(runText, buttonWidth,
+            variant: ActionButtonVariant.Primary, icon: PanelIcon.SelfTest);
+        _selfTestRun.Click += async (_, _) => await RunSelfTestAsync();
+        row.Controls.Add(_selfTestRun);
+
+        var hasExisting = File.Exists(HardwareSelfTestService.ReportPath);
+        _selfTestCopy = CreateActionButton(copyText, buttonWidth, icon: PanelIcon.Copy);
+        _selfTestCopy.Enabled = hasExisting;
+        _selfTestCopy.Click += (_, _) => CopySelfTestReport();
+        row.Controls.Add(_selfTestCopy);
+
+        _selfTestOpen = CreateActionButton(openText, buttonWidth, icon: PanelIcon.Open);
+        _selfTestOpen.Margin = Padding.Empty;
+        _selfTestOpen.Enabled = hasExisting;
+        _selfTestOpen.Click += (_, _) => OpenSelfTestReport();
+        row.Controls.Add(_selfTestOpen);
+
+        section.Controls.Add(row);
+
+        _selfTestStatus = CreateStatusLabel();
+        section.Controls.Add(_selfTestStatus);
+
+        section.Controls.Add(CreateDescription(L.T(
+            "Отчёт сохраняется в %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt.",
+            "Report is saved in %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt.",
+            "报告位于 %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt。")));
+    }
+
+    private async Task RunSelfTestAsync()
+    {
+        if (_selfTesting)
+            return;
+
+        _selfTesting = true;
+        _selfTestRun.Enabled = false;
+        _selfTestCopy.Enabled = false;
+        _selfTestOpen.Enabled = false;
+        SetBusy(_selfTestStatus, L.T("Проверяю интерфейсы…", "Running self-test…", "正在探测硬件接口…"));
+
+        try
+        {
+            var report = await HardwareSelfTestService.RunAsync();
+            if (IsDisposed)
+                return;
+
+            _selfTestReport = report;
+            SetStatus(_selfTestStatus, string.Format(
+                L.T("Готово · поддерживается {0} · не поддерживается {1} · внимание {2}",
+                    "Done · supported {0} · unsupported {1} · attention {2}",
+                    "已完成 · 支持 {0} 项 · 不支持 {1} 项 · 需关注 {2} 项"),
+                report.SupportedCount, report.UnsupportedCount, report.AttentionCount),
+                AppTheme.Accent);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Hardware self-test failed", exception);
+            if (IsDisposed)
+                return;
+
+            SetStatus(_selfTestStatus, L.T(
+                "Не удалось выполнить проверку, подробности в журнале.",
+                "Could not finish the self-test. See the log for details.",
+                "自检未能完成，详情见日志。"), AppTheme.Danger);
+        }
+        finally
+        {
+            _selfTesting = false;
+            if (!IsDisposed)
+            {
+                _selfTestRun.Enabled = true;
+                var hasReport = _selfTestReport is not null || File.Exists(HardwareSelfTestService.ReportPath);
+                _selfTestCopy.Enabled = hasReport;
+                _selfTestOpen.Enabled = hasReport;
+            }
+        }
+    }
+
+    private void CopySelfTestReport()
+    {
+        try
+        {
+            var text = _selfTestReport?.ReportText ?? (File.Exists(HardwareSelfTestService.ReportPath)
+                ? File.ReadAllText(HardwareSelfTestService.ReportPath)
+                : null);
+            if (string.IsNullOrEmpty(text))
+                return;
+
+            Clipboard.SetText(text);
+            SetStatus(_selfTestStatus, L.T(
+                "Отчёт скопирован в буфер обмена.",
+                "Report copied to the clipboard.",
+                "报告已复制到剪贴板。"), AppTheme.Accent);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not copy self-test report", exception);
+            SetStatus(_selfTestStatus, L.T(
+                "Не удалось скопировать отчёт.",
+                "Could not copy the report.",
+                "无法复制报告。"), AppTheme.Danger);
+        }
+    }
+
+    private void OpenSelfTestReport()
+    {
+        try
+        {
+            var path = _selfTestReport?.FilePath ?? HardwareSelfTestService.ReportPath;
+            if (!File.Exists(path))
+                return;
+
+            using var _ = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not open self-test report", exception);
+            SetStatus(_selfTestStatus, L.T(
+                "Не удалось открыть файл отчёта.",
+                "Could not open the report file.",
+                "无法打开报告文件。"), AppTheme.Danger);
+        }
     }
 
     private void BuildAboutCard()

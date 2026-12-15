@@ -38,7 +38,7 @@
 | Battery | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%), one-time 100% charge (restores on unplug or next boot), battery condition and Windows battery report export; low-battery and low-power charger alerts | Panel, tray menu |
 | Keyboard | Three backlight levels, auto-off timeout, backlight on a schedule; the actions of the function keys (F7, F8, F10, F12, Fn+R, YOYO) can be changed | Panel, tray menu, Fn+Space |
 | Performance | Performance mode switch, Windows power mode (Best efficiency / Balanced / Best performance) with AC/battery auto-switching, on the same page as the charge limit | Battery & performance page, tray menu, Fn+P |
-| Display | Switches between 60 and 120 Hz when the charger is plugged in or out, or by hand; 13 calibrated colour modes that also switch the Windows colour profile | Panel (Display & colour), tray menu, Fn+R |
+| Display | Discovers all panel-supported refresh rates with AC/battery auto-switching or manual selection; DDC/CI external monitor brightness slider and optional sync; 13 calibrated colour modes that also switch the Windows colour profile | Panel (Display & colour), tray menu, Fn+R |
 | Eye comfort | Eye comfort mode with adjustable colour temperature (less blue light), e-book mode, comfort display, natural light; can turn on and off on a schedule | Panel, tray menu |
 | Touchpad | Press sensitivity, vibration strength, edge swipes for brightness and volume, corner presses to minimise or close a window | Panel, tray menu, F3 |
 | Touchscreen | Turn the touchscreen off or on | Panel, tray menu |
@@ -82,11 +82,11 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 | Battery & performance | Four charge limits and one-time 100% charge; battery condition and Windows battery report export; performance mode switch; Windows power mode with AC/battery auto-switching and one-click return to Balanced; low-battery and low-power charger alerts |
 | Keyboard | Backlight level, auto-off timeout, backlight schedule; F1–F12 hotkey mode (switches between pressing F1–F12 directly and Fn + F1–F12); function key actions: one of 22 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, keep awake, brightness, volume and media keys, lock, screen off and more) |
 | Touchpad & touchscreen | Press sensitivity, vibration strength, gesture switches; the touchscreen has its own card to turn it off or on |
-| Display & colour | Refresh rate that follows the power source, and whether to skip full-screen apps; native plus 13 calibrated colour modes (Web & office, Photography, Cinema, Graphic design, HDTV, SDTV, Game, MagicP3, Vivid and more), each also switching the Windows colour profile |
+| Display & colour | Dynamic refresh rate enumeration (AC/battery auto-switching, skip full-screen apps, manual internal rate control in multi-display setups); DDC/CI hardware brightness sliders and sync when external displays are connected; native plus 13 calibrated colour modes (Web & office, Photography, Cinema, Graphic design, HDTV, SDTV, Game, MagicP3, Vivid and more), each also switching the Windows colour profile |
 | Eye comfort | Eye comfort switch, three colour temperatures (Cool / Standard / Warm), e-book mode or comfort display (one at a time), natural light, an hourly schedule; a notice when HDR or automatic colour management is on |
 | Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection; risky actions ask for confirmation |
-| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, a wallpaper per mode, window placement, always on top, reset the window position, start with Windows, notification cards, keep awake (with timer and stop-on-unplug), the Drivers and BIOS window, check for updates, open the log, clean up and exit |
+| Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, a wallpaper per mode, window placement, always on top, reset the window position, start with Windows, notification cards, keep awake (with timer and stop-on-unplug), the Drivers and BIOS window, hardware compatibility self-test (sanitized report), check for updates, open the log, clean up and exit |
 
 The interface is available in Simplified Chinese, English and Russian. It follows the Windows display language by default (other languages fall back to English), and you can fix it to one of the three on the Settings page.
 
@@ -102,7 +102,7 @@ The tray menu is for switching a single setting quickly.
 | **Touchpad** | Press sensitivity (low / high), vibration strength (low / medium / high), gestures: swipe along the left edge for brightness, the right edge for volume, two fingers left from the right edge to open the panel, press the top-left corner to minimise and the top-right corner to close the current window |
 | **Touchscreen** | Turns the touchscreen off or on; the state survives a restart |
 | **Performance mode** | Same as Fn+P. Needs AC power and at least 20% charge; turns off on sleep or when the charger is unplugged. The tray icon is filled while it is on |
-| **Refresh rate** | Switches the refresh rate when the charger is plugged in or out. Off by default. Works only on the built-in screen; with an external monitor attached the rate is left alone |
+| **Refresh rate** | Switches the refresh rate when the charger is plugged in or out and lets you switch the current rate directly. Automatic switching stays scoped to single-screen use; manual switching and Fn+R keep working with external monitors attached |
 | **Display & eye comfort** | Eye comfort switch and colour temperature; e-book mode, comfort display, natural light. E-book mode and comfort display need Intel graphics; eye comfort has no effect with HDR on, see [Known limitations](#known-limitations) |
 | **Audio** | Five speaker profiles, three microphone modes |
 | **Keep awake** | Keeps the screen on and prevents sleep (indefinitely / 30 min / 1 h / 2 h), with optional stop when unplugged |
@@ -263,6 +263,7 @@ The cleanup removes only what the app registered itself and changes no hardware 
 | Camera switch state | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
 | Log (up to 1 MB, three old logs kept) | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
 | Battery report (the Windows report from **Export report** on the battery page, overwritten each time) | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
+| Hardware self-test report (sanitized hardware capability summary from Settings) | `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` |
 | Temporary downloads (cleaned up automatically) | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`, `…\AppUpdates` |
 | Scheduled task | Task Scheduler → `Honor MagicBook Helper Privileged Hardware` |
 

@@ -21,6 +21,7 @@ internal sealed class TouchpadBrightnessService : IDisposable
     private readonly Action<string> _reportError;
     private readonly Action? _toggleControlPanel;
     private readonly Action<TouchpadWindowCorner>? _handleCorner;
+    private readonly Action<int>? _stepExternalBrightness;
     private readonly Lock _actionLock = new();
     private readonly Lock _lifecycleLock = new();
     private CancellationTokenSource _cancellation = new();
@@ -33,11 +34,13 @@ internal sealed class TouchpadBrightnessService : IDisposable
     internal TouchpadBrightnessService(
         Action<string> reportError,
         Action? toggleControlPanel = null,
-        Action<TouchpadWindowCorner>? handleCorner = null)
+        Action<TouchpadWindowCorner>? handleCorner = null,
+        Action<int>? stepExternalBrightness = null)
     {
         _reportError = reportError;
         _toggleControlPanel = toggleControlPanel;
         _handleCorner = handleCorner;
+        _stepExternalBrightness = stepExternalBrightness;
     }
 
     // Checks by the device interface path (WM_DEVICECHANGE) whether it belongs
@@ -230,6 +233,7 @@ internal sealed class TouchpadBrightnessService : IDisposable
                 // the brightness changes, but there will be no OSD.
                 if (!HonorAcpiBrightness.TryStep(up))
                     BrightnessController.Change(up ? BrightnessStepPercent : -BrightnessStepPercent);
+                _stepExternalBrightness?.Invoke(up ? BrightnessStepPercent : -BrightnessStepPercent);
             }
             catch (Exception exception)
             {

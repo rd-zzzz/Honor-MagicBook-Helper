@@ -625,13 +625,30 @@ internal abstract class ControlPanelPage : Panel
     /// </summary>
     protected TableLayoutPanel CreateLabeledChoiceGroup(
         string caption, IReadOnlyList<RadioButton> buttons, int labelWidth = Metrics.LabeledCaptionWidth, int height = Metrics.RowHeight, PanelIcon? icon = null)
+        => CreateLabeledRow(caption, CreateChoiceGroup(buttons, height), labelWidth, height, icon);
+
+    /// <summary>
+    /// Wraps a longer list of choices beside its caption into multiple aligned rows so
+    /// panels with four or more refresh rates stay readable without squishing buttons.
+    /// </summary>
+    protected TableLayoutPanel CreateLabeledChoiceGrid(
+        string caption, IReadOnlyList<RadioButton> buttons, int columns = 3, int labelWidth = Metrics.LabeledCaptionWidth, PanelIcon? icon = null)
     {
+        var grid = CreateChoiceGrid(buttons, columns);
+        return CreateLabeledRow(caption, grid, labelWidth, grid.Height, icon, alignTop: true);
+    }
+
+    private TableLayoutPanel CreateLabeledRow(
+        string caption, Control rightControl, int labelWidth, int totalHeight, PanelIcon? icon, bool alignTop = false)
+    {
+        var isScaledHeight = !alignTop;
+        var rowHeight = isScaledHeight ? Owner.Scale(totalHeight) : totalHeight;
         var row = new TableLayoutPanel
         {
             ColumnCount = 2,
             RowCount = 1,
             AutoSize = false,
-            Height = Owner.Scale(height),
+            Height = rowHeight,
             BackColor = AppTheme.Card,
             Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space8)),
             Padding = Padding.Empty
@@ -640,10 +657,12 @@ internal abstract class ControlPanelPage : Panel
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Owner.Scale(labelWidth)));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
+        var singleRowHeight = Owner.Scale(Metrics.RowHeight);
         var iconSize = Owner.Scale(Metrics.IconInline);
         var captionHost = new Panel
         {
-            Dock = DockStyle.Fill,
+            Dock = alignTop ? DockStyle.Top : DockStyle.Fill,
+            Height = singleRowHeight,
             BackColor = AppTheme.Card,
             Margin = Padding.Empty,
             // An icon row puts its text where every other row of a card puts it (a switch
@@ -666,17 +685,16 @@ internal abstract class ControlPanelPage : Panel
             captionHost.Controls.Add(new PanelIconView(captionIcon)
             {
                 Size = new Size(iconSize, iconSize),
-                Location = new Point(0, Math.Max(0, (Owner.Scale(height) - iconSize) / 2)),
+                Location = new Point(0, Math.Max(0, (singleRowHeight - iconSize) / 2)),
                 ForeColor = AppTheme.Muted,
                 BackColor = AppTheme.Card,
                 Margin = Padding.Empty
             });
         row.Controls.Add(captionHost, 0, 0);
 
-        var group = CreateChoiceGroup(buttons, height);
-        group.Dock = DockStyle.Fill;
-        group.Margin = Padding.Empty;
-        row.Controls.Add(group, 1, 0);
+        rightControl.Dock = DockStyle.Fill;
+        rightControl.Margin = Padding.Empty;
+        row.Controls.Add(rightControl, 1, 0);
         return row;
     }
 
@@ -772,6 +790,13 @@ internal abstract class ControlPanelPage : Panel
     };
 
     protected void AddToStack(Control control) => _stack.Controls.Add(control);
+
+    protected void RemoveFromStack(Control control)
+    {
+        _stack.Controls.Remove(control);
+        control.Dispose();
+        _stack.Arrange();
+    }
 
     protected void PlaceBefore(Control control, Control anchor)
     {

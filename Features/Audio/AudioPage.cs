@@ -34,9 +34,9 @@ internal sealed class AudioPage : ControlPanelPage
     {
         var card = CreateSection(
             L.T("Воспроизведение", "Speaker playback", "扬声器播放效果"),
-            L.T("«Динамический» подстраивается под содержимое.",
-                "Dynamic adapts to what is playing.",
-                "「动态」随内容自动调整。"),
+            L.T("«Динамический» подстраивается под звук. Некоторым плеерам нужен перезапуск воспроизведения.",
+                "Dynamic adapts to audio. Some players need playback restarted to take effect.",
+                "「动态」随内容自动调整，部分播放器需重新开始播放生效。"),
             PanelIcon.Speaker);
 
         var choices = new List<RadioButton>();

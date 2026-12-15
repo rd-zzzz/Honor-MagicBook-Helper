@@ -36,7 +36,10 @@ internal static class PixelTransformation
     private const int EncoderOsIdOffset = 8;
     private const int EncoderConfigFlagsOffset = 36;
     private const uint EncoderFlagInternalDisplay = 0x00000001;
+    private const int BlockTypeOneDLut = 1;
     private const int BlockTypeLut = 2;
+    private const int OneDLutConfigSize = 40;
+    private const int OneDLutChannelsRgb = 3;
     private const double QuantizationTolerance = 2.0 / 1024.0 + 0.00001;
 
     // This driver answers 0x4800000F for a block that still holds its factory default.
@@ -52,12 +55,27 @@ internal static class PixelTransformation
     {
         try
         {
-            using var session = Session.Open();
+            using var session = Session.Open(BlockTypeLut);
             return session is not null;
         }
         catch (Exception exception)
         {
             AppLog.Error("Pixel transformation probe failed", exception);
+            return false;
+        }
+    }
+
+    /// <summary>True when an Intel 3-channel 1D-LUT block (1D LUT B) is present.</summary>
+    internal static bool IsOneDLutAvailable()
+    {
+        try
+        {
+            using var session = Session.Open(BlockTypeOneDLut);
+            return session is not null;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("1D-LUT probe failed", exception);
             return false;
         }
     }
@@ -69,13 +87,19 @@ internal static class PixelTransformation
     /// </summary>
     internal static double[]? Read()
     {
-        using var session = Session.Open();
+        using var session = Session.Open(BlockTypeLut);
         return session?.Read();
     }
 
     internal static bool RestoreNative()
     {
-        using var session = Session.Open();
+        using var session = Session.Open(BlockTypeLut);
+        return session?.RestoreNative() == true;
+    }
+
+    internal static bool RestoreOneDLutNative()
+    {
+        using var session = Session.Open(BlockTypeOneDLut);
         return session?.RestoreNative() == true;
     }
 
@@ -85,7 +109,7 @@ internal static class PixelTransformation
         if (lut.Length != ValueCount)
             throw new ArgumentException("The LUT does not have 17 points per channel.", nameof(lut));
 
-        using var session = Session.Open();
+        using var session = Session.Open(BlockTypeLut);
         if (session is null)
             return new PixelTransformationResult(PixelTransformationOutcome.Unavailable, double.NaN);
 
@@ -105,27 +129,68 @@ internal static class PixelTransformation
             : new PixelTransformationResult(PixelTransformationOutcome.Rejected, error);
     }
 
+    /// <summary>
+    /// Writes a 3-channel 1D LUT (R array, then G, then B) into the internal display's RGB 1D
+    /// LUT block (used by PC Manager for eye comfort and comfort display) and verifies readback.
+    /// </summary>
+    internal static PixelTransformationResult ApplyOneDLut(
+        Func<double, (double Red, double Green, double Blue)> evaluate)
+    {
+        using var session = Session.Open(BlockTypeOneDLut);
+        if (session is null || session.OneDLutSamples < 2)
+            return new PixelTransformationResult(PixelTransformationOutcome.Unavailable, double.NaN);
+
+        var samples = session.OneDLutSamples;
+        var lut = new double[samples * OneDLutChannelsRgb];
+        var denom = samples - 1.0;
+        for (var i = 0; i < samples; i++)
+        {
+            var (r, g, b) = evaluate(i / denom);
+            lut[i] = Math.Clamp(r, 0.0, 1.0);
+            lut[samples + i] = Math.Clamp(g, 0.0, 1.0);
+            lut[samples * 2 + i] = Math.Clamp(b, 0.0, 1.0);
+        }
+
+        if (!session.WriteOneDLut(lut))
+            return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
+
+        var readback = session.ReadOneDLut();
+        if (readback is null || readback.Length != lut.Length)
+            return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
+
+        var error = 0.0;
+        for (var i = 0; i < lut.Length; i++)
+            error = Math.Max(error, Math.Abs(readback[i] - lut[i]));
+
+        return error <= QuantizationTolerance
+            ? new PixelTransformationResult(PixelTransformationOutcome.Applied, error)
+            : new PixelTransformationResult(PixelTransformationOutcome.Rejected, error);
+    }
+
     private sealed class Session : IDisposable
     {
         private IntPtr _api;
         private IntPtr _display;
         private IntPtr _block;
 
-        private Session(IntPtr api, IntPtr display, IntPtr block)
+        internal int OneDLutSamples { get; }
+
+        private Session(IntPtr api, IntPtr display, IntPtr block, int oneDLutSamples)
         {
             _api = api;
             _display = display;
             _block = block;
+            OneDLutSamples = oneDLutSamples;
         }
 
         /// <summary>
-        /// Opens the driver and finds the internal panel's 3D-LUT block. External displays
-        /// attached to the Intel GPU can expose their own LUT blocks, so outputs reported as
-        /// non-internal by IGCL are skipped rather than programmed with the laptop panel's
-        /// factory calibration. If the encoder query itself is unavailable on an older driver,
-        /// falls back to the first output with a 3D-LUT block.
+        /// Opens the driver and finds the internal panel's requested pixel-transformation block
+        /// (3D LUT or 3-channel 1D LUT B). External displays attached to the Intel GPU can expose
+        /// their own LUT blocks, so outputs reported as non-internal by IGCL are skipped rather
+        /// than programmed with the laptop panel's calibration. If the encoder query itself is
+        /// unavailable on an older driver, falls back to the first output with a matching block.
         /// </summary>
-        internal static Session? Open()
+        internal static Session? Open(int blockType)
         {
             var init = Alloc(36);
             IntPtr api = IntPtr.Zero;
@@ -141,6 +206,7 @@ internal static class PixelTransformation
                 var encoderQuerySupported = false;
                 IntPtr fallbackDisplay = IntPtr.Zero;
                 IntPtr fallbackBlock = IntPtr.Zero;
+                var fallbackSamples = 0;
 
                 try
                 {
@@ -157,20 +223,21 @@ internal static class PixelTransformation
                                 continue;
                         }
 
-                        var block = FindLutBlock(display);
+                        var block = FindBlock(display, blockType, out var oneDLutSamples);
                         if (block == IntPtr.Zero)
                             continue;
 
                         if (queried)
                         {
                             owned = true;
-                            return new Session(api, display, block);
+                            return new Session(api, display, block, oneDLutSamples);
                         }
 
                         if (fallbackBlock == IntPtr.Zero)
                         {
                             fallbackDisplay = display;
                             fallbackBlock = block;
+                            fallbackSamples = oneDLutSamples;
                         }
                         else
                         {
@@ -183,7 +250,7 @@ internal static class PixelTransformation
                         var block = fallbackBlock;
                         fallbackBlock = IntPtr.Zero;
                         owned = true;
-                        return new Session(api, fallbackDisplay, block);
+                        return new Session(api, fallbackDisplay, block, fallbackSamples);
                     }
 
                     return null;
@@ -231,8 +298,9 @@ internal static class PixelTransformation
             }
         }
 
-        private static IntPtr FindLutBlock(IntPtr display)
+        private static IntPtr FindBlock(IntPtr display, int blockType, out int oneDLutSamples)
         {
+            oneDLutSamples = 0;
             var request = Alloc(ReadRequestSize);
             try
             {
@@ -255,12 +323,25 @@ internal static class PixelTransformation
 
                     for (var index = 0; index < count; index++)
                     {
-                        if (Int(blocks, index * BlockSize + 12) != BlockTypeLut)
+                        var offset = index * BlockSize;
+                        if (Int(blocks, offset + 12) != blockType)
                             continue;
+
+                        if (blockType == BlockTypeOneDLut)
+                        {
+                            // Intel exposes two 1D LUT blocks: a 1-channel degamma block (1D LUT A)
+                            // and a 3-channel RGB block (1D LUT B). Eye comfort and comfort display
+                            // require independent R/G/B scaling, so only the 3-channel block fits.
+                            var samples = Int(blocks, offset + 28);
+                            var channels = Int(blocks, offset + 32);
+                            if (channels != OneDLutChannelsRgb || samples is < 2 or > 65536)
+                                continue;
+                            oneDLutSamples = samples;
+                        }
 
                         var block = Alloc(BlockSize);
                         var bytes = new byte[BlockSize];
-                        Marshal.Copy(IntPtr.Add(blocks, index * BlockSize), bytes, 0, BlockSize);
+                        Marshal.Copy(IntPtr.Add(blocks, offset), bytes, 0, BlockSize);
                         Marshal.Copy(bytes, 0, block, BlockSize);
                         return block;
                     }
@@ -339,6 +420,68 @@ internal static class PixelTransformation
             Put(_block, 16, 24);
             Put(_block, 24, Samples);
             Marshal.WriteIntPtr(_block, 32, data);
+        }
+
+        internal double[]? ReadOneDLut()
+        {
+            var count = OneDLutSamples * OneDLutChannelsRgb;
+            var data = Alloc(count * 8);
+            var request = Alloc(ReadRequestSize);
+            try
+            {
+                Put(request, 0, ReadRequestSize);
+                Put(request, 8, 1);
+                Put(request, 256, 1);
+                Marshal.WriteIntPtr(request, 264, _block);
+                PrepareOneDLutBlock(data);
+                if (ctlPixelTransformationGetConfig(_display, request) != 0)
+                    return null;
+
+                var values = new double[count];
+                Marshal.Copy(data, values, 0, count);
+                return values;
+            }
+            finally
+            {
+                Marshal.WriteIntPtr(_block, 40, IntPtr.Zero);
+                Marshal.WriteIntPtr(_block, 48, IntPtr.Zero);
+                Marshal.FreeHGlobal(request);
+                Marshal.FreeHGlobal(data);
+            }
+        }
+
+        internal bool WriteOneDLut(double[] values)
+        {
+            var data = Alloc(values.Length * 8);
+            var request = Alloc(WriteRequestSize);
+            try
+            {
+                Marshal.Copy(values, 0, data, values.Length);
+                PrepareOneDLutBlock(data);
+                Put(request, 0, WriteRequestSize);
+                Put(request, 8, 2);
+                Put(request, 16, 1);
+                Marshal.WriteIntPtr(request, 24, _block);
+                return ctlPixelTransformationSetConfig(_display, request) == 0;
+            }
+            finally
+            {
+                Marshal.WriteIntPtr(_block, 40, IntPtr.Zero);
+                Marshal.WriteIntPtr(_block, 48, IntPtr.Zero);
+                Marshal.FreeHGlobal(request);
+                Marshal.FreeHGlobal(data);
+            }
+        }
+
+        private void PrepareOneDLutBlock(IntPtr data)
+        {
+            Put(_block, 0, BlockSize);
+            Put(_block, 16, OneDLutConfigSize);
+            Put(_block, 24, 0); // CTL_PIXTX_LUT_SAMPLING_TYPE_UNIFORM
+            Put(_block, 28, OneDLutSamples);
+            Put(_block, 32, OneDLutChannelsRgb);
+            Marshal.WriteIntPtr(_block, 40, data);
+            Marshal.WriteIntPtr(_block, 48, IntPtr.Zero);
         }
 
         /// <summary>Drops our data and hands the block back to the driver's own table.</summary>

@@ -29,13 +29,17 @@ internal sealed class EyeCareService : IDisposable
     private readonly Lock _gate = new();
     private bool _disposed;
     private bool _applied;
+    private bool _gammaApplied;
+    private bool _oneDLutActive;
+    private bool _oneDLutEyeCare;
+    private EyeCareTemperature _oneDLutTemperature;
+    private bool _oneDLutComfort;
 
-    // What the block currently holds. "Active" alone is not enough to answer "is the click a
-    // no-op": switching from one gamut to another keeps the block active and still has to be
-    // programmed, otherwise the second click silently leaves the first table in place.
+    // What the 3D LUT block currently holds. Only colour spaces and e-book use the 3D LUT;
+    // eye comfort and comfort display share Intel's 3-channel 1D LUT B so they compose cleanly.
     private bool _lutActive;
     private EyeCareColorSpace _lutSpace;
-    private EyeCareColorMode _lutMode;
+    private bool _lutEbook;
     private int _lutHourBlock = -1;
     private bool _profileCaptured;
     private string? _previousProfile;
@@ -96,14 +100,20 @@ internal sealed class EyeCareService : IDisposable
         {
             var outcome = SyncLocked("toggle");
             ArmLocked();
-            return outcome;
+            return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
         }
     }
 
     internal EyeCareOutcome SetTemperature(EyeCareTemperature temperature)
     {
         HardwareSettings.EyeCareTemperature = temperature;
-        lock (_gate) return _applied ? ApplyLocked("temperature") : new EyeCareOutcome(false, _gammaError);
+        lock (_gate)
+        {
+            if (!_applied)
+                return new EyeCareOutcome(false, _gammaError);
+            var outcome = SyncLocked("temperature", force: true);
+            return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
+        }
     }
 
     /// <summary>Re-reads the schedule settings and applies whatever they mean right now.</summary>
@@ -114,7 +124,7 @@ internal sealed class EyeCareService : IDisposable
             var outcome = SyncLocked("schedule settings");
             // The page writes the hours before asking, so the next boundary may have moved.
             ArmLocked();
-            return outcome;
+            return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
         }
     }
 
@@ -142,17 +152,30 @@ internal sealed class EyeCareService : IDisposable
         }
     }
 
-    /// <summary>E-book and comfort share one LUT slot, so asking for one releases the other.</summary>
+    /// <summary>
+    /// E-book uses the 3D LUT (cross-channel paper matrix); comfort display uses Intel's 1D LUT B
+    /// alongside eye comfort so it composes cleanly with any calibrated colour space.
+    /// </summary>
     internal EyeCareOutcome SetColorMode(EyeCareColorMode mode)
     {
         HardwareSettings.EyeCareColorMode = mode;
         lock (_gate)
         {
-            var outcome = SyncLutLocked("mode");
+            var lutOutcome = SyncLutLocked("mode");
+            var toneOutcome = SyncLocked("mode");
             // E-book is the only mode whose matrix changes by itself, so entering or leaving
             // it changes whether the six-hour boundary matters.
             ArmLocked();
-            return outcome;
+            return mode switch
+            {
+                EyeCareColorMode.Ebook => lutOutcome,
+                EyeCareColorMode.Comfort => toneOutcome,
+                _ => lutOutcome.Error is not null
+                    ? lutOutcome
+                    : toneOutcome.Error is not null
+                        ? toneOutcome
+                        : new EyeCareOutcome(false, null)
+            };
         }
     }
 
@@ -189,11 +212,19 @@ internal sealed class EyeCareService : IDisposable
             _disposed = true;
             // Leaving the screen tinted or turned to paper after the tray icon is gone would
             // look like a bug the person cannot undo without a reboot.
-            if (_applied)
+            if (_gammaApplied)
             {
                 GammaRamp.Restore();
-                _applied = false;
+                _gammaApplied = false;
             }
+
+            if (_oneDLutActive)
+            {
+                PixelTransformation.RestoreOneDLutNative();
+                _oneDLutActive = false;
+            }
+
+            _applied = false;
 
             if (_lutActive)
                 RestoreLutLocked();
@@ -315,46 +346,113 @@ internal sealed class EyeCareService : IDisposable
         return next;
     }
 
-    // ---- gamma curve -------------------------------------------------------
+    // ---- 1D tone pipeline (eye comfort + comfort display) ------------------
 
     /// <summary>
-    /// Brings the curve in line with the settings. <paramref name="force"/> is for the paths
-    /// where the driver, not the settings, threw the curve away: without it the early return
-    /// below concludes there is nothing to do and the screen stays untinted after a resume.
+    /// Brings eye comfort and comfort display in line with the settings. On Intel GPUs with a
+    /// 3-channel 1D LUT B block, both are composed into that block (matching HONOR PC Manager so
+    /// 3D-LUT colour spaces remain untouched). On other GPUs, eye comfort falls back to the
+    /// legacy GDI gamma ramp.
     /// </summary>
     private EyeCareOutcome SyncLocked(string reason, bool force = false)
     {
         if (_disposed)
             return new EyeCareOutcome(false, null);
 
-        var wanted = WantsEffect(DateTime.Now);
-        if (!force && wanted == _applied)
-            return new EyeCareOutcome(_applied, _gammaError);
+        var wantEyeCare = WantsEffect(DateTime.Now);
+        var wantComfort = HardwareSettings.EyeCareColorMode == EyeCareColorMode.Comfort;
+        var temperature = HardwareSettings.EyeCareTemperature;
 
-        if (wanted)
-            return ApplyLocked(reason);
+        if (PixelTransformation.IsOneDLutAvailable())
+            return SyncOneDLutLocked(reason, force, wantEyeCare, temperature, wantComfort);
 
-        if (!_applied)
+        if (!force && wantEyeCare == _gammaApplied)
+            return new EyeCareOutcome(_gammaApplied, _gammaError);
+
+        if (wantEyeCare)
+            return ApplyGammaLocked(reason);
+
+        if (!_gammaApplied)
             return new EyeCareOutcome(false, _gammaError);
 
         GammaRamp.Restore();
+        _gammaApplied = false;
         _applied = false;
         _gammaError = null;
         AppLog.Info($"Eye care restored ({reason})");
         return new EyeCareOutcome(false, null);
     }
 
-    private EyeCareOutcome ApplyLocked(string reason)
+    private EyeCareOutcome SyncOneDLutLocked(
+        string reason, bool force, bool wantEyeCare, EyeCareTemperature temperature, bool wantComfort)
+    {
+        if (!wantEyeCare && !wantComfort)
+        {
+            if (!_oneDLutActive)
+            {
+                _applied = false;
+                return new EyeCareOutcome(false, _gammaError);
+            }
+
+            PixelTransformation.RestoreOneDLutNative();
+            _oneDLutActive = false;
+            _oneDLutEyeCare = false;
+            _oneDLutComfort = false;
+            _applied = false;
+            _gammaError = null;
+            AppLog.Info($"1D tone pipeline restored ({reason})");
+            return new EyeCareOutcome(false, null);
+        }
+
+        if (!force
+            && _oneDLutActive
+            && _oneDLutEyeCare == wantEyeCare
+            && _oneDLutTemperature == temperature
+            && _oneDLutComfort == wantComfort)
+            return new EyeCareOutcome(true, null);
+
+        var result = PixelTransformation.ApplyOneDLut(
+            x => ColorModeController.EvaluateOneDLut(x, wantEyeCare, temperature, wantComfort));
+        if (result.Outcome == PixelTransformationOutcome.Applied)
+        {
+            _oneDLutActive = true;
+            _oneDLutEyeCare = wantEyeCare;
+            _oneDLutTemperature = temperature;
+            _oneDLutComfort = wantComfort;
+            _applied = wantEyeCare;
+            _gammaError = null;
+            AppLog.Info(
+                $"1D tone pipeline applied ({reason}): eyeCare={wantEyeCare}/{temperature}, comfort={wantComfort}, error {result.Error:0.000000}");
+            return new EyeCareOutcome(true, null);
+        }
+
+        _applied = false;
+        _gammaError = result.Outcome == PixelTransformationOutcome.Unavailable
+            ? L.T(
+                "Дисплей не поддерживает 1D-LUT (нужен Intel).",
+                "This display has no RGB 1D LUT (an Intel GPU is required).",
+                "当前显示器不提供 RGB 1D LUT（需要 Intel 显卡）。")
+            : L.T(
+                "Драйвер не принял цветовую кривую: включён HDR или автоматическое управление цветом.",
+                "HDR or automatic colour management is on, so the tone curve was rejected.",
+                "HDR 或自动色彩管理已开启，护眼或舒视曲线暂不生效。");
+        AppLog.Error($"1D tone pipeline was not applied ({reason}): {_gammaError}");
+        return new EyeCareOutcome(false, _gammaError);
+    }
+
+    private EyeCareOutcome ApplyGammaLocked(string reason)
     {
         var result = EyeCareController.Apply(HardwareSettings.EyeCareTemperature);
         if (result.Outcome == GammaRampOutcome.Applied)
         {
+            _gammaApplied = true;
             _applied = true;
             _gammaError = null;
             AppLog.Info($"Eye care applied ({reason}), displays: {result.Displays}");
             return new EyeCareOutcome(true, null);
         }
 
+        _gammaApplied = false;
         _applied = false;
         _gammaError = result.Outcome == GammaRampOutcome.NoDisplay
             ? L.T("Экран не найден.", "No display was found.", "未找到可用的显示器。")
@@ -371,15 +469,15 @@ internal sealed class EyeCareService : IDisposable
         && (!HardwareSettings.EyeCareScheduleEnabled
             || EyeCareSchedule.IsActive(now, HardwareSettings.EyeCareOnHour, HardwareSettings.EyeCareOffHour));
 
-    // ---- colour pipeline ---------------------------------------------------
+    // ---- 3D colour pipeline (colour space + e-book) ------------------------
 
     private static bool WantsLut =>
         HardwareSettings.EyeCareColorSpace != EyeCareColorSpace.Native
-        || HardwareSettings.EyeCareColorMode != EyeCareColorMode.Off;
+        || HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook;
 
     /// <summary>
-    /// Brings the block in line with the settings: writes the table for the requested gamut and
-    /// reading mode, restores native when neither is wanted, and does nothing when the block
+    /// Brings the 3D LUT block in line with the settings: writes the table for the requested gamut
+    /// and e-book mode, restores native when neither is wanted, and does nothing when the block
     /// already holds exactly that. <paramref name="force"/> skips the last step for a resume or
     /// a display change, where the driver has dropped the block without any setting changing.
     /// </summary>
@@ -391,10 +489,11 @@ internal sealed class EyeCareService : IDisposable
         if (!WantsLut)
             return _lutActive ? RestoreLutLocked() : new EyeCareOutcome(false, _lutError);
 
+        var wantEbook = HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook;
         if (!force
             && _lutActive
             && _lutSpace == HardwareSettings.EyeCareColorSpace
-            && _lutMode == HardwareSettings.EyeCareColorMode)
+            && _lutEbook == wantEbook)
             return new EyeCareOutcome(true, _lutError);
 
         return ApplyLutLocked(reason);
@@ -403,7 +502,9 @@ internal sealed class EyeCareService : IDisposable
     private EyeCareOutcome ApplyLutLocked(string reason)
     {
         var space = HardwareSettings.EyeCareColorSpace;
-        var mode = HardwareSettings.EyeCareColorMode;
+        var mode = HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook
+            ? EyeCareColorMode.Ebook
+            : EyeCareColorMode.Off;
         var hour = DateTime.Now.Hour;
 
         ColorPipelineBackup.Capture();
@@ -427,7 +528,7 @@ internal sealed class EyeCareService : IDisposable
 
         _lutActive = true;
         _lutSpace = space;
-        _lutMode = mode;
+        _lutEbook = mode == EyeCareColorMode.Ebook;
         _lutHourBlock = hour / 6;
         _lutError = null;
         ApplyProfileLocked(space);

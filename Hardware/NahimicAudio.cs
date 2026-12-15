@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using Microsoft.Win32;
 
 namespace HonorMagicBookHelper;
@@ -27,7 +29,11 @@ internal static class NahimicAudio
     private const string KeyPath =
         @"SOFTWARE\Nahimic\NahimicAPO4\A-Volute.Nahimic\NahimicSettings\Applications\Default";
 
+    private const string NotificationClientsPath =
+        @"SOFTWARE\Nahimic\NahimicAPO4\A-Volute.Nahimic\NahimicSettings\NotificationClients";
+
     private const string ValueName = "ProfileId";
+    private const string AppIdValueName = "AppId";
 
     internal static readonly AudioProfile[] Profiles = Enum.GetValues<AudioProfile>();
 
@@ -118,6 +124,43 @@ internal static class NahimicAudio
                 "Аудиопрофиль не совпал при обратном чтении.",
                 "The audio profile did not read back as written.",
                 "音频配置写入后读回不一致。"));
+        }
+
+        // Best-effort notification matching PC Manager's ApplicationChanged entries so active
+        // Nahimic clients can reload the updated Default profile without restarting playback.
+        if (key.GetValue(AppIdValueName) is string appId && !string.IsNullOrWhiteSpace(appId))
+            NotifyApplicationChangedBestEffort(appId);
+    }
+
+    private static void NotifyApplicationChangedBestEffort(string appId)
+    {
+        try
+        {
+            using var clients = Registry.LocalMachine.OpenSubKey(NotificationClientsPath);
+            if (clients is null)
+                return;
+
+            var stamp = Stopwatch.GetTimestamp();
+            foreach (var clientName in clients.GetSubKeyNames())
+            {
+                using var changed = clients.OpenSubKey($@"{clientName}\ApplicationChanged", writable: true);
+                if (changed is null)
+                    continue;
+
+                var nextStamp = stamp;
+                foreach (var existing in changed.GetValueNames())
+                {
+                    if (long.TryParse(existing, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+                        && parsed >= nextStamp)
+                        nextStamp = parsed + 1;
+                }
+
+                changed.SetValue(nextStamp.ToString(CultureInfo.InvariantCulture), appId, RegistryValueKind.String);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not write Nahimic ApplicationChanged notification", exception);
         }
     }
 }

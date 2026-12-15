@@ -62,15 +62,13 @@ internal static class ColorModeController
         [0.310, 0.531, 0.099, 0.285, 0.462, 0.086, 0.244, 0.382, 0.071]
     ];
 
-    // ComfortDisplay from the same file: Saturation 0.88, Gamma 2.02, OneDLut 1 / 0.99 / 0.985.
-    // The gamma is applied as 2.02 against the panel's own 2.2 - writing the exponent itself
-    // would darken the whole desktop instead of softening it, and the intent of a comfort mode
-    // is the latter. That reading is ours, not something the file states.
-    private const double ComfortSaturation = 0.88;
+    // ComfortDisplay measured directly from PC Manager's IGCL 1D LUT B output:
+    // pure per-channel 1D curve x^(2.02/2.2) with gains (1.0, 0.97990, 0.96993), no 3D
+    // desaturation so colour spaces (3D LUT) and comfort display (1D LUT B) compose cleanly.
     private const double ComfortGamma = 2.02;
     private const double PanelGamma = 2.2;
 
-    private static readonly double[] ComfortGains = [1.0, 0.99, 0.985];
+    private static readonly double[] ComfortGains = [1.0, 0.97990, 0.96993];
 
     // The thirteen calibrated modes PC Manager ships, in its own order. Native is the
     // panel's own gamut and is not in the table: it maps to the identity.
@@ -152,12 +150,45 @@ internal static class ColorModeController
             || (Find(space) is not null && DisplayColorProfile.IsAvailable());
     }
 
+    /// <summary>
+    /// Evaluates the 1D LUT B curve combining eye comfort and comfort display. Both live in the
+    /// same 1D LUT B block in PC Manager so they compose cleanly with any 3D-LUT colour space.
+    /// </summary>
+    internal static (double Red, double Green, double Blue) EvaluateOneDLut(
+        double x, bool eyeCare, EyeCareTemperature temperature, bool comfort)
+    {
+        var baseLevel = comfort ? Math.Pow(Math.Clamp(x, 0.0, 1.0), ComfortGamma / PanelGamma) : x;
+        var r = baseLevel;
+        var g = baseLevel;
+        var b = baseLevel;
+
+        if (comfort)
+        {
+            r *= ComfortGains[0];
+            g *= ComfortGains[1];
+            b *= ComfortGains[2];
+        }
+
+        if (eyeCare)
+        {
+            var (er, eg, eb) = EyeCareController.Gains(temperature);
+            r *= er;
+            g *= eg;
+            b *= eb;
+        }
+
+        return (Clamp(r), Clamp(g), Clamp(b));
+    }
+
     internal static double[] Build(EyeCareColorSpace space, EyeCareColorMode mode, int localHour)
     {
         var baseline = Baseline(space);
         var matrix = mode == EyeCareColorMode.Ebook
             ? EbookMatrices[Math.Clamp(localHour, 0, 23) / 6]
             : null;
+
+        if (matrix is null)
+            return baseline;
 
         var values = new double[PixelTransformation.ValueCount];
         for (var index = 0; index < values.Length; index += 3)
@@ -166,27 +197,9 @@ internal static class ColorModeController
             var g = baseline[index + 1];
             var b = baseline[index + 2];
 
-            if (matrix is not null)
-            {
-                values[index] = Clamp(matrix[0] * r + matrix[1] * g + matrix[2] * b);
-                values[index + 1] = Clamp(matrix[3] * r + matrix[4] * g + matrix[5] * b);
-                values[index + 2] = Clamp(matrix[6] * r + matrix[7] * g + matrix[8] * b);
-                continue;
-            }
-
-            if (mode == EyeCareColorMode.Comfort)
-            {
-                var gray = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-                var exponent = ComfortGamma / PanelGamma;
-                values[index] = Clamp(Math.Pow(gray + (r - gray) * ComfortSaturation, exponent) * ComfortGains[0]);
-                values[index + 1] = Clamp(Math.Pow(gray + (g - gray) * ComfortSaturation, exponent) * ComfortGains[1]);
-                values[index + 2] = Clamp(Math.Pow(gray + (b - gray) * ComfortSaturation, exponent) * ComfortGains[2]);
-                continue;
-            }
-
-            values[index] = r;
-            values[index + 1] = g;
-            values[index + 2] = b;
+            values[index] = Clamp(matrix[0] * r + matrix[1] * g + matrix[2] * b);
+            values[index + 1] = Clamp(matrix[3] * r + matrix[4] * g + matrix[5] * b);
+            values[index + 2] = Clamp(matrix[6] * r + matrix[7] * g + matrix[8] * b);
         }
 
         return values;

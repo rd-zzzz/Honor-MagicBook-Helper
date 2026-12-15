@@ -57,21 +57,12 @@ internal static class MicrophoneSceneController
         _ => L.T("Окружение", "Surroundings", "周围环境音")
     };
 
-    internal static bool IsAvailable
-    {
-        get
-        {
-            try
-            {
-                return Targets().Count > 0;
-            }
-            catch (Exception exception)
-            {
-                AppLog.Error("Could not look for the microphone effect store", exception);
-                return false;
-            }
-        }
-    }
+    // Temporarily disabled after hardware verification against HONOR PC Manager:
+    // PC Manager switches microphone pickup modes through Realtek's private RtkAudioService COM
+    // interface, which rewrites 17 additional APO state blobs alongside {16b04f29-...},0. Writing
+    // only the scene value caused the Ambient mode to capture digital silence on real hardware.
+    // Keep the UI/menu hidden until a safe, model-independent trigger is verified.
+    internal static bool IsAvailable => false;
 
     /// <summary>The mode the endpoint currently reports, or null when no store holds it.</summary>
     internal static MicrophoneScene? Read()

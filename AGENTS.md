@@ -24,7 +24,7 @@
 下面任何一条，没有用户明确同意都不做：
 
 1. 加 LICENSE 文件，或在文档里宣称任何协议（MIT 也不行）。→ [协议与第三方代码](#协议与第三方代码)
-2. 把 `g-helper-main/`、`HonorControl-main/` 的代码或资源搬进本项目，或者直接修改它们。
+2. 把 [G-Helper](https://github.com/seerge/g-helper) 或 [HonorControl](https://github.com/wzk112/HonorControl) 的代码或资源搬进本项目。
 3. `git push`、打 tag、触发 CI/Release；改写已推送的提交。
 4. 绕开 `HardwareCommand.ApplyAsync` 写入硬件。
 5. 新增常驻服务、遥测，或 README 没写明的网络请求。
@@ -52,9 +52,8 @@
 | 要改的地方 | 先读 |
 | --- | --- |
 | 控制面板任意页面 | `docs/control-panel-design.md`（每页的降级状态、视觉规则 §51 在这里） |
-| 想借鉴 G-Helper | `docs/g-helper-frontend-analysis.md`；要核对细节再翻 `g-helper-main/` |
+| 想借鉴 G-Helper | `docs/g-helper-frontend-analysis.md` |
 | 性能模式、电源计划、功耗相关的 BIOS 命令 | `docs/control-panel-design.md` §48（TurboX 调研：命令表、ODV、电脑管家的行为） |
-| 想借鉴 Honor Control 的显示/护眼实现 | `HonorControl-main/BackendSource/`（只能读，见[协议与第三方代码](#协议与第三方代码)） |
 | 和协议有关的文字 | README [开源协议](README.md#开源协议) |
 
 另外读下方[按区域规则](#按区域规则)里对应的小节。
@@ -195,10 +194,8 @@
 
 - 本仓库刻意不声明协议：上游 Wintego/Honor-PC-Helper 没有 LICENSE，硬件层的授权链条不清楚。不加 LICENSE，不宣称任何协议；改相关文字前先读 README [开源协议](README.md#开源协议)。
 - 引入任何第三方代码前，先查来源仓库自己的协议。公开不等于能复制。
-- `g-helper-main/` 是 [seerge/g-helper](https://github.com/seerge/g-helper)（GPL-3.0）的本地参考副本；`HonorControl-main/` 是 [wzk112/HonorControl](https://github.com/wzk112/HonorControl) 的本地参考副本（Honor Control Personal Research License 1.0：源码可见、禁止商用，不是开源许可，不要称它「开源项目」）。两者：
-  - 已在 `.csproj` 中排除编译，也已加入 `.gitignore`。
-  - 只读。可以读来对照思路，不把代码或数据（`.lut`、ICC、TSV 策略表）搬进本项目。要改动做验证时复制到仓库外的临时目录：这两个目录不受版本控制，原地改了没人会发现。
-- G-Helper 的分析结论见 `docs/g-helper-frontend-analysis.md`。HonorControl 值得读的是 `BackendSource/` 里与显示有关的几份（`DisplayEffects.cs`、`HonorStandalone.cs`、`WindowsColor.cs`、`BrightnessRhythm.cs`、`ColorWatcher.cs`）。它面向 DRA-XX（MagicBook Pro 16），P/Invoke `ControlLib.dll` 用的结构体偏移是逆向得来的，参考时必须在本机重新验证。
+- [seerge/g-helper](https://github.com/seerge/g-helper) 为 GPL-3.0，分析结论见 `docs/g-helper-frontend-analysis.md`；[wzk112/HonorControl](https://github.com/wzk112/HonorControl) 为 Honor Control Personal Research License 1.0（源码可见、禁止商用，不是开源许可，不要称它「开源项目」）。两者的代码或数据（`.lut`、ICC、TSV 策略表）均不搬进本项目。
+- 若需参考 HonorControl 的显示或固件调研，注意它面向 DRA-XX（MagicBook Pro 16），P/Invoke `ControlLib.dll` 用的结构体偏移是逆向得来的，参考时必须在本机重新验证。
 
 ### 代码风格
 

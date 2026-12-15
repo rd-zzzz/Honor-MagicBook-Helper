@@ -44,7 +44,7 @@
 | Touchscreen | Turn the touchscreen off or on | Panel, tray menu |
 | Microphone / camera | Mute the microphone and turn off the camera with one key | F7, F8 |
 | System status | CPU temperature and load, fan speed, battery power, CPU power, memory, free space on drive C, network speed | Overview page, tray icon hover |
-| Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call) | Panel, tray menu |
+| Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) | Panel, tray menu |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection | Panel, tray menu |
 | Drivers | Looks up BIOS and driver updates for your model in HONOR's official catalogue, downloads and verifies them | Drivers and BIOS window |
 
@@ -84,7 +84,7 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 | Touchpad & touchscreen | Press sensitivity, vibration strength, gesture switches; the touchscreen has its own card to turn it off or on |
 | Display & colour | Dynamic refresh rate enumeration (AC/battery auto-switching, skip full-screen apps, manual internal rate control in multi-display setups); DDC/CI hardware brightness sliders and sync when external displays are connected; native plus 13 calibrated colour modes (Web & office, Photography, Cinema, Graphic design, HDTV, SDTV, Game, MagicP3, Vivid and more), each also switching the Windows colour profile |
 | Eye comfort | Eye comfort switch, three colour temperatures (Cool / Standard / Warm), e-book mode or comfort display (one at a time), natural light, an hourly schedule; a notice when HDR or automatic colour management is on |
-| Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call) |
+| Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection; risky actions ask for confirmation |
 | Settings | Interface language, light / dark / system theme for the app, Windows dark / light mode, a wallpaper per mode, window placement, always on top, reset the window position, start with Windows, notification cards, keep awake (with timer and stop-on-unplug), the Drivers and BIOS window, hardware compatibility self-test (sanitized report), check for updates, open the log, clean up and exit |
 
@@ -104,7 +104,7 @@ The tray menu is for switching a single setting quickly.
 | **Performance mode** | Same as Fn+P. Needs AC power and at least 20% charge; turns off on sleep or when the charger is unplugged. The tray icon is filled while it is on |
 | **Refresh rate** | Switches the refresh rate when the charger is plugged in or out and lets you switch the current rate directly. Automatic switching stays scoped to single-screen use; manual switching and Fn+R keep working with external monitors attached |
 | **Display & eye comfort** | Eye comfort switch and colour temperature; e-book mode, comfort display, natural light. E-book mode and comfort display need Intel graphics; eye comfort has no effect with HDR on, see [Known limitations](#known-limitations) |
-| **Audio** | Five speaker profiles |
+| **Audio** | Five speaker profiles, three microphone modes |
 | **Keep awake** | Keeps the screen on and prevents sleep (indefinitely / 30 min / 1 h / 2 h), with optional stop when unplugged |
 | **HONOR services** | Stops the HONOR PC Manager background services and ends its leftover processes; re-enabling restores how they started before. QiAnXin protection, bundled with PC Manager, is disabled or restored separately in the same submenu |
 | **Drivers** | Opens the Drivers and BIOS window |
@@ -250,7 +250,7 @@ The cleanup removes only what the app registered itself and changes no hardware 
 - **E-book mode, comfort display and the colour modes need Intel graphics.** Only one of e-book mode and comfort display can be on. The colour modes use the factory calibration files installed by HONOR PC Manager. A mode without its file is computed from the screen's ICC profile, so its colours are only approximate; a mode with neither is not shown, and with none at all the colour modes are hidden.
 - **Switching the colour profile in Windows Settings does not change the picture.** Switch colour modes on the Display & colour page.
 - **PC Manager's screen care and AI defocus eye protection are not provided.** The first is not shown by PC Manager itself on the tested model; the second needs a full-screen process running all the time, which does not fit an app that keeps nothing running in the background.
-- **Speaker profiles may require restarting playback in some players to take effect.** Microphone pickup modes are currently hidden because HONOR PC Manager relies on Realtek's private audio service to update additional APO state blocks (F7 microphone mute is unaffected).
+- **Speaker profiles may require restarting playback in some players to take effect.** Microphone pickup modes require Realtek's audio service support and are hidden on unsupported models.
 
 ## Advanced
 

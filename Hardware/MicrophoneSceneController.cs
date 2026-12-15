@@ -17,38 +17,39 @@ internal enum MicrophoneScene
 }
 
 /// <summary>
-/// The pickup mode lives in the effects property store of the capture endpoint - the store the
-/// APO itself opens, not the device property store that <c>IMMDevice::OpenPropertyStore</c>
-/// returns. Those are two different places: writing the device store changes nothing the APO
-/// reads, which is exactly what the first attempt did.
+/// Switches microphone pickup zones through Realtek's built-in <c>RtkAudioUniversalService</c>
+/// COM server (<c>RtkAudUServiceCOMObject</c>), the same call chain HONOR PC Manager uses.
 ///
-/// The effects store is reached by activating <c>IAudioSystemEffectsPropertyStore</c> on the
-/// endpoint with a store-context GUID as the activation parameter. Each APO has its own
-/// context; the one to use is the context whose subkey already holds our property, so the GUID
-/// is discovered from the registry instead of being hard-coded.
+/// Writing only the <c>FxProperties</c> scene value directly leaves 11 companion APO state
+/// entries stale and causes Ambient mode to capture digital silence. Letting the Realtek
+/// service execute command <c>0x10000223</c> updates the APO state blocks atomically, works
+/// from a standard non-elevated user process without UAC, and takes effect immediately on
+/// active capture streams.
 ///
-/// No administrator rights are needed: the user store of an endpoint accepts writes from a
-/// normal process.
+/// Because the command codes are Realtek private IDs, <see cref="IsAvailable"/> gates strictly
+/// on CLSID registration, COM activation, <c>AllowAccess</c>, capability probe
+/// (<c>0x10000220</c>), and a valid scene readback (<c>0x10000222</c>). Unsupported models hide
+/// the UI rather than falling back to direct property-store writes.
 /// </summary>
 internal static class MicrophoneSceneController
 {
-    private static readonly Guid EffectsStoreId = new("302AE7F9-D7E0-43E4-971B-1F8293613D2A");
-    private static readonly Guid SceneSet = new("16b04f29-43a8-4bf5-81e8-3a2c52be0913");
+    private const string ServiceClsidText = "{615AC66B-72C3-4DEB-8F22-19B372142787}";
+    private static readonly Guid ServiceClsid = new(ServiceClsidText);
+    private static readonly Guid ServiceIid = new("5FF6484C-1BC1-49E6-B61F-A207D656CBDC");
+
+    private const uint ClsCtxLocalServer = 4;
+    private const int AccessCode = 0x9C6BE2;
+
+    private const uint CmdQuerySupport = 0x10000220;
+    private const uint CmdGetScene = 0x10000222;
+    private const uint CmdSetScene = 0x10000223;
+    private const uint CmdPostGroup = 0x10000229;
+    private const uint CmdPostOther = 0x1000022B;
+
     private const string SceneValueName = "{16b04f29-43a8-4bf5-81e8-3a2c52be0913},0";
-    private const short VariantClsid = 72;
-    private const ushort VariantUInt32 = 19;
-    private const int StorageReadOnly = 0;
-    private const int StorageReadWrite = 2;
-    private const int ContextAll = 23;
 
-    private readonly record struct StoreTarget(string DeviceId, Guid Context);
-
-    private enum StoreScope
-    {
-        User,
-        Volatile,
-        Default
-    }
+    private static readonly Lock Gate = new();
+    private static bool? _cachedAvailable;
 
     internal static string Name(MicrophoneScene scene) => scene switch
     {
@@ -57,33 +58,35 @@ internal static class MicrophoneSceneController
         _ => L.T("Окружение", "Surroundings", "周围环境音")
     };
 
-    // Temporarily disabled after hardware verification against HONOR PC Manager:
-    // PC Manager switches microphone pickup modes through Realtek's private RtkAudioService COM
-    // interface, which rewrites 17 additional APO state blobs alongside {16b04f29-...},0. Writing
-    // only the scene value caused the Ambient mode to capture digital silence on real hardware.
-    // Keep the UI/menu hidden until a safe, model-independent trigger is verified.
-    internal static bool IsAvailable => false;
+    internal static bool IsAvailable
+    {
+        get
+        {
+            lock (Gate)
+            {
+                if (_cachedAvailable is { } cached)
+                    return cached;
 
-    /// <summary>The mode the endpoint currently reports, or null when no store holds it.</summary>
+                var supported = ProbeSupport();
+                _cachedAvailable = supported;
+                return supported;
+            }
+        }
+    }
+
+    /// <summary>The mode the Realtek service currently reports for the internal capture endpoint.</summary>
     internal static MicrophoneScene? Read()
     {
         try
         {
-            foreach (var target in Targets())
-            {
-                using var endpoint = Endpoint.Open(target.DeviceId);
-                if (endpoint is null)
-                    continue;
+            using var client = ServiceClient.Open();
+            if (client is null)
+                return null;
 
-                // User wins over Volatile and Default so a saved setting matches after reboot
-                // and after a write where the volatile store is unavailable, while a clean
-                // machine that has never written User still falls back to the driver's Default.
-                foreach (var scope in new[] { StoreScope.User, StoreScope.Volatile, StoreScope.Default })
-                {
-                    using var store = endpoint.OpenStore(target.Context, StorageReadOnly, scope);
-                    if (store?.Read() is { } value && value is 2 or 3 or 19)
-                        return (MicrophoneScene)value;
-                }
+            foreach (var endpointId in CandidateEndpointIds())
+            {
+                if (client.TryGetScene(endpointId, out var scene))
+                    return scene;
             }
 
             return null;
@@ -95,28 +98,33 @@ internal static class MicrophoneSceneController
         }
     }
 
-    /// <summary>Writes the mode and reads it back through the same store.</summary>
+    /// <summary>Writes the mode through the Realtek service and verifies via readback.</summary>
     internal static bool Write(MicrophoneScene scene)
     {
         try
         {
-            foreach (var target in Targets())
+            using var client = ServiceClient.Open();
+            if (client is null)
+                return false;
+
+            foreach (var endpointId in CandidateEndpointIds())
             {
-                using var endpoint = Endpoint.Open(target.DeviceId);
-                if (endpoint is null)
+                if (!client.SupportsMicAlgorithm(endpointId))
                     continue;
 
-                using var store = endpoint.OpenStore(target.Context, StorageReadWrite, StoreScope.User);
-                if (store is null || !store.Write((uint)scene))
+                if (!client.TrySetScene(endpointId, scene))
                     continue;
 
-                // A running APO looks at the volatile copy first. If the driver refuses it the
-                // value is still stored and applies the next time the endpoint is opened.
-                using var volatileStore = endpoint.OpenStore(target.Context, StorageReadWrite, StoreScope.Volatile);
-                if (volatileStore is null || !volatileStore.Write((uint)scene))
-                    AppLog.Info($"Volatile microphone effect store was not updated for {scene}");
+                // Verify the real state from the service before reporting success.
+                if (!client.TryGetScene(endpointId, out var readback) || readback != scene)
+                {
+                    AppLog.Error($"Microphone scene readback mismatch: expected {scene}, got {readback}");
+                    return false;
+                }
 
-                return store.Read() == (uint)scene;
+                // Follow-up command issued by PC Manager after switching; failure is non-fatal.
+                client.SendPostSwitchBestEffort(endpointId, scene);
+                return true;
             }
 
             return false;
@@ -128,14 +136,45 @@ internal static class MicrophoneSceneController
         }
     }
 
-    /// <summary>
-    /// Pairs each active capture endpoint with the <c>FxProperties</c> store-context GUID that
-    /// already holds our property. Binding the context to its owning endpoint keeps an external
-    /// Bluetooth or USB default microphone from hijacking writes meant for the internal array.
-    /// </summary>
-    private static List<StoreTarget> Targets()
+    private static bool ProbeSupport()
     {
-        var targets = new List<StoreTarget>();
+        try
+        {
+            using var clsidKey = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Classes\CLSID\{ServiceClsidText}");
+            if (clsidKey is null)
+                return false;
+
+            var endpoints = CandidateEndpointIds();
+            if (endpoints.Count == 0)
+                return false;
+
+            using var client = ServiceClient.Open();
+            if (client is null)
+                return false;
+
+            foreach (var endpointId in endpoints)
+            {
+                if (client.SupportsMicAlgorithm(endpointId) && client.TryGetScene(endpointId, out _))
+                    return true;
+            }
+
+            return false;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Microphone scene capability probe failed", exception);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Active capture endpoints whose <c>FxProperties</c> already carry the Realtek scene
+    /// property. Passing this exact endpoint ID to the Realtek service prevents an external
+    /// USB or Bluetooth default microphone from hijacking calls meant for the built-in array.
+    /// </summary>
+    private static List<string> CandidateEndpointIds()
+    {
+        var ids = new List<string>();
         foreach (var (deviceId, registryId) in ActiveCaptureEndpoints())
         {
             using var fx = Registry.LocalMachine.OpenSubKey(
@@ -143,13 +182,10 @@ internal static class MicrophoneSceneController
             if (fx is null)
                 continue;
 
+            var matched = false;
             foreach (var name in fx.GetSubKeyNames())
             {
-                if (!Guid.TryParse(name, out var context))
-                    continue;
-
-                var candidate = new StoreTarget(deviceId, context);
-                if (targets.Contains(candidate))
+                if (!Guid.TryParse(name, out _))
                     continue;
 
                 foreach (var scope in new[] { "User", "Default", "Volatile" })
@@ -158,13 +194,17 @@ internal static class MicrophoneSceneController
                     if (key?.GetValue(SceneValueName) is not int)
                         continue;
 
-                    targets.Add(candidate);
+                    ids.Add(deviceId);
+                    matched = true;
                     break;
                 }
+
+                if (matched)
+                    break;
             }
         }
 
-        return targets;
+        return ids;
     }
 
     /// <summary>Active capture endpoints with both full Core Audio id and registry key id.</summary>
@@ -218,160 +258,123 @@ internal static class MicrophoneSceneController
         return ids;
     }
 
-    /// <summary>A specific capture endpoint, kept alive for the length of one read or write.</summary>
-    private sealed class Endpoint : IDisposable
+    private sealed class ServiceClient : IDisposable
     {
-        private readonly CoreAudio.IMMDevice _device;
+        private IRtkAudUServiceCOMObject? _service;
 
-        private Endpoint(CoreAudio.IMMDevice device) => _device = device;
+        private ServiceClient(IRtkAudUServiceCOMObject service) => _service = service;
 
-        internal static Endpoint? Open(string deviceId)
+        internal static ServiceClient? Open()
         {
-            var enumerator = CoreAudio.CreateEnumerator();
-            CoreAudio.IMMDevice? device = null;
-            try
+            var clsid = ServiceClsid;
+            var iid = ServiceIid;
+            var hr = CoCreateInstance(ref clsid, IntPtr.Zero, ClsCtxLocalServer, ref iid, out var instance);
+            if (hr != 0 || instance is not IRtkAudUServiceCOMObject service)
             {
-                var result = enumerator.GetDevice(deviceId, out device);
-                if (result != 0 || device is null)
-                    return null;
+                if (instance is not null && Marshal.IsComObject(instance))
+                    Marshal.ReleaseComObject(instance);
+                return null;
+            }
 
-                var endpoint = new Endpoint(device);
-                device = null;
-                return endpoint;
-            }
-            finally
+            // Invalid/denied calls on this COM server can return S_FALSE (0x1), so require hr == 0.
+            var accessHr = service.AllowAccess(AccessCode);
+            if (accessHr != 0)
             {
-                if (device is not null)
-                    Marshal.ReleaseComObject(device);
-                Marshal.ReleaseComObject(enumerator);
+                Marshal.ReleaseComObject(service);
+                return null;
             }
+
+            return new ServiceClient(service);
         }
 
-        internal StoreHandle? OpenStore(Guid context, int access, StoreScope scope)
+        internal bool SupportsMicAlgorithm(string endpointId)
         {
-            var contextBytes = context.ToByteArray();
-            var clsid = Marshal.AllocHGlobal(contextBytes.Length);
-            var variant = Marshal.AllocHGlobal(24);
-            object? instance = null;
+            if (_service is null)
+                return false;
+
+            var hr = _service.ServiceCommandIntWithIndex(endpointId, CmdQuerySupport, 0, 0, out var supported);
+            return hr == 0 && supported != 0;
+        }
+
+        internal bool TryGetScene(string endpointId, out MicrophoneScene scene)
+        {
+            scene = default;
+            if (_service is null)
+                return false;
+
+            var hr = _service.ServiceCommandIntWithIndex(endpointId, CmdGetScene, 0, 0, out var raw);
+            if (hr != 0 || raw is not (2 or 3 or 19))
+                return false;
+
+            scene = (MicrophoneScene)raw;
+            return true;
+        }
+
+        internal bool TrySetScene(string endpointId, MicrophoneScene scene)
+        {
+            if (_service is null)
+                return false;
+
+            var hr = _service.ServiceCommandIntWithIndex(endpointId, CmdSetScene, 0, (int)scene, out _);
+            return hr == 0;
+        }
+
+        internal void SendPostSwitchBestEffort(string endpointId, MicrophoneScene scene)
+        {
+            if (_service is null)
+                return;
+
             try
             {
-                Marshal.Copy(contextBytes, 0, clsid, contextBytes.Length);
-                for (var index = 0; index < 24; index++)
-                    Marshal.WriteByte(variant, index, 0);
-                Marshal.WriteInt16(variant, 0, VariantClsid);
-                Marshal.WriteIntPtr(variant, 8, clsid);
-
-                var iid = EffectsStoreId;
-                if (_device.Activate(ref iid, ContextAll, variant, out instance) != 0 ||
-                    instance is null)
-                    return null;
-
-                var effects = (Effects)instance;
-                var opened = scope switch
-                {
-                    StoreScope.Default => effects.OpenDefaultPropertyStore(access, out var defaultStore) == 0 ? defaultStore : null,
-                    StoreScope.Volatile => effects.OpenVolatilePropertyStore(access, out var volatileStore) == 0 ? volatileStore : null,
-                    _ => effects.OpenUserPropertyStore(access, out var userStore) == 0 ? userStore : null
-                };
-                if (opened is null)
-                    return null;
-
-                instance = null;
-                return new StoreHandle(opened, effects);
+                var command = scene == MicrophoneScene.Group ? CmdPostGroup : CmdPostOther;
+                _ = _service.ServiceCommandIntWithIndex(endpointId, command, 1, 0, out _);
             }
             catch (Exception exception)
             {
-                AppLog.Error($"Could not open the audio effect store {context}", exception);
-                return null;
+                AppLog.Info($"Realtek post-switch command skipped: {exception.Message}");
             }
-            finally
-            {
-                if (instance is not null)
-                    Marshal.ReleaseComObject(instance);
-                Marshal.FreeHGlobal(variant);
-                Marshal.FreeHGlobal(clsid);
-            }
-        }
-
-        public void Dispose() => Marshal.ReleaseComObject(_device);
-    }
-
-    /// <summary>One property store plus the effects store it came from, released together.</summary>
-    private sealed class StoreHandle : IDisposable
-    {
-        private readonly Store _store;
-        private readonly Effects _effects;
-
-        internal StoreHandle(Store store, Effects effects)
-        {
-            _store = store;
-            _effects = effects;
-        }
-
-        internal uint? Read()
-        {
-            var key = new PropertyKey { Format = SceneSet, Id = 0 };
-            if (_store.GetValue(ref key, out var value) != 0)
-                return null;
-
-            try
-            {
-                return value.VariantType == VariantUInt32 ? value.UInt32 : null;
-            }
-            finally
-            {
-                _ = PropVariantClear(ref value);
-            }
-        }
-
-        internal bool Write(uint scene)
-        {
-            var key = new PropertyKey { Format = SceneSet, Id = 0 };
-            var value = new PropVariant { VariantType = VariantUInt32, UInt32 = scene };
-            return _store.SetValue(ref key, ref value) == 0 && _store.Commit() == 0;
         }
 
         public void Dispose()
         {
-            Marshal.ReleaseComObject(_store);
-            Marshal.ReleaseComObject(_effects);
+            if (_service is not null)
+            {
+                Marshal.ReleaseComObject(_service);
+                _service = null;
+            }
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct PropertyKey
-    {
-        public Guid Format;
-        public uint Id;
-    }
-
-    [StructLayout(LayoutKind.Explicit, Size = 24)]
-    private struct PropVariant
-    {
-        [FieldOffset(0)] public ushort VariantType;
-        [FieldOffset(8)] public uint UInt32;
-    }
-
-    [ComImport, Guid("302AE7F9-D7E0-43E4-971B-1F8293613D2A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface Effects
-    {
-        [PreserveSig] int OpenDefaultPropertyStore(int access, out Store? store);
-        [PreserveSig] int OpenUserPropertyStore(int access, out Store? store);
-        [PreserveSig] int OpenVolatilePropertyStore(int access, out Store? store);
-    }
-
-    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface Store
-    {
-        [PreserveSig] int GetCount(out uint count);
-        [PreserveSig] int GetAt(uint index, out PropertyKey key);
-        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
-        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
-        [PreserveSig] int Commit();
-    }
-
     [DllImport("ole32.dll")]
-    private static extern int PropVariantClear(ref PropVariant value);
+    private static extern int CoCreateInstance(
+        ref Guid clsid,
+        IntPtr outer,
+        uint context,
+        ref Guid iid,
+        [MarshalAs(UnmanagedType.IUnknown)] out object? instance);
+
+    [ComImport, Guid("5FF6484C-1BC1-49E6-B61F-A207D656CBDC"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
+    private interface IRtkAudUServiceCOMObject
+    {
+        [PreserveSig] int AllowAccess(int accessCode);
+
+        [PreserveSig] int ServiceCommandWithIndex(
+            [MarshalAs(UnmanagedType.LPWStr)] string path,
+            uint command,
+            int index,
+            IntPtr inBuffer,
+            uint inBufferSize,
+            IntPtr outBuffer,
+            uint outBufferSize,
+            out uint bytesReturned);
+
+        [PreserveSig] int ServiceCommandIntWithIndex(
+            [MarshalAs(UnmanagedType.LPWStr)] string path,
+            uint command,
+            int index,
+            int inValue,
+            out int outValue);
+    }
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface Collection

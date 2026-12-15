@@ -315,7 +315,7 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 
 ## 致谢
 
-硬件控制部分大多来自 Wintego 的 [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，本项目在此基础上继续开发。界面风格参考了华硕笔记本的同类工具 [G-Helper](https://github.com/seerge/g-helper)。
+硬件控制部分大多来自 Wintego 的 [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，本项目在此基础上继续开发。
 
 本仓库不接受捐赠。如果这个工具让你可以卸载荣耀电脑管家，欢迎支持原作者：
 

@@ -165,8 +165,7 @@ internal abstract class ControlPanelPage : Panel
 
     /// <summary>
     /// A section card. A live value (charge, frequency, temperature) can stand
-    /// to the right of the title: in G-Helper this is the main sign
-    /// that the window shows state, not only settings.
+    /// to the right of the title so the window shows live state, not only settings.
     ///
     /// <paramref name="icon"/> is drawn in front of the title; it is a vector, so it does
     /// not depend on an icon font being installed.

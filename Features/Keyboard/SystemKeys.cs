@@ -7,8 +7,8 @@ namespace HonorMagicBookHelper;
 /// The actions that are not features of their own: Windows already implements them, and the
 /// key only has to produce the standard input or the window command.
 ///
-/// Synthesising the key is how G-Helper implements its media actions too, and it is why its
-/// action list is longer than the number of features the program actually has. Nothing here
+/// Synthesising standard keys is why the action list is longer than the number of
+/// hardware features the program actually has. Nothing here
 /// touches the hardware: one half is a keyboard event, the other is a shell command.
 /// </summary>
 internal static partial class SystemKeys

@@ -315,7 +315,7 @@ This repository does not declare a license yet. Most of the hardware control cod
 
 ## Acknowledgements
 
-Most of the hardware control code comes from Wintego's [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); this project builds on it. The interface style takes after [G-Helper](https://github.com/seerge/g-helper), a similar tool for ASUS laptops.
+Most of the hardware control code comes from Wintego's [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); this project builds on it.
 
 This repository does not accept donations. If this tool let you uninstall HONOR PC Manager, please support the original author:
 

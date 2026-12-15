@@ -444,7 +444,7 @@ Added:
   someone chooses.
 - Half of that list is not implemented here at all: the volume, media, lock and screen-off
   actions only synthesize the standard Windows key or command and let the system do the
-  work. G-Helper does the same, and it is why its action list is longer than its feature
+  work, which is why the action list is longer than the feature
   list. The brightness steps go through the same Honor ACPI command the firmware uses, so
   Windows draws its usual on-screen indicator.
 - The YOYO key used to do nothing once PC Manager was removed - the firmware reports
@@ -1146,7 +1146,7 @@ Added:
   It opens from the first tray item; the tray menus stay as the quick entry.
   Settings show their result inline (applied, UAC cancelled, hardware refusal,
   busy command slot) instead of dialogs, and hardware failures point at the log.
-  The look is flat with 1px card borders, in the spirit of G-Helper; the
+  The look is flat with 1px card borders; the
   per-page rules and accepted degraded states are in
   `docs/control-panel-design.md`.
 - Cards show live state on the right of their title (charge and power state,
@@ -1197,7 +1197,7 @@ Changed:
   instead of the previous one, so a build downloaded from here keeps updating
   from here.
 - The README states where the code comes from: the hardware layer is
-  Wintego/Honor-PC-Helper's, and the interface ideas are inspired by G-Helper.
+  Wintego/Honor-PC-Helper's.
 
 Fixed:
 

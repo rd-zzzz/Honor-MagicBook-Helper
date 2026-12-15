@@ -315,7 +315,7 @@ powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e
 
 ## Благодарности
 
-Большая часть кода управления оборудованием взята из [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) автора Wintego; этот проект развивает его дальше. Стиль интерфейса основан на [G-Helper](https://github.com/seerge/g-helper) — похожей утилите для ноутбуков ASUS.
+Большая часть кода управления оборудованием взята из [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) автора Wintego; этот проект развивает его дальше.
 
 Этот репозиторий не принимает пожертвования. Если благодаря этой утилите вы смогли удалить HONOR PC Manager, поддержите автора исходного проекта:
 

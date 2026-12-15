@@ -24,7 +24,7 @@
 下面任何一条，没有用户明确同意都不做：
 
 1. 加 LICENSE 文件，或在文档里宣称任何协议（MIT 也不行）。→ [协议与第三方代码](#协议与第三方代码)
-2. 把 [G-Helper](https://github.com/seerge/g-helper) 或 [HonorControl](https://github.com/wzk112/HonorControl) 的代码或资源搬进本项目。
+2. 把第三方项目或未明确授权的代码、资源搬进本项目。
 3. `git push`、打 tag、触发 CI/Release；改写已推送的提交。
 4. 绕开 `HardwareCommand.ApplyAsync` 写入硬件。
 5. 新增常驻服务、遥测，或 README 没写明的网络请求。
@@ -52,7 +52,6 @@
 | 要改的地方 | 先读 |
 | --- | --- |
 | 控制面板任意页面 | `docs/control-panel-design.md`（每页的降级状态、视觉规则 §51 在这里） |
-| 想借鉴 G-Helper | `docs/g-helper-frontend-analysis.md` |
 | 性能模式、电源计划、功耗相关的 BIOS 命令 | `docs/control-panel-design.md` §48（TurboX 调研：命令表、ODV、电脑管家的行为） |
 | 和协议有关的文字 | README [开源协议](README.md#开源协议) |
 
@@ -194,8 +193,6 @@
 
 - 本仓库刻意不声明协议：上游 Wintego/Honor-PC-Helper 没有 LICENSE，硬件层的授权链条不清楚。不加 LICENSE，不宣称任何协议；改相关文字前先读 README [开源协议](README.md#开源协议)。
 - 引入任何第三方代码前，先查来源仓库自己的协议。公开不等于能复制。
-- [seerge/g-helper](https://github.com/seerge/g-helper) 为 GPL-3.0，分析结论见 `docs/g-helper-frontend-analysis.md`；[wzk112/HonorControl](https://github.com/wzk112/HonorControl) 为 Honor Control Personal Research License 1.0（源码可见、禁止商用，不是开源许可，不要称它「开源项目」）。两者的代码或数据（`.lut`、ICC、TSV 策略表）均不搬进本项目。
-- 若需参考 HonorControl 的显示或固件调研，注意它面向 DRA-XX（MagicBook Pro 16），P/Invoke `ControlLib.dll` 用的结构体偏移是逆向得来的，参考时必须在本机重新验证。
 
 ### 代码风格
 

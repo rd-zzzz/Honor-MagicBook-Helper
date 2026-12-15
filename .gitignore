@@ -9,7 +9,6 @@ dist/
 # Archived verification artifacts (reports, probes, evidence); local only.
 verification/
 .screenshots/
-_ghelper-ref/
 _scan/
 
 # One-off mockup used while redrawing the control panel; not part of the app.

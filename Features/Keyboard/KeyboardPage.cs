@@ -65,21 +65,25 @@ internal sealed class KeyboardPage : ControlPanelPage
     private void BuildFnLockSection(bool insertBeforeHotkey)
     {
         var section = CreateSection(
-            L.T("Fn Lock", "Fn Lock", "Fn Lock"),
-            L.T("Выбирает основное действие верхнего ряда клавиш без удержания Fn.",
-                "Chooses the default action of F1 to F12 without holding Fn.",
-                "选择直接按下 F1 至 F12 时的默认功能。"),
+            L.T("Режим клавиш F1–F12", "F1–F12 hotkey mode", "F1–F12 快捷键模式"),
+            L.T("Выбирает способ вызова быстрых действий. Подсветка клавиши Fn работает как удержание Fn.",
+                "Chooses how to trigger top-row shortcuts. Lit Fn key acts as holding Fn.",
+                "选择亮度与音量等快捷功能的触发方式，点亮 Fn 白灯等效于按住 Fn 键。"),
             PanelIcon.FnLock);
         _fnLockSection = section;
 
         var choices = new List<RadioButton>();
-        foreach (var (mode, ru, en, zh) in new[]
+        foreach (var (mode, ru, en, zh, ruSub, enSub, zhSub) in new[]
                  {
-                     (FnLockMode.Multimedia, "Мультимедиа", "Multimedia", "多媒体快捷键"),
-                     (FnLockMode.FunctionKeys, "Стандартные F1–F12", "Standard F1–F12", "标准 F1–F12 功能键")
+                     (FnLockMode.Multimedia,
+                         "Клавиши F1–F12", "Press F1–F12", "F1–F12 直接触发",
+                         "С лампочкой Fn станут обычными", "Standard F1–F12 when Fn is lit", "Fn 灯亮时转为标准 F1–F12"),
+                     (FnLockMode.FunctionKeys,
+                         "Fn + F1–F12", "Press Fn + F1–F12", "Fn + F1–F12 触发",
+                         "С лампочкой Fn включат хоткеи", "Hotkeys directly when Fn is lit", "Fn 灯亮时直接触发快捷键")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh));
+            var button = CreateChoice(L.T(ru, en, zh), subText: L.T(ruSub, enSub, zhSub));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -88,7 +92,7 @@ internal sealed class KeyboardPage : ControlPanelPage
             _fnLockButtons.Add((mode, button));
             choices.Add(button);
         }
-        section.Controls.Add(CreateChoiceGroup(choices));
+        section.Controls.Add(CreateChoiceGroup(choices, Metrics.RowHeightWithSub));
 
         _fnLockStatus = CreateStatusLabel();
         section.Controls.Add(_fnLockStatus);
@@ -564,7 +568,10 @@ internal sealed class KeyboardPage : ControlPanelPage
             mode.ToString());
 
         if (outcome == HardwareApplyOutcome.Applied)
+        {
             HardwareSettings.FnLock = mode;
+            Owner.Notify(FnLockController.NotificationText(mode), PanelIcon.FnLock);
+        }
 
         FinishBusy();
         if (IsDisposed)

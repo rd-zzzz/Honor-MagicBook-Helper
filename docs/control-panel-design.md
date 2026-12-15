@@ -2757,10 +2757,10 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 
 ---
 
-## 57. 键盘页新增 Fn Lock
+## 57. 键盘页新增 F1–F12 快捷键模式
 
-- **硬件接口与能力探测**：经本机 DSDT 反编译确认，`OemWMIMethod` 的 `0x0604`（`GFRS`）读 EC `INVR` 位、`0x0704`（`SFRS`）写 `INVR`（参数 `1` = 多媒体快捷键、`2` = 标准 F1–F12 功能键）。由特权传感器读取（`HardwareSensorController.ReadAndStore`）以 `logFailure: false` 探测 `GFRS`，将支持结果缓存到 `HardwareSettings.FnLockSupported` 并把当前值写入第 13 段快照及 `DeviceState.FnLock`。不支持的机型或尚未探测完成时，`FnLockController.IsSupported()` 返回假，不显示分区与托盘子菜单项；若首次启动探测在键盘页打开后才返回支持，`RefreshState()` 会通过 `ControlPanelPage.PlaceBefore` 把分区插在「功能键」卡片之前。
-- **界面与命令**：`KeyboardPage` 在「背光」与「功能键」卡片之间增加 `Fn Lock` 卡片（`PanelIcon.FnLock` + 两个 `FlatChoiceButton`），按 §51.7 不在标题行重复状态；`KeyboardBacklightMenu` 在托盘「键盘」子菜单末尾同步增加 `Fn Lock` 分组；命令经 `HardwareCommand` / `PrivilegedHardware`（`--set-fn-lock` / `--apply-fn-lock`）执行，写入后回填快照保留刚设置的档位。
+- **硬件接口与能力探测**：经本机 DSDT 反编译确认，`OemWMIMethod` 的 `0x0604`（`GFRS`）读 EC `INVR` 位、`0x0704`（`SFRS`）写 `INVR`（参数 `1` = F1–F12 直接触发快捷键、`2` = Fn + F1–F12 触发快捷键）。在带实体 `Fn` 锁存灯的机型（如 `ZQC-P`）上，键盘实体 `Fn` 白灯由键盘固件独立控制、等价于按住 `Fn` 键，与 BIOS `INVR` 构成异或关系，因此界面按“快捷键如何触发”及白灯亮起时的结果命名并附带副文字，不控制白灯亮灭。由特权传感器读取（`HardwareSensorController.ReadAndStore`）以 `logFailure: false` 探测 `GFRS`，将支持结果缓存到 `HardwareSettings.FnLockSupported` 并把当前值写入第 13 段快照及 `DeviceState.FnLock`。不支持的机型或尚未探测完成时，`FnLockController.IsSupported()` 返回假，不显示分区与托盘子菜单项；若首次启动探测在键盘页打开后才返回支持，`RefreshState()` 会通过 `ControlPanelPage.PlaceBefore` 把分区插在「功能键」卡片之前。
+- **界面、弹窗与命令**：`KeyboardPage` 在「背光」与「功能键」卡片之间增加 `F1–F12 快捷键模式` 卡片（`PanelIcon.FnLock` + 两个带副文字的 `FlatChoiceButton`），按 §51.7 不在标题行重复状态；`KeyboardBacklightMenu` 在托盘「键盘」子菜单末尾同步增加对应分组；切换成功时通过 `ControlPanelForm.Notify` / `ShowNotification` 弹出底部通知卡片；命令经 `HardwareCommand` / `PrivilegedHardware`（`--set-fn-lock` / `--apply-fn-lock`）执行，写入后回填快照保留刚设置的档位。
 
 
 

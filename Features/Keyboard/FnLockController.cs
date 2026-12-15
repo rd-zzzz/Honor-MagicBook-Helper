@@ -42,4 +42,17 @@ internal sealed class FnLockController
         HardwareSettings.FnLockSupported = true;
         HardwareSensorController.NoteWrittenFnLock(mode);
     }
+
+    internal static string NotificationText(FnLockMode mode) => mode switch
+    {
+        FnLockMode.Multimedia => L.T(
+            "Клавиши F1–F12: быстрые действия",
+            "F1–F12 mode: Press F1–F12",
+            "快捷键模式：F1–F12 直接触发"),
+        FnLockMode.FunctionKeys => L.T(
+            "Клавиши F1–F12: Fn + F1–F12",
+            "F1–F12 mode: Fn + F1–F12",
+            "快捷键模式：Fn + F1–F12 触发"),
+        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
 }

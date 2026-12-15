@@ -2,7 +2,7 @@
 
 Added:
 
-- Fn Lock on the Keyboard page and in the Keyboard tray submenu: switches the F1–F12 top row globally between multimedia hotkeys and standard F1–F12 function keys via HONOR BIOS WMI (`04 06` / `04 07`), with `--set-fn-lock <Multimedia|FunctionKeys>` on the command line. The setting is probed during privileged sensor reads so unsupported models keep the section and tray items hidden.
+- F1–F12 hotkey mode on the Keyboard page, in the Keyboard tray submenu, and as an on-screen notification card: switches the F1–F12 top-row shortcut trigger globally between pressing F1–F12 directly and pressing Fn + F1–F12 via HONOR BIOS WMI (`04 06` / `04 07`), with `--set-fn-lock <Multimedia|FunctionKeys>` on the command line (the hardware Fn key white LED remains controlled by keyboard firmware and acts as holding Fn). The setting is probed during privileged sensor reads so unsupported models keep the section and tray items hidden.
 
 ## Honor MagicBook Helper 2.21.2
 

@@ -67,6 +67,7 @@ internal sealed class ControlPanelForm : Form
     private readonly Func<Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
     private readonly Action _requestSensorRefresh;
+    private readonly Action<string, PanelIcon?> _notify;
     private readonly Action<int> _reopen;
     // Ends the tray: the uninstall card is the only place on the panel that does it, and it
     // keeps the way out of the process in the context that owns it.
@@ -123,6 +124,7 @@ internal sealed class ControlPanelForm : Form
         Func<Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
         Action requestSensorRefresh,
+        Action<string, PanelIcon?> notify,
         Action<int> reopen,
         Action exitApplication)
     {
@@ -133,6 +135,7 @@ internal sealed class ControlPanelForm : Form
         _applyRefreshRate = applyRefreshRate;
         _performanceModeChanged = performanceModeChanged;
         _requestSensorRefresh = requestSensorRefresh;
+        _notify = notify;
         _reopen = reopen;
         _exitApplication = exitApplication;
 
@@ -671,6 +674,8 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>Device pixels per design point, for the places that measure in pixels.</summary>
     internal float ScaleFactor => _scale;
+
+    internal void Notify(string title, PanelIcon? icon = null) => _notify(title, icon);
 
     internal void OpenDriverManager() => _showDriverManager();
 

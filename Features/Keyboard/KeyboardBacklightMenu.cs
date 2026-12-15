@@ -24,11 +24,14 @@ internal static class KeyboardBacklightMenu
 
     private static readonly (FnLockMode Mode, string Ru, string En, string Zh)[] FnLockModes =
     [
-        (FnLockMode.Multimedia, "Мультимедиа", "Multimedia", "多媒体快捷键"),
-        (FnLockMode.FunctionKeys, "Стандартные F1–F12", "Standard F1–F12", "标准 F1–F12 功能键")
+        (FnLockMode.Multimedia, "Клавиши F1–F12", "Press F1–F12", "F1–F12 直接触发"),
+        (FnLockMode.FunctionKeys, "Fn + F1–F12", "Press Fn + F1–F12", "Fn + F1–F12 触发")
     ];
 
-    internal static void Build(NativePopupMenu menu, BacklightScheduleService scheduleService)
+    internal static void Build(
+        NativePopupMenu menu,
+        BacklightScheduleService scheduleService,
+        Action<string, PanelIcon?> notify)
     {
         AddHeader(menu, "Подсветка", "Backlight", "背光");
         var level = HardwareSettings.KeyboardBacklight;
@@ -57,12 +60,12 @@ internal static class KeyboardBacklightMenu
             return;
 
         menu.AddSeparator();
-        AddHeader(menu, "Fn Lock", "Fn Lock", "Fn Lock");
+        AddHeader(menu, "Режим F1–F12", "F1–F12 mode", "F1–F12 快捷键模式");
         var fnLock = DeviceState.Read().FnLock;
         foreach (var (mode, ru, en, zh) in FnLockModes)
             menu.AddItem(
                 L.T(ru, en, zh),
-                async () => await ApplyFnLockAsync(mode),
+                async () => await ApplyFnLockAsync(mode, notify),
                 @checked: fnLock == mode);
     }
 
@@ -151,13 +154,17 @@ internal static class KeyboardBacklightMenu
                 "无法修改键盘背光熄灭时间。"),
             () => HardwareSettings.KeyboardBacklightTimeout = seconds);
 
-    private static Task ApplyFnLockAsync(FnLockMode mode)
+    private static Task ApplyFnLockAsync(FnLockMode mode, Action<string, PanelIcon?> notify)
         => HardwareCommand.ApplyAsync(
             () => PrivilegedHardware.TryRunFnLockTaskAsync(mode),
             "--set-fn-lock",
             mode.ToString(),
-            L.T("Не удалось переключить Fn Lock.",
-                "Could not switch Fn Lock.",
-                "无法切换 Fn Lock。"),
-            () => HardwareSettings.FnLock = mode);
+            L.T("Не удалось переключить режим клавиш F1–F12.",
+                "Could not switch the F1–F12 hotkey mode.",
+                "无法切换 F1–F12 快捷键模式。"),
+            () =>
+            {
+                HardwareSettings.FnLock = mode;
+                notify(FnLockController.NotificationText(mode), PanelIcon.FnLock);
+            });
 }

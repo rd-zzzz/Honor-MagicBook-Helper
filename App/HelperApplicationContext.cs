@@ -381,7 +381,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         var backlightSub = menu.AddSubMenu(
             L.T("Клавиатура", "Keyboard", "键盘"));
-        KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule);
+        KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule,
+            (title, icon) => ShowNotification(title, icon));
 
         if (TouchpadHapticsController.IsSupported())
         {
@@ -482,6 +483,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 // not touch the tray icon - a function key or the touchpad gesture - and its
                 // snapshot is already too old to show.
                 () => _ = RefreshSensorsAsync(force: true),
+                (title, icon) => ShowNotification(title, icon),
                 // A language or theme change closes the window and rebuilds it from the
                 // same factories, so the new controls read the new strings and colors. It is
                 // not a dismissal: the replacement appears where the old one stood.

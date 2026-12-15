@@ -16,6 +16,8 @@ internal static class HardwareSettings
     private const string RegistryPath = @"Software\HonorMagicBookHelper";
     private const string KeyboardBacklightValue = "KeyboardBacklightLevel";
     private const string KeyboardBacklightTimeoutValue = "KeyboardBacklightTimeout";
+    private const string FnLockValue = "FnLockMode";
+    private const string FnLockSupportedValue = "FnLockSupported";
     private const ushort DefaultBacklightTimeout = 60;
     private const string PerformanceModeValue = "PerformanceModeActive";
     private const string HunterModeValue = "HunterModeActive";
@@ -524,6 +526,22 @@ internal static class HardwareSettings
             ? value
             : EyeCareColorSpace.Native;
         set => WriteEnum<EyeCareColorSpace>(EyeCareColorSpaceValue, value);
+    }
+
+    internal static FnLockMode? FnLock
+    {
+        get => ReadEnum<FnLockMode>(FnLockValue) is { } value && Enum.IsDefined(value) ? value : null;
+        set => WriteEnum(FnLockValue, value);
+    }
+
+    /// <summary>
+    /// Cached result of probing BIOS WMI GFRS (0x0604) in the privileged sensor read:
+    /// null until probed, true when supported, false when BIOS rejects the command.
+    /// </summary>
+    internal static bool? FnLockSupported
+    {
+        get => ReadInt(FnLockSupportedValue) is { } value ? value != 0 : null;
+        set => WriteInt(FnLockSupportedValue, value is { } supported ? (supported ? 1 : 0) : null);
     }
 
     internal static TouchpadHapticsLevel? TouchpadHaptics

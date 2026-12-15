@@ -26,7 +26,8 @@ internal readonly record struct DeviceState(
     int? Fan1Rpm,
     int? Fan2Rpm,
     int? Fan1TargetRpm,
-    int? Fan2TargetRpm)
+    int? Fan2TargetRpm,
+    FnLockMode? FnLock)
 {
     internal static DeviceState Read()
     {
@@ -49,6 +50,10 @@ internal readonly record struct DeviceState(
             }
             : settings.KeyboardBacklight;
 
+        var fnLock = fresh
+            ? FnLockController.FromRaw(hardware.FnLockMode) ?? HardwareSettings.FnLock
+            : HardwareSettings.FnLock;
+
         return new DeviceState(
             fresh,
             fresh ? hardware.SampledAt : null,
@@ -64,7 +69,8 @@ internal readonly record struct DeviceState(
             fresh ? hardware.Fan2Rpm : null,
             // MagicBook Pro 14 does not report the target: it returns zeros even while spinning.
             fresh && hardware.Fan1TargetRpm is > 0 ? hardware.Fan1TargetRpm : null,
-            fresh && hardware.Fan2TargetRpm is > 0 ? hardware.Fan2TargetRpm : null);
+            fresh && hardware.Fan2TargetRpm is > 0 ? hardware.Fan2TargetRpm : null,
+            fnLock);
     }
 
     /// <summary>The thresholds the mode writes; null for an unknown mode.</summary>

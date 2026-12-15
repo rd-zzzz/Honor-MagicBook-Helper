@@ -98,6 +98,7 @@ internal static class PrivilegedHardware
     private const int TaskStatePollMilliseconds = 50;
     private const char CommandSeparator = '\u001F';
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
+    private const string FnLockArgument = "--apply-fn-lock";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
     // The task is started by the scheduler, not immediately: on this machine the first
     // start after the exe was replaced and a start right after waking from sleep took
@@ -347,6 +348,9 @@ internal static class PrivilegedHardware
 
     internal static Task<bool> TryRunBacklightTimeoutTaskAsync(ushort seconds)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-keyboard-backlight-timeout", seconds.ToString()));
+
+    internal static Task<bool> TryRunFnLockTaskAsync(FnLockMode mode)
+        => Task.Run(() => TryRunTask(Elevation.Interactive, FnLockArgument, mode.ToString()));
 
     internal static Task<bool> TryRunBatteryTaskAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-battery-mode", mode.ToString()));
@@ -604,6 +608,9 @@ internal static class PrivilegedHardware
             case "--apply-battery-thresholds" when BatteryProtectionController.TryParseThresholds(value, out var tStart, out var tEnd):
                 return s => s with { ChargeStart = tStart, ChargeEnd = tEnd };
 
+            case FnLockArgument when Enum.TryParse<FnLockMode>(value, true, out var fnLockMode) && Enum.IsDefined(fnLockMode):
+                return s => s with { FnLockMode = FnLockController.ToRaw(fnLockMode) };
+
             default:
                 return null;
         }
@@ -622,6 +629,9 @@ internal static class PrivilegedHardware
                 return true;
             case BacklightStateArgument when TryParseBacklightState(value, out var stateLevel, out var stateSeconds):
                 new KeyboardBacklightController().SetState(stateLevel, stateSeconds);
+                return true;
+            case FnLockArgument when Enum.TryParse<FnLockMode>(value, true, out var fnLockMode) && Enum.IsDefined(fnLockMode):
+                new FnLockController().SetMode(fnLockMode);
                 return true;
             case "--apply-battery-mode" when Enum.TryParse<BatteryProtectionMode>(value, true, out var mode):
                 new BatteryProtectionController().SetMode(mode);

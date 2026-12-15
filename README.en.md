@@ -80,7 +80,7 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 | --- | --- |
 | Overview | CPU temperature and load, fan speed, battery temperature, battery power (positive while charging, negative while discharging, and the whole machine's draw on battery), CPU power, memory, free space on drive C, network speed; four status tiles (battery, backlight, refresh rate, performance) that open the matching page |
 | Battery & performance | Four charge limits and one-time 100% charge; battery condition and Windows battery report export; performance mode switch; Windows power mode with AC/battery auto-switching and one-click return to Balanced; low-battery and low-power charger alerts |
-| Keyboard | Backlight level, auto-off timeout, backlight schedule; function key actions: one of 22 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, keep awake, brightness, volume and media keys, lock, screen off and more) |
+| Keyboard | Backlight level, auto-off timeout, backlight schedule; Fn Lock (switches F1–F12 globally between multimedia hotkeys and standard F1–F12 function keys); function key actions: one of 22 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, keep awake, brightness, volume and media keys, lock, screen off and more) |
 | Touchpad & touchscreen | Press sensitivity, vibration strength, gesture switches; the touchscreen has its own card to turn it off or on |
 | Display & colour | Refresh rate that follows the power source, and whether to skip full-screen apps; native plus 13 calibrated colour modes (Web & office, Photography, Cinema, Graphic design, HDTV, SDTV, Game, MagicP3, Vivid and more), each also switching the Windows colour profile |
 | Eye comfort | Eye comfort switch, three colour temperatures (Cool / Standard / Warm), e-book mode or comfort display (one at a time), natural light, an hourly schedule; a notice when HDR or automatic colour management is on |
@@ -98,7 +98,7 @@ The tray menu is for switching a single setting quickly.
 | --- | --- |
 | **Open control panel** | See [Control panel](#control-panel). Always on top is switched with the pin button at the bottom right of the panel or on the Settings page |
 | **Charge limit** | Sets the charge limit, or lifts it to 100% once until unplugged or restarted. Stored in the power controller, so it survives a restart and works while the app is not running |
-| **Keyboard** | Backlight (off / low / high), auto-off timeout (never to 5 minutes, 1 minute by default), backlight on the hour by schedule |
+| **Keyboard** | Backlight (off / low / high), auto-off timeout (never to 5 minutes, 1 minute by default), backlight on the hour by schedule, Fn Lock (multimedia hotkeys / standard F1–F12) |
 | **Touchpad** | Press sensitivity (low / high), vibration strength (low / medium / high), gestures: swipe along the left edge for brightness, the right edge for volume, two fingers left from the right edge to open the panel, press the top-left corner to minimise and the top-right corner to close the current window |
 | **Touchscreen** | Turns the touchscreen off or on; the state survives a restart |
 | **Performance mode** | Same as Fn+P. Needs AC power and at least 20% charge; turns off on sleep or when the charger is unplugged. The tray icon is filled while it is on |
@@ -266,7 +266,7 @@ The cleanup removes only what the app registered itself and changes no hardware 
 | Temporary downloads (cleaned up automatically) | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`, `…\AppUpdates` |
 | Scheduled task | Task Scheduler → `Honor MagicBook Helper Privileged Hardware` |
 
-The charge limit and the backlight timeout are stored in the laptop's hardware, not by the app.
+The charge limit, backlight timeout and Fn Lock are stored in the laptop's hardware, not by the app.
 
 ### Command-line arguments
 
@@ -281,6 +281,7 @@ You do not need these for everyday use. They are mainly for scripted deployment 
 | `--set-battery-thresholds <start,end>` | Sets any charge range, such as `40,80` |
 | `--set-keyboard-backlight <Off\|Low\|High>` | Sets the backlight level |
 | `--set-keyboard-backlight-timeout <seconds>` | Sets the backlight timeout (0 means always on) |
+| `--set-fn-lock <Multimedia\|FunctionKeys>` | Switches Fn Lock (multimedia hotkeys / standard F1–F12 function keys) |
 | `--set-power-unlock <true\|false>` | Turns performance mode on or off |
 | `--set-camera-off <true\|false>` | Turns the camera off or on |
 | `--set-touchscreen-off <true\|false>` | Turns the touchscreen off or on |

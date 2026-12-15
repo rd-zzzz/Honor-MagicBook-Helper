@@ -52,6 +52,7 @@ internal static class Program
             "--set-power-unlock" => Interactive(AlsoRegister(SetPowerUnlock), value),
             "--set-keyboard-backlight" => Interactive(AlsoRegister(SetKeyboardBacklight), value),
             "--set-keyboard-backlight-timeout" => Interactive(AlsoRegister(SetKeyboardBacklightTimeout), value),
+            "--set-fn-lock" => Interactive(AlsoRegister(SetFnLock), value),
             "--set-camera-off" => Interactive(AlsoRegister(SetCameraOff), value),
             "--set-touchscreen-off" => Interactive(AlsoRegister(SetTouchscreenOff), value),
             "--set-honor-services" => Interactive(AlsoRegister(SetHonorServices), value),
@@ -73,6 +74,7 @@ internal static class Program
             "--apply-power-unlock" => Silent(SetPowerUnlock, value),
             "--apply-keyboard-backlight" => Silent(SetKeyboardBacklight, value),
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
+            "--apply-fn-lock" => Silent(SetFnLock, value),
             "--apply-honor-services" => Silent(SetHonorServices, value),
             "--apply-camera-off" => Silent(SetCameraOff, value),
             "--apply-touchscreen-off" => Silent(SetTouchscreenOff, value),
@@ -410,6 +412,15 @@ internal static class Program
             return false;
 
         new KeyboardBacklightController().SetTimeout(seconds);
+        return true;
+    }
+
+    private static bool SetFnLock(string? value)
+    {
+        if (!Enum.TryParse<FnLockMode>(value, true, out var mode) || !Enum.IsDefined(mode))
+            return false;
+
+        new FnLockController().SetMode(mode);
         return true;
     }
 

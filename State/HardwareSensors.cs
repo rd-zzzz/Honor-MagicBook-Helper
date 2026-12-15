@@ -11,7 +11,8 @@ internal readonly record struct HardwareSensorSnapshot(
     int? ChargeEnd,
     int? Fan1TargetRpm,
     int? Fan2TargetRpm,
-    int? PerformanceMode)
+    int? PerformanceMode,
+    int? FnLockMode = null)
 {
     internal bool IsFresh
     {
@@ -25,14 +26,14 @@ internal readonly record struct HardwareSensorSnapshot(
     internal string Serialize(string requestId)
         => string.Join('|', requestId, SampledAt.Ticks, Fan1Rpm, Fan2Rpm, CpuTemperature,
             BatteryTemperature, KeyboardBacklightMode, ChargeStart, ChargeEnd,
-            Fan1TargetRpm, Fan2TargetRpm, PerformanceMode);
+            Fan1TargetRpm, Fan2TargetRpm, PerformanceMode, FnLockMode);
 
     internal static bool TryParse(string? value, out HardwareSensorSnapshot snapshot)
     {
         snapshot = default;
         var parts = value?.Split('|');
-        // Previous versions write nine fields: the background task may still point at an old file.
-        if (parts is not { Length: 9 or 12 }
+        // Previous versions write nine or twelve fields: the background task may still point at an old file.
+        if (parts is not { Length: 9 or 12 or 13 }
             || !long.TryParse(parts[1], out var ticks)
             // long.TryParse accepts values a DateTime cannot hold: without this range
             // check the constructor below throws out of a method whose contract is to
@@ -42,7 +43,7 @@ internal readonly record struct HardwareSensorSnapshot(
             || ticks > DateTime.MaxValue.Ticks)
             return false;
 
-        var extended = parts.Length == 12;
+        var extended = parts.Length >= 12;
         snapshot = new HardwareSensorSnapshot(
             new DateTime(ticks, DateTimeKind.Utc),
             ParseNullable(parts[2]), ParseNullable(parts[3]), ParseNullable(parts[4]),
@@ -50,7 +51,8 @@ internal readonly record struct HardwareSensorSnapshot(
             ParseNullable(parts[8]),
             extended ? ParseNullable(parts[9]) : null,
             extended ? ParseNullable(parts[10]) : null,
-            extended ? ParseNullable(parts[11]) : null);
+            extended ? ParseNullable(parts[11]) : null,
+            parts.Length >= 13 ? ParseNullable(parts[12]) : null);
         return true;
     }
 
@@ -98,11 +100,15 @@ internal static class HardwareSensorController
         var (fan1, fan1Target) = ReadFan(session, 0);
         var (fan2, fan2Target) = ReadFan(session, 1);
         var performanceMode = ReadPerformanceMode(session);
+        var fnLockMode = ReadFnLockMode(session, out var fnLockKnown);
+        if (fnLockKnown)
+            HardwareSettings.FnLockSupported = fnLockMode.HasValue;
+
         var snapshot = new HardwareSensorSnapshot(
             DateTime.UtcNow, fan1, fan2,
             ReadTemperature(session, 0x00), ReadTemperature(session, 0x0E),
             backlightMode, chargeStart, chargeEnd,
-            fan1Target, fan2Target, performanceMode);
+            fan1Target, fan2Target, performanceMode, fnLockMode);
 
         if (keep is { } cached)
         {
@@ -111,7 +117,8 @@ internal static class HardwareSensorController
                 KeyboardBacklightMode = cached.KeyboardBacklightMode,
                 ChargeStart = cached.ChargeStart,
                 ChargeEnd = cached.ChargeEnd,
-                PerformanceMode = cached.PerformanceMode
+                PerformanceMode = cached.PerformanceMode,
+                FnLockMode = cached.FnLockMode
             };
         }
 
@@ -141,6 +148,8 @@ internal static class HardwareSensorController
         HardwareSettings.BatteryProtection =
             BatteryProtectionController.FromThresholds(chargeStart, chargeEnd)
             ?? HardwareSettings.BatteryProtection;
+        if (FnLockController.FromRaw(fnLockMode) is { } fnLock)
+            HardwareSettings.FnLock = fnLock;
     }
 
     /// <summary>
@@ -169,6 +178,10 @@ internal static class HardwareSensorController
         if (mode is { } value)
             RewriteSnapshot(snapshot => snapshot with { KeyboardBacklightMode = value });
     }
+
+    /// <summary>Rewrites the Fn Lock mode of the cached snapshot; see the thresholds overload.</summary>
+    internal static void NoteWrittenFnLock(FnLockMode mode)
+        => RewriteSnapshot(snapshot => snapshot with { FnLockMode = FnLockController.ToRaw(mode) });
 
     private static void RewriteSnapshot(Func<HardwareSensorSnapshot, HardwareSensorSnapshot> change)
     {
@@ -217,6 +230,28 @@ internal static class HardwareSensorController
         catch (Exception exception)
         {
             AppLog.Error("Could not read performance mode", exception);
+            return null;
+        }
+    }
+
+    private static int? ReadFnLockMode(HonorWmiSession session, out bool known)
+    {
+        try
+        {
+            var output = session.Call(FnLockController.GetCommand, logFailure: false);
+            var parsed = output.Length > 1 ? FnLockController.FromRaw(output[1]) : null;
+            known = parsed.HasValue;
+            return parsed is { } mode ? FnLockController.ToRaw(mode) : null;
+        }
+        catch (HonorWmiCommandException)
+        {
+            known = true;
+            return null;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not read Fn Lock state", exception);
+            known = false;
             return null;
         }
     }

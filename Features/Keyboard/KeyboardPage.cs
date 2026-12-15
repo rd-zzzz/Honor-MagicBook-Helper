@@ -24,6 +24,10 @@ internal sealed class KeyboardPage : ControlPanelPage
     private Label _levelStatus = null!;
     private Label _timeoutStatus = null!;
     private Label _scheduleStatus = null!;
+    private Card? _fnLockSection;
+    private readonly List<(FnLockMode Mode, RadioButton Button)> _fnLockButtons = [];
+    private Label? _fnLockStatus;
+    private Card _hotkeySection = null!;
     private Label _hotkeyStatus = null!;
     private Label _panelKeyNote = null!;
     private readonly List<(HotkeyKey Key, FlatPickerButton Button)> _hotkeyButtons = [];
@@ -50,9 +54,47 @@ internal sealed class KeyboardPage : ControlPanelPage
         card.Controls.Add(CreateRule());
         BuildScheduleSection(card);
 
+        if (FnLockController.IsSupported())
+            BuildFnLockSection(insertBeforeHotkey: false);
+
         // A card of its own: the function keys have nothing to do with the backlight, and
         // six more rows inside the first card would push its three groups apart.
         BuildHotkeySection();
+    }
+
+    private void BuildFnLockSection(bool insertBeforeHotkey)
+    {
+        var section = CreateSection(
+            L.T("Fn Lock", "Fn Lock", "Fn Lock"),
+            L.T("Выбирает основное действие верхнего ряда клавиш без удержания Fn.",
+                "Chooses the default action of F1 to F12 without holding Fn.",
+                "选择直接按下 F1 至 F12 时的默认功能。"),
+            PanelIcon.FnLock);
+        _fnLockSection = section;
+
+        var choices = new List<RadioButton>();
+        foreach (var (mode, ru, en, zh) in new[]
+                 {
+                     (FnLockMode.Multimedia, "Мультимедиа", "Multimedia", "多媒体快捷键"),
+                     (FnLockMode.FunctionKeys, "Стандартные F1–F12", "Standard F1–F12", "标准 F1–F12 功能键")
+                 })
+        {
+            var button = CreateChoice(L.T(ru, en, zh));
+            button.CheckedChanged += (_, _) =>
+            {
+                if (!_updating && button.Checked)
+                    _ = ApplyFnLockAsync(mode);
+            };
+            _fnLockButtons.Add((mode, button));
+            choices.Add(button);
+        }
+        section.Controls.Add(CreateChoiceGroup(choices));
+
+        _fnLockStatus = CreateStatusLabel();
+        section.Controls.Add(_fnLockStatus);
+
+        if (insertBeforeHotkey)
+            PlaceBefore(section, _hotkeySection);
     }
 
     private void BuildLevelSection(Card card)
@@ -188,6 +230,7 @@ internal sealed class KeyboardPage : ControlPanelPage
                 "Choose what each key does.",
                 "为每个键选择动作。"),
             PanelIcon.Keyboard);
+        _hotkeySection = section;
 
         // The key name keeps a column of its own and the picker fills the rest. The action
         // is read right after the key name and the chevron sits at the far right: the value
@@ -395,6 +438,12 @@ internal sealed class KeyboardPage : ControlPanelPage
             button.Checked = HardwareSettings.BacklightScheduleLevel == level;
         SetScheduleEditingEnabled(scheduleEnabled);
 
+        if (_fnLockSection is null && FnLockController.IsSupported())
+            BuildFnLockSection(insertBeforeHotkey: true);
+
+        foreach (var (mode, button) in _fnLockButtons)
+            button.Checked = state.FnLock == mode;
+
         RefreshHotkeyButtons();
 
         _updating = false;
@@ -495,6 +544,49 @@ internal sealed class KeyboardPage : ControlPanelPage
         _updating = true;
         foreach (var (value, button) in _timeoutButtons)
             button.Checked = value == previous;
+        _updating = false;
+    }
+
+    private async Task ApplyFnLockAsync(FnLockMode mode)
+    {
+        if (_busy)
+        {
+            RestoreFnLockSelection(DeviceState.Read().FnLock);
+            return;
+        }
+
+        var previous = DeviceState.Read().FnLock;
+        _busy = true;
+        SetBusy(_fnLockStatus!, L.T("Применяется…", "Applying…", "正在应用…"));
+        var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+            () => PrivilegedHardware.TryRunFnLockTaskAsync(mode),
+            "--set-fn-lock",
+            mode.ToString());
+
+        if (outcome == HardwareApplyOutcome.Applied)
+            HardwareSettings.FnLock = mode;
+
+        FinishBusy();
+        if (IsDisposed)
+            return;
+
+        if (outcome == HardwareApplyOutcome.Applied)
+        {
+            SetApplied(_fnLockStatus!);
+            RefreshState();
+            return;
+        }
+
+        SetStatus(_fnLockStatus!, DescribeOutcome(outcome, error),
+            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+        RestoreFnLockSelection(previous);
+    }
+
+    private void RestoreFnLockSelection(FnLockMode? previous)
+    {
+        _updating = true;
+        foreach (var (mode, button) in _fnLockButtons)
+            button.Checked = mode == previous;
         _updating = false;
     }
 

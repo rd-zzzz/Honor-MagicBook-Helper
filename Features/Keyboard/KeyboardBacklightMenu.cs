@@ -22,6 +22,12 @@ internal static class KeyboardBacklightMenu
         (300, "5 минут", "5 minutes", "5 分钟")
     ];
 
+    private static readonly (FnLockMode Mode, string Ru, string En, string Zh)[] FnLockModes =
+    [
+        (FnLockMode.Multimedia, "Мультимедиа", "Multimedia", "多媒体快捷键"),
+        (FnLockMode.FunctionKeys, "Стандартные F1–F12", "Standard F1–F12", "标准 F1–F12 功能键")
+    ];
+
     internal static void Build(NativePopupMenu menu, BacklightScheduleService scheduleService)
     {
         AddHeader(menu, "Подсветка", "Backlight", "背光");
@@ -46,6 +52,18 @@ internal static class KeyboardBacklightMenu
 
         AddHeader(menu, "Расписание", "Schedule", "计划");
         BuildScheduleItems(menu, scheduleService);
+
+        if (!FnLockController.IsSupported())
+            return;
+
+        menu.AddSeparator();
+        AddHeader(menu, "Fn Lock", "Fn Lock", "Fn Lock");
+        var fnLock = DeviceState.Read().FnLock;
+        foreach (var (mode, ru, en, zh) in FnLockModes)
+            menu.AddItem(
+                L.T(ru, en, zh),
+                async () => await ApplyFnLockAsync(mode),
+                @checked: fnLock == mode);
     }
 
     private static void AddHeader(NativePopupMenu menu, string russian, string english, string chinese)
@@ -132,4 +150,14 @@ internal static class KeyboardBacklightMenu
                 "Could not change the keyboard backlight timeout.",
                 "无法修改键盘背光熄灭时间。"),
             () => HardwareSettings.KeyboardBacklightTimeout = seconds);
+
+    private static Task ApplyFnLockAsync(FnLockMode mode)
+        => HardwareCommand.ApplyAsync(
+            () => PrivilegedHardware.TryRunFnLockTaskAsync(mode),
+            "--set-fn-lock",
+            mode.ToString(),
+            L.T("Не удалось переключить Fn Lock.",
+                "Could not switch Fn Lock.",
+                "无法切换 Fn Lock。"),
+            () => HardwareSettings.FnLock = mode);
 }

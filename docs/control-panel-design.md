@@ -2755,4 +2755,12 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **全应用图标统一到 `PanelIcons`**：`PanelIcon` 新增 `Package`、`Camera`；`DriverManagerForm`（BIOS/驱动卡片标题与刷新按钮改用 `PanelIconView` 和 `PanelIcon.Restore`）与 `NotificationOverlay`（由 `char glyph` + `Segoe MDL2 Assets` 改为 `PanelIconView` + `PanelIcon?`，并在 `PanelIconView.Icon` 属性变更时重绘）全部切换为矢量图标，`FlatActionButton` 对带边框纯图标按钮统一取 `Metrics.IconInline`；退役 `Controls/Glyphs.cs`、`AppTheme.IconFont` 与 `FlatActionButton.Glyph`。
 - **概览快捷入口留白**：`Metrics.TilePaddingBottom` 由 14 调至 16、`Metrics.TileMeterGap` 由 10 调至 12（均为 4 的倍数），增加刻度条与横向分割线之间的呼吸感。
 
+---
+
+## 57. 键盘页新增 Fn Lock
+
+- **硬件接口与能力探测**：经本机 DSDT 反编译确认，`OemWMIMethod` 的 `0x0604`（`GFRS`）读 EC `INVR` 位、`0x0704`（`SFRS`）写 `INVR`（参数 `1` = 多媒体快捷键、`2` = 标准 F1–F12 功能键）。由特权传感器读取（`HardwareSensorController.ReadAndStore`）以 `logFailure: false` 探测 `GFRS`，将支持结果缓存到 `HardwareSettings.FnLockSupported` 并把当前值写入第 13 段快照及 `DeviceState.FnLock`。不支持的机型或尚未探测完成时，`FnLockController.IsSupported()` 返回假，不显示分区与托盘子菜单项；若首次启动探测在键盘页打开后才返回支持，`RefreshState()` 会通过 `ControlPanelPage.PlaceBefore` 把分区插在「功能键」卡片之前。
+- **界面与命令**：`KeyboardPage` 在「背光」与「功能键」卡片之间增加 `Fn Lock` 卡片（`PanelIcon.FnLock` + 两个 `FlatChoiceButton`），按 §51.7 不在标题行重复状态；`KeyboardBacklightMenu` 在托盘「键盘」子菜单末尾同步增加 `Fn Lock` 分组；命令经 `HardwareCommand` / `PrivilegedHardware`（`--set-fn-lock` / `--apply-fn-lock`）执行，写入后回填快照保留刚设置的档位。
+
+
 

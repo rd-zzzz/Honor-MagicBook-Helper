@@ -73,6 +73,7 @@ internal enum PanelIcon
     Awake,
     Package,
     Camera,
+    FnLock,
 }
 
 /// <summary>
@@ -192,6 +193,7 @@ internal static class PanelIcons
             case PanelIcon.Awake: Awake(stroke, fill); break;
             case PanelIcon.Package: Package(stroke, fill); break;
             case PanelIcon.Camera: Camera(stroke, fill); break;
+            case PanelIcon.FnLock: FnLock(stroke, fill); break;
         }
     }
 
@@ -831,5 +833,15 @@ internal static class PanelIcons
         RoundedRect(stroke, 2.0F, 4.8F, 12.0F, 8.4F, 1.5F);
         Polyline(stroke, 5.4F, 4.8F, 6.3F, 2.8F, 9.7F, 2.8F, 10.6F, 4.8F);
         Circle(stroke, 8.0F, 9.0F, 2.2F);
+    }
+
+    private static void FnLock(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 3.5F, 7.0F, 9.0F, 7.0F, 1.4F);
+        stroke.StartFigure();
+        stroke.AddArc(5.0F, 2.2F, 6.0F, 5.6F, 180F, 180F);
+        Line(stroke, 5.0F, 5.0F, 5.0F, 7.0F);
+        Line(stroke, 11.0F, 5.0F, 11.0F, 7.0F);
+        Dot(fill, 8.0F, 10.5F, 0.95F);
     }
 }

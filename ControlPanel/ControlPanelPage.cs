@@ -773,6 +773,14 @@ internal abstract class ControlPanelPage : Panel
 
     protected void AddToStack(Control control) => _stack.Controls.Add(control);
 
+    protected void PlaceBefore(Control control, Control anchor)
+    {
+        var index = _stack.Controls.IndexOf(anchor);
+        if (index >= 0)
+            _stack.Controls.SetChildIndex(control, index);
+        _stack.Arrange();
+    }
+
     /// <summary>
     /// Stretches the container's children to its width and recomputes the height
     /// of the descriptions from the actual wrapping. The rule itself belongs to

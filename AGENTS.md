@@ -52,7 +52,7 @@
 | 要改的地方 | 先读 |
 | --- | --- |
 | 控制面板任意页面 | `docs/control-panel-design.md`（每页的降级状态、视觉规则 §51 在这里） |
-| 性能模式、电源计划、功耗相关的 BIOS 命令 | `docs/control-panel-design.md` §48（TurboX 调研：命令表、ODV、电脑管家的行为） |
+| 性能模式、电源计划、功耗相关的 BIOS 命令 | `docs/control-panel-design.md` §48（TurboX 架构复查：固件/IPF 底层与电脑管家软件侧组件） |
 | 和协议有关的文字 | README [开源协议](README.md#开源协议) |
 
 另外读下方[按区域规则](#按区域规则)里对应的小节。

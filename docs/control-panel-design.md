@@ -2019,113 +2019,52 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 
 **未验证**：本机 13 份出厂表齐全、ICC 也在，「隐藏」分支在真机上触发不了；需要在 `.verify\` 里用改名副本模拟缺失文件后离屏截图核对。
 
-## 48. 第三十二轮：TurboX 调研（不实现）
+## 48. 第三十二轮：TurboX 架构复查（不实现）
 
-这一节只记录查证结果，**没有代码落地**。问题是：荣耀宣传的 TurboX 由哪一层实现，停用或卸载电脑管家后失去什么，本程序要不要补。三轮实测在 2026-12-11 完成，机器是 MagicBook Pro 14 2026（`ZQC-P`，产品代号 `ZhuqueC`，BIOS 1.12，Core Ultra 5 338H），电脑管家 UI 20.0.0.60。原始数据和各轮报告在本地 `.verify\turbox\`（第二、三轮在 `round2\`、`round3\`，第四轮在 `round4\`），不进仓库。
+这一节记录 2026-12-15 在真机上通过只读方式重新核查的结果（覆盖早期调研记录），**没有代码落地**。核查对象为 MagicBook Pro 14 2026（`ZQC-P`，产品代号 `ZhuqueC`，Intel Core Ultra 5 338H，BIOS 1.12，电脑管家 20.0.0.60），核查依据全部来自本机实际运行状态、服务与驱动、设备树 PnP 节点、注册表、配置文件及二进制符号/导入导出表。
 
-### 48.1 结论
+### 48.1 核心结论
 
-- TurboX 不是一个单独的模块。**决策在电脑管家里，执行分散在 Windows 电源计划、BIOS WMI 和 Intel DTT 三处。**
-- 停用或卸载电脑管家后：按场景的调整全部停止；固件、Intel DTT/IPF、本程序自己的功能都不受影响；**电源计划停在管家最后一次设置的那个**，重启也不变。
-- 本程序不复刻 TurboX（理由见 48.6）。README 已写明上面两点和切回「平衡」的方法（常见问题「停用电脑管家后，用电池时更耗电」、已知限制的 TurboX 一条）。
-- 停在高性能方案时用电池确实更费电，第四轮补上了实测（48.10）：空闲态放电功率高约 68 %（+5 W）。负载越重，这笔开销的占比越小。
+- **TurboX 是双层协作架构，而非单一在 BIOS 或单一在电脑管家里**：
+  - **底层（固件与 Intel 平台驱动）**：BIOS/EC 功耗与温控基线 + Intel IPF/DTT 动态热功耗框架 + Windows 原生电源调度。停用荣耀电脑管家 4 项服务后**依然正常运行**。
+  - **上层（电脑管家软件侧 TurboX / HSPP 调度引擎）**：由 `MBAMainService` 体系拉起的一组常驻插件（`plugincfg_dfx.xml` 中 `process=5`）。停用荣耀电脑管家后**全部停摆**。
+- 三个荣耀内核驱动（`OS2SOC.sys`、`HNOs2Ec10x64.sys`、`MonProcess10x64.sys`）虽仍处于系统已加载状态，但均为被动响应用户态 `DeviceIoControl` 的通道驱动；荣耀后台进程停止后它们仅处于**空转**状态，不会自主调度。
+- 本程序不复刻电脑管家整套软件调度（理由见 48.4）。
 
-### 48.2 分层
+### 48.2 第一层：BIOS / EC + Intel IPF / DTT（停用管家后仍在线）
 
-| 层 | 内容 | 由谁执行 | 停用管家后 |
+在荣耀 4 项核心服务（`MBAMainService`、`GuardService`、`OSDServer`、`HnUpdateService`）及 `QAXDefender.SDK` 全部 `Stopped + Disabled`、且无任何荣耀管家进程运行的条件下，本机实查确认以下底层组件全部正常运行：
+
+| 组件类型 | 名称 / 实例 | 实查状态 | 职责 |
 | --- | --- | --- | --- |
-| 模式 ↔ 电源计划 | 普通模式用「平衡」`381b4222-…`，高性能模式用管家创建的「Honor Performance」`b8a2c9f4-…` | 管家（`PerfCommonPlugin.dll` 里有该 GUID、`HonorPowerPlan::EnterHighPerfMode` 与建方案用的 API） | 停在最后一次的计划，重启不变 |
-| 按负载调 EPP | 普通模式插电时 EPP 在 50 / 25 之间切换（满载时 96% 的采样是 25）；用电池恒为 50 | 推测是管家，没有对照组，不能排除 Intel DTT | 不再切换 |
-| 按场景写 DTT 参数 | 插电改 ODV8（1/2/3），用电池改 ODV5（0、41、45…94） | 管家的 `HnPerformanceCenter`，经 BIOS WMI `SODP` 写入 | 停止；`_QB2` 会在 EC 事件时把它们清零 |
-| 进程 QoS、场景识别 | `ProcessControlPlugin`（`SetProcessInformation`）、`SceneDetectionPlugin`（本地 AI 模型） | 管家 | 停止（只有静态证据） |
-| 模式基线、功耗执行 | 各模式的默认功耗与风扇曲线，按 ODV 执行功耗策略 | BIOS/EC、Intel DTT/IPF 驱动 | 不受影响 |
+| Windows 服务 | `ipfsvc`（Intel Innovation Platform Framework Service） | `Running` / `Auto` | Intel 平台框架主服务 |
+| Windows 服务 | `dptftcs`（Intel Dynamic Tuning Technology Telemetry Service） | `Running` / `Auto` | Intel 动态调优遥测与策略服务 |
+| 内核驱动 | `ipf_acpi`、`ipf_cpu`（另含驱动包 `dtt_ext`、`dtt_sw`、`ipfppm_sw`、`igcl_ipf_provider_sw`） | `Running` | ACPI 温控参与者与 CPU 动态调优驱动 |
+| ACPI / PCI 设备节点 | `ACPI\INTC10D4\IETM`、`ACPI\INTC10D5\SEN1`–`SEN7`、`ACPI\INTC10D5\CHRG`、`ACPI\INTC10D6\TFN1`、`PCI\VEN_8086&DEV_B01D` | 全部 `OK` | 主板多路温度传感器、充电器/风扇/处理器参与者 |
+| 固件与 Windows 电源 | BIOS/EC 功耗墙与风扇曲线、`Fn+P` 性能模式切换、Windows 电源模式叠加（最佳能效 / 平衡 / 最佳性能） | 正常可用 | 硬件功耗基线、过热保护、常规 EPP 与大小核调度 |
 
-### 48.3 模式与电源计划（第二轮）
+### 48.3 第二层：荣耀电脑管家的软件侧 TurboX 引擎（停用管家后全部停摆）
 
-| 组合 | 电源计划 | EPP 插电 / 电池 |
-| --- | --- | --- |
-| 普通 + 插电 | 平衡 `381b` | 50 / 50（插电值随负载在 50 / 25 之间切换） |
-| 高性能 + 插电 | Honor Performance `b8a2` | 25 / 25 |
-| 用电池 | 平衡 `381b` | 50 / 50；拔电后管家自动切回，电池下进不了高性能 |
+从 `C:\Program Files\HONOR\PCManager\`、`BasicService\` 与 `HnRSMService\` 的配置和二进制符号直接确认，电脑管家后台运行着一整套软件侧场景调度与后台压制模块：
 
-- `b8a2` 不在 `User\Default\PowerSchemes` 里，不是 Windows 自带。它和「平衡」有 53 项设置不同（第二轮记的 54 项里，`PROCFREQMAX` 一项已因「平衡」侧被重置为 0 而相同），不只是 EPP：插电最小处理器状态 100%、核心停放最小 100%、睿频策略 100、电源个性为高性能等。只改 EPP 不能复刻它。
-- 停用管家后：高性能组停用前后、重启后都是 `b8a2` / 25 / 25；普通组停用瞬间 EPP 变成 25 / 50（「平衡」的存储值），重启后又是 50 / 50。重启后是谁写回 50 / 50 的，没有定位到。
-- 本程序的高性能模式开关（`0x0F04`）开、关各一次，电源计划、EPP、电源模式叠加都不变。它只写 EC，不碰 Windows 电源接口。
-- `HKCU\Software\HONOR\PCManager\setting\MODE_AC` 只在插电时更新，不能用来判断用电池时的模式，也不能说明管家是否还在运行。
-
-### 48.4 固件这一侧（第三轮，ACPI 反编译）
-
-方法：从 `HKLM\HARDWARE\ACPI` 导出 34 张表（`MSDM` 含 Windows 产品密钥，没有读取），用 ACPICA `iasl` 逐张反编译。
-
-- `OemWMIfun` 对应 `WmiTable` 里的 `WMAA`（`_WDG` 对象 ID `0x4141`），入口 `Acquire (MUTW, 0xFFFF)` 串行化所有调用。输入第 0、1 字节是功能号和子功能号。
-- **对照校验通过**：本程序在用的所有命令都和 ASL 方法对得上——`0x0F04` → `STUB`、`0x0E04` → `GTUB`、`0x0202` → `GTMP`、`0x0802` → `GFNS`、`0x1003` / `0x1103` → `SBTT` / `GBTT`、背光 `0x1406` / `0x1506` / `0x1106` / `0x1306` → `SKBM` / `SKBL` / `SKBT` / `GKBM`。
-
-和功耗有关的命令：
-
-| 命令 | 方法 | 读 / 写 | 动的是什么 |
+| 模块 / 文件 | 配置与本机适用性 | 实查确认的机制（基于配置与二进制符号） | 停用管家后 |
 | --- | --- | --- | --- |
-| `0x0B03` | `GPPT` | 读 | EC `PP1M` / `PP1R` / `PP2R` / `PP4R`（实测恒为 80 / 80 / 80 / 200，单位未标注） |
-| `0x0E03 \| (n << 16)` | `GODP` | 读 | DTT 全局变量 `ODV0`–`ODV9` |
-| `0x0F03` | `SODP` | **写** | EC `ODP0`–`ODP9`，然后 `ODVP()` 复制到 `ODVn` 并 `Notify (IETM, 0x88)` 让 DTT 重读 |
-| `0x0F04` | `STUB` | 写 | EC `HTMD` / `CRWM`（性能模式），不碰 ODV，不 Notify |
-| `0x0E04` | `GTUB` | 读 | EC `CRWM` |
-| `GCPL` / `SPLV` 等 | — | 不确定 | 经 SMI（`SSMP = 0xC1`），ASL 看不到内部 |
+| `HSPPPlugin.dll` + `OS2SOCService.dll` + `OS2SOC.sys` | 策略表 `HSPP_SceneStrategy.dat`、`TurboXSwitchConfig.xml`（含 `Default` 全开）、`TurboXPowerConfig.xml`（含 `FermatB`/`MooreB`/`DarwinB`） | 核心调度引擎（`SchedulEngine`、`SchedulExecuterIntel`、`EvaEngine`）。`OS2SOCService.dll` 导出 `SetCurrentPlxByMMIO` / `SetCurrentPlxByMSR`、`ReadIntelMMIO` / `WriteIntelMMIO`、`ReadIntelMsrReg` / `WriteIntelMsrReg`、`GetCpuPower`，经 `\\.\OS2SOC` 直接调整 Intel PL1/PL2；同时通过 BIOS WMI `SetOdvp5` 通知 Intel DTT 切换策略（EPO / ITM），并处理进程 CPU 亲和性、部分电源方案与核显/独显策略 | 停止（`OS2SOC.sys` 被动空转） |
+| `ProcessControlPlugin.dll` + `HSPP_BGControlConfig.xml` + `TurboXBlackAppConfig.xml` | `HSPP_BGControlConfig.xml` 明确启用 `<product name="ZhuqueC" enable="1"/>` | 后台高耗电进程管控（`ProcessController` / `ProcControlMonitor`）：按周期识别高占用后台进程，执行 Job 限速（`ControlCpuRate`）、进程挂起（`PsSuspendProcess` / `NtSuspendProcess`）、设置效能模式/QoS（`SetProcessInformation` / `SetProcessQosLevel`）、大小核调度（`ControlEPMode`）、I/O 与页面优先级调整及强杀；`TurboXBlackAppConfig.xml` 另列动态壁纸类高耗电桌面软件 | 停止 |
+| `ConferencePowerSavingPlugin.dll` + `ConferencePowerSavingList.xml` | 明确包含本机 `<ZhuqueC>`（`feishu.exe`、`wemeetapp.exe`、`tblive.exe`） | 视频会议专项省电：静音管控（`SetMicrophoneMuteAndVolume`）与通过摄像头扩展单元（`XuWrite`）降低摄像头帧率（`CameraFramerateReduce`） | 停止 |
+| `res\HSPP\HnturboPower.exe` | 打包在 `PCManager\res\HSPP\` 下的 PowerShell 策略脚本 | 激进的应用与浏览器省电策略：写 Edge 策略强制开启效率模式、休眠标签页、关闭启动增强/后台模式/Mica，并包含针对特定网页视频的干预逻辑 | 停止 |
+| `PowerPolicyPlugin.dll` + `HnPerfPowerNexus.exe` | 配合自定义电源计划 `Honor Performance`（`b8a2c9f4-7d3e-4a1b-9c2f-5e8d6a3b1c4f`） | 低电量亮度调节（`LowPowerPolicy`）、IGCL 核显频率控制（`ctlFrequencySetRange`）、按模式切换 Windows 电源计划（`PowerSetActiveScheme`）、电池/睡眠报告与事件上报 | 停止（Windows 电源计划保留最后一次生效值） |
+| `StorageAccelEnginePlugin.dll` + `UnderlyingOptimizationPlugin.dll` | `StorageAccel.xml`（剩余内存 ≥ 70% 触发 `HonorFsFlt`）、`FocusModeConfig.xml` | 存储/I/O 缓存加速（`BenchmarkProcessManager::AccelerateProcessIO`）与前台专注模式优化（`FocusMode::SetForegroundFocusMode`） | 停止 |
+| `HnRSMService`（`HnOmniSenseMgr.dll`、`MonProcess10x64.sys`）与 `SceneDetectionPlugin.dll` | `plugincfg_dfx.xml` 中 `SceneDetectionPlugin` 当前 `<open>0</open>` | 资源中台与进程/场景感知探针（经 `DfxProbePlugin` 与 `PCManager` 通信） | 停止（`MonProcess10x64.sys` 被动空转） |
 
-- EC 事件 `_QB2` 把 `ODV5` / `ODV8` / `ODV9` 和对应的 `ODP` 清零后通知 DTT；`_QB0` 从 EC 恢复全部 ODV。Pro 16 上对应的是 `_QF8`。**这是按场景调度必须有程序常驻的原因**：固件只保存基线，场景值会被清掉。
-- `PPCC` / `NPCC` 的功耗表由 `PL1X` / `PL2X` / `PLWX` 动态填写，ASL 里的静态初值不是运行时的值。
+注：本机注册表 `HKLM\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes` 中存在电脑管家创建的 `Honor Performance`（`b8a2c9f4-7d3e-4a1b-9c2f-5e8d6a3b1c4f`），其处理器最小状态、核心停放、EPP（25）等参数明显偏性能；若停用电脑管家前停在该计划，需手动切回系统「平衡」（`381b4222-f694-41f0-9685-ff5bb260df2e`），或使用本程序电池页「恢复平衡电源计划」与电源模式叠加。
 
-### 48.5 运行时观察
+### 48.4 对本程序的决定与未测量边界
 
-- `HnPerformanceCenter` 的 WMI 调用是 6–13 ms 内的一串突发，批次间隔随负载和供电变化（插电空闲约 9 s、满载约 0.8 s；用电池看视频约 0.5 s），场景切换时有最多 62 次的大批次。
-- 管家运行时用只读命令每秒采样 `GODP` 和 `GPPT`：ODV 的变化几乎都落在管家调用前后 1 秒内（用电池看视频 77 次里 76 次，办公 39 次里 38 次）。**所以这些批次里有写入，写的是 ODV，不是 EC 的 PL1 字段。**
-- 插电和用电池用的是不同的索引（8 和 5），不是同一个参数换档。
-
-### 48.6 对本程序的决定
-
-| 事项 | 决定 | 理由 |
-| --- | --- | --- |
-| 复刻按场景调度 | 不做 | 需要调用 `SODP` 写 EC（红线 8：含义没坐实）；需要常驻后台跟踪场景；本机型的策略表拿不到（48.7） |
-| 只读显示 ODV / PL1 | 暂不做 | 读命令安全，但数值的单位和含义没坐实，用户看不懂 |
-| 高性能模式开关联动电源计划 | 暂不做，缺的数据已补齐 | 做法可以只复用管家建好的 `b8a2` 和「平衡」，管家运行时不做；第四轮已给出放电对比（48.10）。剩下的是产品决定——管家没在跑时要不要替用户动电源计划、拔电后是否切回——留到单独一轮，不在这轮落地 |
-| README | 已更新 | 写明会失去按场景调整、电源计划会停住、怎样切回「平衡」；续航差距注明未测 |
-
-### 48.7 策略数据
-
-- `TurboXPowerConfig.xml`（场景 → power / delta）只有 FermatB、MooreB、DarwinB 三个机型，没有 `ZhuqueC`，也没有 Default。
-- 真正的场景策略在 `HSPP_SceneStrategy.dat`：前 257 字节是 `0x80` 掩码的 XML 头，之后熵约 7.95，是加密或压缩的私有容器。按约定没有解密。
-- `ModifyDcPowerSlide.xml` 有 7 档 EPP（33–70），本机对应哪个 MachineType 不知道；实测用电池时 EPP 只出现过 50。
-
-### 48.8 没确认的事
-
-- ODV5、ODV8 的含义。Pro 16 的线索是 PL1 = ODV5、EPO = ODV8，本机 `_QB2` 也清这几个，但 ASL 没有标注；`GPPT` 读到的 PL1 字段始终是 80，和「ODV5 = PL1」对不上。
-- 高性能模式下和停用管家后，ODV 怎样变化；`_QB2` 何时触发。
-- 普通模式插电时 EPP 切换的执行者（管家还是 Intel DTT）。
-- 续航差距：空闲态已测（48.10）；轻载和真实办公负载没有测，所以只有「多约 5 W」这个量级，没有日常场景的百分比。
-- 第三轮采样约每秒 7.6 次，是管家调用频率的几倍，可能影响了它的节奏；插电的会议、满载，用电池的空闲、会议、满载场景因锁屏或有人操作没有干净数据。
-
-### 48.9 方法边界
-
-- 只观察，不改：没有反汇编、调试、注入或修改管家的二进制文件；ACPI 只读不写，没有加载自定义表；第三轮只调用了 48.4 里标为「读」的命令，并且事先列出 ASL 证据经过确认。
-- 管家运行时本程序必须退出，否则两边都会响应 Fn+P。
-
-### 48.10 第四轮：用电池时的实际差距
-
-第四轮只回答一个问题：停用管家后停在「Honor Performance」时，用电池到底多耗多少。同一台机器上交替切换两个方案、固定负载、固定亮度，读电池放电功率。探针、原始样本和一页报告在本地 `.verify\turbox\round4\`（`measure.ps1`、`analyze.ps1`、`phase3a-idle.csv`、`report.md`），不进仓库。
-
-条件：空闲（无前台活动）、亮度钉在 50、刷新率 60 Hz、电源模式叠加为「最佳能效」`961cc777`（切换方案前后不变）、电池满充 92,041 mWh。顺序 A-B-B-A，每段 6 分钟。
-
-| 段 | 方案 | 放电功率中位数 | 容量差分 | 样本 | IQR/中位数 |
-| --- | --- | --- | --- | --- | --- |
-| A1 | 平衡 | 7,500 mW | 7,190 mW | 348 | 0.03 |
-| B2 | Honor Performance | 12,757 mW | 12,705 mW | 353 | 0.13 |
-| B3 | Honor Performance | 12,296 mW | 12,074 mW | 353 | 0.04 |
-| A4 | 平衡 | 7,371 mW | 7,040 mW | 348 | 0.01 |
-
-- 合并后 7,436 → 12,526 mW，**+68.5 %**；容量差分 +74.1 %，两个判据同号。去掉每段首分钟重算为 +69.2 %，结论不变。
-- A4 回到基线，所以差值来自方案本身，不是温度漂移或后台负载；差异在切换瞬间就出现，两个 B 段之间没有继续上升。
-- 亮度先按「方案自己应用的值」读一次作为切换生效的证据（50 / 45），再钉到 50，四段都是 50；刷新率四段都是 60 Hz。
-- 空闲是最不利的取样点：多出来的约 5 W 更像固定开销（全部核心不停放、PCIe 不降 L0、被动散热改主动），负载越重占比越小。**68 % 不能当成「续航少四成」**。
-- 没有拆单项设置的贡献：那要逐项 `powercfg -setdcvalueindex` 再各测一段，属于另一轮。
+- **不复刻电脑管家整套软件侧 TurboX**：
+  1. 直接挂起/强杀第三方后台进程、改写浏览器组策略、通过私有驱动裸写 Intel MMIO/MSR 寄存器（`OS2SOC.sys`）均具有较高的兼容性与稳定性风险，与本程序轻量、透明、不篡改系统的定位冲突；
+  2. 底层 BIOS/EC 与 Intel IPF/DTT 在禁用电脑管家后依然完整工作，插电及后台干净的日常场景下配合本程序「接电/离电自动切换 Windows 电源模式叠加」已可满足基础能效需求。
+- **未测量边界**：本次只读复查未在本机做「开启电脑管家 vs 禁用电脑管家」的同负载放电 A/B 实测，因此**不预估具体续航差值**。纯电池离电且伴随高耗电后台进程或频繁使用腾讯会议/飞书视频会议时，停用电脑管家失去的场景功耗压制、后台管控与会议摄像头降帧可能带来可感知差异，需用户按实际工作流自行对比电池放电功率后取舍。
 
 ---
 

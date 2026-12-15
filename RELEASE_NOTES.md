@@ -7,6 +7,11 @@ Added:
 - External monitor DDC/CI hardware brightness control on the Display & colour page: appears automatically when external monitors are connected, exposes per-monitor `FlatSlider` brightness sliders backed by a coalesced off-thread I2C writer (`dxva2.dll`), and offers an optional sync toggle following software brightness hotkeys, touchpad left-edge gestures, and internal panel brightness changes (`WmiMonitorBrightnessEvent`).
 - Offline hardware compatibility self-test on the Settings page: runs strictly read-only capability probes across BIOS WMI, ACPI access, power/battery telemetry, touchpad/touchscreen HID, display topology / refresh rates / DDC/CI / Intel 3D LUT / ICC / gamma ramp, and audio subsystems, saving a sanitized report to `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` with one-click Copy and Open actions.
 
+Fixed:
+
+- Colour mode 3D-LUT programming (`PixelTransformation`) and ICC profile association (`DisplayColorProfile`) now target only the built-in display encoder/output (falling back only when an older IGCL driver lacks `ctlGetAdaperDisplayEncoderProperties`), preventing laptop factory calibration tables or ICC profiles from being written to external monitors; `DisplayPage` also shows an HDR / automatic colour management warning on the Colour mode card whenever advanced colour is active.
+- Microphone pickup mode (`MicrophoneSceneController`) now binds each discovered `FxProperties` context GUID to its owning active capture endpoint instead of opening the system default communications microphone, and falls back from `User` to `Volatile` / `Default` stores on read so clean systems still display the active driver preset even when an external USB or Bluetooth microphone is set as default.
+
 ## Honor MagicBook Helper 2.21.2
 
 Changed:

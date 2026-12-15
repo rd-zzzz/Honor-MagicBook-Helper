@@ -2770,6 +2770,9 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **外接屏硬件亮度（DDC/CI）**：`ExternalMonitorBrightness` 基于 `EnumDisplayMonitors` + `DisplayTopology` 排除内置屏后调用 `dxva2.dll` 按每次调用即时创建/销毁物理显示器句柄；`ExternalBrightnessService` 在后台串行 80 ms 合并防抖写 I2C，不阻塞 UI，失败时只报真实错误状态；`Controls/FlatSlider.cs` 按 §51 规范自绘交互滑块（禁用滚轮以防滚动页面误改亮度）；`DisplayPage` 仅在存在外接屏时创建「外接显示器亮度」卡片，可开启「随亮度调节联动」同步响应快捷键、触控板亮度手势及 `WmiMonitorBrightnessEvent`（内置屏亮度变化防重放窗口 500 ms）。
 - **硬件兼容性自检**：`HardwareSelfTestService` 以纯只读、零联网、零主动提权/UAC 方式探测系统环境、荣耀服务、`OemWMIMethod` / `FnLock`、ACPI ACL、`WmiMonitorBrightness`、电源功耗/电池容量、触控板/触摸屏 HID、显示拓扑/刷新率/DDC/CI/ICC/Intel 3D LUT/GammaRamp 与音频能力，在脱敏用户名、主机名、用户路径且不查询序列号与蓝牙音频设备名后写入 `%LOCALAPPDATA%\HonorMagicBookHelper\hardware-self-test.txt`。`SettingsPage` 在驱动与关于卡片之间提供一键自检、复制与打开报告按钮。
 - **实机验证**：`ZQC-P`（BIOS 1.12，单屏 `3120×2080 @ 120 Hz`）实测自检报告（支持 19 项 / 不支持 1 项 / 需关注 1 项，均无脱敏泄漏）、多档 `NormalizeRates` 与离屏 `ControlPanelForm` 页面构建通过。**未做的真机项**：连接实体外接显示器下的 DDC/CI 亮度读写、`WmiMonitorBrightnessEvent` 联动效果，以及 4 档以上刷新率硬件面板的实际切换未在本机复测。
+- **色彩模式与麦克风端点加固（同版修复）**：
+  - `PixelTransformation.Session.Open` 通过 IGCL `ctlGetAdaperDisplayEncoderProperties`（`CTL_ENCODER_CONFIG_FLAG_INTERNAL_DISPLAY = 0x1` 及 `WindowsDisplayEncoderID` 匹配 `DisplayTopology.FindInternalPath().TargetId`）过滤内置面板，仅在旧驱动缺少该导出时回退旧逻辑；`DisplayColorProfile.TryGetIdentity` 移除外接屏回退，避免合盖或外接屏场景错写 ICC；`DisplayPage` 色彩模式卡片补充按需显示的 HDR / ACM 提示。
+  - `MicrophoneSceneController` 改为将每个含 `{16b04f29-43a8-4bf5-81e8-3a2c52be0913},0` 的 `FxProperties` 上下文 GUID 精确绑定到其所属的活跃采集端点（经 `IMMDeviceEnumerator.GetDevice` 打开），避免插接外接蓝牙/USB 麦成为默认通信设备时错写；读取顺序补齐 `User → Volatile → Default` 回退，未写过 `User` 槽的干净机器也可正确回读出厂默认档位。本机只读实测确认内置屏 3D LUT、ICC 与麦克风端点读取全部正常；多屏真机、HDR/ACM 开启态及外接麦克风切换场景留待后续真机验证计划覆盖。
 
 
 

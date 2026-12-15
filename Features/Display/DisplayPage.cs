@@ -57,6 +57,7 @@ internal sealed class DisplayPage : ControlPanelPage
 
     private Card? _colorSection;
     private readonly List<(EyeCareColorSpace Space, RadioButton Button)> _colorButtons = [];
+    private Label? _colorHdrNotice;
     private Label? _colorStatus;
     private Label? _colorTitleStatus;
     private bool _updating;
@@ -192,6 +193,24 @@ internal sealed class DisplayPage : ControlPanelPage
             out _colorTitleStatus,
             PanelIcon.Palette);
         _colorSection = card;
+
+        // HDR and Windows automatic colour management hand colour conversion to DWM, which
+        // can override or double-map the 3D LUT and ICC association. Show only while active.
+        _colorHdrNotice = new Label
+        {
+            Text = L.T(
+                "Включены HDR или автоматическое управление цветом. Цветовой режим может работать неточно.",
+                "HDR or automatic colour management is on. Colour modes may not display accurately.",
+                "HDR 或自动色彩管理已开启，色彩模式可能显示不准确。"),
+            Font = AppTheme.LegendFont,
+            ForeColor = AppTheme.Danger,
+            BackColor = AppTheme.Card,
+            AutoSize = false,
+            Height = LineHeight(AppTheme.LegendFont) * 2,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4)),
+            Visible = false
+        };
+        card.Controls.Add(_colorHdrNotice);
 
         card.Controls.Add(CreateColorGrid());
 
@@ -674,6 +693,8 @@ internal sealed class DisplayPage : ControlPanelPage
                 button.Checked = value == space;
             if (_colorTitleStatus is not null)
                 _colorTitleStatus.Text = ColorModeController.ModeName(space);
+            if (_colorHdrNotice is not null)
+                _colorHdrNotice.Visible = AdvancedColor.IsEnabled();
         }
         _updating = false;
 

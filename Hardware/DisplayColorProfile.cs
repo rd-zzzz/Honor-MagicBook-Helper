@@ -290,7 +290,6 @@ internal static class DisplayColorProfile
                 if (result != 0)
                     return false;
 
-                PathInfo? fallback = null;
                 for (var index = 0; index < pathCount; index++)
                 {
                     var path = Marshal.PtrToStructure<PathInfo>(IntPtr.Add(paths, index * pathSize));
@@ -303,15 +302,6 @@ internal static class DisplayColorProfile
                         source = path.SourceInfo.Id;
                         return true;
                     }
-
-                    fallback ??= path;
-                }
-
-                if (fallback is { } first)
-                {
-                    adapter = first.SourceInfo.AdapterId;
-                    source = first.SourceInfo.Id;
-                    return true;
                 }
 
                 return false;

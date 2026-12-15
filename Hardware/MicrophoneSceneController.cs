@@ -41,6 +41,15 @@ internal static class MicrophoneSceneController
     private const int StorageReadWrite = 2;
     private const int ContextAll = 23;
 
+    private readonly record struct StoreTarget(string DeviceId, Guid Context);
+
+    private enum StoreScope
+    {
+        User,
+        Volatile,
+        Default
+    }
+
     internal static string Name(MicrophoneScene scene) => scene switch
     {
         MicrophoneScene.Single => L.T("Один человек", "Single person", "单人场景"),
@@ -54,7 +63,7 @@ internal static class MicrophoneSceneController
         {
             try
             {
-                return Contexts().Count > 0;
+                return Targets().Count > 0;
             }
             catch (Exception exception)
             {
@@ -69,18 +78,21 @@ internal static class MicrophoneSceneController
     {
         try
         {
-            using var endpoint = Endpoint.Open();
-            if (endpoint is null)
-                return null;
-
-            foreach (var context in Contexts())
+            foreach (var target in Targets())
             {
-                using var store = endpoint.OpenStore(context, StorageReadOnly);
-                if (store?.Read() is not { } value)
+                using var endpoint = Endpoint.Open(target.DeviceId);
+                if (endpoint is null)
                     continue;
 
-                if (value is 2 or 3 or 19)
-                    return (MicrophoneScene)value;
+                // User wins over Volatile and Default so a saved setting matches after reboot
+                // and after a write where the volatile store is unavailable, while a clean
+                // machine that has never written User still falls back to the driver's Default.
+                foreach (var scope in new[] { StoreScope.User, StoreScope.Volatile, StoreScope.Default })
+                {
+                    using var store = endpoint.OpenStore(target.Context, StorageReadOnly, scope);
+                    if (store?.Read() is { } value && value is 2 or 3 or 19)
+                        return (MicrophoneScene)value;
+                }
             }
 
             return null;
@@ -97,20 +109,21 @@ internal static class MicrophoneSceneController
     {
         try
         {
-            using var endpoint = Endpoint.Open();
-            if (endpoint is null)
-                return false;
-
-            foreach (var context in Contexts())
+            foreach (var target in Targets())
             {
-                using var store = endpoint.OpenStore(context, StorageReadWrite);
+                using var endpoint = Endpoint.Open(target.DeviceId);
+                if (endpoint is null)
+                    continue;
+
+                using var store = endpoint.OpenStore(target.Context, StorageReadWrite, StoreScope.User);
                 if (store is null || !store.Write((uint)scene))
                     continue;
 
                 // A running APO looks at the volatile copy first. If the driver refuses it the
                 // value is still stored and applies the next time the endpoint is opened.
-                using var volatileStore = endpoint.OpenStore(context, StorageReadWrite, @volatile: true);
-                volatileStore?.Write((uint)scene);
+                using var volatileStore = endpoint.OpenStore(target.Context, StorageReadWrite, StoreScope.Volatile);
+                if (volatileStore is null || !volatileStore.Write((uint)scene))
+                    AppLog.Info($"Volatile microphone effect store was not updated for {scene}");
 
                 return store.Read() == (uint)scene;
             }
@@ -125,23 +138,27 @@ internal static class MicrophoneSceneController
     }
 
     /// <summary>
-    /// The store-context GUIDs worth trying: the <c>FxProperties</c> subkeys of the capture
-    /// endpoints that already hold our property. The activation call needs the GUID before any
-    /// store can be opened, so it is read from the registry.
+    /// Pairs each active capture endpoint with the <c>FxProperties</c> store-context GUID that
+    /// already holds our property. Binding the context to its owning endpoint keeps an external
+    /// Bluetooth or USB default microphone from hijacking writes meant for the internal array.
     /// </summary>
-    private static List<Guid> Contexts()
+    private static List<StoreTarget> Targets()
     {
-        var contexts = new List<Guid>();
-        foreach (var id in EndpointIds())
+        var targets = new List<StoreTarget>();
+        foreach (var (deviceId, registryId) in ActiveCaptureEndpoints())
         {
             using var fx = Registry.LocalMachine.OpenSubKey(
-                $@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\{id}\FxProperties");
+                $@"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Capture\{registryId}\FxProperties");
             if (fx is null)
                 continue;
 
             foreach (var name in fx.GetSubKeyNames())
             {
-                if (!Guid.TryParse(name, out var context) || contexts.Contains(context))
+                if (!Guid.TryParse(name, out var context))
+                    continue;
+
+                var candidate = new StoreTarget(deviceId, context);
+                if (targets.Contains(candidate))
                     continue;
 
                 foreach (var scope in new[] { "User", "Default", "Volatile" })
@@ -150,19 +167,19 @@ internal static class MicrophoneSceneController
                     if (key?.GetValue(SceneValueName) is not int)
                         continue;
 
-                    contexts.Add(context);
+                    targets.Add(candidate);
                     break;
                 }
             }
         }
 
-        return contexts;
+        return targets;
     }
 
-    /// <summary>Endpoint ids in the registry form, without the leading device prefix.</summary>
-    private static List<string> EndpointIds()
+    /// <summary>Active capture endpoints with both full Core Audio id and registry key id.</summary>
+    private static List<(string DeviceId, string RegistryId)> ActiveCaptureEndpoints()
     {
-        var ids = new List<string>();
+        var ids = new List<(string DeviceId, string RegistryId)>();
         var enumerator = CoreAudio.CreateEnumerator();
         try
         {
@@ -183,11 +200,11 @@ internal static class MicrophoneSceneController
 
                     try
                     {
-                        if (device.GetId(out var id) != 0 || id is null)
+                        if (device.GetId(out var id) != 0 || string.IsNullOrEmpty(id))
                             continue;
 
                         var start = id.LastIndexOf('{');
-                        ids.Add(start >= 0 ? id[start..] : id);
+                        ids.Add((id, start >= 0 ? id[start..] : id));
                     }
                     finally
                     {
@@ -210,24 +227,20 @@ internal static class MicrophoneSceneController
         return ids;
     }
 
-    /// <summary>The default capture endpoint, kept alive for the length of one read or write.</summary>
+    /// <summary>A specific capture endpoint, kept alive for the length of one read or write.</summary>
     private sealed class Endpoint : IDisposable
     {
         private readonly CoreAudio.IMMDevice _device;
 
         private Endpoint(CoreAudio.IMMDevice device) => _device = device;
 
-        internal static Endpoint? Open()
+        internal static Endpoint? Open(string deviceId)
         {
             var enumerator = CoreAudio.CreateEnumerator();
             CoreAudio.IMMDevice? device = null;
             try
             {
-                // Communications first, multimedia second: the same order the microphone mute
-                // uses, so both features always talk about the same endpoint.
-                var result = enumerator.GetDefaultAudioEndpoint(CoreAudio.DataFlowCapture, 2, out device);
-                if (result == CoreAudio.ErrorNotFound)
-                    result = enumerator.GetDefaultAudioEndpoint(CoreAudio.DataFlowCapture, 1, out device);
+                var result = enumerator.GetDevice(deviceId, out device);
                 if (result != 0 || device is null)
                     return null;
 
@@ -243,7 +256,7 @@ internal static class MicrophoneSceneController
             }
         }
 
-        internal StoreHandle? OpenStore(Guid context, int access, bool @volatile = false)
+        internal StoreHandle? OpenStore(Guid context, int access, StoreScope scope)
         {
             var contextBytes = context.ToByteArray();
             var clsid = Marshal.AllocHGlobal(contextBytes.Length);
@@ -263,14 +276,17 @@ internal static class MicrophoneSceneController
                     return null;
 
                 var effects = (Effects)instance;
-                var opened = @volatile
-                    ? effects.OpenVolatilePropertyStore(access, out var store)
-                    : effects.OpenUserPropertyStore(access, out store);
-                if (opened != 0 || store is null)
+                var opened = scope switch
+                {
+                    StoreScope.Default => effects.OpenDefaultPropertyStore(access, out var defaultStore) == 0 ? defaultStore : null,
+                    StoreScope.Volatile => effects.OpenVolatilePropertyStore(access, out var volatileStore) == 0 ? volatileStore : null,
+                    _ => effects.OpenUserPropertyStore(access, out var userStore) == 0 ? userStore : null
+                };
+                if (opened is null)
                     return null;
 
                 instance = null;
-                return new StoreHandle(store, effects);
+                return new StoreHandle(opened, effects);
             }
             catch (Exception exception)
             {

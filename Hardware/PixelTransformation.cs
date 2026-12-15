@@ -32,6 +32,10 @@ internal static class PixelTransformation
     private const int BlockSize = 144;
     private const int ReadRequestSize = 272;
     private const int WriteRequestSize = 32;
+    private const int EncoderPropertiesSize = 112;
+    private const int EncoderOsIdOffset = 8;
+    private const int EncoderConfigFlagsOffset = 36;
+    private const uint EncoderFlagInternalDisplay = 0x00000001;
     private const int BlockTypeLut = 2;
     private const double QuantizationTolerance = 2.0 / 1024.0 + 0.00001;
 
@@ -114,7 +118,13 @@ internal static class PixelTransformation
             _block = block;
         }
 
-        /// <summary>Opens the driver and finds the one display that carries a 3D-LUT block.</summary>
+        /// <summary>
+        /// Opens the driver and finds the internal panel's 3D-LUT block. External displays
+        /// attached to the Intel GPU can expose their own LUT blocks, so outputs reported as
+        /// non-internal by IGCL are skipped rather than programmed with the laptop panel's
+        /// factory calibration. If the encoder query itself is unavailable on an older driver,
+        /// falls back to the first output with a 3D-LUT block.
+        /// </summary>
         internal static Session? Open()
         {
             var init = Alloc(36);
@@ -127,17 +137,62 @@ internal static class PixelTransformation
                 if (ctlInit(init, out api) != 0)
                     return null;
 
-                foreach (var device in Enumerate(ctlEnumerateDevices, api))
-                foreach (var display in Enumerate(ctlEnumerateDisplayOutputs, device))
-                {
-                    var block = FindLutBlock(display);
-                    if (block == IntPtr.Zero)
-                        continue;
-                    owned = true;
-                    return new Session(api, display, block);
-                }
+                var internalTargetId = DisplayTopology.FindInternalPath()?.TargetId;
+                var encoderQuerySupported = false;
+                IntPtr fallbackDisplay = IntPtr.Zero;
+                IntPtr fallbackBlock = IntPtr.Zero;
 
-                return null;
+                try
+                {
+                    foreach (var device in Enumerate(ctlEnumerateDevices, api))
+                    foreach (var display in Enumerate(ctlEnumerateDisplayOutputs, device))
+                    {
+                        var queried = TryReadEncoderProperties(display, out var osId, out var encoderFlags);
+                        if (queried)
+                        {
+                            encoderQuerySupported = true;
+                            var isInternal = (encoderFlags & EncoderFlagInternalDisplay) != 0
+                                || (internalTargetId is { } target && osId == target);
+                            if (!isInternal)
+                                continue;
+                        }
+
+                        var block = FindLutBlock(display);
+                        if (block == IntPtr.Zero)
+                            continue;
+
+                        if (queried)
+                        {
+                            owned = true;
+                            return new Session(api, display, block);
+                        }
+
+                        if (fallbackBlock == IntPtr.Zero)
+                        {
+                            fallbackDisplay = display;
+                            fallbackBlock = block;
+                        }
+                        else
+                        {
+                            Marshal.FreeHGlobal(block);
+                        }
+                    }
+
+                    if (!encoderQuerySupported && fallbackBlock != IntPtr.Zero)
+                    {
+                        var block = fallbackBlock;
+                        fallbackBlock = IntPtr.Zero;
+                        owned = true;
+                        return new Session(api, fallbackDisplay, block);
+                    }
+
+                    return null;
+                }
+                finally
+                {
+                    if (fallbackBlock != IntPtr.Zero)
+                        Marshal.FreeHGlobal(fallbackBlock);
+                }
             }
             catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException)
             {
@@ -148,6 +203,31 @@ internal static class PixelTransformation
                 if (!owned && api != IntPtr.Zero)
                     ctlClose(api);
                 Marshal.FreeHGlobal(init);
+            }
+        }
+
+        private static bool TryReadEncoderProperties(IntPtr display, out uint osId, out uint encoderFlags)
+        {
+            osId = 0;
+            encoderFlags = 0;
+            var properties = Alloc(EncoderPropertiesSize);
+            try
+            {
+                Put(properties, 0, EncoderPropertiesSize);
+                if (ctlGetAdaperDisplayEncoderProperties(display, properties) != 0)
+                    return false;
+
+                osId = (uint)Int(properties, EncoderOsIdOffset);
+                encoderFlags = (uint)Int(properties, EncoderConfigFlagsOffset);
+                return true;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return false;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(properties);
             }
         }
 
@@ -342,6 +422,10 @@ internal static class PixelTransformation
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern uint ctlEnumerateDisplayOutputs(IntPtr device, ref uint count, IntPtr displays);
+
+    // Intel's IGCL export omits the second 't' in "Adapter" by specification.
+    [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
+    private static extern uint ctlGetAdaperDisplayEncoderProperties(IntPtr display, IntPtr properties);
 
     [DllImport(Library, CallingConvention = CallingConvention.Cdecl)]
     private static extern uint ctlPixelTransformationGetConfig(IntPtr display, IntPtr config);

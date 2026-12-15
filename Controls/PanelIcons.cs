@@ -76,6 +76,7 @@ internal enum PanelIcon
     FnLock,
     SelfTest,
     Copy,
+    Close,
 }
 
 /// <summary>
@@ -198,6 +199,7 @@ internal static class PanelIcons
             case PanelIcon.FnLock: FnLock(stroke, fill); break;
             case PanelIcon.SelfTest: SelfTest(stroke, fill); break;
             case PanelIcon.Copy: Copy(stroke, fill); break;
+            case PanelIcon.Close: Close(stroke, fill); break;
         }
     }
 
@@ -867,5 +869,11 @@ internal static class PanelIcons
         stroke.AddLine(3.6F, 13.6F, 10.0F, 13.6F);
         stroke.AddLine(10.0F, 13.6F, 11.0F, 12.6F);
         stroke.AddLine(11.0F, 12.6F, 11.0F, 11.6F);
+    }
+
+    private static void Close(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Line(stroke, 4.0F, 4.0F, 12.0F, 12.0F);
+        Line(stroke, 12.0F, 4.0F, 4.0F, 12.0F);
     }
 }

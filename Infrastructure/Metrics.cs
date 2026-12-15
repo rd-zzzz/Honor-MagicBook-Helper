@@ -176,6 +176,12 @@ internal static class Metrics
     internal const int FooterHeight = 26;
     internal const int FooterUpdateWidth = 200;
     internal const int FooterPinWidth = 34;
+    // Seamless top strip of the frameless panel: holds only the close button on the right,
+    // with no system caption bar or window title.
+    internal const int TopBarHeight = 28;
+    internal const int TopBarPadding = 4;
+    internal const int CloseButtonWidth = 32;
+    internal const int FloatingResizeGrip = 4;
 
     // ---- Overview sensor strip ------------------------------------------------
     /// <summary>

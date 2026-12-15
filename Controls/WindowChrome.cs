@@ -13,6 +13,8 @@ namespace HonorMagicBookHelper;
 internal static class WindowChrome
 {
     private const int DwmwaUseImmersiveDarkMode = 20;
+    private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwcpRound = 2;
     private const uint WmSetIcon = 0x0080;
     private const int IconBig = 1;
     private const int SmCxIcon = 11;
@@ -52,6 +54,23 @@ internal static class WindowChrome
         }
 
         ApplyScrollBars(form);
+    }
+
+    /// <summary>
+    /// Requests Windows 11 native rounded corners and DWM shadow for a frameless panel.
+    /// Silently ignored on older Windows versions that do not support the attribute.
+    /// </summary>
+    internal static void ApplyRoundedCorners(Form form)
+    {
+        if (form.IsDisposed)
+            return;
+
+        var preference = DwmwcpRound;
+        if (form.IsHandleCreated)
+            DwmSetWindowAttribute(form.Handle, DwmwaWindowCornerPreference, ref preference, sizeof(int));
+        else
+            form.HandleCreated += (_, _) =>
+                DwmSetWindowAttribute(form.Handle, DwmwaWindowCornerPreference, ref preference, sizeof(int));
     }
 
     private static void ApplyTaskbarIcon(Form form)

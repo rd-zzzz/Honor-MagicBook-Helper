@@ -55,10 +55,14 @@ internal sealed class ControlPanelForm : Form
         Hiding
     }
 
+    private const int WmNcCalcSize = 0x0083;
+    private const uint WmNcLButtonDown = 0x00A1;
     private const int WmSysCommand = 0x0112;
     private const int WmMoving = 0x0216;
     private const int ScSize = 0xF000;
     private const int ScMove = 0xF010;
+    private const int HtCaption = 2;
+    private const int HtTop = 12;
 
     private readonly BacklightScheduleService _schedule;
     private readonly EyeCareService _eyeCare;
@@ -238,6 +242,7 @@ internal sealed class ControlPanelForm : Form
         AddNavigation();
         BuildLayout();
         WindowChrome.Apply(this);
+        WindowChrome.ApplyRoundedCorners(this);
 
         Shown += OnShown;
         Activated += OnActivated;
@@ -522,6 +527,9 @@ internal sealed class ControlPanelForm : Form
     private static extern bool SetWindowPos(
         IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
@@ -628,6 +636,27 @@ internal sealed class ControlPanelForm : Form
         // few pixels wide with nothing that can be chosen.
         if (NativePopupMenu.TryHandleOwnerDrawMessage(ref message))
             return;
+
+        // Remove the system caption bar so the panel opens as a seamless rounded surface like
+        // the Start menu. Docked mode claims the entire window rectangle (no invisible frame
+        // gap above the taskbar); floating mode restores only the top edge so Windows keeps
+        // the native invisible left, right and bottom resize borders.
+        if (message.Msg == WmNcCalcSize && message.WParam != IntPtr.Zero)
+        {
+            if (_docked)
+            {
+                message.Result = IntPtr.Zero;
+                return;
+            }
+
+            var proposed = Marshal.PtrToStructure<WindowRect>(message.LParam);
+            var originalTop = proposed.Top;
+            base.WndProc(ref message);
+            var calculated = Marshal.PtrToStructure<WindowRect>(message.LParam);
+            calculated.Top = originalTop;
+            Marshal.StructureToPtr(calculated, message.LParam, false);
+            return;
+        }
 
         if (_docked)
         {
@@ -879,12 +908,100 @@ internal sealed class ControlPanelForm : Form
         };
 
         // The order of addition sets the docking: Fill is added first and takes
-        // the remainder after the side panels, the footer last so that it spans
-        // the whole width below both of them.
+        // the remainder after the side panels; the top strip and footer are added
+        // last so both span the full width of the window.
         Controls.Add(_host);
         Controls.Add(separator);
         Controls.Add(sidebarPanel);
+        Controls.Add(BuildTopBar());
         Controls.Add(BuildFooter());
+    }
+
+    /// <summary>
+    /// Seamless top strip replacing the system caption bar: continues the sidebar surface
+    /// and divider to the top edge, omits the window title and icon, and places only a
+    /// quiet close button in the top-right corner. In floating mode the strip also acts
+    /// as the drag handle and top resize edge.
+    /// </summary>
+    private Panel BuildTopBar()
+    {
+        var topBar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = Scale(Metrics.TopBarHeight),
+            BackColor = AppTheme.Background
+        };
+
+        var topRight = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = AppTheme.Background,
+            Padding = new Padding(0, Scale(Metrics.TopBarPadding), Scale(Metrics.TopBarPadding), 0)
+        };
+
+        var closeButton = new FlatActionButton
+        {
+            Icon = PanelIcon.Close,
+            Variant = ActionButtonVariant.Icon,
+            BackColor = AppTheme.Background,
+            Dock = DockStyle.Right,
+            Width = Scale(Metrics.CloseButtonWidth),
+            Margin = Padding.Empty
+        };
+        _navTooltip.SetToolTip(closeButton, L.T("Закрыть", "Close", "关闭"));
+        closeButton.Click += (_, _) => Close();
+        topRight.Controls.Add(closeButton);
+
+        var topSeparator = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 1,
+            BackColor = AppTheme.Separator
+        };
+
+        var topRail = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = Scale(Metrics.RailWidth),
+            BackColor = AppTheme.Sidebar
+        };
+
+        if (!_docked)
+        {
+            AttachFloatingDrag(topRight);
+            AttachFloatingDrag(topSeparator);
+            AttachFloatingDrag(topRail);
+        }
+
+        topBar.Controls.Add(topRight);
+        topBar.Controls.Add(topSeparator);
+        topBar.Controls.Add(topRail);
+        return topBar;
+    }
+
+    private void AttachFloatingDrag(Control surface)
+    {
+        var resizeGrip = Scale(Metrics.FloatingResizeGrip);
+        surface.MouseMove += (_, eventArgs) =>
+        {
+            var target = eventArgs.Y < resizeGrip ? Cursors.SizeNS : Cursors.Default;
+            if (surface.Cursor != target)
+                surface.Cursor = target;
+        };
+        surface.MouseLeave += (_, _) =>
+        {
+            if (surface.Cursor != Cursors.Default)
+                surface.Cursor = Cursors.Default;
+        };
+        surface.MouseDown += (_, eventArgs) =>
+        {
+            if (eventArgs.Button != MouseButtons.Left)
+                return;
+
+            ReleaseCapture();
+            var hitTest = eventArgs.Y < resizeGrip ? HtTop : HtCaption;
+            NativeMethods.SendMessage(Handle, WmNcLButtonDown, new IntPtr(hitTest), IntPtr.Zero);
+        };
     }
 
     /// <summary>

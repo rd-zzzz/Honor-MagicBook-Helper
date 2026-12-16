@@ -17,7 +17,9 @@ internal sealed class AudioPage : ControlPanelPage
     private Label? _microphoneStatus;
     private bool _updating;
     private bool _busy;
+    private bool _microphoneBusy;
     private int _refreshGeneration;
+    private int _microphoneGeneration;
 
     internal AudioPage(ControlPanelForm owner) : base(owner)
     {
@@ -80,7 +82,7 @@ internal sealed class AudioPage : ControlPanelPage
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
-                    ApplyMicrophone(value);
+                    _ = ApplyMicrophoneAsync(value);
             };
 
             _scenes.Add((scene, button));
@@ -128,8 +130,11 @@ internal sealed class AudioPage : ControlPanelPage
                     button.Checked = profile == value;
             }
 
-            foreach (var (value, button) in _scenes)
-                button.Checked = scene == value;
+            if (!_microphoneBusy)
+            {
+                foreach (var (value, button) in _scenes)
+                    button.Checked = scene == value;
+            }
         }
         finally
         {
@@ -137,10 +142,44 @@ internal sealed class AudioPage : ControlPanelPage
         }
     }
 
-    private void ApplyMicrophone(MicrophoneScene scene)
+    private async Task ApplyMicrophoneAsync(MicrophoneScene scene)
     {
-        // No privileged task here: the effects store of an endpoint takes a user-mode write.
-        if (MicrophoneSceneController.Write(scene))
+        if (_microphoneBusy)
+        {
+            RefreshState();
+            return;
+        }
+
+        _microphoneBusy = true;
+        var generation = ++_microphoneGeneration;
+        if (_microphoneStatus is not null)
+            SetBusy(_microphoneStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        foreach (var (_, button) in _scenes)
+            button.Enabled = false;
+
+        bool applied;
+        try
+        {
+            // No privileged task here: the effects store takes a user-mode COM write off the UI thread.
+            applied = await Task.Run(() => MicrophoneSceneController.Write(scene));
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not change microphone scene", exception);
+            applied = false;
+        }
+        finally
+        {
+            _microphoneBusy = false;
+        }
+
+        if (IsDisposed || generation != _microphoneGeneration)
+            return;
+
+        foreach (var (_, button) in _scenes)
+            button.Enabled = true;
+
+        if (applied)
         {
             if (_microphoneStatus is not null)
                 SetApplied(_microphoneStatus);

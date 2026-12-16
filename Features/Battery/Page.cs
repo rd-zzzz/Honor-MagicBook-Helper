@@ -62,6 +62,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private bool _performanceBusy;
     private bool _updating;
     private bool _busy;
+    private bool _probing;
     private int _probeGeneration;
 
     internal BatteryPage(ControlPanelForm owner) : base(owner)
@@ -526,10 +527,6 @@ internal sealed class BatteryPage : ControlPanelPage
         RefreshPerformance(state);
         RefreshWindowsPowerMode();
         RefreshPowerAlerts();
-        _updating = true;
-        foreach (var (mode, button) in _buttons)
-            button.Checked = state.BatteryMode == mode;
-        _updating = false;
 
         var power = SystemInformation.PowerStatus;
         var hasBatteryPercent =
@@ -543,6 +540,14 @@ internal sealed class BatteryPage : ControlPanelPage
             ? (int)Math.Round(power.BatteryLifePercent * 100)
             : null);
         _ = RefreshBatteryAndDiagnosticsAsync();
+
+        if (_busy)
+            return;
+
+        _updating = true;
+        foreach (var (mode, button) in _buttons)
+            button.Checked = state.BatteryMode == mode;
+        _updating = false;
 
         var oneTimeRestore = HardwareSettings.OneTimeFullChargeRestoreMode;
         if (oneTimeRestore is { } restoreMode)
@@ -787,7 +792,6 @@ internal sealed class BatteryPage : ControlPanelPage
 
         if (outcome == HardwareApplyOutcome.Applied)
         {
-            HardwareSettings.PowerUnlock = enablePerformance;
             HardwareSettings.PerformanceModeActive = enablePerformance;
 
             var winApplied = true;
@@ -840,6 +844,10 @@ internal sealed class BatteryPage : ControlPanelPage
     /// </summary>
     private async Task RefreshBatteryAndDiagnosticsAsync()
     {
+        if (_probing)
+            return;
+
+        _probing = true;
         var generation = ++_probeGeneration;
         BatteryCapacity? capacity;
         bool diagnosticDisabled;
@@ -852,6 +860,10 @@ internal sealed class BatteryPage : ControlPanelPage
         {
             AppLog.Error("Background battery capacity probe failed", exception);
             return;
+        }
+        finally
+        {
+            _probing = false;
         }
 
         if (IsDisposed || generation != _probeGeneration || _reportBusy)

@@ -256,9 +256,22 @@ internal sealed class BacklightScheduleService : IDisposable
         if (_disposed || !HardwareSettings.BacklightScheduleEnabled)
             return;
 
-        var next = _manualOverrideUntil is { } until && until > now
-            ? until
-            : GetNextBoundary(now);
+        DateTime next;
+        if (_manualOverrideUntil is { } until && until > now)
+        {
+            next = until;
+        }
+        else if (HardwareSettings.BacklightOnHour == HardwareSettings.BacklightOffHour)
+        {
+            // Equal hours mean all-day backlight with no scheduled boundary transition.
+            _timer.Change(Timeout.Infinite, Timeout.Infinite);
+            return;
+        }
+        else
+        {
+            next = GetNextBoundary(now);
+        }
+
         // Subtract in UTC so a DST transition between now and the next boundary does not
         // shift the timer by an hour.
         var due = next.ToUniversalTime() - now.ToUniversalTime();

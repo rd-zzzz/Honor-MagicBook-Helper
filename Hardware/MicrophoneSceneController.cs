@@ -49,7 +49,9 @@ internal static class MicrophoneSceneController
     private const string SceneValueName = "{16b04f29-43a8-4bf5-81e8-3a2c52be0913},0";
 
     private static readonly Lock Gate = new();
-    private static bool? _cachedAvailable;
+    private static bool _cachedAvailable;
+    private static long _lastFalseProbeTick;
+    private const long FalseProbeCooldownMilliseconds = 5_000;
 
     internal static string Name(MicrophoneScene scene) => scene switch
     {
@@ -64,11 +66,22 @@ internal static class MicrophoneSceneController
         {
             lock (Gate)
             {
-                if (_cachedAvailable is { } cached)
-                    return cached;
+                if (_cachedAvailable)
+                    return true;
+                if (_lastFalseProbeTick != 0
+                    && Environment.TickCount64 - _lastFalseProbeTick < FalseProbeCooldownMilliseconds)
+                    return false;
 
                 var supported = ProbeSupport();
-                _cachedAvailable = supported;
+                if (supported)
+                {
+                    _cachedAvailable = true;
+                    _lastFalseProbeTick = 0;
+                }
+                else
+                {
+                    _lastFalseProbeTick = Environment.TickCount64;
+                }
                 return supported;
             }
         }

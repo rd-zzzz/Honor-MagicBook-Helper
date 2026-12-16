@@ -38,8 +38,8 @@ internal static class BatteryCapacityReader
     {
         lock (CacheLock)
         {
-            if (_cached is { } cached && DateTime.UtcNow - _cachedAt < Lifetime)
-                return cached;
+            if (_cachedAt != default && DateTime.UtcNow - _cachedAt < Lifetime)
+                return _cached;
 
             _cached = Query();
             _cachedAt = DateTime.UtcNow;

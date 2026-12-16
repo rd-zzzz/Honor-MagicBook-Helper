@@ -75,12 +75,33 @@ internal sealed class ApplicationUpdateService
     /// restart. The settings page and the driver window can both start it.
     /// </summary>
     private static int _applying;
+    private static ApplicationUpdate? _activeUpdate;
+    private static ApplicationUpdateProgress? _activeProgress;
+    private static Exception? _lastFailure;
+    private static readonly Lock ActiveStateLock = new();
+
+    internal static event Action? ActiveStateChanged;
 
     /// <summary>
     /// True while another window - or the same window before it was rebuilt by a language
     /// or theme change - is already downloading the update.
     /// </summary>
     internal static bool IsApplying => Volatile.Read(ref _applying) != 0;
+
+    internal static ApplicationUpdate? ActiveUpdate
+    {
+        get { lock (ActiveStateLock) return _activeUpdate; }
+    }
+
+    internal static ApplicationUpdateProgress? LatestProgress
+    {
+        get { lock (ActiveStateLock) return _activeProgress; }
+    }
+
+    internal static Exception? LastFailure
+    {
+        get { lock (ActiveStateLock) return _lastFailure; }
+    }
 
     /// <summary>
     /// The server is considered gone when nothing arrives for this long. The HTTP client's
@@ -206,26 +227,54 @@ internal sealed class ApplicationUpdateService
                 "An update is already being downloaded.",
                 "更新正在下载中。"));
 
+        lock (ActiveStateLock)
+        {
+            _activeUpdate = update;
+            _activeProgress = new ApplicationUpdateProgress(ApplicationUpdatePhase.Connecting, 0, 0, 0);
+            _lastFailure = null;
+        }
+        ActiveStateChanged?.Invoke();
+
+        IProgress<ApplicationUpdateProgress> trackedProgress = new Progress<ApplicationUpdateProgress>(report =>
+        {
+            lock (ActiveStateLock)
+                _activeProgress = report;
+            progress?.Report(report);
+            ActiveStateChanged?.Invoke();
+        });
+
         try
         {
             var updateDirectory = Path.Combine(UpdateRoot, update.Version.ToString());
             Directory.CreateDirectory(updateDirectory);
             var downloadedPath = Path.Combine(updateDirectory, "HonorMagicBookHelper.exe");
 
-            await DownloadFileAsync(update, downloadedPath, progress, cancellationToken);
-            progress?.Report(new ApplicationUpdateProgress(
+            await DownloadFileAsync(update, downloadedPath, trackedProgress, cancellationToken);
+            trackedProgress.Report(new ApplicationUpdateProgress(
                 ApplicationUpdatePhase.Verifying, 100, update.Size, update.Size));
             await ValidateDownloadedApplicationAsync(downloadedPath, update, cancellationToken);
             PreloadReferencedAssemblies();
-            progress?.Report(new ApplicationUpdateProgress(
+            trackedProgress.Report(new ApplicationUpdateProgress(
                 ApplicationUpdatePhase.Installing, 100, update.Size, update.Size));
             await ApplyUpdateAsync(downloadedPath, cancellationToken);
             StartUpdatedApplication();
             Application.Exit();
         }
+        catch (Exception exception)
+        {
+            lock (ActiveStateLock)
+                _lastFailure = exception;
+            throw;
+        }
         finally
         {
+            lock (ActiveStateLock)
+            {
+                _activeUpdate = null;
+                _activeProgress = null;
+            }
             Volatile.Write(ref _applying, 0);
+            ActiveStateChanged?.Invoke();
         }
     }
 

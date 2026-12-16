@@ -2780,6 +2780,16 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **未安装与部分失败文案对齐**：核心或奇安信服务全部未安装时不再按失败报错，而是直接提示「未安装，无需操作」并写中性结果行；`DisableSecuritySdk` 仅在服务确实已停止且已禁用自启时计入完成数，`HonorServicesPage.FormatOperationLine` 在存在失败或残留进程时按失败/部分完成展示，避免主行出现「已禁用 1 项」的矛盾提示。
 - **验证**：`verify.ps1` 新增 `HonorServices.ParsingAndFormatting` 测试用例，校验 `ParseImagePath`、`IsKeptProcessPath`、未安装与多服务状态摘要及失败结果行格式化。
 
+---
+
+## 65. 全仓只读审查问题系统性修复（2.23.1）
+
+- **服务管理补全与真值修正（H1 / E1 / M19 / L8–L10）**：`CoreServiceNames` 纳入 `HunterCampService`（保留其原始 Manual 启动类型，`EnableAll` 仅对 `ServiceAutoStart` 服务拉起进程）；`QueryService` 改为仅在读取 `service.Status` 成功后才置 `installed = true`（修复 1060 缺失服务被误判为已安装的问题）；`TryStartService` 不再吞掉奇安信服务 10 s 启动超时；`DisableAll` 按 `MBAMainService` 名称判断而非 `names[0]`，`Kill` 仅在 3 s 内确认退出时返回 `true`；`HonorServiceActionResult.TryParse` 兼容 5 段旧记录，`FormatOperationLine` 为跨天记录补全日期前缀。
+- **驱动更新、校验与备份链路加固（H2 / M1–M4 / M20 / M21 / L14–L15）**：`DriverUpdateService.DownloadAsync` 增加 15 s 连接超时、校验通过后才从 `.part` 移至正式包名并核对 `update.Size`，失败清理残留；平台接口或包探测失败时不再错误取消支持站或显示绿色「暂无更新」；`DriverManagerForm` 补全取消异常透传、`IsDisposed` 守卫与对话框 `owner`；`DriverTransferService` 为提权等待增加 11 分钟上限并通过 `.tmp` 原子替换旧备份。
+- **色彩管线、护眼与外接屏同步（M7–M13 / L11 / L13）**：`PixelTransformation` 缓存探测结果并为失败探测加 5 s 冷却，将 `EyeCareService.ReapplyAfterResume`、色域/护眼写入与 `EyeCareMenu` 动作移出 UI 线程；`ColorPipelineBackup` 同步持久化 1D LUT 标记与原 ICC 配置名称以便崩溃恢复，1D LUT 与 GDI Gamma 切换互斥还原，`GammaRamp.Restore` 清空已还原缓存；`AdvancedColor.IsEnabled` 优先精确检查内置屏 path；`SetNaturalLight` 启动失败时回写开关与设置；`BrightnessRhythm` 轮询/暂停退避调整为 15 s / 60 s；`ExternalMonitorBrightness.TrySetBrightness` 强制获取真实范围并在写后读回校验。
+- **电池、音频、触控板与 UI 并发细节（M5 / M6 / M14–M18 / L1–L7 / L12）**：`BatteryProtectionService` 在无新鲜启动传感器快照时跳过盲写并为一键充满失败补充日志与通知；`BatteryPage` / `TouchpadPage` / `KeyboardPage` `RefreshState` 增加 `_busy` 保护、对容量/DPS 探测去重（`BatteryCapacityReader` 同样缓存 `null` 读数 1 分钟）并移除只写无读的 `PowerUnlock` 键；`TouchpadGesturesController.Reapply` 在未配置时将 4 项边缘手势统一写入固件；`MicrophoneSceneController` 失败探测改为 5 s 冷却，音频页麦克风切换移入后台线程；`ApplicationUpdateService` 发布静态进度状态以便主题/语言/DPI 重建后的 `SettingsPage` 续接进度条，`DisplayPage` 为刷新率与色彩切换增加请求代数与 `Busy` 回滚；`BacklightScheduleService` 对 `on == off` 全天排程不再每日空唤醒，`WinKeyLockService` 记录安全桌面钩子与 `SendInput` 失败日志。
+- **验证**：`verify.ps1` 更新 `BrightnessRhythm` 步进与间隔断言并扩展 `HonorServices` 旧格式与跨天日期测试；`dotnet build` 与 `verify.ps1` 全部通过。
+
 
 
 

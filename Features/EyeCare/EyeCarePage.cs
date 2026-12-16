@@ -24,7 +24,11 @@ internal sealed class EyeCarePage : ControlPanelPage
     private readonly HourStepper _offHour;
     private Label _status = null!;
     private Label _scheduleStatus = null!;
+    private Label? _modeStatus;
     private bool _updating;
+    private int _eyeCareGeneration;
+    private int _colorModeGeneration;
+    private int _scheduleGeneration;
 
     internal EyeCarePage(ControlPanelForm owner) : base(owner)
     {
@@ -68,12 +72,15 @@ internal sealed class EyeCarePage : ControlPanelPage
                  })
         {
             var button = CreateChoice(L.T(russian, english, chinese), tone);
-            button.CheckedChanged += (_, _) =>
+            button.CheckedChanged += async (_, _) =>
             {
                 if (_updating || !button.Checked)
                     return;
 
-                ShowOutcome(_status, _eyeCare.SetTemperature(temperature), false);
+                var generation = ++_eyeCareGeneration;
+                var outcome = await Task.Run(() => _eyeCare.SetTemperature(temperature));
+                if (!IsDisposed && generation == _eyeCareGeneration)
+                    ShowOutcome(_status, outcome, false);
             };
             _temperatures.Add((temperature, button));
             buttons.Add(button);
@@ -86,14 +93,17 @@ internal sealed class EyeCarePage : ControlPanelPage
 
         _enabled = CreateSwitch(
             L.T("Включить защиту зрения", "Enable eye comfort", "启用护眼模式"), PanelIcon.Sun);
-        _enabled.CheckedChanged += (_, _) =>
+        _enabled.CheckedChanged += async (_, _) =>
         {
             if (_updating)
                 return;
 
-            var outcome = _eyeCare.SetEnabled(_enabled.Checked);
-            _temperatureGroup.Enabled = _enabled.Checked;
-            ShowOutcome(_status, outcome, false);
+            var enabled = _enabled.Checked;
+            _temperatureGroup.Enabled = enabled;
+            var generation = ++_eyeCareGeneration;
+            var outcome = await Task.Run(() => _eyeCare.SetEnabled(enabled));
+            if (!IsDisposed && generation == _eyeCareGeneration)
+                ShowOutcome(_status, outcome, false);
         };
         section.Controls.Add(_enabled);
         section.Controls.Add(CreateSwitchRule());
@@ -107,7 +117,14 @@ internal sealed class EyeCarePage : ControlPanelPage
             if (_updating)
                 return;
 
-            ShowOutcome(_status, _eyeCare.SetNaturalLight(_naturalLight.Checked), false);
+            var outcome = _eyeCare.SetNaturalLight(_naturalLight.Checked);
+            if (_naturalLight.Checked != HardwareSettings.EyeCareNaturalLight)
+            {
+                _updating = true;
+                _naturalLight.Checked = HardwareSettings.EyeCareNaturalLight;
+                _updating = false;
+            }
+            ShowOutcome(_status, outcome, false);
         };
         section.Controls.Add(_naturalLight);
         AddNaturalLightHint(section);
@@ -125,7 +142,7 @@ internal sealed class EyeCarePage : ControlPanelPage
                 PanelIcon.Palette);
 
             var modeChoices = new List<RadioButton>();
-            var modeStatus = CreateStatusLabel();
+            _modeStatus = CreateStatusLabel();
             foreach (var (mode, russian, english, chinese) in new[]
                      {
                          (EyeCareColorMode.Off, "Выключено", "Off", "关闭"),
@@ -135,12 +152,16 @@ internal sealed class EyeCarePage : ControlPanelPage
             {
                 var value = mode;
                 var button = CreateChoice(L.T(russian, english, chinese));
-                button.CheckedChanged += (_, _) =>
+                button.CheckedChanged += async (_, _) =>
                 {
                     if (_updating || !button.Checked)
                         return;
 
-                    ShowOutcome(modeStatus, _eyeCare.SetColorMode(value), true);
+                    var generation = ++_colorModeGeneration;
+                    var outcome = await Task.Run(() => _eyeCare.SetColorMode(value));
+                    if (IsDisposed || generation != _colorModeGeneration)
+                        return;
+                    ShowOutcome(_modeStatus!, outcome, true);
                     SyncColorModes();
                 };
                 _modeButtons.Add((mode, button));
@@ -150,7 +171,7 @@ internal sealed class EyeCarePage : ControlPanelPage
             // The section title already names the choice; a caption column would only take
             // width from three labels that are not short in Russian.
             modes.Controls.Add(CreateChoiceGroup(modeChoices));
-            modes.Controls.Add(modeStatus);
+            modes.Controls.Add(_modeStatus);
         }
 
         var schedule = CreateSection(
@@ -162,14 +183,17 @@ internal sealed class EyeCarePage : ControlPanelPage
 
         _scheduleEnabled = CreateSwitch(
             L.T("Включить расписание", "Enable schedule", "启用定时"));
-        _scheduleEnabled.CheckedChanged += (_, _) =>
+        _scheduleEnabled.CheckedChanged += async (_, _) =>
         {
             if (_updating)
                 return;
 
             HardwareSettings.EyeCareScheduleEnabled = _scheduleEnabled.Checked;
             SetScheduleEditingEnabled(_scheduleEnabled.Checked);
-            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
+            var generation = ++_scheduleGeneration;
+            var outcome = await Task.Run(_eyeCare.RefreshSchedule);
+            if (!IsDisposed && generation == _scheduleGeneration)
+                ShowOutcome(_scheduleStatus, outcome, false);
         };
         schedule.Controls.Add(_scheduleEnabled);
         schedule.Controls.Add(CreateSwitchRule());
@@ -177,21 +201,27 @@ internal sealed class EyeCarePage : ControlPanelPage
         _scheduleTimes = CreateScheduleTimeRow(out _onHour, out _offHour);
         schedule.Controls.Add(_scheduleTimes);
 
-        _onHour.ValueChanged += (_, _) =>
+        _onHour.ValueChanged += async (_, _) =>
         {
             if (_updating)
                 return;
 
             HardwareSettings.EyeCareOnHour = _onHour.Value;
-            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
+            var generation = ++_scheduleGeneration;
+            var outcome = await Task.Run(_eyeCare.RefreshSchedule);
+            if (!IsDisposed && generation == _scheduleGeneration)
+                ShowOutcome(_scheduleStatus, outcome, false);
         };
-        _offHour.ValueChanged += (_, _) =>
+        _offHour.ValueChanged += async (_, _) =>
         {
             if (_updating)
                 return;
 
             HardwareSettings.EyeCareOffHour = _offHour.Value;
-            ShowOutcome(_scheduleStatus, _eyeCare.RefreshSchedule(), false);
+            var generation = ++_scheduleGeneration;
+            var outcome = await Task.Run(_eyeCare.RefreshSchedule);
+            if (!IsDisposed && generation == _scheduleGeneration)
+                ShowOutcome(_scheduleStatus, outcome, false);
         };
 
         _scheduleStatus = CreateStatusLabel();

@@ -86,28 +86,20 @@ internal static class TouchpadGesturesController
     }
 
     /// <summary>
-    /// Reapplies the saved gesture states. Values that the user has
-    /// not touched are left alone, except for the Control Center gesture:
-    /// the helper needs its event source to be on even before the first toggle.
+    /// Reapplies the saved gesture states and writes the default-on state once on first run so the
+    /// firmware never holds an uninitialized value that disagrees with the UI toggles.
     /// </summary>
     internal static void Reapply()
     {
         foreach (var gesture in All)
         {
-            var enabled = HardwareSettings.GetTouchpadEdgeGesture(gesture);
-            if (enabled is null)
-            {
-                if (gesture != TouchpadEdgeGesture.ControlCenter)
-                    continue;
-
-                // The UI presents the gesture as on by default. Enabling the
-                // firmware flag is what makes the 0E 0A 03 report arrive.
-                enabled = true;
-            }
-
+            var stored = HardwareSettings.GetTouchpadEdgeGesture(gesture);
+            var enabled = stored ?? true;
             try
             {
-                SetEnabled(gesture, enabled.Value);
+                SetEnabled(gesture, enabled);
+                if (stored is null)
+                    HardwareSettings.SetTouchpadEdgeGesture(gesture, enabled);
             }
             catch (Exception exception)
             {

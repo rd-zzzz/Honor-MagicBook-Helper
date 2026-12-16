@@ -61,6 +61,9 @@ internal sealed class DisplayPage : ControlPanelPage
     private Label? _colorStatus;
     private Label? _colorTitleStatus;
     private bool _updating;
+    private bool _rateBusy;
+    private int _rateGeneration;
+    private int _colorGeneration;
     private (RefreshRateController.DisplayMode? Mode, IReadOnlyList<uint> Rates)? _initialDisplayQuery;
 
     internal DisplayPage(ControlPanelForm owner) : base(owner)
@@ -138,10 +141,12 @@ internal sealed class DisplayPage : ControlPanelPage
         {
             section.Controls.Add(CreateRateRow(
                 L.T("От батареи", "On battery", "使用电池"), PanelIcon.Battery, rates, _batteryRates,
+                () => HardwareSettings.ResolveBatteryRefreshRate(rates),
                 rate => HardwareSettings.BatteryRefreshRate = rate));
 
             section.Controls.Add(CreateRateRow(
                 L.T("От сети", "On AC power", "接通电源"), PanelIcon.Plug, rates, _acRates,
+                () => HardwareSettings.ResolveAcRefreshRate(rates),
                 rate => HardwareSettings.AcRefreshRate = rate));
         }
 
@@ -497,11 +502,22 @@ internal sealed class DisplayPage : ControlPanelPage
                     button.Margin = new Padding(0, 0, column == 0 && !alone ? gap : 0, rowGap);
 
                     var value = space;
-                    button.CheckedChanged += (_, _) =>
+                    button.CheckedChanged += async (_, _) =>
                     {
                         if (_updating || !button.Checked)
                             return;
-                        ShowColorOutcome(_eyeCare.SetColorSpace(value));
+
+                        var generation = ++_colorGeneration;
+                        if (_colorStatus is not null)
+                            SetBusy(_colorStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+
+                        var outcome = await Task.Run(() => _eyeCare.SetColorSpace(value));
+                        if (IsDisposed || generation != _colorGeneration)
+                            return;
+
+                        if (_colorTitleStatus is not null)
+                            _colorTitleStatus.Text = ColorModeController.ModeName(HardwareSettings.EyeCareColorSpace);
+                        ShowColorOutcome(outcome);
                     };
 
                     _colorButtons.Add((space, button));
@@ -544,10 +560,22 @@ internal sealed class DisplayPage : ControlPanelPage
     /// the display is not the single internal one - claiming "applied" in those cases
     /// would leave a button that says one thing and a screen that does another.
     /// </summary>
-    private async Task ApplyRefreshRateAsync(bool allowMultiDisplay = false)
+    private async Task ApplyRefreshRateAsync(bool allowMultiDisplay = false, Action? rollback = null)
     {
-        var outcome = await Owner.ApplyRefreshRateSetting(allowMultiDisplay);
-        if (IsDisposed)
+        var generation = ++_rateGeneration;
+        _rateBusy = true;
+        SetBusy(_status, L.T("Применяется…", "Applying…", "正在应用…"));
+        RefreshRateApplyOutcome outcome;
+        try
+        {
+            outcome = await Owner.ApplyRefreshRateSetting(allowMultiDisplay);
+        }
+        finally
+        {
+            if (generation == _rateGeneration)
+                _rateBusy = false;
+        }
+        if (IsDisposed || generation != _rateGeneration)
             return;
 
         switch (outcome)
@@ -555,6 +583,7 @@ internal sealed class DisplayPage : ControlPanelPage
             case RefreshRateApplyOutcome.Applied:
             case RefreshRateApplyOutcome.NoChange:
                 SetApplied(_status);
+                RefreshState();
                 break;
             case RefreshRateApplyOutcome.SkippedMultiDisplay:
                 SetStatus(_status, L.T(
@@ -563,6 +592,8 @@ internal sealed class DisplayPage : ControlPanelPage
                     "已保存；将在仅使用内置屏幕时自动切换。"));
                 break;
             case RefreshRateApplyOutcome.Busy:
+                rollback?.Invoke();
+                RefreshState();
                 SetStatus(_status, L.T(
                     "Переключение уже выполняется…",
                     "A switch is already in progress…",
@@ -585,7 +616,7 @@ internal sealed class DisplayPage : ControlPanelPage
 
     private TableLayoutPanel CreateRateRow(
         string caption, PanelIcon icon, IReadOnlyList<uint> rates,
-        List<(uint Rate, RadioButton Button)> target, Action<uint> save)
+        List<(uint Rate, RadioButton Button)> target, Func<uint> read, Action<uint> save)
     {
         var choices = new List<RadioButton>();
         var slowest = rates.Count > 0 ? rates[0] : 0;
@@ -603,8 +634,9 @@ internal sealed class DisplayPage : ControlPanelPage
             {
                 if (_updating || !button.Checked)
                     return;
+                var previous = read();
                 save(value);
-                await ApplyRefreshRateAsync(allowMultiDisplay: true);
+                await ApplyRefreshRateAsync(allowMultiDisplay: true, () => save(previous));
             };
             target.Add((value, button));
             choices.Add(button);
@@ -693,10 +725,13 @@ internal sealed class DisplayPage : ControlPanelPage
 
         var battery = HardwareSettings.ResolveBatteryRefreshRate(rates);
         var ac = HardwareSettings.ResolveAcRefreshRate(rates);
-        foreach (var (rate, button) in _batteryRates)
-            button.Checked = rate == battery;
-        foreach (var (rate, button) in _acRates)
-            button.Checked = rate == ac;
+        if (!_rateBusy)
+        {
+            foreach (var (rate, button) in _batteryRates)
+                button.Checked = rate == battery;
+            foreach (var (rate, button) in _acRates)
+                button.Checked = rate == ac;
+        }
 
         if (_colorButtons.Count > 0)
         {

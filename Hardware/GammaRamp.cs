@@ -138,6 +138,8 @@ internal static class GammaRamp
                     DeleteDC(dc);
                 }
             }
+
+            Captured.Clear();
         }
     }
 

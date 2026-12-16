@@ -107,14 +107,36 @@ internal sealed class SettingsPage : ControlPanelPage
         BuildUninstallCard();
 
         Owner.KeepAwake.Changed += OnKeepAwakeChanged;
+        ApplicationUpdateService.ActiveStateChanged += OnApplicationUpdateStateChanged;
         RefreshState();
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
             Owner.KeepAwake.Changed -= OnKeepAwakeChanged;
+            ApplicationUpdateService.ActiveStateChanged -= OnApplicationUpdateStateChanged;
+        }
         base.Dispose(disposing);
+    }
+
+    private void OnApplicationUpdateStateChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                    SyncApplicationUpdateState();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     private void OnKeepAwakeChanged()
@@ -848,6 +870,7 @@ internal sealed class SettingsPage : ControlPanelPage
         _startup.Checked = StartupManager.IsEnabled;
         _notifications.Checked = HardwareSettings.NotificationsEnabled;
         _resetPosition.Enabled = HardwareSettings.ControlPanelPlacement == ControlPanelPlacement.Floating;
+        SyncApplicationUpdateState();
 
         var dark = SystemTheme.IsDark;
         foreach (var (value, button) in _windowsThemeButtons)
@@ -1284,9 +1307,12 @@ internal sealed class SettingsPage : ControlPanelPage
             if (IsDisposed)
                 return;
             _updateResult.ForeColor = AppTheme.Danger;
+            var reason = exception is TaskCanceledException or OperationCanceledException or TimeoutException
+                ? L.T("истекло время ожидания.", "the request timed out.", "等待时间过长，已超时。")
+                : exception.Message;
             _updateResult.Text = L.T(
                 "Не удалось проверить обновление · ", "Could not check for updates · ", "检查更新失败 · ")
-                + exception.Message;
+                + reason;
         }
         finally
         {
@@ -1367,6 +1393,49 @@ internal sealed class SettingsPage : ControlPanelPage
             {
                 _checkButton.Enabled = true;
                 _installButton.Enabled = _pendingUpdate is not null;
+            }
+        }
+    }
+
+    private void SyncApplicationUpdateState()
+    {
+        if (IsDisposed || _applying)
+            return;
+
+        if (ApplicationUpdateService.IsApplying)
+        {
+            _pendingUpdate ??= ApplicationUpdateService.ActiveUpdate;
+            _checkButton.Enabled = false;
+            _installButton.Enabled = false;
+            _updateProgress.Style = ProgressBarStyle.Continuous;
+            _updateProgress.Visible = true;
+            _updateResult.ForeColor = AppTheme.Accent;
+            if (ApplicationUpdateService.LatestProgress is { } latest)
+            {
+                if (latest.Phase != ApplicationUpdatePhase.Connecting)
+                    _updateProgress.Value = Math.Clamp(latest.Percent, 0, 100);
+                _updateResult.Text = latest.Caption();
+            }
+            return;
+        }
+
+        if (_updateProgress.Visible)
+        {
+            _updateProgress.Visible = false;
+            _checkButton.Enabled = true;
+            _installButton.Enabled = _pendingUpdate is not null;
+            if (ApplicationUpdateService.LastFailure is { } failure)
+            {
+                if (failure is OperationCanceledException and not TaskCanceledException)
+                {
+                    _updateResult.ForeColor = AppTheme.Muted;
+                    _updateResult.Text = L.T("Обновление отменено.", "Update cancelled.", "已取消更新。");
+                }
+                else
+                {
+                    _updateResult.ForeColor = AppTheme.Danger;
+                    _updateResult.Text = DescribeUpdateFailure(failure);
+                }
             }
         }
     }

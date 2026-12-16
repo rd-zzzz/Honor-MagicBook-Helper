@@ -77,10 +77,22 @@ internal sealed class EyeCareService : IDisposable
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         lock (_gate)
         {
-            // A LUT left by a crash is put back before anything else looks at the display: the
-            // person did not ask for the colour mode to survive a crash, only a clean exit.
-            if (!WantsLut && ColorPipelineBackup.Exists)
-                ColorPipelineBackup.Restore();
+            // Restore any LUT / tone / ICC state left behind by an unclean exit before reading settings.
+            if (!WantsLut)
+            {
+                if (ColorPipelineBackup.Exists)
+                    ColorPipelineBackup.Restore();
+                if (ColorPipelineBackup.HasProfileBackup)
+                    RestoreProfileLocked();
+            }
+
+            if (!WantsEffect(DateTime.Now)
+                && HardwareSettings.EyeCareColorMode != EyeCareColorMode.Comfort
+                && ColorPipelineBackup.HasOneDLutBackup)
+            {
+                if (PixelTransformation.RestoreOneDLutNative())
+                    ColorPipelineBackup.ClearOneDLutActive();
+            }
 
             SyncLocked("startup");
             SyncLutLocked("startup");
@@ -130,14 +142,15 @@ internal sealed class EyeCareService : IDisposable
 
     internal EyeCareOutcome SetNaturalLight(bool enabled)
     {
-        HardwareSettings.EyeCareNaturalLight = enabled;
         lock (_gate)
         {
             if (enabled)
             {
+                HardwareSettings.EyeCareNaturalLight = true;
                 _rhythm.Start();
                 if (!_rhythm.IsActive)
                 {
+                    HardwareSettings.EyeCareNaturalLight = false;
                     return new EyeCareOutcome(false, L.T(
                         "Управление яркостью недоступно на этом экране.",
                         "Brightness control is unavailable on this display.",
@@ -146,6 +159,7 @@ internal sealed class EyeCareService : IDisposable
             }
             else
             {
+                HardwareSettings.EyeCareNaturalLight = false;
                 _rhythm.Stop();
             }
             return new EyeCareOutcome(enabled, null);
@@ -220,7 +234,8 @@ internal sealed class EyeCareService : IDisposable
 
             if (_oneDLutActive)
             {
-                PixelTransformation.RestoreOneDLutNative();
+                if (PixelTransformation.RestoreOneDLutNative())
+                    ColorPipelineBackup.ClearOneDLutActive();
                 _oneDLutActive = false;
             }
 
@@ -364,7 +379,23 @@ internal sealed class EyeCareService : IDisposable
         var temperature = HardwareSettings.EyeCareTemperature;
 
         if (PixelTransformation.IsOneDLutAvailable())
+        {
+            if (_gammaApplied)
+            {
+                GammaRamp.Restore();
+                _gammaApplied = false;
+            }
             return SyncOneDLutLocked(reason, force, wantEyeCare, temperature, wantComfort);
+        }
+
+        if (_oneDLutActive)
+        {
+            if (PixelTransformation.RestoreOneDLutNative())
+                ColorPipelineBackup.ClearOneDLutActive();
+            _oneDLutActive = false;
+            _oneDLutEyeCare = false;
+            _oneDLutComfort = false;
+        }
 
         if (!force && wantEyeCare == _gammaApplied)
             return new EyeCareOutcome(_gammaApplied, _gammaError);
@@ -390,11 +421,14 @@ internal sealed class EyeCareService : IDisposable
         {
             if (!_oneDLutActive)
             {
+                if (ColorPipelineBackup.HasOneDLutBackup && PixelTransformation.RestoreOneDLutNative())
+                    ColorPipelineBackup.ClearOneDLutActive();
                 _applied = false;
                 return new EyeCareOutcome(false, _gammaError);
             }
 
-            PixelTransformation.RestoreOneDLutNative();
+            if (PixelTransformation.RestoreOneDLutNative())
+                ColorPipelineBackup.ClearOneDLutActive();
             _oneDLutActive = false;
             _oneDLutEyeCare = false;
             _oneDLutComfort = false;
@@ -411,6 +445,7 @@ internal sealed class EyeCareService : IDisposable
             && _oneDLutComfort == wantComfort)
             return new EyeCareOutcome(true, null);
 
+        ColorPipelineBackup.MarkOneDLutActive();
         var result = PixelTransformation.ApplyOneDLut(
             x => ColorModeController.EvaluateOneDLut(x, wantEyeCare, temperature, wantComfort));
         if (result.Outcome == PixelTransformationOutcome.Applied)
@@ -575,7 +610,10 @@ internal sealed class EyeCareService : IDisposable
 
         if (!_profileCaptured)
         {
-            _previousProfile = DisplayColorProfile.GetAssociated();
+            _previousProfile = ColorPipelineBackup.HasProfileBackup
+                ? ColorPipelineBackup.ReadProfileBackup()
+                : DisplayColorProfile.GetAssociated();
+            ColorPipelineBackup.CaptureProfile(_previousProfile);
             _profileCaptured = true;
         }
 
@@ -585,12 +623,16 @@ internal sealed class EyeCareService : IDisposable
 
     private void RestoreProfileLocked()
     {
-        if (!_profileCaptured)
+        var previous = _profileCaptured
+            ? _previousProfile
+            : ColorPipelineBackup.ReadProfileBackup();
+        if (!_profileCaptured && !ColorPipelineBackup.HasProfileBackup)
             return;
 
         _profileCaptured = false;
-        if (_previousProfile is { } previous)
+        if (!string.IsNullOrEmpty(previous))
             DisplayColorProfile.TryAssociate(previous);
         _previousProfile = null;
+        ColorPipelineBackup.ForgetProfileBackup();
     }
 }

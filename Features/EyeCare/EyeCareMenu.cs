@@ -11,7 +11,7 @@ internal static class EyeCareMenu
         var enabled = HardwareSettings.EyeCareEnabled;
         menu.AddItem(
             L.T("Защита зрения", "Eye comfort", "护眼模式"),
-            () => eyeCare.SetEnabled(!HardwareSettings.EyeCareEnabled),
+            () => _ = Task.Run(() => eyeCare.SetEnabled(!HardwareSettings.EyeCareEnabled)),
             @checked: enabled,
             tooltip: eyeCare.Error is { } error
                 ? error
@@ -46,8 +46,8 @@ internal static class EyeCareMenu
         var mode = HardwareSettings.EyeCareColorMode;
         menu.AddItem(
             L.T("Режим электронной книги", "E-book mode", "电子书模式"),
-            () => eyeCare.SetColorMode(
-                mode == EyeCareColorMode.Ebook ? EyeCareColorMode.Off : EyeCareColorMode.Ebook),
+            () => _ = Task.Run(() => eyeCare.SetColorMode(
+                mode == EyeCareColorMode.Ebook ? EyeCareColorMode.Off : EyeCareColorMode.Ebook)),
             @checked: mode == EyeCareColorMode.Ebook,
             tooltip: L.T(
                 "Бумажные тона.",
@@ -56,8 +56,8 @@ internal static class EyeCareMenu
 
         menu.AddItem(
             L.T("Комфортный показ", "Comfort display", "舒视显示"),
-            () => eyeCare.SetColorMode(
-                mode == EyeCareColorMode.Comfort ? EyeCareColorMode.Off : EyeCareColorMode.Comfort),
+            () => _ = Task.Run(() => eyeCare.SetColorMode(
+                mode == EyeCareColorMode.Comfort ? EyeCareColorMode.Off : EyeCareColorMode.Comfort)),
             @checked: mode == EyeCareColorMode.Comfort,
             tooltip: L.T(
                 "Чуть мягче цвет и контраст.",
@@ -83,7 +83,7 @@ internal static class EyeCareMenu
             var value = entry.Space;
             colorSpace.AddItem(
                 ColorModeController.ModeName(value),
-                () => eyeCare.SetColorSpace(value),
+                () => _ = Task.Run(() => eyeCare.SetColorSpace(value)),
                 @checked: space == value);
         }
     }
@@ -94,7 +94,7 @@ internal static class EyeCareMenu
         var selected = temperature;
         menu.AddItem(
             caption,
-            () => eyeCare.SetTemperature(selected),
+            () => _ = Task.Run(() => eyeCare.SetTemperature(selected)),
             enabled: HardwareSettings.EyeCareEnabled,
             @checked: HardwareSettings.EyeCareTemperature == temperature);
     }

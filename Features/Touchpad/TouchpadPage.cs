@@ -241,7 +241,7 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     internal override void RefreshState()
     {
-        if (IsDisposed)
+        if (IsDisposed || _busy)
             return;
 
         _updating = true;

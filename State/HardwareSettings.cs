@@ -28,7 +28,6 @@ internal static class HardwareSettings
     private const string PreferredBatteryProtectionValue = "PreferredBatteryProtectionMode";
     private const string OneTimeFullChargeRestoreValue = "OneTimeFullChargeRestoreMode";
     private const string OneTimeFullChargeBootStampValue = "OneTimeFullChargeBootStamp";
-    private const string PowerUnlockValue = "PowerUnlockEnabled";
     private const string BacklightScheduleEnabledValue = "BacklightScheduleEnabled";
     private const string BacklightOnHourValue = "BacklightOnHour";
     private const string BacklightOffHourValue = "BacklightOffHour";
@@ -398,12 +397,6 @@ internal static class HardwareSettings
                     key.SetValue(PreferredBatteryProtectionValue, current, RegistryValueKind.String);
             });
         }
-    }
-
-    internal static bool? PowerUnlock
-    {
-        get => ReadInt(PowerUnlockValue) is { } value ? value != 0 : null;
-        set => WriteInt(PowerUnlockValue, value.HasValue ? value.Value ? 1 : 0 : null);
     }
 
     internal static KeyboardBacklightLevel? KeyboardBacklight

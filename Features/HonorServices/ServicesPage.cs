@@ -173,7 +173,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
     internal override void RefreshState()
     {
-        if (IsDisposed)
+        if (IsDisposed || _busy)
             return;
 
         var parsed = ShowResult();
@@ -365,7 +365,12 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
     internal static (string Line, bool IsError) FormatOperationLine(HonorServicesController.HonorServiceActionResult result)
     {
-        var time = result.Timestamp.ToString("HH:mm:ss");
+        var localTime = result.Timestamp.Kind == DateTimeKind.Utc
+            ? result.Timestamp.ToLocalTime()
+            : result.Timestamp;
+        var time = localTime.Date == DateTime.Now.Date
+            ? localTime.ToString("HH:mm:ss")
+            : localTime.ToString("yyyy-MM-dd HH:mm");
         var target = result.Target == "security"
             ? L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护组件")
             : L.T("Службы HONOR", "HONOR services", "荣耀后台服务");

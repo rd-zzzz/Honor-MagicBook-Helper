@@ -209,9 +209,9 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         card.Controls.Add(CreateGroupCaption(L.T("Расписание", "Schedule", "定时")));
         card.Controls.Add(CreateDescription(
-            L.T("Включает и выключает подсветку по часам. Ручная настройка приостанавливает расписание до следующего переключения.",
-                "Turns the backlight on and off on the hour. A manual change pauses the schedule until the next switch.",
-                "到整点自动开关背光。手动调节后暂停到下次切换。")));
+            L.T("Включает и выключает подсветку по часам. Одинаковые часы означают весь день, ручная настройка приостанавливает расписание до следующего переключения.",
+                "Turns the backlight on and off on the hour. Equal hours mean all day; a manual change pauses the schedule until the next switch.",
+                "到整点自动开关背光。起止相同即全天，手动调节后暂停到下次切换。")));
 
         _scheduleEnabled = CreateSwitch(
             L.T("Включить расписание", "Enable schedule", "启用定时"));
@@ -472,7 +472,7 @@ internal sealed class KeyboardPage : ControlPanelPage
 
     internal override void RefreshState()
     {
-        if (IsDisposed)
+        if (IsDisposed || _busy)
             return;
 
         var state = DeviceState.Read();

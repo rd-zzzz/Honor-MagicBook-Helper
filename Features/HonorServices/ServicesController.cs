@@ -56,7 +56,7 @@ internal static partial class HonorServicesController
         {
             result = default;
             var parts = value?.Split('|');
-            if (parts is not { Length: >= 6 }
+            if (parts is not { Length: >= 5 }
                 || !DateTime.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.RoundtripKind, out var timestamp)
                 || !int.TryParse(parts[3], out var services)
@@ -87,7 +87,7 @@ internal static partial class HonorServicesController
     // judging by its name, also watch processes, so it goes next,
     // before OSD and updates.
     private static readonly string[] CoreServiceNames =
-        ["MBAMainService", "GuardService", "OSDServer", "HnUpdateService"];
+        ["MBAMainService", "GuardService", "OSDServer", "HnUpdateService", "HunterCampService"];
 
     // QaxEngManager (...\qianxin\ifl\QaxEngManager.exe) ships alongside QAXDefender.SDK
     // as part of the bundled HONOR QiAnXin protection ("qaxry") and keeps running as an
@@ -436,13 +436,19 @@ internal static partial class HonorServicesController
         try
         {
             using var service = new System.ServiceProcess.ServiceController(name);
+            // ServiceController(name) does not hit the SCM until .Status is read; only mark
+            // installed after .Status succeeds so ERROR_SERVICE_DOES_NOT_EXIST (1060) stays false.
+            var status = service.Status;
             installed = true;
-            running = service.Status is System.ServiceProcess.ServiceControllerStatus.Running
+            running = status is System.ServiceProcess.ServiceControllerStatus.Running
                 or System.ServiceProcess.ServiceControllerStatus.StartPending;
+        }
+        catch (Exception exception) when (IsServiceMissing(exception))
+        {
         }
         catch (Exception)
         {
-            // The service is absent or the SCM is unavailable: we will try the registry key below.
+            // Fall through to the registry Start check when the SCM query itself fails.
         }
 
         var disabled = false;
@@ -502,7 +508,7 @@ internal static partial class HonorServicesController
             TryStopService(name);
             // Once MBAMainService stops, kill MBAProcessWatcher right away so it does not keep
             // respawning companion components while the remaining services wind down.
-            if (string.Equals(name, names[0], StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(name, "MBAMainService", StringComparison.OrdinalIgnoreCase))
                 killedDuringStop += KillProcesses(WatcherProcessName, protectedIds);
         }
 
@@ -855,13 +861,13 @@ internal static partial class HonorServicesController
                     process.Kill();
                 }
             }
-            if (process.WaitForExit(3000))
+            var exited = process.WaitForExit(3000);
+            if (exited)
                 AppLog.Info($"HONOR process stopped: {name} ({processId}){location}");
             else
-                // Not a verdict: StopLeftoverProcesses decides based on the
-                // state after the second pass.
+                // Do not count a still-running process as stopped; StopLeftoverProcesses runs another pass.
                 AppLog.Info($"HONOR process {name} ({processId}) is still terminating{location}");
-            return true;
+            return exited;
         }
         catch (Exception exception)
         {
@@ -1034,13 +1040,16 @@ internal static partial class HonorServicesController
         // actually notices. Start it last.
         foreach (var name in EnableOrder(names))
         {
-            var installed = QueryService(name).Installed;
-            // Autostart is restored before the service starts: on the verified machine
-            // GuardService starts up and immediately exits, and waiting for
-            // Running always times out for it, but that is not counted as a failure.
-            var restored = TryRestoreAutostart(name);
-            var started = TryStartService(name);
-            if (installed && restored && started)
+            if (!QueryService(name).Installed)
+                continue;
+
+            // Autostart is restored before starting: GuardService exits immediately and
+            // Manual (demand-start) services such as HunterCampService are restored without forcing boot start.
+            var restored = TryRestoreAutostart(name, out var restoredStartType);
+            var started = restoredStartType == ServiceAutoStart
+                ? TryStartService(name)
+                : restored;
+            if (restored && started)
                 handled++;
             if (!restored || !started)
                 ok = false;
@@ -1181,12 +1190,9 @@ internal static partial class HonorServicesController
             // and immediately exits, so waiting for Running always times out.
             // For MBAMainService, OSD and updates a timeout means they did not
             // come up and the caller must see the failure.
-            if (IsGuardService(name) || IsSecurityService(name))
+            if (IsGuardService(name))
             {
-                // GuardService exits immediately by design; the QiAnXin SDK is
-                // known to take longer than the wait on some installations and
-                // is a separate, explicitly chosen switch. Neither should turn
-                // a slow start into a hard failure of the core services.
+                // GuardService exits immediately by design and should not mark core services failed.
                 AppLog.Info($"HONOR service {name} did not reach Running in time; autostart is restored");
                 return true;
             }
@@ -1228,19 +1234,48 @@ internal static partial class HonorServicesController
         return TrySetServiceStartType(name, ServiceDisabled, false);
     }
 
-    private static bool TryRestoreAutostart(string name)
+    private static bool TryRestoreAutostart(string name, out uint restoredStartType)
     {
         var states = ReadSavedStartStates();
-        var state = states.TryGetValue(name, out var saved)
-            ? saved
-            : new ServiceStartState(ServiceAutoStart, false);
+        if (states.TryGetValue(name, out var saved))
+        {
+            // Never restore a service into the Disabled state: a malformed record falls back to Automatic.
+            var state = saved.StartType == ServiceDisabled
+                ? new ServiceStartState(ServiceAutoStart, false)
+                : saved;
+            restoredStartType = state.StartType;
+            return TrySetServiceStartType(name, state.StartType, state.DelayedAutostart);
+        }
 
-        // Never restore a service into the Disabled state: a missing or
-        // malformed record must fall back to the usual Automatic.
-        if (state.StartType == ServiceDisabled)
-            state = new ServiceStartState(ServiceAutoStart, false);
+        // Without a saved capture, preserve an existing non-disabled start type (e.g. Manual)
+        // instead of overwriting it with Automatic.
+        var current = ReadRegistryStartState(name);
+        if (current is { } existing && existing.StartType != ServiceDisabled)
+        {
+            restoredStartType = existing.StartType;
+            return true;
+        }
 
-        return TrySetServiceStartType(name, state.StartType, state.DelayedAutostart);
+        restoredStartType = ServiceAutoStart;
+        return TrySetServiceStartType(name, ServiceAutoStart, false);
+    }
+
+    private static ServiceStartState? ReadRegistryStartState(string name)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Services\" + name);
+            if (key?.GetValue("Start") is not int start || start is < 0 or > 4)
+                return null;
+
+            var delayed = (key.GetValue("DelayedAutostart") as int? ?? 0) != 0;
+            return new ServiceStartState((uint)start, delayed);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>

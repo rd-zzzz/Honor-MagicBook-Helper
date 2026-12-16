@@ -55,7 +55,6 @@ internal static class PowerUnlockMenu
                 "无法切换性能模式。"),
             () =>
             {
-                HardwareSettings.PowerUnlock = target;
                 HardwareSettings.PerformanceModeActive = target;
                 WindowsPowerModeService.SyncForPerformanceMode(target, "menu");
                 modeChanged();

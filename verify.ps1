@@ -174,8 +174,8 @@ internal static class VerifyMain
 
     private static void VerifyBrightnessRhythm()
     {
-        AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: true), 15_000, "Paused delay");
-        AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: false), 5_000, "Plateau read delay");
+        AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: true), 60_000, "Paused delay");
+        AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: false), 15_000, "Plateau read delay");
 
         // Simulate 1 full minute with riseRange=5 and confirm every integer step 1..5 is visited cleanly.
         var visitedSteps = new HashSet<int>();
@@ -185,7 +185,7 @@ internal static class VerifyMain
         {
             var delay = BrightnessRhythm.ComputeNextDelayMilliseconds(now, 0, lastRead, 70, paused: false);
             now += delay;
-            if (now - lastRead >= 5_000)
+            if (now - lastRead >= 15_000)
                 lastRead = now;
             if (now >= 30_000 && now <= 60_000)
             {
@@ -415,6 +415,17 @@ internal static class VerifyMain
         Assert(!secFailLine.Contains("已禁用 1 项", StringComparison.Ordinal)
             && !secFailLine.Contains("disabled · 1", StringComparison.Ordinal),
             "Failed partial security disable must not claim full disable");
+
+        Assert(HonorServicesController.HonorServiceActionResult.TryParse(
+                "2026-12-15T10:00:00.0000000+08:00|core|0|4|12", out var legacyResult)
+            && legacyResult.ProcessesRemaining == -1,
+            "Legacy 5-field service action result parses with unknown remaining count");
+
+        var yesterday = DateTime.Now.Date.AddDays(-1).AddHours(14).AddMinutes(30);
+        var (yesterdayLine, _) = HonorServicesPage.FormatOperationLine(
+            new HonorServicesController.HonorServiceActionResult(yesterday, "core", false, 4, 2, 0, null));
+        Assert(yesterdayLine.StartsWith(yesterday.ToString("yyyy-MM-dd HH:mm"), StringComparison.Ordinal),
+            "Previous-day service action includes date prefix");
     }
 }
 '@

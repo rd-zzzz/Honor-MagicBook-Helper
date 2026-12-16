@@ -809,6 +809,7 @@ internal sealed class DriverManagerForm : Form
         var applicationTask = Task.Run(() => _applicationUpdateService.CheckAsync(cancellationToken), cancellationToken);
         ApplicationUpdateCheck? application = null;
         try { application = await applicationTask; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception) { AppLog.Error("Application update check failed", exception); }
         // A check that failed says nothing about the presence of an update, so
         // only a successful one turns the dot on the tray icon off or on.
@@ -828,9 +829,13 @@ internal sealed class DriverManagerForm : Form
         }
         catch (Exception exception)
         {
+            if (IsDisposed)
+                return;
             AppLog.Error("Initial driver device inventory failed; retrying", exception);
             _components = await _service.BuildDeviceListAsync();
         }
+        if (IsDisposed)
+            return;
         RenderRows(_components, []);
         SetCheckingLabel();
     }
@@ -1085,7 +1090,7 @@ internal sealed class DriverManagerForm : Form
         _busyWithTransfer = true;
         _scanCancellation?.Cancel();
         SetDownloadInteractionEnabled(false);
-        link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载… 0%");
+        link.Text = L.T("Подключение…", "Connecting…", "正在连接…");
         _progress.Style = ProgressBarStyle.Continuous;
         _progress.Value = 0;
         _progress.Visible = true;
@@ -1100,7 +1105,7 @@ internal sealed class DriverManagerForm : Form
                 link.Text = percent < 100
                     ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载… {percent}%")
                     : L.T("Проверка файла...", "Verifying file...", "正在验证文件…");
-            }), _downloadCancellation.Token);
+            }), _downloadCancellation.Token, owner: this);
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)

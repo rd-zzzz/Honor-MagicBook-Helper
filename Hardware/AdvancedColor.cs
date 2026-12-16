@@ -27,6 +27,22 @@ internal static class AdvancedColor
     {
         try
         {
+            if (DisplayTopology.FindInternalPath() is { } internalPath)
+            {
+                var info = new AdvancedColorInfo
+                {
+                    Header = new DeviceInfoHeader
+                    {
+                        Type = GetAdvancedColorInfo,
+                        Size = (uint)Marshal.SizeOf<AdvancedColorInfo>(),
+                        AdapterId = new Luid { Low = internalPath.AdapterId.Low, High = internalPath.AdapterId.High },
+                        Id = internalPath.TargetId
+                    }
+                };
+                return DisplayConfigGetDeviceInfo(ref info) == 0
+                    && (info.Value & AdvancedColorEnabledFlag) != 0;
+            }
+
             return QueryAnyEnabled();
         }
         catch (Exception exception)
@@ -95,10 +111,10 @@ internal static class AdvancedColor
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly struct Luid
+    private struct Luid
     {
-        internal readonly uint Low;
-        internal readonly int High;
+        internal uint Low;
+        internal int High;
     }
 
     [StructLayout(LayoutKind.Sequential)]

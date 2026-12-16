@@ -136,21 +136,27 @@ internal static class ExternalMonitorBrightness
             try
             {
                 var physical = physicals[physicalIndex];
-                uint min = 0, max = 100;
-                if (GetMonitorBrightness(physical.Handle, out var curMin, out _, out var curMax))
-                {
-                    min = curMin;
-                    max = curMax;
-                }
+                if (!GetMonitorBrightness(physical.Handle, out var curMin, out _, out var curMax) || curMax <= curMin)
+                    return (false, clamped, "Monitor did not report brightness range.");
 
-                var raw = FromPercent(clamped, min, max);
+                var raw = FromPercent(clamped, curMin, curMax);
                 if (!SetMonitorBrightness(physical.Handle, raw))
                 {
                     var error = new Win32Exception(Marshal.GetLastWin32Error()).Message;
                     return (false, clamped, error);
                 }
 
-                return (true, clamped, null);
+                // Read back to confirm the display actually applied the DDC/CI command rather than
+                // acknowledging it while keeping its own panel level (OSD lock / power save / KVM).
+                if (!GetMonitorBrightness(physical.Handle, out var rbMin, out var rbCurrent, out var rbMax)
+                    || rbMax <= rbMin)
+                    return (false, clamped, "Monitor did not verify DDC/CI brightness.");
+
+                var actualPercent = ToPercent(rbCurrent, rbMin, rbMax);
+                if (Math.Abs(actualPercent - clamped) > 3)
+                    return (false, actualPercent, "Monitor rejected DDC/CI brightness.");
+
+                return (true, actualPercent, null);
             }
             finally
             {

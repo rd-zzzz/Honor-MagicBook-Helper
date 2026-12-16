@@ -34,7 +34,9 @@ internal sealed class BatteryProtectionService : IDisposable
     /// stays topped up until it is actually unplugged or shut down.
     /// </summary>
     internal async Task<bool> CheckOneTimeFullChargeRestoreAsync(
-        string trigger, Action<BatteryProtectionMode>? onRestored = null)
+        string trigger,
+        Action<BatteryProtectionMode>? onRestored = null,
+        Action<BatteryProtectionMode>? onFailed = null)
     {
         if (_disposed || HardwareSettings.OneTimeFullChargeRestoreMode is not { } restoreMode)
             return false;
@@ -44,8 +46,18 @@ internal sealed class BatteryProtectionService : IDisposable
         if (!unplugged && !rebooted)
             return false;
 
-        if (!PrivilegedHardware.AreTasksAvailable() || !await _oneTimeLock.WaitAsync(0))
+        if (!PrivilegedHardware.AreTasksAvailable())
+        {
+            AppLog.Info($"Skipped one-time full charge restore ({trigger}): privileged tasks are not registered for this path");
+            onFailed?.Invoke(restoreMode);
             return false;
+        }
+
+        if (!await _oneTimeLock.WaitAsync(0))
+        {
+            AppLog.Info($"Skipped one-time full charge restore ({trigger}): restore is already running");
+            return false;
+        }
 
         try
         {
@@ -56,6 +68,7 @@ internal sealed class BatteryProtectionService : IDisposable
             if (!await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(pending))
             {
                 AppLog.Error($"Could not restore charge limit {pending} after one-time full charge; will retry on the next power event");
+                onFailed?.Invoke(pending);
                 return false;
             }
 
@@ -68,6 +81,7 @@ internal sealed class BatteryProtectionService : IDisposable
         catch (Exception exception)
         {
             AppLog.Error("Restoring charge limit after one-time full charge failed", exception);
+            onFailed?.Invoke(restoreMode);
             return false;
         }
         finally
@@ -139,12 +153,15 @@ internal sealed class BatteryProtectionService : IDisposable
             return;
 
         var expected = BatteryProtectionController.Thresholds(current);
-        if (HardwareSensorSnapshot.TryParse(HardwareSettings.SensorSnapshot, out var snapshot)
-            && snapshot.IsFresh
-            && (snapshot.ChargeStart, snapshot.ChargeEnd) == expected)
+        if (!HardwareSensorSnapshot.TryParse(HardwareSettings.SensorSnapshot, out var snapshot)
+            || !snapshot.IsFresh)
         {
+            AppLog.Info("Skipping startup charge limit check: no fresh sensor snapshot");
             return;
         }
+
+        if ((snapshot.ChargeStart, snapshot.ChargeEnd) == expected)
+            return;
 
         if (!await _restoreLock.WaitAsync(0))
             return;

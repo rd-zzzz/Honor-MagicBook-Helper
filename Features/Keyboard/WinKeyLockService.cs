@@ -175,31 +175,36 @@ internal sealed class WinKeyLockService : IDisposable
             return true;
         }
 
-        if (_hookHandle != IntPtr.Zero)
-            return true;
-
-        var module = NativeMethods.GetModuleHandle(null);
-        _hookHandle = NativeMethods.SetWindowsHookExW(NativeMethods.WhKeyboardLl, _hookProc, module, 0);
-        if (_hookHandle != IntPtr.Zero)
+        if (_hookHandle == IntPtr.Zero)
         {
-            if (_desktopHookHandle == IntPtr.Zero)
+            var module = NativeMethods.GetModuleHandle(null);
+            _hookHandle = NativeMethods.SetWindowsHookExW(NativeMethods.WhKeyboardLl, _hookProc, module, 0);
+            if (_hookHandle == IntPtr.Zero)
             {
-                _desktopHookHandle = NativeMethods.SetWinEventHook(
-                    NativeMethods.EventSystemDesktopSwitch,
-                    NativeMethods.EventSystemDesktopSwitch,
-                    IntPtr.Zero,
-                    _desktopSwitchProc,
-                    0,
-                    0,
-                    NativeMethods.WinEventOutOfContext);
+                var code = Marshal.GetLastWin32Error();
+                error = new Win32Exception(code).Message;
+                AppLog.Error($"SetWindowsHookExW(WH_KEYBOARD_LL) failed (Win32 error {code}): {error}");
+                return false;
             }
-            return true;
         }
 
-        var code = Marshal.GetLastWin32Error();
-        error = new Win32Exception(code).Message;
-        AppLog.Error($"SetWindowsHookExW(WH_KEYBOARD_LL) failed (Win32 error {code}): {error}");
-        return false;
+        if (_desktopHookHandle == IntPtr.Zero)
+        {
+            _desktopHookHandle = NativeMethods.SetWinEventHook(
+                NativeMethods.EventSystemDesktopSwitch,
+                NativeMethods.EventSystemDesktopSwitch,
+                IntPtr.Zero,
+                _desktopSwitchProc,
+                0,
+                0,
+                NativeMethods.WinEventOutOfContext);
+            if (_desktopHookHandle == IntPtr.Zero)
+            {
+                var code = Marshal.GetLastWin32Error();
+                AppLog.Error($"SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH) failed (Win32 error {code})");
+            }
+        }
+        return true;
     }
 
     private void UninstallHook()
@@ -303,7 +308,15 @@ internal sealed class WinKeyLockService : IDisposable
             return new IntPtr(1);
 
         if (decision.EmitMaskKeyBeforePassThrough)
-            NativeMethods.SendInput((uint)_maskInputs.Length, _maskInputs, _inputStructSize);
+        {
+            var sent = NativeMethods.SendInput((uint)_maskInputs.Length, _maskInputs, _inputStructSize);
+            if (sent != _maskInputs.Length)
+            {
+                var error = Marshal.GetLastWin32Error();
+                _postToUiThread(() => AppLog.Error(
+                    $"WinKey mask SendInput sent {sent}/{_maskInputs.Length} event(s) (Win32 error {error})"));
+            }
+        }
 
         return NativeMethods.CallNextHookEx(_hookHandle, code, wParam, lParam);
     }

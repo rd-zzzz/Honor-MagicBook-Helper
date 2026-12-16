@@ -21,6 +21,16 @@ internal static class ColorPipelineBackup
         "HonorMagicBookHelper",
         "pixel-transformation.bin");
 
+    private static string OneDLutMarkerPath { get; } = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "HonorMagicBookHelper",
+        "onedlut-active.flag");
+
+    private static string ProfileBackupPath { get; } = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "HonorMagicBookHelper",
+        "icc-profile.txt");
+
     internal static bool Exists
     {
         get { lock (Gate) return File.Exists(Path); }
@@ -104,6 +114,103 @@ internal static class ColorPipelineBackup
             {
                 if (File.Exists(Path))
                     File.Delete(Path);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    internal static bool HasOneDLutBackup
+    {
+        get { lock (Gate) return File.Exists(OneDLutMarkerPath); }
+    }
+
+    internal static void MarkOneDLutActive()
+    {
+        lock (Gate)
+        {
+            if (File.Exists(OneDLutMarkerPath))
+                return;
+
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(OneDLutMarkerPath)!);
+                File.WriteAllBytes(OneDLutMarkerPath, [1]);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not persist 1D-LUT crash marker", exception);
+            }
+        }
+    }
+
+    internal static void ClearOneDLutActive()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (File.Exists(OneDLutMarkerPath))
+                    File.Delete(OneDLutMarkerPath);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    internal static bool HasProfileBackup
+    {
+        get { lock (Gate) return File.Exists(ProfileBackupPath); }
+    }
+
+    internal static void CaptureProfile(string? previousProfile)
+    {
+        lock (Gate)
+        {
+            if (File.Exists(ProfileBackupPath))
+                return;
+
+            try
+            {
+                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(ProfileBackupPath)!);
+                File.WriteAllText(ProfileBackupPath, previousProfile ?? string.Empty);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not persist the previous ICC profile name", exception);
+            }
+        }
+    }
+
+    internal static string? ReadProfileBackup()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (!File.Exists(ProfileBackupPath))
+                    return null;
+                var value = File.ReadAllText(ProfileBackupPath).Trim();
+                return string.IsNullOrEmpty(value) ? null : value;
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not read the ICC profile backup", exception);
+                return null;
+            }
+        }
+    }
+
+    internal static void ForgetProfileBackup()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (File.Exists(ProfileBackupPath))
+                    File.Delete(ProfileBackupPath);
             }
             catch (IOException)
             {

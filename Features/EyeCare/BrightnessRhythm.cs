@@ -20,12 +20,11 @@ internal sealed class BrightnessRhythm : IDisposable
     private const int CycleSeconds = 60;
 
     /// <summary>
-    /// How often the slider is read back. It is a WMI round trip, and at one second it was
-    /// 3,600 of them an hour for a value only a person can change; five seconds still
-    /// notices a manual move well inside the minute-long cycle.
+    /// How often the slider is read back during the active cycle. Fifteen seconds cuts WMI
+    /// wakeups threefold while still picking up a manual brightness change inside every minute.
     /// </summary>
-    private const int ReadIntervalMilliseconds = 5_000;
-    private const int PausedIntervalMilliseconds = 15_000;
+    private const int ReadIntervalMilliseconds = 15_000;
+    private const int PausedIntervalMilliseconds = 60_000;
     private const int MinTimerDelayMilliseconds = 100;
 
     private readonly System.Threading.Timer _timer;

@@ -81,6 +81,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private int _openWindowCount;
     private int _lastPowerLineStatus = (int)SystemInformation.PowerStatus.PowerLineStatus;
     private int _pendingAcPerformanceOnCharge;
+    private int _oneTimeRestoreFailureNotified;
 
     internal HelperApplicationContext()
     {
@@ -326,7 +327,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     {
         // End a one-time full charge before reading sensors/verifying limits so the two tasks
         // do not race for RunLock and the startup snapshot already sees any restored limit.
-        await _batteryProtection.CheckOneTimeFullChargeRestoreAsync("startup", NotifyOneTimeFullChargeRestored);
+        await _batteryProtection.CheckOneTimeFullChargeRestoreAsync(
+            "startup", NotifyOneTimeFullChargeRestored, NotifyOneTimeFullChargeRestoreFailed);
         if (_disposed)
             return;
 
@@ -917,8 +919,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         Interlocked.Exchange(ref _lastResumeRestore, now);
         Interlocked.Exchange(ref _suppressBacklightEventsUntil, now + ResumeSettleMilliseconds);
         _ = RestoreHardwareAfterResumeAsync();
-        // The driver drops the gamma curves on wake, so the eye-care mode is written again.
-        _eyeCare.ReapplyAfterResume();
+        // The driver drops the gamma curves on wake, so the eye-care mode is written again off the UI thread.
+        _ = Task.Run(_eyeCare.ReapplyAfterResume);
         _ = Task.Run(ReapplyTouchpadControllers);
         // The firmware does not restore the microphone indicator after sleep.
         _ = Task.Run(_micMute.Sync);
@@ -1878,7 +1880,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // Unplugging and plugging in the charger is the only reason to change
             // the rate: at other times the person's choice is not touched.
             _ = _refreshRate.ApplyAsync("power");
-            _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("power", NotifyOneTimeFullChargeRestored);
+            _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync(
+                "power", NotifyOneTimeFullChargeRestored, NotifyOneTimeFullChargeRestoreFailed);
             _keepAwake.OnPowerStatusChanged();
             if (currentPowerLine != previousPowerLine
                 || WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
@@ -1899,7 +1902,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
         {
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
             Interlocked.Exchange(ref _lastPowerLineStatus, (int)SystemInformation.PowerStatus.PowerLineStatus);
-            HardwareSettings.PowerUnlock = false;
             HardwareSettings.PerformanceModeActive = false;
             HandlePowerModeChanged(false);
             // The same restore work as on display-on, and with the same
@@ -2003,7 +2005,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
                         return;
                     }
 
-                    HardwareSettings.PowerUnlock = true;
                     HardwareSettings.PerformanceModeActive = true;
                 }
 
@@ -2021,7 +2022,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (_disposed)
                     return;
 
-                HardwareSettings.PowerUnlock = false;
                 HardwareSettings.PerformanceModeActive = false;
             }
 
@@ -2098,6 +2098,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private void NotifyOneTimeFullChargeRestored(BatteryProtectionMode mode)
     {
+        Interlocked.Exchange(ref _oneTimeRestoreFailureNotified, 0);
         var name = mode switch
         {
             BatteryProtectionMode.Home => L.T("Дом", "Home", "居家"),
@@ -2126,6 +2127,18 @@ internal sealed class HelperApplicationContext : ApplicationContext
         catch (InvalidOperationException)
         {
         }
+    }
+
+    private void NotifyOneTimeFullChargeRestoreFailed(BatteryProtectionMode mode)
+    {
+        if (Interlocked.Exchange(ref _oneTimeRestoreFailureNotified, 1) != 0)
+            return;
+
+        ShowNotification(
+            L.T("Не удалось вернуть ограничение заряда. Повторим при следующем изменении питания.",
+                "Could not restore the charge limit yet. Will retry on the next power change.",
+                "暂未能恢复充电上限，将在下次电源变化时重试。"),
+            PanelIcon.Battery);
     }
 
     private void PostRestoreAfterResume()
@@ -2159,7 +2172,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
             AppLog.Error("Could not leave performance mode", exception);
             return;
         }
-        HardwareSettings.PowerUnlock = false;
         HardwareSettings.PerformanceModeActive = false;
         HandlePowerModeChanged(false);
     }

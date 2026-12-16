@@ -50,32 +50,67 @@ internal static class PixelTransformation
     internal static int SampleCount => Samples;
     internal static int ValueCount => Samples * Samples * Samples * 3;
 
+    private static readonly Lock ProbeGate = new();
+    private static bool? _lutAvailable;
+    private static long _lutLastFalseTick;
+    private static bool? _oneDLutAvailable;
+    private static long _oneDLutLastFalseTick;
+    private const long FalseProbeCooldownMilliseconds = 5_000;
+
     /// <summary>True when an Intel 3D-LUT block is present. False anywhere else, silently.</summary>
     internal static bool IsAvailable()
     {
-        try
+        lock (ProbeGate)
         {
-            using var session = Session.Open(BlockTypeLut);
-            return session is not null;
+            if (_lutAvailable == true)
+                return true;
+            if (_lutAvailable == false
+                && Environment.TickCount64 - _lutLastFalseTick < FalseProbeCooldownMilliseconds)
+                return false;
         }
-        catch (Exception exception)
+
+        var available = ProbeBlock(BlockTypeLut, "Pixel transformation probe failed");
+        lock (ProbeGate)
         {
-            AppLog.Error("Pixel transformation probe failed", exception);
-            return false;
+            _lutAvailable = available;
+            if (!available)
+                _lutLastFalseTick = Environment.TickCount64;
         }
+        return available;
     }
 
     /// <summary>True when an Intel 3-channel 1D-LUT block (1D LUT B) is present.</summary>
     internal static bool IsOneDLutAvailable()
     {
+        lock (ProbeGate)
+        {
+            if (_oneDLutAvailable == true)
+                return true;
+            if (_oneDLutAvailable == false
+                && Environment.TickCount64 - _oneDLutLastFalseTick < FalseProbeCooldownMilliseconds)
+                return false;
+        }
+
+        var available = ProbeBlock(BlockTypeOneDLut, "1D-LUT probe failed");
+        lock (ProbeGate)
+        {
+            _oneDLutAvailable = available;
+            if (!available)
+                _oneDLutLastFalseTick = Environment.TickCount64;
+        }
+        return available;
+    }
+
+    private static bool ProbeBlock(int blockType, string failureContext)
+    {
         try
         {
-            using var session = Session.Open(BlockTypeOneDLut);
+            using var session = Session.Open(blockType);
             return session is not null;
         }
         catch (Exception exception)
         {
-            AppLog.Error("1D-LUT probe failed", exception);
+            AppLog.Error(failureContext, exception);
             return false;
         }
     }

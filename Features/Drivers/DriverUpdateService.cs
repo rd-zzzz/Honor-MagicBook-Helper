@@ -45,6 +45,7 @@ internal sealed partial class DriverUpdateService
         "https://update.platform.hihonorcloud.com/hid_and_common/v2/CheckEx.action?latest=true&verType=true&defenceHijack=true";
     private const string LaptopProductId = "CMCG10000120";
     private const int SupportRequestConcurrency = 6;
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromMinutes(1);
 
     // Driver endpoints must not inherit a stale local WinINET proxy.  A number
@@ -124,9 +125,11 @@ internal sealed partial class DriverUpdateService
         IReadOnlyList<DriverUpdate> apiUpdates;
         IReadOnlyDictionary<int, string> apiVersions;
         IReadOnlyList<DriverUpdate> availableApiUpdates;
+        bool platformSucceeded;
+        bool platformHasUnverifiedDownloads;
         try
         {
-            (apiUpdates, apiVersions, availableApiUpdates) = await platformTask;
+            (apiUpdates, apiVersions, availableApiUpdates, platformSucceeded, platformHasUnverifiedDownloads) = await platformTask;
         }
         catch
         {
@@ -144,7 +147,7 @@ internal sealed partial class DriverUpdateService
             }
             throw;
         }
-        var platformHasMissingDownloads = availableApiUpdates.Count < apiUpdates.Count;
+        var platformHasMissingDownloads = availableApiUpdates.Count < apiUpdates.Count || platformHasUnverifiedDownloads;
         // A component the platform did not answer for is not a component that is up to date:
         // on the tested model the platform lists 9 packages where the catalog has 58, and the
         // BIOS version and the firmware packages exist only in the catalog. The catalog is
@@ -157,7 +160,8 @@ internal sealed partial class DriverUpdateService
         IReadOnlyList<DriverUpdate> siteUpdates;
         IReadOnlyDictionary<int, string> siteVersions;
         bool siteCheckComplete;
-        if (!platformHasMissingDownloads
+        if (platformSucceeded
+            && !platformHasMissingDownloads
             && platformCoversRequest
             && (availableApiUpdates.Count > 0 || apiVersions.Count > 0))
         {
@@ -178,7 +182,7 @@ internal sealed partial class DriverUpdateService
         {
             (siteComponents, siteUpdates, siteVersions, siteCheckComplete) = await supportSiteTask;
         }
-        var availableSiteUpdates = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
+        var (availableSiteUpdates, _) = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
         // When several packages map to the same component, prefer one whose version
         // can be compared with the installed driver at all: a build-date package
         // sorts above the real driver version but says nothing about it.
@@ -213,10 +217,10 @@ internal sealed partial class DriverUpdateService
         AppLog.Info($"HONOR driver update check completed; "
             + $"{updates.Count(update => update.IsUpdate)} update(s), "
             + $"{updates.Count} package(s)");
-        return new DriverCheckResult(components, updates, availableVersions, siteCheckComplete);
+        return new DriverCheckResult(components, updates, availableVersions, platformSucceeded && siteCheckComplete);
     }
 
-    private static async Task<IReadOnlyList<DriverUpdate>> FilterAvailableDownloadsAsync(
+    private static async Task<(IReadOnlyList<DriverUpdate> Updates, bool HasUnverified)> FilterAvailableDownloadsAsync(
         IEnumerable<DriverUpdate> updates,
         CancellationToken cancellationToken)
     {
@@ -240,6 +244,7 @@ internal sealed partial class DriverUpdateService
             .GroupBy(item => item.Url!)
             .Select(group => (Url: group.Key, Updates: group.Select(item => item.Update).ToArray()))
             .ToArray();
+        var unverified = 0;
         using var requestSlots = new SemaphoreSlim(SupportRequestConcurrency);
         var checks = groups.Select(async group =>
         {
@@ -275,6 +280,7 @@ internal sealed partial class DriverUpdateService
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
+                Interlocked.Exchange(ref unverified, 1);
                 AppLog.Info($"Driver package availability check timed out for {group.Url.Host}");
             }
             catch (OperationCanceledException)
@@ -283,6 +289,7 @@ internal sealed partial class DriverUpdateService
             }
             catch (Exception exception)
             {
+                Interlocked.Exchange(ref unverified, 1);
                 AppLog.Error($"Driver package availability check failed for {group.Url.Host}", exception);
             }
             finally
@@ -291,25 +298,28 @@ internal sealed partial class DriverUpdateService
             }
             return group.Updates;
         });
-        return (await Task.WhenAll(checks)).SelectMany(group => group).ToArray();
+        return ((await Task.WhenAll(checks)).SelectMany(group => group).ToArray(), Volatile.Read(ref unverified) != 0);
     }
 
     private static async Task<(
         IReadOnlyList<DriverUpdate> Updates,
         IReadOnlyDictionary<int, string> AvailableVersions,
-        IReadOnlyList<DriverUpdate> AvailableUpdates)> CheckAndFilterPlatformAsync(
+        IReadOnlyList<DriverUpdate> AvailableUpdates,
+        bool PlatformSucceeded,
+        bool HasUnverifiedDownloads)> CheckAndFilterPlatformAsync(
         object request,
         IReadOnlyList<DriverComponent> components,
         CancellationToken cancellationToken)
     {
-        var (updates, versions) = await CheckPlatformAsync(request, components, cancellationToken);
-        var availableUpdates = await FilterAvailableDownloadsAsync(updates, cancellationToken);
-        return (updates, versions, availableUpdates);
+        var (updates, versions, succeeded) = await CheckPlatformAsync(request, components, cancellationToken);
+        var (availableUpdates, hasUnverified) = await FilterAvailableDownloadsAsync(updates, cancellationToken);
+        return (updates, versions, availableUpdates, succeeded, hasUnverified);
     }
 
     private static async Task<(
         IReadOnlyList<DriverUpdate> Updates,
-        IReadOnlyDictionary<int, string> AvailableVersions)> CheckPlatformAsync(
+        IReadOnlyDictionary<int, string> AvailableVersions,
+        bool Succeeded)> CheckPlatformAsync(
         object request,
         IReadOnlyList<DriverComponent> components,
         CancellationToken cancellationToken)
@@ -325,12 +335,13 @@ internal sealed partial class DriverUpdateService
             response.EnsureSuccessStatusCode();
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token);
-            return ParseUpdates(document.RootElement, components);
+            var (updates, versions) = ParseUpdates(document.RootElement, components);
+            return (updates, versions, true);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             AppLog.Info("HONOR update platform request timed out; using support catalog");
-            return ([], new Dictionary<int, string>());
+            return ([], new Dictionary<int, string>(), false);
         }
         catch (OperationCanceledException)
         {
@@ -339,14 +350,15 @@ internal sealed partial class DriverUpdateService
         catch (Exception exception)
         {
             AppLog.Error("HONOR update platform request failed; using support catalog", exception);
-            return ([], new Dictionary<int, string>());
+            return ([], new Dictionary<int, string>(), false);
         }
     }
 
     internal async Task DownloadAsync(
         DriverUpdate update,
         IProgress<int>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IWin32Window? owner = null)
     {
         var safeVersion = SafeFileName(update.Version);
         var packageDirectory = Path.Combine(
@@ -382,7 +394,7 @@ internal sealed partial class DriverUpdateService
             DefaultExt = saveExtension.TrimStart('.'),
             OverwritePrompt = true
         };
-        if (dialog.ShowDialog() != DialogResult.OK)
+        if (dialog.ShowDialog(owner) != DialogResult.OK)
             throw new OperationCanceledException(cancellationToken);
 
         Directory.CreateDirectory(packageDirectory);
@@ -395,112 +407,160 @@ internal sealed partial class DriverUpdateService
             Directory.Delete(extractDirectory, recursive: true);
 
         AppLog.Info($"Downloading driver {update.Component.Name} {update.Version} from {downloadUrl.Host}");
-        using (var response = await Http.GetAsync(
-                   downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+        try
         {
-            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-                throw new HttpRequestException(L.T(
-                    "Файл драйвера больше недоступен на сервере HONOR. Обновите список драйверов.",
-                    "The driver file is no longer available on the HONOR server. Refresh the driver list.",
-                    "该驱动文件已无法从荣耀服务器获取。请刷新驱动列表。"),
-                    null, response.StatusCode);
-            response.EnsureSuccessStatusCode();
-            // The final address after all redirects is checked, not the
-            // original one: otherwise an official host could lead to a foreign one.
-            finalHost = response.RequestMessage?.RequestUri?.Host;
-            if (finalHost is null || !IsOfficialDriverHost(finalHost))
-                throw new InvalidDataException(L.T(
-                    "Загрузка драйвера была перенаправлена за пределы сервера HONOR.",
-                    "The driver download was redirected outside the HONOR server.",
-                    "驱动下载被重定向到荣耀服务器之外。"));
-            var total = response.Content.Headers.ContentLength;
-            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-            await using var destination = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
-            var buffer = new byte[81920];
-            long written = 0;
-            while (true)
+            HttpResponseMessage response;
+            using (var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
             {
-                using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                stall.CancelAfter(DownloadStallTimeout);
-                int read;
+                connect.CancelAfter(ConnectTimeout);
                 try
                 {
-                    read = await source.ReadAsync(buffer, stall.Token);
+                    response = await Http.GetAsync(
+                        downloadUrl, HttpCompletionOption.ResponseHeadersRead, connect.Token);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
                     throw new TimeoutException(L.T(
-                        "Загрузка драйвера остановилась и превысила время ожидания.",
-                        "The driver download stalled and timed out.",
-                        "驱动下载停滞并已超时。"));
+                        "Сервер HONOR не ответил вовремя.",
+                        "The HONOR server did not respond in time.",
+                        "荣耀服务器连接超时。"));
                 }
-
-                if (read == 0)
-                    break;
-
-                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                written += read;
-                if (total > 0)
-                    progress?.Report((int)Math.Clamp(written * 100 / total.Value, 0, 100));
             }
 
-            if (total is > 0 && written != total.Value)
-                throw new InvalidDataException(L.T(
-                    "Загрузка драйвера прервалась: размер файла не совпал с ожидаемым.",
-                    "The driver download was incomplete: the file size does not match.",
-                    "驱动下载不完整，文件大小与预期不符。"));
+            using (response)
+            {
+                if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+                    throw new HttpRequestException(L.T(
+                        "Файл драйвера больше недоступен на сервере HONOR. Обновите список драйверов.",
+                        "The driver file is no longer available on the HONOR server. Refresh the driver list.",
+                        "该驱动文件已无法从荣耀服务器获取。请刷新驱动列表。"),
+                        null, response.StatusCode);
+                response.EnsureSuccessStatusCode();
+                // The final address after all redirects is checked, not the
+                // original one: otherwise an official host could lead to a foreign one.
+                finalHost = response.RequestMessage?.RequestUri?.Host;
+                if (finalHost is null || !IsOfficialDriverHost(finalHost))
+                    throw new InvalidDataException(L.T(
+                        "Загрузка драйвера была перенаправлена за пределы сервера HONOR.",
+                        "The driver download was redirected outside the HONOR server.",
+                        "驱动下载被重定向到荣耀服务器之外。"));
+                var total = response.Content.Headers.ContentLength;
+                long written = 0;
+                await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
+                await using (var destination = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+                {
+                    var buffer = new byte[81920];
+                    while (true)
+                    {
+                        using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        stall.CancelAfter(DownloadStallTimeout);
+                        int read;
+                        try
+                        {
+                            read = await source.ReadAsync(buffer, stall.Token);
+                        }
+                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            throw new TimeoutException(L.T(
+                                "Загрузка драйвера остановилась и превысила время ожидания.",
+                                "The driver download stalled and timed out.",
+                                "驱动下载停滞并已超时。"));
+                        }
+
+                        if (read == 0)
+                            break;
+
+                        await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                        written += read;
+                        if (total > 0)
+                            progress?.Report((int)Math.Clamp(written * 100 / total.Value, 0, 100));
+                    }
+                }
+
+                if ((total is > 0 && written != total.Value)
+                    || (update.Size > 0 && written != update.Size))
+                    throw new InvalidDataException(L.T(
+                        "Загрузка драйвера прервалась: размер файла не совпал с ожидаемым.",
+                        "The driver download was incomplete: the file size does not match.",
+                        "驱动下载不完整，文件大小与预期不符。"));
+            }
+
+            // Verify SHA-256 on the .part file before promoting it to packagePath so a corrupt
+            // download never remains under the valid package filename.
+            if (!string.IsNullOrWhiteSpace(update.Sha256))
+            {
+                await using var partialStream = File.OpenRead(partialPath);
+                var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(partialStream, cancellationToken));
+                if (!actualHash.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(L.T(
+                        "Контрольная сумма пакета драйвера не совпадает.",
+                        "The driver package checksum does not match.",
+                        "驱动包校验和不匹配。"));
+            }
+
+            File.Move(partialPath, packagePath, overwrite: true);
+
+            var fileToSave = packagePath;
+            if (IsZipPackage(packagePath))
+            {
+                Directory.CreateDirectory(extractDirectory);
+                DriverArchive.Extract(packagePath, extractDirectory);
+                ExtractNestedArchivesSafely(extractDirectory);
+                var installer = Directory.GetFiles(extractDirectory, "*.exe", SearchOption.AllDirectories)
+                    .OrderByDescending(path => new FileInfo(path).Length)
+                    .FirstOrDefault();
+                if (installer is not null)
+                    fileToSave = installer;
+            }
+            // By this point the host has already been checked - both the original and the final one after all
+            // redirects - so the publisher is not restricted: for the installer
+            // it is enough to check that the signature is valid.
+            if (Path.GetExtension(fileToSave).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+                VerifyInstallerSignature(fileToSave);
+
+            if (owner is Control control && control.IsDisposed)
+                throw new OperationCanceledException(cancellationToken);
+
+            var destinationPath = Path.ChangeExtension(dialog.FileName, Path.GetExtension(fileToSave));
+            if (!destinationPath.Equals(dialog.FileName, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(destinationPath)
+                && MessageBox.Show(
+                    owner,
+                    L.T($"Файл {Path.GetFileName(destinationPath)} уже существует. Заменить его?",
+                        $"The file {Path.GetFileName(destinationPath)} already exists. Replace it?",
+                        $"文件 {Path.GetFileName(destinationPath)} 已存在。是否替换？"),
+                    dialog.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                throw new OperationCanceledException(cancellationToken);
+            File.Copy(fileToSave, destinationPath, overwrite: true);
+            AppLog.Info($"Saved verified driver package to {destinationPath}");
+
+            // The person chose where the package goes; this directory is only the staging
+            // area. Keeping it would leave one package and its extracted tree behind for
+            // every downloaded version, and nothing would ever remove them. The exception is
+            // a file saved into the staging folder itself: that copy must survive.
+            if (!destinationPath.StartsWith(
+                    packageDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                TryDeleteDirectory(packageDirectory);
         }
-
-        File.Move(partialPath, packagePath, overwrite: true);
-
-        if (!string.IsNullOrWhiteSpace(update.Sha256))
+        catch
         {
-            await using var package = File.OpenRead(packagePath);
-            var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(package, cancellationToken));
-            if (!actualHash.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(L.T(
-                    "Контрольная сумма пакета драйвера не совпадает.",
-                    "The driver package checksum does not match.",
-                    "驱动包校验和不匹配。"));
+            TryDeleteFile(partialPath);
+            TryDeleteFile(packagePath);
+            TryDeleteDirectory(extractDirectory);
+            throw;
         }
+    }
 
-        var fileToSave = packagePath;
-        if (IsZipPackage(packagePath))
+    private static void TryDeleteFile(string path)
+    {
+        try
         {
-            Directory.CreateDirectory(extractDirectory);
-            DriverArchive.Extract(packagePath, extractDirectory);
-            ExtractNestedArchivesSafely(extractDirectory);
-            var installer = Directory.GetFiles(extractDirectory, "*.exe", SearchOption.AllDirectories)
-                .OrderByDescending(path => new FileInfo(path).Length)
-                .FirstOrDefault();
-            if (installer is not null)
-                fileToSave = installer;
+            if (File.Exists(path))
+                File.Delete(path);
         }
-        // By this point the host has already been checked - both the original and the final one after all
-        // redirects - so the publisher is not restricted: for the installer
-        // it is enough to check that the signature is valid.
-        if (Path.GetExtension(fileToSave).Equals(".exe", StringComparison.OrdinalIgnoreCase))
-            VerifyInstallerSignature(fileToSave);
-
-        var destinationPath = Path.ChangeExtension(dialog.FileName, Path.GetExtension(fileToSave));
-        if (!destinationPath.Equals(dialog.FileName, StringComparison.OrdinalIgnoreCase)
-            && File.Exists(destinationPath)
-            && MessageBox.Show(
-                L.T($"Файл {Path.GetFileName(destinationPath)} уже существует. Заменить его?",
-                    $"The file {Path.GetFileName(destinationPath)} already exists. Replace it?",
-                    $"文件 {Path.GetFileName(destinationPath)} 已存在。是否替换？"),
-                dialog.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-            throw new OperationCanceledException(cancellationToken);
-        File.Copy(fileToSave, destinationPath, overwrite: true);
-        AppLog.Info($"Saved verified driver package to {destinationPath}");
-
-        // The person chose where the package goes; this directory is only the staging
-        // area. Keeping it would leave one package and its extracted tree behind for
-        // every downloaded version, and nothing would ever remove them. The exception is
-        // a file saved into the staging folder itself: that copy must survive.
-        if (!destinationPath.StartsWith(
-                packageDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            TryDeleteDirectory(packageDirectory);
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private static void TryDeleteDirectory(string path)

@@ -78,7 +78,19 @@ internal static class DriverTransferService
                     "Не удалось запустить перенос драйверов.",
                     "Could not start the driver transfer.",
                     "无法启动驱动程序传输。"));
-            await process.WaitForExitAsync(cancellationToken);
+            using var transferTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            transferTimeout.CancelAfter(TimeSpan.FromMinutes(11));
+            try
+            {
+                await process.WaitForExitAsync(transferTimeout.Token);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return new DriverTransferResult(false, 0, false, L.T(
+                    "Перенос драйверов превысил время ожидания.",
+                    "The driver transfer timed out.",
+                    "驱动程序传输超时。"));
+            }
             return ReadResult(startedAtUtc) ?? new DriverTransferResult(false, 0, false, L.T(
                 $"Перенос драйверов завершился с кодом {process.ExitCode}.",
                 $"The driver transfer exited with code {process.ExitCode}.",
@@ -124,6 +136,7 @@ internal static class DriverTransferService
             return 2;
 
         var staging = CreateStagingDirectory("DriverExport");
+        var tempArchivePath = archivePath + ".tmp";
         try
         {
             var (exitCode, output) = RunPnpUtil("/export-driver", "*", staging);
@@ -137,8 +150,9 @@ internal static class DriverTransferService
             var directory = Path.GetDirectoryName(Path.GetFullPath(archivePath));
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
-            TryDelete(archivePath);
-            ZipFile.CreateFromDirectory(staging, archivePath, CompressionLevel.Optimal, includeBaseDirectory: false);
+            TryDelete(tempArchivePath);
+            ZipFile.CreateFromDirectory(staging, tempArchivePath, CompressionLevel.Optimal, includeBaseDirectory: false);
+            File.Move(tempArchivePath, archivePath, overwrite: true);
             AppLog.Info($"Exported {packages} driver package(s) to {archivePath}");
             return Succeed(packages, rebootRequired: false);
         }
@@ -149,6 +163,7 @@ internal static class DriverTransferService
         }
         finally
         {
+            TryDelete(tempArchivePath);
             TryDeleteDirectory(staging);
         }
     }

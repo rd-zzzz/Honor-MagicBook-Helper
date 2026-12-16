@@ -1768,7 +1768,7 @@ SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE,
 |---|---|---|
 | 托盘悬停读传感器 | `MouseMove` 立刻读一次，移动中每 5 秒一次，停住每 10 秒一次；只是划过图标也会读 | 指针停住 400 ms 才读，之后每 30 秒一次；划过不读 |
 | 护眼计划 | 固定 30 秒轮询，一天 2,880 次 | 只在下一次整点（有计划）或 6 小时分块（电子书）唤醒；两者都不成立时不唤醒 |
-| 类自然光 | 每秒读一次亮度（一次 WMI 往返） | 每 5 秒读一次；写入仍然只在目标档位变化时 |
+| 类自然光 | 每秒读一次亮度（一次 WMI 往返） | 改为动态单次定时器：平台期按 5 秒对齐、升降期精准按下一个 1% 亮度跳变唤醒，暂停时退避至 15 秒 |
 | 驱动清单 | 每次启动后 1 分钟无条件查询 `Win32_PnPSignedDriver` | 按需延迟：仅打开驱动窗口时才加载，关窗 60 秒后释放检查结果缓存 |
 
 判断依据是「有没有事要做」，不是「多久没做」：护眼能算出下一次边界，所以用一次性定时器；缓存的传感器快照本来就是 30 秒新鲜度，悬停每 30 秒读一次和每 5 秒读一次对 tooltip 没有区别。
@@ -2743,6 +2743,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **移除开机 1 分钟盲预热与永久更新缓存**：取消 `HelperApplicationContext` 接电状态下启动 60 秒自动执行 `Win32_PnPSignedDriver` 全量查询的 `_driverComponents` 预热，改为仅打开 `DriverManagerForm` 时按需枚举；`DriverManagerForm` 关闭后若 60 秒内未重新打开，自动清空静态 `_firstUpdateCheckTask` 缓存并释放对象引用。
 - **低级键盘钩子快路径剪枝**：`WinKeyHookFilter` 暴露 `HasActiveState` 与 `IsCtrlWinPending`；`WinKeyLockService.HookCallback` 先排除己方掩码键，对非 `Win` 键且无进行中按键序列的普通按键直接返回 `CallNextHookEx`，将日常打字的 `GetAsyncKeyState` P/Invoke 调用从每次 6–7 次降至 0 次，仅在 `Ctrl + Win` 判定期间的 `Ctrl` 按键补查另一侧 `Ctrl` 状态。
 - **启动收尾与关窗空闲内存收敛**：新增 `Infrastructure/ProcessMemory.cs`，由 `HelperApplicationContext` 统计打开的控制面板/驱动窗口引用计数（排除隐藏的 `NotificationOverlay`），在启动完成 20 秒且无窗口打开时、以及主窗口关闭 2 秒仍空闲时，防抖执行一次优化 Gen2 压缩 GC 与 `SetProcessWorkingSetSizeEx(-1, -1, -1)` 工作集裁剪。
+- **节律亮度、外接屏事件与概览传感器轻量化**：`BrightnessRhythm` 改为动态单次定时器（`0–30 s` 平台期按 5 秒唤醒、曲线变化期对齐下一整数亮度跳变点、暂停态退避至 15 秒），相比固定 1 秒轮询减少约四分之三唤醒；`ExternalBrightnessService` 延迟启动后台 DDC/CI 写循环至首次写入，并对 `DisplaySettingsChanged` 增加 400 ms 防抖；`PowerSensors` 复用 `BatteryStatus` WMI `ManagementObjectSearcher`，`SystemStateReader` 改用 `GetDiskFreeSpaceExW` 与 `iphlpapi.dll` `GetIfEntry2`（`MIB_IF_ROW2` 64 位单接口读取），消除概览页每秒全网卡枚举与托管分配。
 
 
 

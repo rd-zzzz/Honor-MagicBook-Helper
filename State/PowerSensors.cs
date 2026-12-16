@@ -43,6 +43,7 @@ internal static class PowerSensors
     private static bool _processorRead;
     private static ProcessorPowerCounter? _processorCounter;
     private static bool _processorUnavailable;
+    private static ManagementObjectSearcher? _batterySearcher;
 
     /// <summary>
     /// Whether this machine reports package power at all. The strip asks once while it is
@@ -85,40 +86,70 @@ internal static class PowerSensors
         }
     }
 
-    // The standard root\wmi BatteryStatus class: no elevation, and the absence of a value is
-    // cached as well, so a machine without a battery does not query WMI on every repaint.
+    // The standard root\wmi BatteryStatus class: reuses one ManagementObjectSearcher and
+    // connected WMI scope across 2 s refreshes, resetting only on a WMI error.
     private static double? ReadBatteryWatts()
     {
-        try
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            var scope = new ManagementScope(@"\\.\root\wmi");
-            scope.Connect();
-            using var searcher = new ManagementObjectSearcher(
-                scope, new ObjectQuery("SELECT ChargeRate, DischargeRate FROM BatteryStatus"));
-            using var items = searcher.Get();
-            foreach (ManagementBaseObject item in items)
+            try
             {
-                using (item)
+                var searcher = GetBatterySearcher();
+                using var items = searcher.Get();
+                foreach (ManagementBaseObject item in items)
                 {
-                    var charge = Convert.ToUInt32(item["ChargeRate"] ?? 0u);
-                    var discharge = Convert.ToUInt32(item["DischargeRate"] ?? 0u);
-                    // ACPI reports BATTERY_UNKNOWN_RATE (0x80000000) or 0xFFFFFFFF right after
-                    // an AC transition or wake; reject sentinel and implausible readings.
-                    const uint unknownRate = 0x80000000u;
-                    const uint maxPlausibleMilliwatts = 500_000u;
-                    if (charge == unknownRate || discharge == unknownRate
-                        || charge > maxPlausibleMilliwatts || discharge > maxPlausibleMilliwatts)
-                        return null;
-                    return ((long)charge - discharge) / 1000.0;
+                    using (item)
+                    {
+                        var charge = Convert.ToUInt32(item["ChargeRate"] ?? 0u);
+                        var discharge = Convert.ToUInt32(item["DischargeRate"] ?? 0u);
+                        // ACPI reports BATTERY_UNKNOWN_RATE (0x80000000) or 0xFFFFFFFF right after
+                        // an AC transition or wake; reject sentinel and implausible readings.
+                        const uint unknownRate = 0x80000000u;
+                        const uint maxPlausibleMilliwatts = 500_000u;
+                        if (charge == unknownRate || discharge == unknownRate
+                            || charge > maxPlausibleMilliwatts || discharge > maxPlausibleMilliwatts)
+                            return null;
+                        return ((long)charge - discharge) / 1000.0;
+                    }
                 }
+
+                return null;
             }
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Could not read battery power", exception);
+            catch (Exception exception) when (attempt == 0 && (exception is ManagementException or System.Runtime.InteropServices.COMException))
+            {
+                ResetBatterySearcher();
+            }
+            catch (Exception exception)
+            {
+                ResetBatterySearcher();
+                AppLog.Error("Could not read battery power", exception);
+                return null;
+            }
         }
 
         return null;
+    }
+
+    private static ManagementObjectSearcher GetBatterySearcher()
+    {
+        if (_batterySearcher is not null)
+            return _batterySearcher;
+
+        var scope = new ManagementScope(@"\\.\root\wmi");
+        scope.Connect();
+        _batterySearcher = new ManagementObjectSearcher(
+            scope,
+            new ObjectQuery("SELECT ChargeRate, DischargeRate FROM BatteryStatus"))
+        {
+            Options = new System.Management.EnumerationOptions { Rewindable = false, ReturnImmediately = true }
+        };
+        return _batterySearcher;
+    }
+
+    private static void ResetBatterySearcher()
+    {
+        _batterySearcher?.Dispose();
+        _batterySearcher = null;
     }
 
     // Opened once: a missing counter stays missing for the life of the process, and retrying

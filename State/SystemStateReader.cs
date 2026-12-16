@@ -1,4 +1,3 @@
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 
 namespace HonorMagicBookHelper;
@@ -35,6 +34,12 @@ internal readonly record struct SystemState(
 /// </summary>
 internal sealed class SystemStateReader
 {
+    private const uint IfOperStatusUp = 1;
+    private const uint IfTypeSoftwareLoopback = 24;
+    private const uint IfTypeTunnel = 131;
+
+    private static readonly string? SystemDriveRoot = Path.GetPathRoot(Environment.SystemDirectory);
+
     // CPU load is the share of the time since the previous call that was not idle, so the
     // first call has no interval to divide by and reports nothing.
     private ulong _lastIdle;
@@ -42,10 +47,10 @@ internal sealed class SystemStateReader
     private ulong _lastUser;
     private bool _hasCpuBaseline;
 
-    // Interface counters are summed over the adapters that are up; a cable pulled between
-    // two samples makes the sum smaller, which is a reset rather than negative traffic.
-    private long _lastReceived;
-    private long _lastSent;
+    // 64-bit interface byte counters from MIB_IF_ROW2; an adapter bounce or route switch
+    // starts a fresh baseline instead of reporting negative traffic.
+    private ulong _lastReceived;
+    private ulong _lastSent;
     private bool _hasNetworkBaseline;
     private uint? _lastActiveInterface;
 
@@ -123,81 +128,28 @@ internal sealed class SystemStateReader
     /// </summary>
     private static (long Free, long Total)? ReadSystemDrive()
     {
-        try
-        {
-            var root = Path.GetPathRoot(Environment.SystemDirectory);
-            if (string.IsNullOrEmpty(root))
-                return null;
-
-            var drive = new DriveInfo(root);
-            return drive.IsReady ? (drive.TotalFreeSpace, drive.TotalSize) : null;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-                                              or ArgumentException or NotSupportedException)
-        {
+        if (string.IsNullOrEmpty(SystemDriveRoot))
             return null;
-        }
+
+        return GetDiskFreeSpaceEx(SystemDriveRoot, out _, out var total, out var free)
+            ? ((long)free, (long)total)
+            : null;
     }
 
     private (long? Down, long? Up) ReadNetwork(long elapsedMilliseconds)
     {
-        long received;
-        long sent;
-        uint? active;
-        var matched = false;
-        try
+        // Only the adapter Windows would actually use for the internet: a machine with a
+        // Hyper-V or a WSL switch has several adapters that are "up" and see the same
+        // packets, and GetIfEntry2 reads that single active interface with zero allocations.
+        var active = ActiveInterfaceIndex();
+        if (active is null)
         {
-            // Only the adapter Windows would actually use for the internet: a machine with a
-            // Hyper-V or a WSL switch has several adapters that are "up" and see the same
-            // packets, and summing them reports the traffic twice. With no route at all there
-            // is nothing to show either way.
-            active = ActiveInterfaceIndex();
-            if (active is null)
-            {
-                _hasNetworkBaseline = false;
-                _lastActiveInterface = null;
-                return (null, null);
-            }
-
-            received = 0;
-            sent = 0;
-            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (adapter.OperationalStatus != OperationalStatus.Up
-                    || adapter.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
-                    continue;
-
-                try
-                {
-                    if (adapter.GetIPProperties().GetIPv4Properties()?.Index != active.Value)
-                        continue;
-
-                    // The counters are 32-bit in the IP helper API even though the wrapper
-                    // exposes them as long: the cast makes a wrap of the counter count as a
-                    // reset instead of a huge number.
-                    var statistics = adapter.GetIPv4Statistics();
-                    received += unchecked((uint)statistics.BytesReceived);
-                    sent += unchecked((uint)statistics.BytesSent);
-                    matched = true;
-                }
-                catch (NetworkInformationException)
-                {
-                    // An adapter that disappeared between enumeration and the query.
-                }
-            }
-        }
-        catch (NetworkInformationException exception)
-        {
-            // Enumerating the interfaces itself failed - the whole stack was reset between
-            // two samples. One missing reading is worth less than a second of the strip, and
-            // the next sample starts its own baseline.
-            AppLog.Info($"Could not enumerate the network interfaces: {exception.Message}");
             _hasNetworkBaseline = false;
             _lastActiveInterface = null;
             return (null, null);
         }
 
-        if (!matched)
+        if (!TryReadInterfaceOctets(active.Value, out var received, out var sent))
         {
             _hasNetworkBaseline = false;
             _lastActiveInterface = null;
@@ -213,14 +165,37 @@ internal sealed class SystemStateReader
             return (null, null);
         }
 
+        if (received < _lastReceived || sent < _lastSent)
+        {
+            _lastReceived = received;
+            _lastSent = sent;
+            return (null, null);
+        }
+
         var receivedDelta = received - _lastReceived;
         var sentDelta = sent - _lastSent;
         _lastReceived = received;
         _lastSent = sent;
-        if (receivedDelta < 0 || sentDelta < 0)
-            return (null, null);
 
-        return (receivedDelta * 1000 / elapsedMilliseconds, sentDelta * 1000 / elapsedMilliseconds);
+        return (
+            (long)(receivedDelta * 1000UL / (ulong)elapsedMilliseconds),
+            (long)(sentDelta * 1000UL / (ulong)elapsedMilliseconds));
+    }
+
+    private static unsafe bool TryReadInterfaceOctets(uint index, out ulong received, out ulong sent)
+    {
+        received = 0;
+        sent = 0;
+        var row = new MibIfRow2 { InterfaceIndex = index };
+        if (GetIfEntry2(&row) != 0)
+            return false;
+
+        if (row.OperStatus != IfOperStatusUp || row.Type is IfTypeSoftwareLoopback or IfTypeTunnel)
+            return false;
+
+        received = row.InOctets;
+        sent = row.OutOctets;
+        return true;
     }
 
     /// <summary>
@@ -256,6 +231,52 @@ internal sealed class SystemStateReader
         public ulong AvailableExtendedVirtual;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct MibIfRow2
+    {
+        public ulong InterfaceLuid;
+        public uint InterfaceIndex;
+        public Guid InterfaceGuid;
+        public fixed char Alias[257];
+        public fixed char Description[257];
+        public uint PhysicalAddressLength;
+        public fixed byte PhysicalAddress[32];
+        public fixed byte PermanentPhysicalAddress[32];
+        public uint Mtu;
+        public uint Type;
+        public uint TunnelType;
+        public uint MediaType;
+        public uint PhysicalMediumType;
+        public uint AccessType;
+        public uint DirectionType;
+        public byte InterfaceAndOperStatusFlags;
+        public uint OperStatus;
+        public uint AdminStatus;
+        public uint MediaConnectState;
+        public Guid NetworkGuid;
+        public uint ConnectionType;
+        public ulong TransmitLinkSpeed;
+        public ulong ReceiveLinkSpeed;
+        public ulong InOctets;
+        public ulong InUcastPkts;
+        public ulong InNUcastPkts;
+        public ulong InDiscards;
+        public ulong InErrors;
+        public ulong InUnknownProtos;
+        public ulong InUcastOctets;
+        public ulong InMulticastOctets;
+        public ulong InBroadcastOctets;
+        public ulong OutOctets;
+        public ulong OutUcastPkts;
+        public ulong OutNUcastPkts;
+        public ulong OutDiscards;
+        public ulong OutErrors;
+        public ulong OutUcastOctets;
+        public ulong OutMulticastOctets;
+        public ulong OutBroadcastOctets;
+        public ulong OutQLen;
+    }
+
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetSystemTimes(out NativeFileTime idle, out NativeFileTime kernel, out NativeFileTime user);
@@ -264,8 +285,16 @@ internal sealed class SystemStateReader
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetDiskFreeSpaceExW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetDiskFreeSpaceEx(
+        string directoryName, out ulong freeBytesAvailable, out ulong totalNumberOfBytes, out ulong totalNumberOfFreeBytes);
+
     [DllImport("iphlpapi.dll")]
     private static extern uint GetBestInterface(uint destination, out uint index);
+
+    [DllImport("iphlpapi.dll")]
+    private static unsafe extern uint GetIfEntry2(MibIfRow2* row);
 }
 
 /// <summary>

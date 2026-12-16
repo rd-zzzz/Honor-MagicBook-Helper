@@ -12,6 +12,7 @@ namespace HonorMagicBookHelper;
 internal sealed class ExternalBrightnessService : IDisposable
 {
     private const int CoalesceDelayMilliseconds = 80;
+    private const int DisplayChangeDebounceMilliseconds = 400;
     private const int ManualEchoSuppressMilliseconds = 500;
 
     private readonly Lock _stateLock = new();
@@ -24,6 +25,8 @@ internal sealed class ExternalBrightnessService : IDisposable
     private int? _lastInternalBrightness;
     private long _lastManualStepTick = -ManualEchoSuppressMilliseconds;
     private int _probing;
+    private int _displayChangeGeneration;
+    private int _writeWorkerStarted;
     private int? _syncWriteResult; // null = idle, 1 = applied, 0 = failed
     private string? _lastWriteError;
     private ManagementEventWatcher? _wmiWatcher;
@@ -32,7 +35,6 @@ internal sealed class ExternalBrightnessService : IDisposable
     internal ExternalBrightnessService()
     {
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
-        _ = Task.Run(WriteWorkerLoopAsync);
     }
 
     internal event Action? Changed;
@@ -141,9 +143,10 @@ internal sealed class ExternalBrightnessService : IDisposable
             _syncWriteResult = null;
             _lastWriteError = null;
             _pendingWrites[monitorKey] = clamped;
+            if (_disposed)
+                return;
+            SignalWriteWorkerLocked();
         }
-
-        _writeSignal.Release();
     }
 
     internal void UpdateSyncSetting(bool enabled)
@@ -186,20 +189,50 @@ internal sealed class ExternalBrightnessService : IDisposable
             }
 
             if (anyQueued)
+            {
                 _monitors = updated;
+                if (!_disposed)
+                    SignalWriteWorkerLocked();
+            }
         }
 
         if (anyQueued)
-        {
-            _writeSignal.Release();
             RaiseChanged();
-        }
+    }
+
+    private void SignalWriteWorkerLocked()
+    {
+        if (Interlocked.CompareExchange(ref _writeWorkerStarted, 1, 0) == 0)
+            _ = Task.Run(WriteWorkerLoopAsync);
+        _writeSignal.Release();
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs eventArgs)
     {
-        if (!_disposed)
-            _ = RefreshAsync();
+        if (_disposed)
+            return;
+
+        var generation = Interlocked.Increment(ref _displayChangeGeneration);
+        _ = DebounceDisplayRefreshAsync(generation);
+    }
+
+    private async Task DebounceDisplayRefreshAsync(int generation)
+    {
+        try
+        {
+            await Task.Delay(DisplayChangeDebounceMilliseconds, _disposeCts.Token).ConfigureAwait(false);
+            if (_disposed || Volatile.Read(ref _displayChangeGeneration) != generation)
+                return;
+
+            await RefreshAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Debounced external monitor refresh failed", exception);
+        }
     }
 
     private void UpdateInternalSyncSubscription()
@@ -370,14 +403,19 @@ internal sealed class ExternalBrightnessService : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
+        lock (_stateLock)
+        {
+            if (_disposed)
+                return;
 
-        _disposed = true;
+            _disposed = true;
+            _pendingWrites.Clear();
+            _disposeCts.Cancel();
+            _disposeCts.Dispose();
+            _writeSignal.Dispose();
+        }
+
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         StopWmiWatcher();
-        _disposeCts.Cancel();
-        _disposeCts.Dispose();
-        _writeSignal.Dispose();
     }
 }

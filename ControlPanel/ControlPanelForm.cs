@@ -74,7 +74,7 @@ internal sealed class ControlPanelForm : Form
     private readonly Action _performanceModeChanged;
     private readonly Action _requestSensorRefresh;
     private readonly Action<string, PanelIcon?> _notify;
-    private readonly Action<int> _reopen;
+    private readonly Action<int, int> _reopen;
     // Ends the tray: the uninstall card is the only place on the panel that does it, and it
     // keeps the way out of the process in the context that owns it.
     private readonly Action _exitApplication;
@@ -133,7 +133,7 @@ internal sealed class ControlPanelForm : Form
         Action performanceModeChanged,
         Action requestSensorRefresh,
         Action<string, PanelIcon?> notify,
-        Action<int> reopen,
+        Action<int, int> reopen,
         Action exitApplication)
     {
         _schedule = schedule;
@@ -945,16 +945,18 @@ internal sealed class ControlPanelForm : Form
             Padding = new Padding(0, Scale(Metrics.TopBarPadding), Scale(Metrics.TopBarPadding), 0)
         };
 
+        var closeText = L.T("Закрыть", "Close", "关闭");
         var closeButton = new FlatActionButton
         {
             Icon = PanelIcon.Close,
             Variant = ActionButtonVariant.Icon,
+            AccessibleName = closeText,
             BackColor = AppTheme.Background,
             Dock = DockStyle.Right,
             Width = Scale(Metrics.CloseButtonWidth),
             Margin = Padding.Empty
         };
-        _navTooltip.SetToolTip(closeButton, L.T("Закрыть", "Close", "关闭"));
+        _navTooltip.SetToolTip(closeButton, closeText);
         closeButton.Click += (_, _) => Close();
         topRight.Controls.Add(closeButton);
 
@@ -1109,6 +1111,7 @@ internal sealed class ControlPanelForm : Form
         _topMostToggle.Width = Scale(Metrics.FooterPinWidth);
         _topMostToggle.Margin = Padding.Empty;
         _topMostToggle.Active = _topMost;
+        _topMostToggle.AccessibleName = topMostText;
         _navTooltip.SetToolTip(_topMostToggle, topMostText);
         _topMostToggle.Click += (_, _) => SetTopMost(!_topMost);
 
@@ -1162,20 +1165,90 @@ internal sealed class ControlPanelForm : Form
     /// control of this window, and closing the window inside that event would dispose the
     /// control while it is still handling it.
     /// </summary>
-    internal void RebuildForAppearanceChange()
+    /// <summary>
+    /// Restores the vertical scroll offset of the currently selected page after the form
+    /// has been rebuilt for an appearance or monitor DPI change.
+    /// </summary>
+    internal void RestorePageScroll(int scrollOffset)
+    {
+        if (IsDisposed || scrollOffset <= 0 || _selected < 0 || _pages[_selected] is not { } page)
+            return;
+
+        page.PerformLayout();
+        page.AutoScrollPosition = new Point(0, scrollOffset);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (TryResolvePageShortcut(keyData, _selected, _entries.Count, out var targetIndex))
+        {
+            SelectPage(targetIndex);
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>
+    /// Maps global control-panel navigation shortcuts (<c>Ctrl+Tab</c>, <c>Ctrl+Shift+Tab</c>,
+    /// and <c>Ctrl</c>/<c>Alt + 1..9</c>) onto a 0-based rail index.
+    /// </summary>
+    internal static bool TryResolvePageShortcut(
+        Keys keyData, int selectedIndex, int pageCount, out int targetIndex)
+    {
+        targetIndex = -1;
+        if (pageCount <= 0)
+            return false;
+
+        if (keyData == (Keys.Control | Keys.Tab))
+        {
+            targetIndex = selectedIndex < 0 ? 0 : (selectedIndex + 1) % pageCount;
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.Shift | Keys.Tab))
+        {
+            targetIndex = selectedIndex < 0 ? pageCount - 1 : (selectedIndex - 1 + pageCount) % pageCount;
+            return true;
+        }
+
+        var modifiers = keyData & Keys.Modifiers;
+        if (modifiers is not (Keys.Control or Keys.Alt))
+            return false;
+
+        var keyCode = keyData & Keys.KeyCode;
+        var digitIndex = keyCode switch
+        {
+            >= Keys.D1 and <= Keys.D9 => keyCode - Keys.D1,
+            >= Keys.NumPad1 and <= Keys.NumPad9 => keyCode - Keys.NumPad1,
+            _ => -1
+        };
+        if (digitIndex < 0 || digitIndex >= pageCount)
+            return false;
+
+        targetIndex = digitIndex;
+        return true;
+    }
+
+    internal void RebuildForAppearanceChange() => BeginRebuild();
+
+    private void BeginRebuild()
     {
         if (IsDisposed || _reopenPending)
             return;
 
         _reopenPending = true;
         var index = Math.Max(0, _selected);
+        var scrollOffset = _selected >= 0 && _pages[_selected] is { } page
+            ? -page.AutoScrollPosition.Y
+            : 0;
         try
         {
             BeginInvoke(() =>
             {
                 if (IsDisposed)
                     return;
-                _reopen(index);
+                _reopen(index, scrollOffset);
             });
         }
         catch (InvalidOperationException)
@@ -1310,24 +1383,8 @@ internal sealed class ControlPanelForm : Form
         }
 
         RefreshCurrentAndOverview();
-        if (_reopenPending || !AppTheme.RefreshFromSystem())
-            return;
-
-        _reopenPending = true;
-        try
-        {
-            BeginInvoke(() =>
-            {
-                if (IsDisposed)
-                    return;
-                var index = Math.Max(0, _selected);
-                _reopen(index);
-            });
-        }
-        catch (InvalidOperationException)
-        {
-            _reopenPending = false;
-        }
+        if (AppTheme.RefreshFromSystem())
+            BeginRebuild();
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs eventArgs)

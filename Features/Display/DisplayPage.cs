@@ -327,6 +327,7 @@ internal sealed class DisplayPage : ControlPanelPage
             var slider = new FlatSlider
             {
                 Enabled = monitor.SupportsBrightness,
+                AccessibleName = monitor.DisplayName,
                 Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
             };
             var key = monitor.Key;

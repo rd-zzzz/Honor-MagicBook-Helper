@@ -20,6 +20,7 @@ internal sealed class HourStepper : Panel
     private readonly FlatActionButton _up;
     private readonly FlatLabel _value;
     private int _current;
+    private string? _caption;
 
     internal HourStepper()
     {
@@ -27,6 +28,7 @@ internal sealed class HourStepper : Panel
             ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint
                 | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw,
             true);
+        AccessibleRole = AccessibleRole.SpinButton;
         BackColor = AppTheme.Surface;
         ForeColor = AppTheme.Foreground;
         // The frame is drawn by this panel, so the children have to stay one pixel inside it.
@@ -74,6 +76,17 @@ internal sealed class HourStepper : Panel
     internal event EventHandler? ValueChanged;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal string? Caption
+    {
+        get => _caption;
+        set
+        {
+            _caption = value;
+            UpdateAccessibilityNames();
+        }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int Minimum { get; set; }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -96,7 +109,31 @@ internal sealed class HourStepper : Panel
     }
 
 
-    private void ShowValue() => _value.Text = $"{_current:00}:00";
+    private void ShowValue()
+    {
+        _value.Text = $"{_current:00}:00";
+        UpdateAccessibilityNames();
+        if (IsHandleCreated)
+            AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
+    }
+
+    private void UpdateAccessibilityNames()
+    {
+        var prefix = string.IsNullOrWhiteSpace(_caption) ? null : _caption;
+        AccessibleName = prefix;
+        _down.AccessibleName = prefix is null ? "−" : $"{prefix} −";
+        _up.AccessibleName = prefix is null ? "+" : $"{prefix} +";
+        _value.AccessibleName = prefix is null ? _value.Text : $"{prefix} {_value.Text}";
+    }
+
+    protected override AccessibleObject CreateAccessibilityInstance()
+        => new HourStepperAccessibleObject(this);
+
+    private sealed class HourStepperAccessibleObject(HourStepper owner) : ControlAccessibleObject(owner)
+    {
+        public override AccessibleRole Role => AccessibleRole.SpinButton;
+        public override string Value => owner._value.Text;
+    }
 
     protected override void OnEnabledChanged(EventArgs eventArgs)
     {

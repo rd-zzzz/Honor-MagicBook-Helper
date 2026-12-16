@@ -24,6 +24,7 @@ internal sealed class FlatSlider : Control
                 | ControlStyles.Selectable,
             true);
         TabStop = true;
+        AccessibleRole = AccessibleRole.Slider;
         BackColor = AppTheme.Card;
         ForeColor = AppTheme.Accent;
         Height = Metrics.Scale(this, Metrics.SliderHeight);
@@ -199,7 +200,7 @@ internal sealed class FlatSlider : Control
         using (var ringPen = new Pen(AppTheme.Card, Math.Max(1, Metrics.Scale(this, Metrics.Space2))))
             graphics.DrawEllipse(ringPen, thumbRect);
 
-        if (Focused)
+        if (Focused && ShowFocusCues)
         {
             var inset = Metrics.Scale(this, Metrics.FocusInset);
             var focusRect = new Rectangle(inset, inset, Math.Max(1, Width - inset * 2 - 1), Math.Max(1, Height - inset * 2 - 1));
@@ -229,7 +230,18 @@ internal sealed class FlatSlider : Control
 
         _value = clamped;
         Invalidate();
+        if (IsHandleCreated)
+            AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
         if (raiseEvent)
             ValueChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override AccessibleObject CreateAccessibilityInstance()
+        => new FlatSliderAccessibleObject(this);
+
+    private sealed class FlatSliderAccessibleObject(FlatSlider owner) : ControlAccessibleObject(owner)
+    {
+        public override AccessibleRole Role => AccessibleRole.Slider;
+        public override string Value => FormattableString.Invariant($"{owner.Value}%");
     }
 }

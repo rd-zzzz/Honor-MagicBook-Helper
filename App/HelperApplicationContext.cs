@@ -501,7 +501,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         return menu;
     }
 
-    private ControlPanelForm ShowControlPanel(int pageIndex = 0, bool animate = true)
+    private ControlPanelForm ShowControlPanel(int pageIndex = 0, bool animate = true, int scrollOffset = 0)
     {
         var form = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
         if (form is null || form.IsDisposed)
@@ -527,10 +527,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 // A language or theme change closes the window and rebuilds it from the
                 // same factories, so the new controls read the new strings and colors. It is
                 // not a dismissal: the replacement appears where the old one stood.
-                index =>
+                (index, offset) =>
                 {
                     Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.CloseWithoutAnimation();
-                    ShowControlPanel(index, animate: false);
+                    ShowControlPanel(index, animate: false, scrollOffset: offset);
                 },
                 // The uninstall card is the only thing on the panel that ends the tray. The
                 // window is not closed first: the process is leaving in a moment, and closing
@@ -549,6 +549,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             };
             form.SlideIn(animate);
             form.Show();
+            form.RestorePageScroll(scrollOffset);
             form.Update();
         }
         else

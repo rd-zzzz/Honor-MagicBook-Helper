@@ -417,12 +417,16 @@ internal abstract class ControlPanelPage : Panel
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, stepperWidth));
 
+        var turnOnCaption = L.T("Включать в", "Turn on at", "开启时间");
+        var turnOffCaption = L.T("Выключать в", "Turn off at", "关闭时间");
         onHour = CreateHourStepper();
+        onHour.Caption = turnOnCaption;
         offHour = CreateHourStepper();
-        grid.Controls.Add(CreateTimeCaption(PanelIcon.Sun, L.T("Включать в", "Turn on at", "开启时间"), 0), 0, 0);
+        offHour.Caption = turnOffCaption;
+        grid.Controls.Add(CreateTimeCaption(PanelIcon.Sun, turnOnCaption, 0), 0, 0);
         grid.Controls.Add(onHour, 1, 0);
         grid.Controls.Add(
-            CreateTimeCaption(PanelIcon.Moon, L.T("Выключать в", "Turn off at", "关闭时间"), Owner.Scale(Metrics.Space8)),
+            CreateTimeCaption(PanelIcon.Moon, turnOffCaption, Owner.Scale(Metrics.Space8)),
             2,
             0);
         grid.Controls.Add(offHour, 3, 0);

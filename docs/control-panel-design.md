@@ -2758,7 +2758,8 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **设置页特权任务状态与一键重绑**：
   - `PrivilegedHardware` 提取只读状态枚举与探测记录（`PrivilegedTaskState` / `PrivilegedTaskInspection` / `InspectTask()`），在 `SettingsPage` 的「启动与通知」卡片底部增加「免 UAC 后台任务」状态行与 Secondary 按钮（未注册或路径指向其他位置时高亮 `Danger` 并启用「绑定到当前路径」按钮，点击后才按用户授权拉起 `--install-privileged-tasks` 并刷新结果）。
 - **驱动检查并发与零依赖自检脚本**：
-  - `DriverUpdateService.CheckAsync` 改为同时发起平台接口探测与支持站目录拉取，仅当平台响应完整覆盖所有请求组件且全部可用时再取消支持站请求；新增根目录 `verify.ps1`，在临时目录生成不引入第三方测试框架或新包依赖的自检工程，对 `TryResolvePageShortcut`、`FlatSlider`/`HourStepper` 无障碍对象、`WinKeyHookFilter`、`BrightnessRhythm`、`BatteryProtectionController`、`RefreshRateController`、`DisplayColorProfile`、`HardwareSensorSnapshot`、`PrivilegedHardware` 与 `DriverUpdateService` 执行构建验证（运行完自动删除临时目录）。
+  - `DriverUpdateService.CheckAsync` 改为同时发起平台接口探测与支持站目录拉取，仅当平台响应完整覆盖所有请求组件且全部可用时再取消支持站请求；`DriverManagerForm` 移除构造期无条件 `CreateGraphics()`，改用 `WindowDpi.ScaleOf(screen) ?? WindowDpi.ScaleOf(this)`，刷新列表按组件 `Id` 序列比对替代仅比对数量，并支持空闲时按 `Esc` 关闭窗口。
+  - 新增根目录 `verify.ps1` 并接入 `.github/workflows/build.yml` 构建前校验：在临时目录生成不引入第三方测试框架或新包依赖的自检工程，对 `TryResolvePageShortcut`、`FlatSlider`/`HourStepper` 无障碍对象、`WinKeyHookFilter`、`BrightnessRhythm`、`BatteryProtectionController`、`RefreshRateController`、`DisplayColorProfile`、`HardwareSensorSnapshot`、`PrivilegedHardware`、`DriverUpdateService` 与 `DriverManagerForm.HaveComponentIdsChanged` 执行验证（运行完自动删除临时目录）。
 
 
 

@@ -59,6 +59,7 @@ internal static class VerifyMain
         Run("HardwareSensorSnapshot", VerifySensorSnapshot);
         Run("PrivilegedHardware.ResumeAndPatch", VerifyPrivilegedResumeAndPatch);
         Run("DriverUpdateService.HostAndVersions", VerifyDriverHostAndVersions);
+        Run("DriverManagerForm.HaveComponentIdsChanged", VerifyDriverComponentDiff);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -272,6 +273,16 @@ internal static class VerifyMain
 
         Assert(DriverUpdateService.CompareVersions("2.1.0.5", "2.1.0.10") < 0, "Numeric version compare");
         Assert(DriverUpdateService.CompareVersions("1.12", "1.9") > 0, "BIOS version compare");
+    }
+
+    private static void VerifyDriverComponentDiff()
+    {
+        var a = new DriverComponent(1, "pkg1", "Pkg 1", "1.0", "INF");
+        var b = new DriverComponent(2, "pkg2", "Pkg 2", "1.0", "INF");
+        var c = new DriverComponent(3, "pkg3", "Pkg 3", "1.0", "INF");
+        Assert(!DriverManagerForm.HaveComponentIdsChanged([a, b], [a, b with { CurrentVersion = "1.1" }]), "Same component IDs keep rows");
+        Assert(DriverManagerForm.HaveComponentIdsChanged([a, b], [a, c]), "Replaced ID with same count triggers rebuild");
+        Assert(DriverManagerForm.HaveComponentIdsChanged([a, b], [a, b, c]), "Count mismatch triggers rebuild");
     }
 }
 '@

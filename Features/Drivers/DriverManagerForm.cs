@@ -86,8 +86,7 @@ internal sealed class DriverManagerForm : Form
         // monitor itself: the handle created here is placed by Windows, and under
         // per-monitor DPI its monitor is not necessarily the one the window ends up on.
         var screen = Screen.FromPoint(Cursor.Position);
-        using (var graphics = CreateGraphics())
-            _scale = WindowDpi.ScaleOf(screen) ?? Math.Max(1F, graphics.DpiX / 96F);
+        _scale = WindowDpi.ScaleOf(screen) ?? WindowDpi.ScaleOf(this);
         var workingArea = screen.WorkingArea;
         MinimumSize = new Size(
             Math.Min(Scale(Metrics.DriverMinWidth), workingArea.Width - Scale(Metrics.DriverAreaMargin)),
@@ -95,6 +94,15 @@ internal sealed class DriverManagerForm : Form
         Size = new Size(Scale(Metrics.DriverWidth), Scale(Metrics.DriverHeight));
         Opacity = 0;
         ShowIcon = false;
+        KeyPreview = true;
+        KeyDown += (_, eventArgs) =>
+        {
+            if (eventArgs.KeyCode != Keys.Escape || _busyWithTransfer)
+                return;
+
+            eventArgs.Handled = true;
+            Close();
+        };
         Font = BaseFont;
         BackColor = _background;
         ForeColor = _foreground;
@@ -661,9 +669,9 @@ internal sealed class DriverManagerForm : Form
                 _updatesLabel.ForeColor = _turbo;
                 return;
             }
-            var countChanged = result.Components.Count != _components.Count;
+            var componentsChanged = HaveComponentIdsChanged(_components, result.Components);
             _components = result.Components;
-            if (countChanged)
+            if (componentsChanged)
                 RenderRows(_components, result.Updates);
             else
                 ApplyUpdates(result.Updates);
@@ -697,6 +705,22 @@ internal sealed class DriverManagerForm : Form
             if (!cancellation.IsCancellationRequested)
                 SetBusy(false);
         }
+    }
+
+    internal static bool HaveComponentIdsChanged(
+        IReadOnlyList<DriverComponent> current,
+        IReadOnlyList<DriverComponent> updated)
+    {
+        if (current.Count != updated.Count)
+            return true;
+
+        for (var index = 0; index < current.Count; index++)
+        {
+            if (current[index].Id != updated[index].Id)
+                return true;
+        }
+
+        return false;
     }
 
     private async Task InitializeAsync()

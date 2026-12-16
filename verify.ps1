@@ -412,9 +412,10 @@ internal static class VerifyMain
         var (secFailLine, secFailError) = HonorServicesPage.FormatOperationLine(
             new HonorServicesController.HonorServiceActionResult(DateTime.Now, "security", false, 1, 0, 0, "未能禁用奇安信防护，详情见日志。"));
         Assert(secFailError, "Failed security disable is error");
-        Assert(!secFailLine.Contains("已禁用 1 项", StringComparison.Ordinal)
-            && !secFailLine.Contains("disabled · 1", StringComparison.Ordinal),
-            "Failed partial security disable must not claim full disable");
+        Assert(secFailLine.EndsWith(
+                L.T("отключено частично · 1", "partially disabled · 1", "部分已禁用 · 1 项"),
+                StringComparison.Ordinal),
+            "Failed partial security disable must report partial disable");
 
         Assert(HonorServicesController.HonorServiceActionResult.TryParse(
                 "2026-12-15T10:00:00.0000000+08:00|core|0|4|12", out var legacyResult)
@@ -429,12 +430,16 @@ internal static class VerifyMain
 
         var (restoredLine, restoredError) = HonorServicesPage.FormatOperationLine(
             new HonorServicesController.HonorServiceActionResult(DateTime.Now, "core", true, 5, 0, 0, null));
-        Assert(!restoredError && (restoredLine.Contains("已恢复 5", StringComparison.Ordinal) || restoredLine.Contains("restored", StringComparison.Ordinal)),
+        Assert(!restoredError && restoredLine.EndsWith(
+                L.T("службы HONOR восстановлены · 5", "HONOR services restored · 5", "已恢复 5 个荣耀服务"),
+                StringComparison.Ordinal),
             "Core re-enable formats as restored");
 
         var (partialRestoreLine, partialRestoreError) = HonorServicesPage.FormatOperationLine(
             new HonorServicesController.HonorServiceActionResult(DateTime.Now, "core", true, 3, 0, 0, "部分荣耀服务未能恢复，详情见日志。"));
-        Assert(partialRestoreError && (partialRestoreLine.Contains("部分已恢复 3", StringComparison.Ordinal) || partialRestoreLine.Contains("partially restored", StringComparison.Ordinal)),
+        Assert(partialRestoreError && partialRestoreLine.EndsWith(
+                L.T("службы HONOR восстановлены частично · 3", "HONOR services partially restored · 3", "部分已恢复 3 个荣耀服务"),
+                StringComparison.Ordinal),
             "Partial core restore uses restored phrasing");
     }
 }

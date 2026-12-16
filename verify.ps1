@@ -61,6 +61,7 @@ internal static class VerifyMain
         Run("DriverUpdateService.HostAndVersions", VerifyDriverHostAndVersions);
         Run("DriverManagerForm.HaveComponentIdsChanged", VerifyDriverComponentDiff);
         Run("ResilientWmiWatcher.Backoff", VerifyWmiBackoff);
+        Run("WindowsPowerModeService.Binding", VerifyWindowsPowerModeBinding);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -292,6 +293,72 @@ internal static class VerifyMain
         AssertEqual(ResilientWmiWatcher.ComputeNextReconnectAttempt(10_000, 10_250, 2), 2, "Short failure keeps attempt");
         // Sustained healthy session (>=60 s) resets backoff back to initial 2 s delay.
         AssertEqual(ResilientWmiWatcher.ComputeNextReconnectAttempt(10_000, 75_000, 4), 0, "Healthy run resets attempt");
+    }
+
+    private static void VerifyWindowsPowerModeBinding()
+    {
+        AssertEqual(
+            WindowsPowerModeService.NormalizeBatteryMode(WindowsPowerMode.BestPerformance),
+            WindowsPowerMode.Balanced,
+            "Battery clamps legacy BestPerformance to Balanced");
+        AssertEqual(
+            WindowsPowerModeService.NormalizeBatteryMode(WindowsPowerMode.BestPowerEfficiency),
+            WindowsPowerMode.BestPowerEfficiency,
+            "Battery preserves BestPowerEfficiency");
+
+        AssertEqual(
+            WindowsPowerModeService.ResolveTargetForPowerLine(
+                false, PowerLineStatus.Online, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.BestPerformance),
+            null,
+            "AutoSwitch off resolves null");
+        AssertEqual(
+            WindowsPowerModeService.ResolveTargetForPowerLine(
+                true, PowerLineStatus.Online, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.BestPerformance),
+            WindowsPowerMode.BestPerformance,
+            "AC rule allows BestPerformance");
+        AssertEqual(
+            WindowsPowerModeService.ResolveTargetForPowerLine(
+                true, PowerLineStatus.Offline, WindowsPowerMode.BestPerformance, WindowsPowerMode.BestPerformance),
+            WindowsPowerMode.Balanced,
+            "Battery rule never selects BestPerformance");
+
+        AssertEqual(
+            WindowsPowerModeService.ResolveRestoreMode(
+                true, PowerLineStatus.Offline, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.Balanced),
+            WindowsPowerMode.BestPowerEfficiency,
+            "Restore on battery uses battery auto rule");
+        AssertEqual(
+            WindowsPowerModeService.ResolveRestoreMode(
+                true, PowerLineStatus.Online, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.BestPowerEfficiency),
+            WindowsPowerMode.Balanced,
+            "Restore on AC uses non-performance AC auto rule");
+        AssertEqual(
+            WindowsPowerModeService.ResolveRestoreMode(
+                true, PowerLineStatus.Online, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.BestPerformance, WindowsPowerMode.BestPowerEfficiency),
+            WindowsPowerMode.BestPowerEfficiency,
+            "Restore when AC rule is BestPerformance uses previous mode instead");
+        AssertEqual(
+            WindowsPowerModeService.ResolveRestoreMode(
+                false, PowerLineStatus.Online, WindowsPowerMode.BestPowerEfficiency, WindowsPowerMode.Balanced, WindowsPowerMode.BestPerformance),
+            WindowsPowerMode.Balanced,
+            "Restore never falls back to BestPerformance");
+
+        Assert(
+            WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
+                false, true, WindowsPowerMode.BestPerformance, PowerLineStatus.Offline, PowerLineStatus.Online, true),
+            "Offline -> Online triggers AC BestPerformance");
+        Assert(
+            !WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
+                false, true, WindowsPowerMode.BestPerformance, PowerLineStatus.Online, PowerLineStatus.Online, true),
+            "1% charge tick does not re-enable manual off");
+        Assert(
+            WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
+                true, true, WindowsPowerMode.BestPerformance, PowerLineStatus.Online, PowerLineStatus.Online, true),
+            "Pending AC BestPerformance retries once charge reaches 20%");
+        Assert(
+            !WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
+                true, true, WindowsPowerMode.BestPerformance, PowerLineStatus.Online, PowerLineStatus.Online, false),
+            "Pending AC BestPerformance stays deferred below 20%");
     }
 }
 '@

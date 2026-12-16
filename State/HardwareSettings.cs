@@ -73,6 +73,7 @@ internal static class HardwareSettings
     private const string WindowsPowerModeAutoSwitchValue = "WindowsPowerModeAutoSwitch";
     private const string WindowsPowerModeOnBatteryValue = "WindowsPowerModeOnBattery";
     private const string WindowsPowerModeOnAcValue = "WindowsPowerModeOnAc";
+    private const string WindowsPowerModeBeforePerformanceValue = "WindowsPowerModeBeforePerformance";
     private const string LowBatteryAlertEnabledValue = "LowBatteryAlertEnabled";
     private const string LowBatteryAlertPercentValue = "LowBatteryAlertPercent";
     private const string LowPowerChargerAlertEnabledValue = "LowPowerChargerAlertEnabled";
@@ -674,14 +675,34 @@ internal static class HardwareSettings
 
     internal static WindowsPowerMode WindowsPowerModeOnBattery
     {
-        get => ReadEnum<WindowsPowerMode>(WindowsPowerModeOnBatteryValue) ?? WindowsPowerMode.BestPowerEfficiency;
-        set => WriteEnum<WindowsPowerMode>(WindowsPowerModeOnBatteryValue, value);
+        // High performance requires AC power, so battery auto-switch never holds BestPerformance.
+        get => ReadEnum<WindowsPowerMode>(WindowsPowerModeOnBatteryValue) switch
+        {
+            WindowsPowerMode.BestPowerEfficiency => WindowsPowerMode.BestPowerEfficiency,
+            WindowsPowerMode.Balanced => WindowsPowerMode.Balanced,
+            WindowsPowerMode.BestPerformance => WindowsPowerMode.Balanced,
+            _ => WindowsPowerMode.BestPowerEfficiency
+        };
+        set => WriteEnum<WindowsPowerMode>(
+            WindowsPowerModeOnBatteryValue,
+            value == WindowsPowerMode.BestPerformance ? WindowsPowerMode.Balanced : value);
     }
 
     internal static WindowsPowerMode WindowsPowerModeOnAc
     {
         get => ReadEnum<WindowsPowerMode>(WindowsPowerModeOnAcValue) ?? WindowsPowerMode.Balanced;
         set => WriteEnum<WindowsPowerMode>(WindowsPowerModeOnAcValue, value);
+    }
+
+    internal static WindowsPowerMode? WindowsPowerModeBeforePerformance
+    {
+        get => ReadEnum<WindowsPowerMode>(WindowsPowerModeBeforePerformanceValue) is { } value
+            && value != WindowsPowerMode.BestPerformance
+            ? value
+            : null;
+        set => WriteEnum<WindowsPowerMode>(
+            WindowsPowerModeBeforePerformanceValue,
+            value is { } mode && mode != WindowsPowerMode.BestPerformance ? mode : null);
     }
 
     internal static bool LowBatteryAlertEnabled

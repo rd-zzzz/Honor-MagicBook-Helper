@@ -2762,6 +2762,16 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `DriverUpdateService.CheckAsync` 改为同时发起平台接口探测与支持站目录拉取，仅当平台响应完整覆盖所有请求组件且全部可用时再取消支持站请求；`DriverManagerForm` 移除构造期无条件 `CreateGraphics()`，改用 `WindowDpi.ScaleOf(screen) ?? WindowDpi.ScaleOf(this)`，刷新列表按组件 `Id` 序列比对替代仅比对数量，并支持空闲时按 `Esc` 关闭窗口。
   - 新增根目录 `verify.ps1` 并接入 `.github/workflows/build.yml` 构建前校验：在临时目录生成不引入第三方测试框架或新包依赖的自检工程，对 `TryResolvePageShortcut`、`FlatSlider`/`HourStepper` 无障碍对象、`WinKeyHookFilter`、`BrightnessRhythm`、`BatteryProtectionController`、`RefreshRateController`、`DisplayColorProfile`、`HardwareSensorSnapshot`、`PrivilegedHardware`、`DriverUpdateService`、`DriverManagerForm.HaveComponentIdsChanged` 与 `ResilientWmiWatcher.ComputeNextReconnectAttempt` 执行验证（运行完自动删除临时目录）。
 
+---
+
+## 63. 高性能模式与 Windows「最佳性能」双向联动（2.23.1）
+
+- **双向强绑定边界**：BIOS「高性能模式」与平衡计划下的 Windows「最佳性能」Overlay 绑定，而「平衡」「最佳能效」仅与 BIOS「标准」模式共存。从控制面板开关、托盘菜单、`Fn+P` 或重映射功能键启用高性能时，记录此前 Windows 模式（`WindowsPowerModeBeforePerformance`）并将平衡计划下的 Windows 电源模式切换为「最佳性能」；反向在面板选择「最佳性能」时，要求通过 `PerformanceModePolicy.CanEnable`（接电且电量 ≥ 20%，且非 HUNTER）并先写 BIOS 高性能，成功后才切到 Windows「最佳性能」，取消 UAC、失败或忙碌时回退。
+- **对称退出与防误改**：在面板从「最佳性能」切回「平衡 / 最佳能效」时，若 BIOS 高性能正处于开启状态则同步关闭后再应用对应 Windows 模式（BIOS 本身已是标准时走纯用户态切换）；通过任何路径退出高性能模式（面板开关、`Fn+P`、托盘、拔电、低电量、睡眠/唤醒或传感器校验发现 EC 已关闭）时，`WindowsPowerModeService.SyncForPerformanceMode` 仅在当前 Windows 确实停留在「最佳性能」时恢复至非高性能自动切换规则、开启前模式或「平衡」，避免唤醒或传感器同步覆盖用户原本选定的「最佳能效」。不监听外部 Windows 设置面板修改。
+- **电源插拔自动切换调整**：`电池供电` 行移除「最佳性能」并保留「最佳能效 / 平衡」，历史存量 `BestPerformance` 在读取时按「平衡」归一化；`接通电源` 行保留「最佳性能」并在开机完成一次充满检查后与插拔电源 `StatusChange` 时通过 `Elevation.Never` 静默联动（不足 20% 时记 `_pendingAcPerformanceOnCharge` 并在充至 20% 后自动补切；保持 `Online` 时的常规 1% 电量变化不再覆盖用户手动关闭）。
+- **验证**：`verify.ps1` 新增 `WindowsPowerModeService.Binding` 测试用例；`dotnet build` 与 `verify.ps1` 全量通过。
+
+
 
 
 

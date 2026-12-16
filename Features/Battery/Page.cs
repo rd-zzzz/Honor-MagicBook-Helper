@@ -187,9 +187,9 @@ internal sealed class BatteryPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Высокая производительность", "High performance", "高性能模式"),
-            L.T("Выше мощность процессора, громче вентиляторы. Нужны питание от сети и заряд от 20 %.",
-                "More processor power, louder fans. Needs AC power and at least 20% charge.",
-                "性能更强，风扇更响。需接通电源且电量不低于 20%。"),
+            L.T("Выше мощность процессора, громче вентиляторы. Включает режим производительности Windows, нужны сеть и заряд от 20 %.",
+                "More processor power, louder fans, and Windows Best performance. Needs AC power and at least 20% charge.",
+                "性能更强，风扇更响，并联动 Windows 最佳性能。需接通电源且电量不低于 20%。"),
             out _performanceTitleStatus,
             PanelIcon.Bolt);
 
@@ -222,9 +222,9 @@ internal sealed class BatteryPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Режим питания Windows", "Windows power mode", "Windows 电源模式"),
-            L.T("Управляет схемой энергопотребления Windows без прав администратора.",
-                "Controls the Windows power mode without administrator rights.",
-                "调节 Windows 电源模式，无需管理员权限。"),
+            L.T("Выбор «Производительности» включает высокую производительность. Остальные режимы не требуют прав администратора.",
+                "Controls the Windows power mode. Best performance also turns on high performance.",
+                "调节 Windows 电源模式。选择最佳性能会同步开启高性能模式。"),
             out var titleStatus,
             PanelIcon.Power);
         _powerModeTitleStatus = titleStatus;
@@ -238,36 +238,41 @@ internal sealed class BatteryPage : ControlPanelPage
         _switchBalancedButton = CreateActionButton(
             switchBalancedText, ActionButtonWidth(switchBalancedText), icon: PanelIcon.Restore);
         _switchBalancedButton.Visible = false;
-        _switchBalancedButton.Click += (_, _) =>
+        _switchBalancedButton.Click += async (_, _) =>
         {
-            if (WindowsPowerModeController.TrySwitchToBalancedScheme())
-            {
-                WindowsPowerModeService.ApplyForCurrentPowerSource("balanced");
-                SetApplied(_powerModeStatus!);
-            }
-            else
+            if (_performanceBusy)
+                return;
+            if (!WindowsPowerModeController.TrySwitchToBalancedScheme())
             {
                 SetStatus(_powerModeStatus!, L.T(
                     "Не удалось переключить схему питания.",
                     "Could not switch the power plan.",
                     "无法切换电源计划。"), AppTheme.Danger);
+                RefreshWindowsPowerMode();
+                return;
             }
-            RefreshWindowsPowerMode();
+
+            if (HardwareSettings.WindowsPowerModeAutoSwitch)
+            {
+                await ApplyAutoSwitchFromPanelAsync("balanced");
+            }
+            else if (HardwareSettings.PerformanceModeActive)
+            {
+                WindowsPowerModeService.SyncForPerformanceMode(true, "balanced");
+                SetApplied(_powerModeStatus!);
+                RefreshWindowsPowerMode();
+            }
+            else
+            {
+                SetApplied(_powerModeStatus!);
+                RefreshWindowsPowerMode();
+            }
         };
         balancedRow.Controls.Add(_switchBalancedButton);
         section.Controls.Add(balancedRow);
 
         var currentChoices = BuildPowerModeChoices(_powerModeButtons, mode =>
-        {
-            if (WindowsPowerModeController.TrySetMode(mode))
-                SetApplied(_powerModeStatus!);
-            else
-                SetStatus(_powerModeStatus!, L.T(
-                    "Не удалось применить режим питания.",
-                    "Could not apply the power mode.",
-                    "无法应用电源模式。"), AppTheme.Danger);
-            RefreshWindowsPowerMode();
-        });
+            _ = ApplyWindowsPowerModeAsync(mode, "panel"), includeBestPerformance: true);
         section.Controls.Add(CreateChoiceGroup(currentChoices));
 
         section.Controls.Add(CreateRule());
@@ -275,37 +280,41 @@ internal sealed class BatteryPage : ControlPanelPage
         _powerModeAutoSwitch = CreateSwitch(
             L.T("Переключать при смене питания", "Switch automatically on AC / battery", "插拔电源时自动切换"),
             PanelIcon.Plug);
-        _powerModeAutoSwitch.CheckedChanged += (_, _) =>
+        _powerModeAutoSwitch.CheckedChanged += async (_, _) =>
         {
             if (_updating)
                 return;
+            if (_performanceBusy)
+            {
+                RefreshWindowsPowerMode();
+                return;
+            }
 
             HardwareSettings.WindowsPowerModeAutoSwitch = _powerModeAutoSwitch.Checked;
             if (_powerModeAutoSwitch.Checked)
-                WindowsPowerModeService.ApplyForCurrentPowerSource("panel");
-            SetApplied(_powerModeStatus!);
-            RefreshWindowsPowerMode();
+            {
+                await ApplyAutoSwitchFromPanelAsync("panel");
+            }
+            else
+            {
+                SetApplied(_powerModeStatus!);
+                RefreshWindowsPowerMode();
+            }
         };
         section.Controls.Add(_powerModeAutoSwitch);
 
         var autoPanel = new VerticalStack { BackColor = AppTheme.Card };
-        var batteryChoices = BuildPowerModeChoices(_batteryPowerModeButtons, mode =>
-        {
-            HardwareSettings.WindowsPowerModeOnBattery = mode;
-            WindowsPowerModeService.ApplyForCurrentPowerSource("panel");
-            SetApplied(_powerModeStatus!);
-            RefreshWindowsPowerMode();
-        });
+        var batteryChoices = BuildPowerModeChoices(
+            _batteryPowerModeButtons,
+            mode => _ = ApplyAutoRuleChoiceAsync(mode, isAc: false),
+            includeBestPerformance: false);
         autoPanel.Controls.Add(CreateLabeledChoiceGroup(
             L.T("От батареи", "On battery", "电池供电"), batteryChoices));
 
-        var acChoices = BuildPowerModeChoices(_acPowerModeButtons, mode =>
-        {
-            HardwareSettings.WindowsPowerModeOnAc = mode;
-            WindowsPowerModeService.ApplyForCurrentPowerSource("panel");
-            SetApplied(_powerModeStatus!);
-            RefreshWindowsPowerMode();
-        });
+        var acChoices = BuildPowerModeChoices(
+            _acPowerModeButtons,
+            mode => _ = ApplyAutoRuleChoiceAsync(mode, isAc: true),
+            includeBestPerformance: true);
         autoPanel.Controls.Add(CreateLabeledChoiceGroup(
             L.T("От сети", "On AC power", "接通电源"), acChoices));
 
@@ -397,15 +406,23 @@ internal sealed class BatteryPage : ControlPanelPage
 
     private List<RadioButton> BuildPowerModeChoices(
         List<(WindowsPowerMode Mode, RadioButton Button)> target,
-        Action<WindowsPowerMode> onSelected)
+        Action<WindowsPowerMode> onSelected,
+        bool includeBestPerformance)
     {
         var choices = new List<RadioButton>();
-        foreach (var (mode, tone) in new[]
-                 {
-                     (WindowsPowerMode.BestPowerEfficiency, Tone.Accent),
-                     (WindowsPowerMode.Balanced, Tone.Info),
-                     (WindowsPowerMode.BestPerformance, Tone.Caution)
-                 })
+        var items = includeBestPerformance
+            ? new[]
+              {
+                  (WindowsPowerMode.BestPowerEfficiency, Tone.Accent),
+                  (WindowsPowerMode.Balanced, Tone.Info),
+                  (WindowsPowerMode.BestPerformance, Tone.Caution)
+              }
+            : new[]
+              {
+                  (WindowsPowerMode.BestPowerEfficiency, Tone.Accent),
+                  (WindowsPowerMode.Balanced, Tone.Info)
+              };
+        foreach (var (mode, tone) in items)
         {
             var value = mode;
             var button = CreateChoice(WindowsPowerModeController.ModeName(value), tone);
@@ -428,6 +445,7 @@ internal sealed class BatteryPage : ControlPanelPage
         var activeScheme = WindowsPowerModeController.GetActiveScheme();
         var isBalanced = activeScheme == WindowsPowerModeController.BalancedSchemeGuid;
         var currentMode = WindowsPowerModeController.GetCurrentMode();
+        var hunterActive = HardwareSettings.HunterModeActive;
 
         if (!isBalanced)
         {
@@ -455,19 +473,31 @@ internal sealed class BatteryPage : ControlPanelPage
         _updating = true;
         foreach (var (mode, button) in _powerModeButtons)
         {
-            button.Enabled = isBalanced;
-            button.Checked = isBalanced && currentMode == mode;
+            button.Enabled = isBalanced && !_performanceBusy
+                && !(mode == WindowsPowerMode.BestPerformance && hunterActive);
+            if (!_performanceBusy)
+                button.Checked = isBalanced && currentMode == mode;
         }
 
+        if (_switchBalancedButton is not null)
+            _switchBalancedButton.Enabled = !_performanceBusy;
+
         var auto = HardwareSettings.WindowsPowerModeAutoSwitch;
-        _powerModeAutoSwitch!.Checked = auto;
+        _powerModeAutoSwitch!.Enabled = !_performanceBusy;
+        _powerModeAutoSwitch.Checked = auto;
         _powerModeAutoPanel!.Visible = auto;
         var onBattery = HardwareSettings.WindowsPowerModeOnBattery;
         foreach (var (mode, button) in _batteryPowerModeButtons)
+        {
+            button.Enabled = !_performanceBusy;
             button.Checked = mode == onBattery;
+        }
         var onAc = HardwareSettings.WindowsPowerModeOnAc;
         foreach (var (mode, button) in _acPowerModeButtons)
+        {
+            button.Enabled = !_performanceBusy;
             button.Checked = mode == onAc;
+        }
         _updating = false;
     }
 
@@ -585,11 +615,9 @@ internal sealed class BatteryPage : ControlPanelPage
         }
         else
         {
+            _performanceSwitch.Enabled = !_performanceBusy;
             if (!_performanceBusy)
-            {
-                _performanceSwitch.Enabled = true;
                 _performanceSwitch.Checked = state.PerformanceModeActive;
-            }
             _performanceTitleStatus.Text = state.PerformanceModeActive
                 ? L.T("Высокая", "High", "高性能")
                 : L.T("Обычный", "Standard", "标准");
@@ -617,37 +645,192 @@ internal sealed class BatteryPage : ControlPanelPage
             return;
         }
 
+        await ApplyPerformanceBindingAsync(
+            enabled,
+            targetWindowsMode: null,
+            _performanceStatus,
+            _powerModeStatus,
+            "panel");
+    }
+
+    private async Task ApplyWindowsPowerModeAsync(WindowsPowerMode target, string trigger)
+    {
+        if (_performanceBusy || _powerModeStatus is null)
+            return;
+
+        if (target == WindowsPowerMode.BestPerformance)
+        {
+            if (HardwareSettings.HunterModeActive)
+            {
+                SetStatus(_powerModeStatus, L.T(
+                    "Включён HUNTER: режимом управляет HONOR PC Manager.",
+                    "HUNTER is active: the mode is controlled by HONOR PC Manager.",
+                    "已进入 HUNTER 模式，由荣耀电脑管家控制。"), AppTheme.Danger);
+                RefreshWindowsPowerMode();
+                return;
+            }
+
+            if (!HardwareSettings.PerformanceModeActive)
+            {
+                if (!PerformanceModePolicy.CanEnable(out var reason))
+                {
+                    SetStatus(_powerModeStatus, reason, AppTheme.Danger);
+                    RefreshWindowsPowerMode();
+                    return;
+                }
+
+                await ApplyPerformanceBindingAsync(
+                    enablePerformance: true,
+                    targetWindowsMode: WindowsPowerMode.BestPerformance,
+                    _powerModeStatus,
+                    _performanceStatus,
+                    trigger);
+                return;
+            }
+        }
+        else if (HardwareSettings.PerformanceModeActive)
+        {
+            await ApplyPerformanceBindingAsync(
+                enablePerformance: false,
+                targetWindowsMode: target,
+                _powerModeStatus,
+                _performanceStatus,
+                trigger);
+            return;
+        }
+
+        var applied = WindowsPowerModeService.TrySetOverlayIfBalanced(target, trigger);
+        Owner.NotifyPerformanceModeChanged();
+        if (applied)
+        {
+            SetApplied(_powerModeStatus);
+            SetStatus(_performanceStatus, string.Empty);
+        }
+        else
+        {
+            SetStatus(_powerModeStatus, L.T(
+                "Не удалось применить режим питания.",
+                "Could not apply the power mode.",
+                "无法应用电源模式。"), AppTheme.Danger);
+        }
+        RefreshWindowsPowerMode();
+    }
+
+    private Task ApplyAutoRuleChoiceAsync(WindowsPowerMode mode, bool isAc)
+    {
+        if (_performanceBusy)
+        {
+            RefreshWindowsPowerMode();
+            return Task.CompletedTask;
+        }
+
+        if (isAc)
+            HardwareSettings.WindowsPowerModeOnAc = mode;
+        else
+            HardwareSettings.WindowsPowerModeOnBattery = mode;
+
+        var expectedLine = isAc ? PowerLineStatus.Online : PowerLineStatus.Offline;
+        if (HardwareSettings.WindowsPowerModeAutoSwitch
+            && SystemInformation.PowerStatus.PowerLineStatus == expectedLine)
+        {
+            return ApplyAutoSwitchFromPanelAsync("panel");
+        }
+
+        SetApplied(_powerModeStatus!);
+        RefreshWindowsPowerMode();
+        return Task.CompletedTask;
+    }
+
+    private async Task ApplyAutoSwitchFromPanelAsync(string trigger)
+    {
+        if (_performanceBusy || _powerModeStatus is null)
+            return;
+
+        if (!HardwareSettings.WindowsPowerModeAutoSwitch
+            || !WindowsPowerModeController.IsBalancedSchemeActive()
+            || WindowsPowerModeService.ResolveTargetForPowerLine(
+                true,
+                SystemInformation.PowerStatus.PowerLineStatus,
+                HardwareSettings.WindowsPowerModeOnBattery,
+                HardwareSettings.WindowsPowerModeOnAc) is not { } target)
+        {
+            SetApplied(_powerModeStatus);
+            RefreshWindowsPowerMode();
+            return;
+        }
+
+        await ApplyWindowsPowerModeAsync(target, trigger);
+    }
+
+    private async Task ApplyPerformanceBindingAsync(
+        bool enablePerformance,
+        WindowsPowerMode? targetWindowsMode,
+        Label statusLabel,
+        Label? secondaryStatusLabel,
+        string trigger)
+    {
+        if (_performanceBusy)
+            return;
+
+        if (enablePerformance)
+            WindowsPowerModeService.RememberCurrentBeforePerformance();
+
         _performanceBusy = true;
-        SetBusy(_performanceStatus, L.T("Применяется…", "Applying…", "正在应用…"));
-        _performanceSwitch.Enabled = false;
+        RefreshPerformance(DeviceState.Read());
+        RefreshWindowsPowerMode();
+        SetBusy(statusLabel, L.T("Применяется…", "Applying…", "正在应用…"));
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
-            () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(enabled),
+            () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(enablePerformance),
             "--set-power-unlock",
-            enabled.ToString());
+            enablePerformance.ToString());
         _performanceBusy = false;
 
         if (outcome == HardwareApplyOutcome.Applied)
         {
-            HardwareSettings.PerformanceModeActive = enabled;
+            HardwareSettings.PowerUnlock = enablePerformance;
+            HardwareSettings.PerformanceModeActive = enablePerformance;
+
+            var winApplied = true;
+            if (targetWindowsMode is { } explicitMode)
+            {
+                if (!enablePerformance)
+                    HardwareSettings.WindowsPowerModeBeforePerformance = null;
+                winApplied = !WindowsPowerModeController.IsBalancedSchemeActive()
+                    || WindowsPowerModeService.TrySetOverlayIfBalanced(explicitMode, trigger);
+            }
+            else
+            {
+                WindowsPowerModeService.SyncForPerformanceMode(enablePerformance, trigger);
+            }
+
             Owner.NotifyPerformanceModeChanged();
+
+            if (IsDisposed)
+                return;
+
+            if (winApplied)
+            {
+                SetApplied(statusLabel);
+            }
+            else
+            {
+                SetStatus(statusLabel, L.T(
+                    "Не удалось применить режим питания.",
+                    "Could not apply the power mode.",
+                    "无法应用电源模式。"), AppTheme.Danger);
+            }
+            if (secondaryStatusLabel is not null)
+                SetStatus(secondaryStatusLabel, string.Empty);
+            RefreshState();
+            return;
         }
 
         if (IsDisposed)
             return;
 
-        if (outcome == HardwareApplyOutcome.Applied)
-        {
-            SetApplied(_performanceStatus);
-            RefreshState();
-            return;
-        }
-
-        SetStatus(_performanceStatus, DescribeOutcome(outcome, error),
+        SetStatus(statusLabel, DescribeOutcome(outcome, error),
             outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
-        _updating = true;
-        _performanceSwitch.Checked = HardwareSettings.PerformanceModeActive;
-        _updating = false;
-        _performanceSwitch.Enabled = true;
+        RefreshState();
     }
 
     /// <summary>

@@ -75,9 +75,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private const int ResumeRestoreCheckCount = 3;
     private const int ResumeRestoreIntervalMilliseconds = 2_500;
     private readonly SemaphoreSlim _resumeRestoreLock = new(1, 1);
+    private readonly SemaphoreSlim _autoPowerModeLock = new(1, 1);
     private EventWaitHandle? _activateEvent;
     private RegisteredWaitHandle? _activateWait;
     private int _openWindowCount;
+    private int _lastPowerLineStatus = (int)SystemInformation.PowerStatus.PowerLineStatus;
+    private int _pendingAcPerformanceOnCharge;
 
     internal HelperApplicationContext()
     {
@@ -304,7 +307,16 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // 120 Hz even if the person chose 60. The check is delayed: right after
         // sign-in the driver is still applying the mode and answers with stale data.
         _ = ApplyRefreshRateAfterStartupAsync();
-        WindowsPowerModeService.ApplyForCurrentPowerSource("startup");
+        if (WindowsPowerModeService.ResolveTargetForPowerLine(
+                HardwareSettings.WindowsPowerModeAutoSwitch,
+                SystemInformation.PowerStatus.PowerLineStatus,
+                HardwareSettings.WindowsPowerModeOnBattery,
+                HardwareSettings.WindowsPowerModeOnAc) is { } startupPowerMode
+            && startupPowerMode != WindowsPowerMode.BestPerformance
+            && !HardwareSettings.PerformanceModeActive)
+        {
+            WindowsPowerModeService.TrySetOverlayIfBalanced(startupPowerMode, "startup");
+        }
         _powerAlerts.Observe();
 
         _ = VerifyStartupBatteryAndSensorsAsync();
@@ -315,6 +327,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // End a one-time full charge before reading sensors/verifying limits so the two tasks
         // do not race for RunLock and the startup snapshot already sees any restored limit.
         await _batteryProtection.CheckOneTimeFullChargeRestoreAsync("startup", NotifyOneTimeFullChargeRestored);
+        if (_disposed)
+            return;
+
+        await ApplyAutoWindowsPowerModeAsync("startup", Elevation.Never);
         if (_disposed)
             return;
 
@@ -448,7 +464,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     "关闭触摸屏，避免误触。"));
         }
 
-        PowerUnlockMenu.Build(menu, UpdateTrayIcon);
+        PowerUnlockMenu.Build(menu, () => RefreshPerformanceUi());
 
         var displaySub = menu.AddSubMenu(
             L.T("Частота обновления", "Refresh rate", "刷新率"));
@@ -528,7 +544,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _winKeyLock,
                 ShowDriverManager,
                 allowMultiDisplay => _refreshRate.ApplyAsync("panel", force: true, allowMultiDisplay),
-                UpdateTrayIcon,
+                () =>
+                {
+                    Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+                    UpdateTrayIcon();
+                },
                 // The overview asks for a read when the panel is opened some way that does
                 // not touch the tray icon - a function key or the touchpad gesture - and its
                 // snapshot is already too old to show.
@@ -777,9 +797,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
         }
 
-        // The card is only needed on a key press: on wake and on a policy
-        // refusal the mode changes by itself, and the notification would be false.
         var notify = Interlocked.Exchange(ref _modeKeyNotificationPending, 0) == 1;
+        if (notify)
+            Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
 
         if (enabled && !PerformanceModePolicy.CanEnable(out var reason))
         {
@@ -792,7 +812,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
         }
 
-        UpdateTrayIcon();
+        if (enabled)
+            WindowsPowerModeService.RememberCurrentBeforePerformance();
+        WindowsPowerModeService.SyncForPerformanceMode(enabled, notify ? "fn+p" : "firmware");
+
+        RefreshPerformanceUi(clearPendingAutoAc: false);
 
         if (notify)
             ShowPerformanceModeNotification(enabled);
@@ -1132,7 +1156,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         try
         {
-            _uiDispatcher.BeginInvoke(() => _ = PowerUnlockMenu.ApplyModeAsync(UpdateTrayIcon));
+            _uiDispatcher.BeginInvoke(() => _ = PowerUnlockMenu.ApplyModeAsync(() => RefreshPerformanceUi()));
         }
         catch (InvalidOperationException)
         {
@@ -1619,19 +1643,27 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private async Task RunSensorRefreshAsync()
     {
         var succeeded = false;
+        var wasPerformanceActive = HardwareSettings.PerformanceModeActive;
         try
         {
             succeeded = await PrivilegedHardware.TryReadSensorsTaskAsync();
             if (!succeeded || _disposed || _uiDispatcher.IsDisposed)
                 return;
 
+            var isPerformanceActive = HardwareSettings.PerformanceModeActive;
             // The poll also verifies the mode against the firmware, so the icon is updated as well.
             _uiDispatcher.BeginInvoke(() =>
             {
                 if (_disposed)
                     return;
+                if (wasPerformanceActive != isPerformanceActive)
+                {
+                    if (isPerformanceActive)
+                        WindowsPowerModeService.RememberCurrentBeforePerformance();
+                    WindowsPowerModeService.SyncForPerformanceMode(isPerformanceActive, "sensors");
+                }
                 UpdateTrayTooltip(force: true);
-                UpdateTrayIcon();
+                RefreshPerformanceUi(clearPendingAutoAc: false);
             });
         }
         catch (Exception exception)
@@ -1826,12 +1858,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // a UAC window is unacceptable here, the mode is removed only through the background task.
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
+            Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
             await DisablePerformanceModeAsync(Elevation.Never);
             return;
         }
 
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.StatusChange)
         {
+            var currentPowerLine = SystemInformation.PowerStatus.PowerLineStatus;
+            var previousPowerLine = (PowerLineStatus)Interlocked.Exchange(
+                ref _lastPowerLineStatus, (int)currentPowerLine);
+
             if (HardwareSettings.PerformanceModeActive
                 && !PerformanceModePolicy.CanEnable(out _))
             {
@@ -1843,13 +1880,25 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _ = _refreshRate.ApplyAsync("power");
             _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("power", NotifyOneTimeFullChargeRestored);
             _keepAwake.OnPowerStatusChanged();
-            WindowsPowerModeService.ApplyForCurrentPowerSource("power");
+            if (currentPowerLine != previousPowerLine
+                || WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
+                    Interlocked.CompareExchange(ref _pendingAcPerformanceOnCharge, 0, 0) == 1,
+                    HardwareSettings.WindowsPowerModeAutoSwitch,
+                    HardwareSettings.WindowsPowerModeOnAc,
+                    previousPowerLine,
+                    currentPowerLine,
+                    PerformanceModePolicy.CanEnable(out _)))
+            {
+                await ApplyAutoWindowsPowerModeAsync("power", Elevation.Never, previousPowerLine);
+            }
             _powerAlerts.Observe();
             return;
         }
 
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.Resume)
         {
+            Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+            Interlocked.Exchange(ref _lastPowerLineStatus, (int)SystemInformation.PowerStatus.PowerLineStatus);
             HardwareSettings.PowerUnlock = false;
             HardwareSettings.PerformanceModeActive = false;
             HandlePowerModeChanged(false);
@@ -1857,6 +1906,136 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // debounce. It runs on the UI thread: some steps touch
             // devices and the icon, and the power event arrives from another thread.
             PostRestoreAfterResume();
+        }
+    }
+
+    private void RefreshPerformanceUi(bool clearPendingAutoAc = true)
+    {
+        if (_disposed)
+            return;
+
+        if (clearPendingAutoAc)
+            Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+        UpdateTrayIcon();
+        Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.RefreshCurrentAndOverview();
+    }
+
+    private void RefreshPerformanceUiOnUiThread(bool clearPendingAutoAc)
+        => PostOnUiThread(() => RefreshPerformanceUi(clearPendingAutoAc));
+
+    private async Task ApplyAutoWindowsPowerModeAsync(
+        string trigger,
+        Elevation elevation,
+        PowerLineStatus? previousPowerLine = null)
+    {
+        if (_disposed || !HardwareSettings.WindowsPowerModeAutoSwitch || !WindowsPowerModeController.IsOverlaySupported)
+            return;
+
+        await _autoPowerModeLock.WaitAsync();
+        try
+        {
+            if (_disposed || !HardwareSettings.WindowsPowerModeAutoSwitch || !WindowsPowerModeController.IsBalancedSchemeActive())
+                return;
+
+            var currentPowerLine = SystemInformation.PowerStatus.PowerLineStatus;
+            if (currentPowerLine is not (PowerLineStatus.Online or PowerLineStatus.Offline))
+                return;
+
+            var desiredMode = WindowsPowerModeService.ResolveTargetForPowerLine(
+                HardwareSettings.WindowsPowerModeAutoSwitch,
+                currentPowerLine,
+                HardwareSettings.WindowsPowerModeOnBattery,
+                HardwareSettings.WindowsPowerModeOnAc);
+            if (desiredMode is not { } target)
+                return;
+
+            if (previousPowerLine is { } prev && prev == currentPowerLine)
+            {
+                var pending = Interlocked.CompareExchange(ref _pendingAcPerformanceOnCharge, 0, 0) == 1;
+                if (!WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
+                        pending,
+                        HardwareSettings.WindowsPowerModeAutoSwitch,
+                        HardwareSettings.WindowsPowerModeOnAc,
+                        prev,
+                        currentPowerLine,
+                        PerformanceModePolicy.CanEnable(out _)))
+                {
+                    return;
+                }
+            }
+
+            if (target == WindowsPowerMode.BestPerformance)
+            {
+                if (HardwareSettings.HunterModeActive)
+                    return;
+
+                if (!PerformanceModePolicy.CanEnable(out _))
+                {
+                    if (currentPowerLine == PowerLineStatus.Online)
+                    {
+                        Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 1);
+                        if (!HardwareSettings.PerformanceModeActive
+                            && WindowsPowerModeController.GetCurrentMode() == WindowsPowerMode.BestPowerEfficiency)
+                        {
+                            WindowsPowerModeService.TrySetOverlayIfBalanced(WindowsPowerMode.Balanced, trigger);
+                            RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+                        }
+                    }
+                    return;
+                }
+
+                Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+                if (!HardwareSettings.PerformanceModeActive)
+                {
+                    WindowsPowerModeService.RememberCurrentBeforePerformance();
+                    if (!await PrivilegedHardware.TryRunPowerUnlockTaskAsync(true, elevation))
+                        return;
+
+                    if (_disposed)
+                        return;
+
+                    // AC may have been unplugged or charge dropped while the privileged task ran.
+                    if (SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online
+                        || !PerformanceModePolicy.CanEnable(out _)
+                        || HardwareSettings.HunterModeActive)
+                    {
+                        await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, Elevation.Never);
+                        return;
+                    }
+
+                    HardwareSettings.PowerUnlock = true;
+                    HardwareSettings.PerformanceModeActive = true;
+                }
+
+                WindowsPowerModeService.SyncForPerformanceMode(true, trigger);
+                RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+                return;
+            }
+
+            Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+            if (HardwareSettings.PerformanceModeActive)
+            {
+                if (!await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, elevation))
+                    return;
+
+                if (_disposed)
+                    return;
+
+                HardwareSettings.PowerUnlock = false;
+                HardwareSettings.PerformanceModeActive = false;
+            }
+
+            HardwareSettings.WindowsPowerModeBeforePerformance = null;
+            if (WindowsPowerModeService.TrySetOverlayIfBalanced(target, trigger))
+                RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Automatic power mode sync failed ({trigger})", exception);
+        }
+        finally
+        {
+            _autoPowerModeLock.Release();
         }
     }
 

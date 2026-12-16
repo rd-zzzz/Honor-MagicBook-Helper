@@ -1,3 +1,10 @@
+## Honor MagicBook Helper 2.23.1
+
+Changed:
+
+- Linked BIOS High performance mode with Windows **Best performance** power mode across the control panel, tray menu, `Fn+P` / hotkeys, power-source auto-switching, sleep/wake recovery, and sensor reconciliation: enabling either High performance or Windows **Best performance** enables both (subject to AC power, ≥ 20% charge, and not being in HUNTER mode), and disabling High performance or picking Windows **Balanced** / **Best efficiency** disables BIOS High performance as well so **Balanced** and **Best efficiency** only coexist with BIOS **Standard** mode (restoring the non-performance auto-switch rule or pre-performance mode when exiting High performance).
+- Removed **Best performance** from the **On battery** auto-switch choices while keeping it available for **On AC power**, so plugging in the charger when configured and eligible silently engages both modes without prompting for UAC, and battery percentage ticks never override a manual turn-off.
+
 ## Honor MagicBook Helper 2.23.0
 
 Added:

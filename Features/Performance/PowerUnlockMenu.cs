@@ -43,6 +43,9 @@ internal static class PowerUnlockMenu
             return Task.CompletedTask;
         }
 
+        if (target)
+            WindowsPowerModeService.RememberCurrentBeforePerformance();
+
         return HardwareCommand.ApplyAsync(
             () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(target),
             "--set-power-unlock",
@@ -54,6 +57,7 @@ internal static class PowerUnlockMenu
             {
                 HardwareSettings.PowerUnlock = target;
                 HardwareSettings.PerformanceModeActive = target;
+                WindowsPowerModeService.SyncForPerformanceMode(target, "menu");
                 modeChanged();
             });
     }

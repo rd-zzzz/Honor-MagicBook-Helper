@@ -17,6 +17,7 @@ internal sealed class AudioPage : ControlPanelPage
     private Label? _microphoneStatus;
     private bool _updating;
     private bool _busy;
+    private int _refreshGeneration;
 
     internal AudioPage(ControlPanelForm owner) : base(owner)
     {
@@ -97,14 +98,33 @@ internal sealed class AudioPage : ControlPanelPage
         if (IsDisposed)
             return;
 
+        _ = RefreshAudioAsync();
+    }
+
+    private async Task RefreshAudioAsync()
+    {
+        var generation = ++_refreshGeneration;
+        AudioProfile? profile;
+        MicrophoneScene? scene;
+        try
+        {
+            (profile, scene) = await Task.Run(() => (AudioController.Current, AudioController.Microphone));
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Background audio state read failed", exception);
+            return;
+        }
+
+        if (IsDisposed || generation != _refreshGeneration || _busy)
+            return;
+
         _updating = true;
         try
         {
-            var profile = AudioController.Current;
             foreach (var (value, button) in _profiles)
                 button.Checked = profile == value;
 
-            var scene = AudioController.Microphone;
             foreach (var (value, button) in _scenes)
                 button.Checked = scene == value;
         }

@@ -1222,6 +1222,9 @@ internal sealed class ControlPanelForm : Form
         if (index < 0 || index >= _entries.Count)
             return;
 
+        if (_selected != index && IsHandleCreated && Visible)
+            _sidebar.Update();
+
         var page = _pages[index];
         if (page is null)
         {

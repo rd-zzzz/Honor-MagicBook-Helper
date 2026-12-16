@@ -33,12 +33,20 @@ internal sealed class NotificationOverlay : Form
     private const double VerticalBias = 0.86;
     private const int HoldMilliseconds = 3_000;
     private const int FadeIntervalMilliseconds = 15;
+    private const int FadeInDurationMilliseconds = 90;
     // Fade from ShownOpacity to zero over this long, driven by elapsed time rather than a fixed
     // opacity step per tick.
     private const int FadeOutDurationMilliseconds = 150;
     // Translucency as in HONOR's former indicator: the card is readable, but
     // the content of the window underneath shows through it.
     private const double ShownOpacity = 0.90;
+
+    private enum FadePhase
+    {
+        None,
+        FadingIn,
+        FadingOut
+    }
 
     // WS_EX_NOACTIVATE and WS_EX_TOOLWINDOW: the window does not activate and does not
     // clutter the task switcher.
@@ -53,6 +61,9 @@ internal sealed class NotificationOverlay : Form
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly System.Windows.Forms.Timer _fadeTimer;
     private long _fadeStartTimestamp;
+    private FadePhase _fadePhase;
+    private double _fadeFromOpacity;
+    private Size _lastRegionSize;
     private readonly float _scale;
     private readonly Screen _screen;
     // Whether the current message carries an icon. Kept separately from _iconView.Visible:
@@ -220,8 +231,8 @@ internal sealed class NotificationOverlay : Form
     {
         _holdTimer.Stop();
         _fadeTimer.Stop();
-        Opacity = ShownOpacity;
 
+        var wasVisible = Visible;
         _titleLabel.Text = title;
         _hasIcon = icon.HasValue;
         _iconView.Visible = _hasIcon;
@@ -230,8 +241,26 @@ internal sealed class NotificationOverlay : Form
         LayoutCard();
 
         PositionCard();
-        if (!Visible)
-            Show();
+        var shouldFadeIn = SystemInformation.UIEffectsEnabled && (!wasVisible || Opacity < ShownOpacity - 0.01);
+        if (shouldFadeIn)
+        {
+            if (!wasVisible)
+            {
+                Opacity = 0;
+                Show();
+            }
+            _fadeFromOpacity = Opacity;
+            _fadePhase = FadePhase.FadingIn;
+            _fadeStartTimestamp = Stopwatch.GetTimestamp();
+            _fadeTimer.Start();
+        }
+        else
+        {
+            _fadePhase = FadePhase.None;
+            Opacity = ShownOpacity;
+            if (!wasVisible)
+                Show();
+        }
 
         _holdTimer.Start();
     }
@@ -259,6 +288,10 @@ internal sealed class NotificationOverlay : Form
 
     private void ApplyRoundedRegion()
     {
+        if (ClientSize == _lastRegionSize && Region is not null)
+            return;
+
+        _lastRegionSize = ClientSize;
         using var path = CreateCardPath(0);
         var previous = Region;
         Region = new Region(path);
@@ -305,21 +338,45 @@ internal sealed class NotificationOverlay : Form
     private void OnHoldTimerTick(object? sender, EventArgs eventArgs)
     {
         _holdTimer.Stop();
+        _fadeFromOpacity = Opacity;
+        _fadePhase = FadePhase.FadingOut;
         _fadeStartTimestamp = Stopwatch.GetTimestamp();
         _fadeTimer.Start();
     }
 
     private void OnFadeTimerTick(object? sender, EventArgs eventArgs)
     {
-        var progress = Math.Clamp(
-            ElapsedMilliseconds(_fadeStartTimestamp) / (float)FadeOutDurationMilliseconds, 0f, 1f);
-        Opacity = ShownOpacity * (1.0 - progress);
-        if (progress < 1f)
+        if (_fadePhase == FadePhase.FadingIn)
+        {
+            var progress = Math.Clamp(
+                ElapsedMilliseconds(_fadeStartTimestamp) / (float)FadeInDurationMilliseconds, 0f, 1f);
+            var eased = 1f - MathF.Pow(1f - progress, 3f);
+            Opacity = Math.Clamp(_fadeFromOpacity + (ShownOpacity - _fadeFromOpacity) * eased, 0.0, ShownOpacity);
+            if (progress < 1f)
+                return;
+
+            _fadeTimer.Stop();
+            _fadePhase = FadePhase.None;
+            Opacity = ShownOpacity;
             return;
+        }
+
+        if (_fadePhase == FadePhase.FadingOut)
+        {
+            var progress = Math.Clamp(
+                ElapsedMilliseconds(_fadeStartTimestamp) / (float)FadeOutDurationMilliseconds, 0f, 1f);
+            Opacity = Math.Clamp(_fadeFromOpacity * (1.0 - progress), 0.0, ShownOpacity);
+            if (progress < 1f)
+                return;
+
+            _fadeTimer.Stop();
+            _fadePhase = FadePhase.None;
+            Hide();
+            Opacity = ShownOpacity;
+            return;
+        }
 
         _fadeTimer.Stop();
-        Hide();
-        Opacity = ShownOpacity;
     }
 
     private static long ElapsedMilliseconds(long startTimestamp)
@@ -331,6 +388,7 @@ internal sealed class NotificationOverlay : Form
     {
         _holdTimer.Stop();
         _fadeTimer.Stop();
+        _fadePhase = FadePhase.None;
         Hide();
         Opacity = ShownOpacity;
     }

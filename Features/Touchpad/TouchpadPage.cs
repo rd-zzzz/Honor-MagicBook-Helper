@@ -24,6 +24,7 @@ internal sealed class TouchpadPage : ControlPanelPage
     private Label? _touchscreenStatus;
     private bool _updating;
     private bool _busy;
+    private int _touchscreenGeneration;
 
     internal TouchpadPage(ControlPanelForm owner) : base(owner)
     {
@@ -62,8 +63,6 @@ internal sealed class TouchpadPage : ControlPanelPage
                 AutoSize = true
             });
         }
-
-        RefreshState();
     }
 
     /// <summary>Tone of the selected strength: warmer the stronger it is.</summary>
@@ -278,8 +277,31 @@ internal sealed class TouchpadPage : ControlPanelPage
         }
 
         if (_touchscreen is not null)
+            _ = RefreshTouchscreenAsync();
+
+        _updating = false;
+    }
+
+    private async Task RefreshTouchscreenAsync()
+    {
+        var generation = ++_touchscreenGeneration;
+        bool? enabled;
+        try
         {
-            var enabled = TouchscreenController.IsEnabled();
+            enabled = await Task.Run(TouchscreenController.IsEnabled);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Background touchscreen query failed", exception);
+            enabled = null;
+        }
+
+        if (IsDisposed || generation != _touchscreenGeneration || _touchscreen is null)
+            return;
+
+        _updating = true;
+        try
+        {
             if (enabled is null)
             {
                 _touchscreen.Checked = false;
@@ -292,7 +314,8 @@ internal sealed class TouchpadPage : ControlPanelPage
             }
             else
             {
-                _touchscreen.Enabled = true;
+                if (!_busy)
+                    _touchscreen.Enabled = true;
                 _touchscreen.Checked = enabled.Value;
                 if (_touchscreenNote is not null)
                 {
@@ -301,8 +324,10 @@ internal sealed class TouchpadPage : ControlPanelPage
                 }
             }
         }
-
-        _updating = false;
+        finally
+        {
+            _updating = false;
+        }
     }
 
     private static bool SynchronizeGesture(TouchpadEdgeGesture gesture, CheckBox? checkBox)

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
 namespace HonorMagicBookHelper;
@@ -17,7 +18,15 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class FlatSwitch : CheckBox
 {
+    private const int AnimationDurationMilliseconds = 100;
+    private const int AnimationIntervalMilliseconds = 15;
+
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = AnimationIntervalMilliseconds };
     private bool _hovered;
+    private float _position;
+    private float _fromPosition;
+    private float _targetPosition;
+    private long _startTimestamp;
 
     internal FlatSwitch()
     {
@@ -30,6 +39,7 @@ internal sealed class FlatSwitch : CheckBox
         ForeColor = AppTheme.Foreground;
         Font = AppTheme.BaseFont;
         Cursor = Cursors.Hand;
+        _timer.Tick += OnAnimationTick;
     }
 
     /// <summary>
@@ -67,14 +77,61 @@ internal sealed class FlatSwitch : CheckBox
 
     protected override void OnCheckedChanged(EventArgs eventArgs)
     {
-        Invalidate();
+        var target = Checked ? 1f : 0f;
+        if (!IsHandleCreated || !Visible || !SystemInformation.UIEffectsEnabled)
+        {
+            _timer.Stop();
+            _position = target;
+            _targetPosition = target;
+            Invalidate();
+        }
+        else if (MathF.Abs(_position - target) > 0.001f)
+        {
+            _fromPosition = _position;
+            _targetPosition = target;
+            _startTimestamp = Stopwatch.GetTimestamp();
+            _timer.Stop();
+            _timer.Start();
+        }
+        else
+        {
+            _timer.Stop();
+            _position = target;
+            _targetPosition = target;
+            Invalidate();
+        }
         base.OnCheckedChanged(eventArgs);
+    }
+
+    protected override void OnVisibleChanged(EventArgs eventArgs)
+    {
+        base.OnVisibleChanged(eventArgs);
+        if (!Visible)
+        {
+            _timer.Stop();
+            _position = Checked ? 1f : 0f;
+            _targetPosition = _position;
+        }
     }
 
     protected override void OnEnabledChanged(EventArgs eventArgs)
     {
         Invalidate();
         base.OnEnabledChanged(eventArgs);
+    }
+
+    private void OnAnimationTick(object? sender, EventArgs eventArgs)
+    {
+        var elapsed = (Stopwatch.GetTimestamp() - _startTimestamp) * 1000f / Stopwatch.Frequency;
+        var progress = Math.Clamp(elapsed / AnimationDurationMilliseconds, 0f, 1f);
+        var eased = 1f - MathF.Pow(1f - progress, 3f);
+        _position = _fromPosition + (_targetPosition - _fromPosition) * eased;
+        Invalidate();
+        if (progress < 1f)
+            return;
+
+        _timer.Stop();
+        _position = _targetPosition;
     }
 
     protected override void OnPaint(PaintEventArgs paint)
@@ -85,29 +142,41 @@ internal sealed class FlatSwitch : CheckBox
 
         var top = Math.Max(0, (Height - TrackHeight) / 2);
         var track = new Rectangle(Math.Max(0, Width - TrackWidth), top, TrackWidth, TrackHeight);
+        var position = _timer.Enabled ? _position : Checked ? 1f : 0f;
 
         // A disabled switch keeps the neutral track: an accent track on something that
         // cannot be clicked reads as "on and available".
         Color trackColor;
+        var offTrack = _hovered ? AppTheme.Hover(AppTheme.Separator) : AppTheme.Separator;
         if (!Enabled)
             trackColor = AppTheme.Separator;
-        else if (Checked)
+        else if (position <= 0f)
+            trackColor = offTrack;
+        else if (position >= 1f)
             trackColor = AppTheme.Accent;
         else
-            trackColor = _hovered ? AppTheme.Hover(AppTheme.Separator) : AppTheme.Separator;
+            trackColor = FlatPaint.Interpolate(offTrack, AppTheme.Accent, position);
 
         using (var path = FlatPaint.RoundedRect(track, TrackHeight / 2))
         using (var fill = new SolidBrush(trackColor))
             graphics.FillPath(fill, path);
 
         var inset = Math.Max(1, (TrackHeight - KnobSize) / 2);
-        var knobLeft = Checked ? track.Right - inset - KnobSize : track.Left + inset;
+        var minKnobLeft = track.Left + inset;
+        var maxKnobLeft = track.Right - inset - KnobSize;
+        var knobLeft = minKnobLeft + (int)Math.Round((maxKnobLeft - minKnobLeft) * position);
         using (var knob = new SolidBrush(Enabled ? Color.White : AppTheme.Muted))
             graphics.FillEllipse(knob, knobLeft, top + inset, KnobSize, KnobSize);
 
         if (Icon is { } icon)
         {
-            var iconColor = !Enabled ? AppTheme.Muted : Checked ? AppTheme.Accent : AppTheme.Muted;
+            var iconColor = !Enabled
+                ? AppTheme.Muted
+                : position <= 0f
+                    ? AppTheme.Muted
+                    : position >= 1f
+                        ? AppTheme.Accent
+                        : FlatPaint.Interpolate(AppTheme.Muted, AppTheme.Accent, position);
             PanelIcons.Draw(
                 graphics,
                 icon,
@@ -127,5 +196,16 @@ internal sealed class FlatSwitch : CheckBox
 
         if (Focused && ShowFocusCues)
             ControlPaint.DrawFocusRectangle(graphics, track, ForeColor, BackColor);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _timer.Tick -= OnAnimationTick;
+            _timer.Stop();
+            _timer.Dispose();
+        }
+        base.Dispose(disposing);
     }
 }

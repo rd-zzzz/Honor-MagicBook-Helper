@@ -5,6 +5,10 @@ Added:
 - Windows key lock on the Keyboard page (`Windows key` card) and in the `Keyboard` tray submenu with three persisted modes: **Enabled**, **Keep combos** (suppresses standalone Start menu activation while keeping `Win+L`, `Win+D`, `Win+Shift+S`, and other combinations working via an injected mask key `0xE8` before release), and **Block all** (blocks `VK_LWIN` / `VK_RWIN` and all Windows key combinations via a `WH_KEYBOARD_LL` hook installed only when active).
 - Global `Ctrl + Win` toggle shortcut switch (enabled by default, disarmed when a third key such as `Ctrl+Win+Left/Right/D` is pressed or when Shift/Alt are held) plus a new **Windows key lock** action for remappable function keys (`HotkeyAction.WinKeyLock`), switching between the normal state and the last used disabled mode with on-screen notification cards (`NotificationOverlay`).
 
+Changed:
+
+- Smoother control micro-animations and faster page switching: added a 100 ms ease-out thumb/colour transition to toggle switches (`FlatSwitch`) and a 90 ms fade-in plus cached rounded window region updates to notification cards (`NotificationOverlay`), removed duplicate synchronous constructor refreshes on first page load, painted sidebar selection before constructing pages, and moved blocking Battery capacity / DPS service checks, Touchscreen PnP reads, Audio COM reads, and HONOR service queries off the UI thread.
+
 ## Honor MagicBook Helper 2.22.0
 
 Added:

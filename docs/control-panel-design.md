@@ -2724,6 +2724,19 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **界面与菜单**：`PanelIcon.WinKey` 绘制四格窗口图标；`KeyboardPage` 在 `FnLock` 之后、`功能键` 卡片之前新增 `Windows 键` 卡片（三档单选 + `用 Ctrl + Win 切换` 开关 + 状态行）；`KeyboardBacklightMenu` 在托盘「键盘」子菜单末尾同步加入对应分组，同时调整 `!FnLockController.IsSupported()` 分支结构使不支持 Fn Lock 的机型仍能显示 Windows 键选项；`HotkeyAction.WinKeyLock` 支持在可重映射功能键中绑定该切换动作。
 - **验证**：外部临时工程链接 `WinKeyHookFilter.cs` 覆盖 11 条按键时序用例全部通过；`pwsh` 下 `dotnet build` 0 警告 0 错误。
 
+---
+
+## 60. 控件微动效与切页响应优化（2.23.0）
+
+- **开关与通知微动效**：
+  - `FlatSwitch` 增加基于 `Stopwatch` 墙钟时间的 100 ms `EaseOut` 滑块位移及轨道/图标颜色线性插值（`FlatPaint.Interpolate`），仅在句柄已创建、控件可见且系统开启 UI 动效时运行定时器，初始建页、隐藏或销毁时立即落位并停止计时。
+  - `NotificationOverlay` 补齐 90 ms `EaseOut` 淡入与渐隐未结束前复用卡片的无缝回升，并通过 `_lastRegionSize` 缓存避免同等尺寸连续通知重复创建窗口裁剪 `Region`。
+- **切页响应提速**：
+  - `ControlPanelForm.ShowPage` 在首次构造目标页前先刷新侧栏高亮（`_sidebar.Update()`）；移除 `BatteryPage`、`TouchpadPage`、`DisplayPage`、`HonorServicesPage` 构造函数内与 `ShowPage` 重叠的首次同步状态刷新，`DisplayPage` 首轮复用 `BuildRefreshRateSection` 已查出的显示模式结果避免重复枚举。
+  - 将电池健康与诊断策略服务探测（`BatteryPage`）、触摸屏 PnP 查询（`TouchpadPage`）、Nahimic/Realtek 音频读取（`AudioPage`）及荣耀/奇安信服务状态与复核查询（`HonorServicesPage`）下沉到 `Task.Run` 并配代次序号防过期竞态；`BatteryPage` 异步更新 `_healthNote` 后主动重排所在 `VerticalStack` 以保证多行折行高度精确。
+- **验证**：仓库外临时工程（开启 `WindowsFormsSynchronizationContext`）实测 `FlatSwitch` 动画往返、`NotificationOverlay` 淡入与尺寸缓存缩放及 `ControlPanelForm` 全页面切换+异步回填零异常；`pwsh` 下 `dotnet build` 0 警告 0 错误。
+
+
 
 
 

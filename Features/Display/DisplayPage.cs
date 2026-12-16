@@ -61,6 +61,7 @@ internal sealed class DisplayPage : ControlPanelPage
     private Label? _colorStatus;
     private Label? _colorTitleStatus;
     private bool _updating;
+    private (RefreshRateController.DisplayMode? Mode, IReadOnlyList<uint> Rates)? _initialDisplayQuery;
 
     internal DisplayPage(ControlPanelForm owner) : base(owner)
     {
@@ -71,10 +72,8 @@ internal sealed class DisplayPage : ControlPanelPage
             L.T("Дисплей и цвет", "Display & colour", "显示与色彩"));
 
         BuildRefreshRateSection();
-        SyncExternalBrightnessSection();
         BuildColorSection();
         _externalBrightness.Changed += OnExternalBrightnessChanged;
-        RefreshState();
     }
 
     protected override void Dispose(bool disposing)
@@ -90,6 +89,7 @@ internal sealed class DisplayPage : ControlPanelPage
         var rates = mode is { } current
             ? RefreshRateController.AvailableRates(current)
             : [];
+        _initialDisplayQuery = (mode, rates);
 
         var section = CreateSection(
             L.T("Автоматическое переключение", "Automatic switching", "自动切换刷新率"),
@@ -672,8 +672,19 @@ internal sealed class DisplayPage : ControlPanelPage
         if (IsDisposed)
             return;
 
-        var mode = RefreshRateController.Query();
-        var rates = mode is { } current ? RefreshRateController.AvailableRates(current) : [];
+        RefreshRateController.DisplayMode? mode;
+        IReadOnlyList<uint> rates;
+        if (_initialDisplayQuery is { } initial)
+        {
+            _initialDisplayQuery = null;
+            mode = initial.Mode;
+            rates = initial.Rates;
+        }
+        else
+        {
+            mode = RefreshRateController.Query();
+            rates = mode is { } current ? RefreshRateController.AvailableRates(current) : [];
+        }
 
         _updating = true;
         _switch.Checked = HardwareSettings.RefreshRateSwitch;

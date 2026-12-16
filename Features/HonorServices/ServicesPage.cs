@@ -23,6 +23,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
     private readonly Button _disableSecurity;
     private readonly Button _enableSecurity;
     private bool _busy;
+    private int _stateGeneration;
 
     internal HonorServicesPage(ControlPanelForm owner) : base(owner)
     {
@@ -104,9 +105,6 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
         (_resultBox, _resultLine, _resultDetail) = CreateResultBox(owner);
         resultCard.Controls.Add(_resultBox);
-
-        ShowResult();
-        ShowServiceStates();
     }
 
     /// <summary>
@@ -178,8 +176,43 @@ internal sealed class HonorServicesPage : ControlPanelPage
         if (IsDisposed)
             return;
 
-        ShowResult();
-        ShowServiceStates();
+        var parsed = ShowResult();
+        _ = RefreshServiceStatesAsync(parsed);
+    }
+
+    private async Task RefreshServiceStatesAsync(HonorServicesController.HonorServiceActionResult? result)
+    {
+        var generation = ++_stateGeneration;
+        IReadOnlyList<HonorServicesController.HonorServiceState> core;
+        HonorServicesController.HonorServiceState security;
+        string verification;
+        try
+        {
+            (core, security, verification) = await Task.Run(() =>
+            {
+                var coreStates = HonorServicesController.QueryCoreServices();
+                var securityState = HonorServicesController.QuerySecuritySdk();
+                var detail = result is { } parsed && string.IsNullOrWhiteSpace(parsed.Error)
+                    ? FormatCoreVerification(parsed.Target == "core", coreStates)
+                    : string.Empty;
+                return (coreStates, securityState, detail);
+            });
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Background HONOR service query failed", exception);
+            return;
+        }
+
+        if (IsDisposed || generation != _stateGeneration)
+            return;
+
+        ApplyServiceStates(core, security);
+        if (result is { } okResult && string.IsNullOrWhiteSpace(okResult.Error))
+        {
+            _resultDetail.ForeColor = AppTheme.Muted;
+            _resultDetail.Text = verification;
+        }
     }
 
     /// <summary>
@@ -189,9 +222,10 @@ internal sealed class HonorServicesPage : ControlPanelPage
     /// unnoticed. The read needs no administrator rights and runs when the page is shown
     /// or an action has finished, never on a timer.
     /// </summary>
-    private void ShowServiceStates()
+    private void ApplyServiceStates(
+        IReadOnlyList<HonorServicesController.HonorServiceState> core,
+        HonorServicesController.HonorServiceState security)
     {
-        var core = HonorServicesController.QueryCoreServices();
         var installed = core.Count(state => state.Installed);
         _coreTitleStatus.Text = installed == 0
             ? L.T("не установлены", "not installed", "未安装")
@@ -200,7 +234,6 @@ internal sealed class HonorServicesPage : ControlPanelPage
                 core.Count(state => state.Installed && state.Running),
                 installed);
 
-        var security = HonorServicesController.QuerySecuritySdk();
         _securityTitleStatus.Text = !security.Installed
             ? L.T("не установлена", "not installed", "未安装")
             : security.Running
@@ -243,8 +276,8 @@ internal sealed class HonorServicesPage : ControlPanelPage
             SetStatus(status, DescribeOutcome(outcome, error),
                 outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
 
-        ShowResult();
-        ShowServiceStates();
+        var parsed = ShowResult();
+        await RefreshServiceStatesAsync(parsed);
     }
 
     private void SetCoreButtonsEnabled(bool enabled)
@@ -264,7 +297,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
     /// privileged instance: the command result format was not extended,
     /// so older builds read it as before.
     /// </summary>
-    private void ShowResult()
+    private HonorServicesController.HonorServiceActionResult? ShowResult()
     {
         if (!HonorServicesController.HonorServiceActionResult.TryParse(
                 HardwareSettings.HonorServiceActionResult, out var result))
@@ -274,7 +307,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
                 "No action has been run yet.",
                 "尚未执行过操作。");
             _resultDetail.Text = string.Empty;
-            return;
+            return null;
         }
 
         var time = result.Timestamp.ToString("HH:mm:ss");
@@ -332,11 +365,12 @@ internal sealed class HonorServicesPage : ControlPanelPage
         {
             _resultDetail.Text = result.Error;
             _resultDetail.ForeColor = AppTheme.Danger;
-            return;
+            return result;
         }
 
         _resultDetail.ForeColor = AppTheme.Muted;
-        _resultDetail.Text = VerifyCoreServices(result.Target == "core");
+        _resultDetail.Text = string.Empty;
+        return result;
     }
 
     /// <summary>
@@ -344,12 +378,12 @@ internal sealed class HonorServicesPage : ControlPanelPage
     /// are read from an ordinary process too, so "actually stopped
     /// and disabled" is confirmed by fact, not only by the task's report.
     /// </summary>
-    private static string VerifyCoreServices(bool core)
+    private static string FormatCoreVerification(
+        bool core, IReadOnlyList<HonorServicesController.HonorServiceState> states)
     {
         if (!core)
             return string.Empty;
 
-        var states = HonorServicesController.QueryCoreServices();
         var installed = states.Count(state => state.Installed);
         if (installed == 0)
             return L.T("PC Manager не установлен, служб нет.", "PC Manager is not installed, no services.", "电脑管家未安装，无服务可停用。");

@@ -62,6 +62,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private bool _performanceBusy;
     private bool _updating;
     private bool _busy;
+    private int _probeGeneration;
 
     internal BatteryPage(ControlPanelForm owner) : base(owner)
     {
@@ -176,8 +177,6 @@ internal sealed class BatteryPage : ControlPanelPage
         if (WindowsPowerModeController.IsOverlaySupported)
             BuildWindowsPowerModeCard();
         BuildPowerAlertsCard();
-
-        RefreshState();
     }
 
     /// <summary>
@@ -491,7 +490,6 @@ internal sealed class BatteryPage : ControlPanelPage
         if (IsDisposed)
             return;
 
-        UpdateDiagnosticsButton();
         var state = DeviceState.Read();
         // Performance first: the charge block below returns early when the controller does
         // not answer, and the performance switch must still show its own state.
@@ -514,7 +512,7 @@ internal sealed class BatteryPage : ControlPanelPage
         _rangeBar.SetMarker(hasBatteryPercent
             ? (int)Math.Round(power.BatteryLifePercent * 100)
             : null);
-        RefreshCapacity();
+        _ = RefreshBatteryAndDiagnosticsAsync();
 
         var oneTimeRestore = HardwareSettings.OneTimeFullChargeRestoreMode;
         if (oneTimeRestore is { } restoreMode)
@@ -657,17 +655,41 @@ internal sealed class BatteryPage : ControlPanelPage
     /// there. A machine that does not expose them says so in words instead of leaving a
     /// dash with no explanation.
     /// </summary>
-    private void RefreshCapacity()
+    private async Task RefreshBatteryAndDiagnosticsAsync()
     {
-        if (BatteryCapacityReader.Read() is { } capacity && capacity.HealthPercent is { } health)
+        var generation = ++_probeGeneration;
+        BatteryCapacity? capacity;
+        bool diagnosticDisabled;
+        try
+        {
+            (capacity, diagnosticDisabled) = await Task.Run(() =>
+                (BatteryCapacityReader.Read(), BatteryReport.DiagnosticServiceDisabled));
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Background battery capacity probe failed", exception);
+            return;
+        }
+
+        if (IsDisposed || generation != _probeGeneration)
+            return;
+
+        ApplyCapacity(capacity);
+        _enableDiagnosticsButton.Visible = diagnosticDisabled;
+    }
+
+    private void ApplyCapacity(BatteryCapacity? capacity)
+    {
+        if (capacity is { HealthPercent: { } health } data)
         {
             _healthValue.Text = $"{health}%";
             _healthNote.Text = string.Format(
                 L.T("Полный заряд {0} Вт·ч · проектная ёмкость {1} Вт·ч",
                     "Full charge {0} Wh · design capacity {1} Wh",
                     "满充 {0} Wh · 设计容量 {1} Wh"),
-                WattHours(capacity.FullChargeMilliwattHours),
-                WattHours(capacity.DesignMilliwattHours));
+                WattHours(data.FullChargeMilliwattHours),
+                WattHours(data.DesignMilliwattHours));
+            (_healthNote.Parent as VerticalStack)?.Arrange();
             return;
         }
 
@@ -676,6 +698,7 @@ internal sealed class BatteryPage : ControlPanelPage
             "Ёмкость батареи не прочитана: прошивка её не сообщает.",
             "The battery capacity could not be read: the firmware does not report it.",
             "未读取到电池容量，固件未提供这项数据。");
+        (_healthNote.Parent as VerticalStack)?.Arrange();
     }
 
     private static string WattHours(long milliwattHours)

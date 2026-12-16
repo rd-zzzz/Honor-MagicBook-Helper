@@ -431,6 +431,11 @@ internal static class VerifyMain
             new HonorServicesController.HonorServiceActionResult(DateTime.Now, "core", true, 5, 0, 0, null));
         Assert(!restoredError && (restoredLine.Contains("已恢复 5", StringComparison.Ordinal) || restoredLine.Contains("restored", StringComparison.Ordinal)),
             "Core re-enable formats as restored");
+
+        var (partialRestoreLine, partialRestoreError) = HonorServicesPage.FormatOperationLine(
+            new HonorServicesController.HonorServiceActionResult(DateTime.Now, "core", true, 3, 0, 0, "部分荣耀服务未能恢复，详情见日志。"));
+        Assert(partialRestoreError && (partialRestoreLine.Contains("部分已恢复 3", StringComparison.Ordinal) || partialRestoreLine.Contains("partially restored", StringComparison.Ordinal)),
+            "Partial core restore uses restored phrasing");
     }
 }
 '@

@@ -668,14 +668,14 @@ internal sealed class DriverManagerForm : Form
             if (IsDisposed || _busyWithTransfer)
                 return;
             var result = check.Drivers;
-            if (!result.IsComplete)
+            if (!result.IsComplete && !result.PlatformSucceeded)
             {
                 ClearUpdateCheckCache(attempted);
                 _updatesLabel.Text = L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后重试");
                 _updatesLabel.ForeColor = _turbo;
                 return;
             }
-            if (!result.PlatformSucceeded)
+            if (!result.IsComplete || !result.PlatformSucceeded)
                 ClearUpdateCheckCache(attempted);
 
             var componentsChanged = HaveComponentIdsChanged(_components, result.Components);
@@ -689,7 +689,17 @@ internal sealed class DriverManagerForm : Form
                 && _driverRows.ContainsKey(update.Component.Id));
             if (count > 0)
             {
-                _updatesLabel.Text = L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新");
+                _updatesLabel.Text = result.IsComplete
+                    ? L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新")
+                    : L.T($"Новых обновлений: {count} (каталог не ответил)", $"New updates: {count} (catalog did not respond)", $"有 {count} 项更新（支持站未响应）");
+                _updatesLabel.ForeColor = _turbo;
+            }
+            else if (!result.IsComplete)
+            {
+                _updatesLabel.Text = L.T(
+                    "Каталог не ответил; попробуйте позже",
+                    "Support catalog did not respond; try again later",
+                    "支持站未响应，请稍后重试");
                 _updatesLabel.ForeColor = _turbo;
             }
             else if (!result.PlatformSucceeded)

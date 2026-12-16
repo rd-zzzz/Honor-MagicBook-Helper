@@ -403,15 +403,15 @@ internal sealed class HonorServicesPage : ControlPanelPage
         {
             line = result.Services == 0
                 ? string.Format(
-                    L.T("{0}  службы HONOR включить не удалось",
-                        "{0}  HONOR services could not be re-enabled",
-                        "{0}  荣耀服务重新启用失败"),
+                    L.T("{0}  службы HONOR восстановить не удалось",
+                        "{0}  HONOR services could not be restored",
+                        "{0}  荣耀服务恢复失败"),
                     time)
                 : hasError
                     ? string.Format(
-                        L.T("{0}  службы HONOR включены частично · {1}",
-                            "{0}  HONOR services partially re-enabled · {1}",
-                            "{0}  部分已重新启用 {1} 个荣耀服务"),
+                        L.T("{0}  службы HONOR восстановлены частично · {1}",
+                            "{0}  HONOR services partially restored · {1}",
+                            "{0}  部分已恢复 {1} 个荣耀服务"),
                         time, result.Services)
                     : string.Format(
                         L.T("{0}  службы HONOR восстановлены · {1}",

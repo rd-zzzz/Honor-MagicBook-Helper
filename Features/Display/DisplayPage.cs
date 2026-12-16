@@ -511,13 +511,28 @@ internal sealed class DisplayPage : ControlPanelPage
                         if (_colorStatus is not null)
                             SetBusy(_colorStatus, L.T("Применяется…", "Applying…", "正在应用…"));
 
-                        if (await _eyeCare.SetColorSpaceAsync(value) is not { } outcome
-                            || IsDisposed || generation != _colorGeneration)
+                        var outcome = await _eyeCare.SetColorSpaceAsync(value);
+                        if (IsDisposed || generation != _colorGeneration)
                             return;
+
+                        if (outcome is not { } appliedOutcome)
+                        {
+                            // Superseded by another LUT action (e.g. tray menu): sync selection and clear Busy text.
+                            var current = HardwareSettings.EyeCareColorSpace;
+                            _updating = true;
+                            foreach (var (optionSpace, optionButton) in _colorButtons)
+                                optionButton.Checked = optionSpace == current;
+                            _updating = false;
+                            if (_colorTitleStatus is not null)
+                                _colorTitleStatus.Text = ColorModeController.ModeName(current);
+                            if (_colorStatus is not null)
+                                SetStatus(_colorStatus, string.Empty);
+                            return;
+                        }
 
                         if (_colorTitleStatus is not null)
                             _colorTitleStatus.Text = ColorModeController.ModeName(HardwareSettings.EyeCareColorSpace);
-                        ShowColorOutcome(outcome);
+                        ShowColorOutcome(appliedOutcome);
                     };
 
                     _colorButtons.Add((space, button));

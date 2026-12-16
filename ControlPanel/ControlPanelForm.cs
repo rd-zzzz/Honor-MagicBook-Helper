@@ -68,6 +68,7 @@ internal sealed class ControlPanelForm : Form
     private readonly EyeCareService _eyeCare;
     private readonly ExternalBrightnessService _externalBrightness;
     private readonly KeepAwakeService _keepAwake;
+    private readonly WinKeyLockService _winKeyLock;
     private readonly Func<DriverManagerForm> _showDriverManager;
     private readonly Func<bool, Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Action _performanceModeChanged;
@@ -126,6 +127,7 @@ internal sealed class ControlPanelForm : Form
         EyeCareService eyeCare,
         ExternalBrightnessService externalBrightness,
         KeepAwakeService keepAwake,
+        WinKeyLockService winKeyLock,
         Func<DriverManagerForm> showDriverManager,
         Func<bool, Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Action performanceModeChanged,
@@ -138,6 +140,7 @@ internal sealed class ControlPanelForm : Form
         _eyeCare = eyeCare;
         _externalBrightness = externalBrightness;
         _keepAwake = keepAwake;
+        _winKeyLock = winKeyLock;
         _showDriverManager = showDriverManager;
         _applyRefreshRate = applyRefreshRate;
         _performanceModeChanged = performanceModeChanged;
@@ -703,6 +706,9 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>The keep-awake service is needed by the settings page.</summary>
     internal KeepAwakeService KeepAwake => _keepAwake;
+
+    /// <summary>The Windows key lock service is needed by the keyboard page.</summary>
+    internal WinKeyLockService WinKeyLock => _winKeyLock;
 
     /// <summary>Converts design points (96 dpi) into physical screen pixels.</summary>
     internal int Scale(int value) => (int)Math.Round(value * _scale);

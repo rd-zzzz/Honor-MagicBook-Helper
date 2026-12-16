@@ -495,6 +495,92 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
+    // --- Low-level keyboard hook & input synthesis (WinKeyLock) ---
+
+    internal const int WhKeyboardLl = 13;
+    internal const int WmKeyDown = 0x0100;
+    internal const int WmKeyUp = 0x0101;
+    internal const int WmSysKeyDown = 0x0104;
+    internal const int WmSysKeyUp = 0x0105;
+    internal const uint LlkfInjected = 0x10;
+    internal const uint InputKeyboard = 1;
+    internal const uint KeyEventFKeyUp = 0x0002;
+
+    internal delegate IntPtr LowLevelKeyboardProc(int code, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KbdLlHookStruct
+    {
+        internal uint VkCode;
+        internal uint ScanCode;
+        internal uint Flags;
+        internal uint Time;
+        internal UIntPtr DwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MouseInput
+    {
+        internal int Dx;
+        internal int Dy;
+        internal uint MouseData;
+        internal uint DwFlags;
+        internal uint Time;
+        internal UIntPtr DwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KeybdInput
+    {
+        internal ushort WVk;
+        internal ushort WScan;
+        internal uint DwFlags;
+        internal uint Time;
+        internal UIntPtr DwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct HardwareInput
+    {
+        internal uint UMsg;
+        internal ushort WParamL;
+        internal ushort WParamH;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct InputUnion
+    {
+        [FieldOffset(0)] internal MouseInput Mi;
+        [FieldOffset(0)] internal KeybdInput Ki;
+        [FieldOffset(0)] internal HardwareInput Hi;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Input
+    {
+        internal uint Type;
+        internal InputUnion Union;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern IntPtr SetWindowsHookExW(int idHook, LowLevelKeyboardProc lpfn, IntPtr module, uint threadId);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool UnhookWindowsHookEx(IntPtr hook);
+
+    [LibraryImport("user32.dll")]
+    internal static partial IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+
+    [LibraryImport("user32.dll")]
+    internal static partial short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern uint SendInput(uint inputsCount, Input[] inputs, int structSize);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial IntPtr GetModuleHandle(string? moduleName);
+
     internal static string GetDevicePath(IntPtr set, ref SpDeviceInterfaceData data)
     {
         var headerSize = IntPtr.Size == 8 ? 8 : 6;

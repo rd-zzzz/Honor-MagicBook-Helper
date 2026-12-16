@@ -28,9 +28,17 @@ internal static class KeyboardBacklightMenu
         (FnLockMode.FunctionKeys, "Fn + F1–F12", "Press Fn + F1–F12", "Fn + F1–F12 触发")
     ];
 
+    private static readonly (WinKeyLockMode Mode, string Ru, string En, string Zh)[] WinKeyModes =
+    [
+        (WinKeyLockMode.Normal, "Обычный режим", "Enabled", "正常启用"),
+        (WinKeyLockMode.BlockStandalone, "Без одиночного", "Keep combos", "仅禁单按"),
+        (WinKeyLockMode.BlockAll, "Отключена", "Block all", "完全禁用")
+    ];
+
     internal static void Build(
         NativePopupMenu menu,
         BacklightScheduleService scheduleService,
+        WinKeyLockService winKeyLock,
         Action<string, PanelIcon?> notify)
     {
         AddHeader(menu, "Подсветка", "Backlight", "背光");
@@ -56,17 +64,30 @@ internal static class KeyboardBacklightMenu
         AddHeader(menu, "Расписание", "Schedule", "计划");
         BuildScheduleItems(menu, scheduleService);
 
-        if (!FnLockController.IsSupported())
-            return;
+        if (FnLockController.IsSupported())
+        {
+            menu.AddSeparator();
+            AddHeader(menu, "Режим F1–F12", "F1–F12 mode", "F1–F12 快捷键模式");
+            var fnLock = DeviceState.Read().FnLock;
+            foreach (var (mode, ru, en, zh) in FnLockModes)
+                menu.AddItem(
+                    L.T(ru, en, zh),
+                    async () => await ApplyFnLockAsync(mode, notify),
+                    @checked: fnLock == mode);
+        }
 
         menu.AddSeparator();
-        AddHeader(menu, "Режим F1–F12", "F1–F12 mode", "F1–F12 快捷键模式");
-        var fnLock = DeviceState.Read().FnLock;
-        foreach (var (mode, ru, en, zh) in FnLockModes)
+        AddHeader(menu, "Клавиша Windows", "Windows key", "Windows 键");
+        var winKeyMode = winKeyLock.Mode;
+        foreach (var (mode, ru, en, zh) in WinKeyModes)
             menu.AddItem(
                 L.T(ru, en, zh),
-                async () => await ApplyFnLockAsync(mode, notify),
-                @checked: fnLock == mode);
+                () =>
+                {
+                    if (!winKeyLock.TrySetMode(mode, showNotification: true, out var error))
+                        notify(error ?? L.T("Не удалось изменить режим клавиши Windows", "Could not change Windows key mode", "无法更改 Windows 键状态"), null);
+                },
+                @checked: winKeyMode == mode);
     }
 
     private static void AddHeader(NativePopupMenu menu, string russian, string english, string chinese)

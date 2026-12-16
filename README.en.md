@@ -80,7 +80,7 @@ By default the panel slides up centred above the taskbar. On the Settings page y
 | --- | --- |
 | Overview | CPU temperature and load, fan speed, battery temperature, battery power (positive while charging, negative while discharging, and the whole machine's draw on battery), CPU power, memory, free space on drive C, network speed; four status tiles (battery, backlight, refresh rate, performance) that open the matching page |
 | Battery & performance | Four charge limits and one-time 100% charge; battery condition and Windows battery report export; performance mode switch; Windows power mode with AC/battery auto-switching and one-click return to Balanced; low-battery and low-power charger alerts |
-| Keyboard | Backlight level, auto-off timeout, backlight schedule; F1–F12 hotkey mode (switches between pressing F1–F12 directly and Fn + F1–F12); function key actions: one of 22 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, keep awake, brightness, volume and media keys, lock, screen off and more) |
+| Keyboard | Backlight level, auto-off timeout, backlight schedule; F1–F12 hotkey mode (switches between pressing F1–F12 directly and Fn + F1–F12); Windows key lock (Enabled / Keep combos / Block all with remembered state and Ctrl + Win toggle switch); function key actions: one of 23 actions for each of F7 / F8 / F10 / F12 / Fn+R / YOYO (the app's own features, Windows key lock, keep awake, brightness, volume and media keys, lock, screen off and more) |
 | Touchpad & touchscreen | Press sensitivity, vibration strength, gesture switches; the touchscreen has its own card to turn it off or on |
 | Display & colour | Dynamic refresh rate enumeration (AC/battery auto-switching, skip full-screen apps, manual internal rate control in multi-display setups); DDC/CI hardware brightness sliders and sync when external displays are connected; native plus 13 calibrated colour modes (Web & office, Photography, Cinema, Graphic design, HDTV, SDTV, Game, MagicP3, Vivid and more), each also switching the Windows colour profile |
 | Eye comfort | Eye comfort switch, three colour temperatures (Cool / Standard / Warm), e-book mode or comfort display (one at a time), natural light, an hourly schedule; a notice when HDR or automatic colour management is on |
@@ -98,7 +98,7 @@ The tray menu is for switching a single setting quickly.
 | --- | --- |
 | **Open control panel** | See [Control panel](#control-panel). Always on top is switched with the pin button at the bottom right of the panel or on the Settings page |
 | **Charge limit** | Sets the charge limit, or lifts it to 100% once until unplugged or restarted. Stored in the power controller, so it survives a restart and works while the app is not running |
-| **Keyboard** | Backlight (off / low / high), auto-off timeout (never to 5 minutes, 1 minute by default), backlight on the hour by schedule, F1–F12 hotkey mode (press F1–F12 / press Fn + F1–F12) |
+| **Keyboard** | Backlight (off / low / high), auto-off timeout (never to 5 minutes, 1 minute by default), backlight on the hour by schedule, F1–F12 hotkey mode (press F1–F12 / press Fn + F1–F12), Windows key lock (Enabled / Keep combos / Block all) |
 | **Touchpad** | Press sensitivity (low / high), vibration strength (low / medium / high), gestures: swipe along the left edge for brightness, the right edge for volume, two fingers left from the right edge to open the panel, press the top-left corner to minimise and the top-right corner to close the current window |
 | **Touchscreen** | Turns the touchscreen off or on; the state survives a restart |
 | **Performance mode** | Same as Fn+P. Needs AC power and at least 20% charge; turns off on sleep or when the charger is unplugged. The tray icon is filled while it is on |
@@ -124,10 +124,11 @@ Hover over the tray icon to see the current mode, backlight, charge limit, charg
 | **Fn+Space** | Cycles the keyboard backlight through off, low and high |
 | **Fn+R** | Switches the display refresh rate |
 | **Fn+P** | Turns performance mode on or off |
+| **Ctrl+Win** | Toggles Windows key lock on release (disarms when a third key is pressed, such as virtual desktop shortcuts; can be turned off on the Keyboard page) |
 
 After a key press, a small card at the bottom of the screen shows the new state. You can turn the cards off on the Settings page, but the microphone and camera keys have no light of their own, so without the cards a press gives no feedback at all.
 
-The app itself performs the actions of F7, F8, F10, F12, Fn+R and the YOYO key, so you can change them on the Keyboard page: microphone, camera, screenshot, control panel, refresh rate, eye comfort, performance mode, brightness, keyboard backlight, touchscreen, volume and playback, lock, screen off, calculator, Windows dark mode, keep awake, or nothing to silence the key. The brightness, volume, backlight and touchpad keys are handled by the firmware and cannot be changed, but their actions can be given to the keys above.
+The app itself performs the actions of F7, F8, F10, F12, Fn+R and the YOYO key, so you can change them on the Keyboard page: microphone, camera, screenshot, control panel, refresh rate, eye comfort, performance mode, brightness, keyboard backlight, touchscreen, volume and playback, lock, screen off, calculator, Windows dark mode, keep awake, Windows key lock, or nothing to silence the key. The brightness, volume, backlight and touchpad keys are handled by the firmware and cannot be changed, but their actions can be given to the keys above.
 
 After the laptop wakes from sleep, the app restores the backlight, touchpad, charge limit and refresh rate settings.
 
@@ -251,6 +252,7 @@ The cleanup removes only what the app registered itself and changes no hardware 
 - **Switching the colour profile in Windows Settings does not change the picture.** Switch colour modes on the Display & colour page.
 - **PC Manager's screen care and AI defocus eye protection are not provided.** The first is not shown by PC Manager itself on the tested model; the second needs a full-screen process running all the time, which does not fit an app that keeps nothing running in the background.
 - **Speaker profiles may require restarting playback in some players to take effect.** Microphone pickup modes require Realtek's audio service support and are hidden on unsupported models.
+- **Windows key lock does not intercept elevated foreground windows.** The low-level keyboard hook runs in the unprivileged tray process (with no kernel driver or resident elevated service), so Windows bypasses it while Task Manager or an elevated window has focus; additionally, `Fn + Win` emits no separate firmware event, so the built-in toggle uses `Ctrl + Win`.
 
 ## Advanced
 

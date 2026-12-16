@@ -18,6 +18,9 @@ internal static class HardwareSettings
     private const string KeyboardBacklightTimeoutValue = "KeyboardBacklightTimeout";
     private const string FnLockValue = "FnLockMode";
     private const string FnLockSupportedValue = "FnLockSupported";
+    private const string WinKeyLockModeValue = "WinKeyLockMode";
+    private const string WinKeyLastDisabledModeValue = "WinKeyLastDisabledMode";
+    private const string WinKeyToggleShortcutEnabledValue = "WinKeyToggleShortcutEnabled";
     private const ushort DefaultBacklightTimeout = 60;
     private const string PerformanceModeValue = "PerformanceModeActive";
     private const string HunterModeValue = "HunterModeActive";
@@ -697,6 +700,28 @@ internal static class HardwareSettings
     {
         get => ReadInt(LowPowerChargerAlertEnabledValue) is { } value && value != 0;
         set => WriteInt(LowPowerChargerAlertEnabledValue, value ? 1 : 0);
+    }
+
+    internal static WinKeyLockMode WinKeyLockMode
+    {
+        get => ReadEnum<WinKeyLockMode>(WinKeyLockModeValue) ?? WinKeyLockMode.Normal;
+        set => WriteEnum<WinKeyLockMode>(WinKeyLockModeValue, value);
+    }
+
+    internal static WinKeyLockMode WinKeyLastDisabledMode
+    {
+        get => ReadEnum<WinKeyLockMode>(WinKeyLastDisabledModeValue) is WinKeyLockMode.BlockStandalone
+            ? WinKeyLockMode.BlockStandalone
+            : WinKeyLockMode.BlockAll;
+        set => WriteEnum<WinKeyLockMode>(
+            WinKeyLastDisabledModeValue,
+            value == WinKeyLockMode.BlockStandalone ? WinKeyLockMode.BlockStandalone : WinKeyLockMode.BlockAll);
+    }
+
+    internal static bool WinKeyToggleShortcutEnabled
+    {
+        get => ReadInt(WinKeyToggleShortcutEnabledValue) is not { } value || value != 0;
+        set => WriteInt(WinKeyToggleShortcutEnabledValue, value ? 1 : 0);
     }
 
     /// <summary>

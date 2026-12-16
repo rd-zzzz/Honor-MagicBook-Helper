@@ -74,6 +74,7 @@ internal enum PanelIcon
     Package,
     Camera,
     FnLock,
+    WinKey,
     SelfTest,
     Copy,
     Close,
@@ -197,6 +198,7 @@ internal static class PanelIcons
             case PanelIcon.Package: Package(stroke, fill); break;
             case PanelIcon.Camera: Camera(stroke, fill); break;
             case PanelIcon.FnLock: FnLock(stroke, fill); break;
+            case PanelIcon.WinKey: WinKey(stroke, fill); break;
             case PanelIcon.SelfTest: SelfTest(stroke, fill); break;
             case PanelIcon.Copy: Copy(stroke, fill); break;
             case PanelIcon.Close: Close(stroke, fill); break;
@@ -849,6 +851,15 @@ internal static class PanelIcons
         Line(stroke, 5.0F, 5.0F, 5.0F, 7.0F);
         Line(stroke, 11.0F, 5.0F, 11.0F, 7.0F);
         Dot(fill, 8.0F, 10.5F, 0.95F);
+    }
+
+    /// <summary>Four rounded panes representing the Windows key.</summary>
+    private static void WinKey(GraphicsPath stroke, GraphicsPath fill)
+    {
+        RoundedRect(stroke, 2.6F, 2.6F, 4.4F, 4.4F, 0.7F);
+        RoundedRect(stroke, 9.0F, 2.6F, 4.4F, 4.4F, 0.7F);
+        RoundedRect(stroke, 2.6F, 9.0F, 4.4F, 4.4F, 0.7F);
+        RoundedRect(stroke, 9.0F, 9.0F, 4.4F, 4.4F, 0.7F);
     }
 
     private static void SelfTest(GraphicsPath stroke, GraphicsPath fill)

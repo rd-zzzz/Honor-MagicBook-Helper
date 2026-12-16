@@ -37,6 +37,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly EyeCareService _eyeCare;
     private readonly ExternalBrightnessService _externalBrightness;
     private readonly KeepAwakeService _keepAwake;
+    private readonly WinKeyLockService _winKeyLock;
     private readonly PowerAlertService _powerAlerts;
     private readonly ApplicationUpdateWatcher _applicationUpdates;
     private Icon _trayIcon;
@@ -103,6 +104,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _eyeCare = new EyeCareService();
         _externalBrightness = new ExternalBrightnessService();
         _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, PanelIcon.Awake));
+        _winKeyLock = new WinKeyLockService(RunOnUiThread, (title, icon) => ShowNotification(title, icon));
+        _winKeyLock.StateChanged += OnWinKeyLockStateChanged;
         _powerAlerts = new PowerAlertService(message => ShowNotification(message, PanelIcon.Battery));
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
@@ -154,6 +157,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _window.Handle, NativeMethods.GuidConsoleDisplayState, NativeMethods.DeviceNotifyWindowHandle);
 
         _backlightSchedule.Start();
+        _winKeyLock.Start();
         _eyeCare.Start();
         _externalBrightness.Start();
         _ = Task.Delay(DriverInventoryDelay).ContinueWith(
@@ -338,6 +342,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _eyeCare.Dispose();
             _externalBrightness.Dispose();
             _keepAwake.Dispose();
+            _winKeyLock.StateChanged -= OnWinKeyLockStateChanged;
+            _winKeyLock.Dispose();
             _micMute.Dispose();
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
             _applicationUpdates.Dispose();
@@ -388,7 +394,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         var backlightSub = menu.AddSubMenu(
             L.T("Клавиатура", "Keyboard", "键盘"));
-        KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule,
+        KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule, _winKeyLock,
             (title, icon) => ShowNotification(title, icon));
 
         if (TouchpadHapticsController.IsSupported())
@@ -487,6 +493,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _eyeCare,
                 _externalBrightness,
                 _keepAwake,
+                _winKeyLock,
                 ShowDriverManager,
                 allowMultiDisplay => _refreshRate.ApplyAsync("panel", force: true, allowMultiDisplay),
                 UpdateTrayIcon,
@@ -997,6 +1004,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 break;
             case HotkeyAction.KeepAwake:
                 ToggleKeepAwake();
+                break;
+            case HotkeyAction.WinKeyLock:
+                RunOnUiThread(() => _winKeyLock.TryToggle(out _));
                 break;
             default:
                 AppLog.Info($"Function key {key} does nothing");
@@ -1764,6 +1774,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 ? L.T("Режим «Не усыплять» включён", "Keep awake is on", "保持亮屏已开启")
                 : L.T("Режим «Не усыплять» выключен", "Keep awake is off", "保持亮屏已关闭"),
             PanelIcon.Awake);
+    }
+
+    private void OnWinKeyLockStateChanged()
+    {
+        if (_disposed)
+            return;
+
+        Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault()?.RefreshCurrentAndOverview();
     }
 
     private void NotifyOneTimeFullChargeRestored(BatteryProtectionMode mode)

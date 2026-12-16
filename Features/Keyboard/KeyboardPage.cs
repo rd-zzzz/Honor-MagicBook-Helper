@@ -11,6 +11,7 @@ namespace HonorMagicBookHelper;
 internal sealed class KeyboardPage : ControlPanelPage
 {
     private readonly BacklightScheduleService _schedule;
+    private readonly WinKeyLockService _winKeyLock;
     private readonly List<(KeyboardBacklightLevel Level, RadioButton Button)> _levelButtons = [];
     private readonly List<(ushort Seconds, RadioButton Button)> _timeoutButtons = [];
     private readonly List<(KeyboardBacklightLevel Level, RadioButton Button)> _scheduleLevelButtons = [];
@@ -27,6 +28,10 @@ internal sealed class KeyboardPage : ControlPanelPage
     private Card? _fnLockSection;
     private readonly List<(FnLockMode Mode, RadioButton Button)> _fnLockButtons = [];
     private Label? _fnLockStatus;
+    private Card _winKeySection = null!;
+    private readonly List<(WinKeyLockMode Mode, RadioButton Button)> _winKeyButtons = [];
+    private CheckBox _winKeyShortcut = null!;
+    private Label _winKeyStatus = null!;
     private Card _hotkeySection = null!;
     private Label _hotkeyStatus = null!;
     private Label _panelKeyNote = null!;
@@ -41,6 +46,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     internal KeyboardPage(ControlPanelForm owner) : base(owner)
     {
         _schedule = owner.BacklightSchedule;
+        _winKeyLock = owner.WinKeyLock;
 
         BuildHeader(
             L.T("Клавиатура", "Keyboard", "键盘"));
@@ -55,14 +61,16 @@ internal sealed class KeyboardPage : ControlPanelPage
         BuildScheduleSection(card);
 
         if (FnLockController.IsSupported())
-            BuildFnLockSection(insertBeforeHotkey: false);
+            BuildFnLockSection(insertBeforeWinKey: false);
+
+        BuildWinKeySection();
 
         // A card of its own: the function keys have nothing to do with the backlight, and
         // six more rows inside the first card would push its three groups apart.
         BuildHotkeySection();
     }
 
-    private void BuildFnLockSection(bool insertBeforeHotkey)
+    private void BuildFnLockSection(bool insertBeforeWinKey)
     {
         var section = CreateSection(
             L.T("Режим клавиш F1–F12", "F1–F12 hotkey mode", "F1–F12 快捷键模式"),
@@ -97,8 +105,51 @@ internal sealed class KeyboardPage : ControlPanelPage
         _fnLockStatus = CreateStatusLabel();
         section.Controls.Add(_fnLockStatus);
 
-        if (insertBeforeHotkey)
-            PlaceBefore(section, _hotkeySection);
+        if (insertBeforeWinKey)
+            PlaceBefore(section, _winKeySection);
+    }
+
+    private void BuildWinKeySection()
+    {
+        var section = CreateSection(
+            L.T("Клавиша Windows", "Windows key", "Windows 键"),
+            L.T("Отключает открытие меню Пуск или все сочетания с клавишей Windows.",
+                "Blocks standalone Start menu presses or all Windows key shortcuts.",
+                "可仅屏蔽单按弹出开始菜单，或连同组合键一并禁用。"),
+            PanelIcon.WinKey);
+        _winKeySection = section;
+
+        var choices = new List<RadioButton>();
+        foreach (var (mode, tone, ru, en, zh) in new[]
+                 {
+                     (WinKeyLockMode.Normal, Tone.Accent, "Обычный", "Enabled", "正常启用"),
+                     (WinKeyLockMode.BlockStandalone, Tone.Accent, "Без одиночного", "Keep combos", "仅禁单按"),
+                     (WinKeyLockMode.BlockAll, Tone.Accent, "Отключена", "Block all", "完全禁用")
+                 })
+        {
+            var button = CreateChoice(L.T(ru, en, zh), tone);
+            button.CheckedChanged += (_, _) =>
+            {
+                if (!_updating && button.Checked)
+                    ApplyWinKeyMode(mode);
+            };
+            _winKeyButtons.Add((mode, button));
+            choices.Add(button);
+        }
+        section.Controls.Add(CreateChoiceGroup(choices));
+
+        section.Controls.Add(CreateRule());
+        _winKeyShortcut = CreateSwitch(
+            L.T("Переключать по Ctrl + Win", "Toggle with Ctrl + Win", "用 Ctrl + Win 切换"));
+        _winKeyShortcut.CheckedChanged += (_, _) =>
+        {
+            if (!_updating)
+                ApplyWinKeyShortcut(_winKeyShortcut.Checked);
+        };
+        section.Controls.Add(_winKeyShortcut);
+
+        _winKeyStatus = CreateStatusLabel();
+        section.Controls.Add(_winKeyStatus);
     }
 
     private void BuildLevelSection(Card card)
@@ -404,6 +455,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         HotkeyAction.Calculator => L.T("Калькулятор", "Calculator", "计算器"),
         HotkeyAction.SystemTheme => L.T("Тёмная тема Windows", "Windows dark mode", "Windows 深色模式"),
         HotkeyAction.KeepAwake => L.T("Не усыплять", "Keep awake", "保持亮屏"),
+        HotkeyAction.WinKeyLock => L.T("Блокировка клавиши Windows", "Windows key lock", "禁用 Windows 键"),
         _ => L.T("Ничего", "Nothing", "无动作")
     };
 
@@ -443,10 +495,14 @@ internal sealed class KeyboardPage : ControlPanelPage
         SetScheduleEditingEnabled(scheduleEnabled);
 
         if (_fnLockSection is null && FnLockController.IsSupported())
-            BuildFnLockSection(insertBeforeHotkey: true);
+            BuildFnLockSection(insertBeforeWinKey: true);
 
         foreach (var (mode, button) in _fnLockButtons)
             button.Checked = state.FnLock == mode;
+
+        foreach (var (mode, button) in _winKeyButtons)
+            button.Checked = _winKeyLock.Mode == mode;
+        _winKeyShortcut.Checked = _winKeyLock.ToggleShortcutEnabled;
 
         RefreshHotkeyButtons();
 
@@ -595,6 +651,38 @@ internal sealed class KeyboardPage : ControlPanelPage
         foreach (var (mode, button) in _fnLockButtons)
             button.Checked = mode == previous;
         _updating = false;
+    }
+
+    private void ApplyWinKeyMode(WinKeyLockMode mode)
+    {
+        if (_winKeyLock.TrySetMode(mode, showNotification: true, out var error))
+        {
+            SetApplied(_winKeyStatus);
+            return;
+        }
+
+        SetStatus(_winKeyStatus,
+            L.T("Не удалось включить перехват клавиши Windows",
+                "Could not enable Windows key hook",
+                "无法启用 Windows 键拦截") + (string.IsNullOrEmpty(error) ? "" : $": {error}"),
+            AppTheme.Danger);
+        RefreshState();
+    }
+
+    private void ApplyWinKeyShortcut(bool enabled)
+    {
+        if (_winKeyLock.TrySetToggleShortcutEnabled(enabled, out var error))
+        {
+            SetApplied(_winKeyStatus);
+            return;
+        }
+
+        SetStatus(_winKeyStatus,
+            L.T("Не удалось включить перехват клавиши Windows",
+                "Could not enable Windows key hook",
+                "无法启用 Windows 键拦截") + (string.IsNullOrEmpty(error) ? "" : $": {error}"),
+            AppTheme.Danger);
+        RefreshState();
     }
 
     private async Task ApplyScheduleAsync()

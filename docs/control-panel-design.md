@@ -2712,6 +2712,19 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `PixelTransformation.Session.Open` 通过 IGCL `ctlGetAdaperDisplayEncoderProperties`（`CTL_ENCODER_CONFIG_FLAG_INTERNAL_DISPLAY = 0x1` 及 `WindowsDisplayEncoderID` 匹配 `DisplayTopology.FindInternalPath().TargetId`）过滤内置面板，仅在旧驱动缺少该导出时回退旧逻辑；`DisplayColorProfile.TryGetIdentity` 移除外接屏回退，避免合盖或外接屏场景错写 ICC；`DisplayPage` 色彩模式卡片补充按需显示的 HDR / ACM 提示。
   - **原版对照修复（1D LUT B / Nahimic 通知 / Realtek COM 麦克风声区）**：基于与荣耀电脑管家 20.0.0.60 的实机对照结果：① `PixelTransformation` 扩展支持 Intel 3 通道 1D LUT B（`BlockType = 1, Channels = 3`，本机 `id = 524036, 2049` 点），将护眼模式（标准 `(1, 1, 0.92598)` / 暖 `(1, 1, 0.8645)` / 冷 `(0.92019, 0.92026, 0.92598)`）与舒视显示（`x^(2.02/2.2)` 乘 `(1, 0.97990, 0.96993)`，无 3D 降饱和）统一合成至 1D LUT B，与 3D LUT（13 档校准色域 + 电子书）彻底解耦并支持无损叠加，非 Intel 显卡护眼保留 GDI `GammaRamp` 兜底；实机 1D LUT B 往返实测误差 `~3e-8` 并正常还原原生；② `NahimicAudio.Write` 写入 `Default\ProfileId` 后顺带向 `NotificationClients\*\ApplicationChanged` 追加 `AppId` 通知，同时在卡片说明中注明部分播放器需重新开始播放生效；③ `MicrophoneSceneController` 改为免提权直接调用系统 Realtek 驱动自带的 `RtkAudUServiceCOMObject`（CLSID `{615AC66B-72C3-4DEB-8F22-19B372142787}` / IID `{5FF6484C-1BC1-49E6-B61F-A207D656CBDC}`，`AllowAccess(0x9C6BE2)` → `0x10000220` 能力探测 → `0x10000223` 写 + `0x10000222` 读回校验 + `0x10000229/0x1000022B` 跟随命令），由 Realtek 服务自动同步 11 项随档位变化的 APO 状态块，彻底解决此前 `Ambient` 录出数字静音的问题；探测要求严格 `hr == 0`（因无效端点返回 `S_FALSE = 1`），不支持的机型直接隐藏，不回退旧的直接写属性存储路径。本机三档往返实测通过；跨机型 Realtek 驱动版本、外接麦切换隔离与 0°/90° 外部声源指向性尚未在更多机型上覆盖。
 
+---
+
+## 59. Windows 键禁用模式与快捷键切换（2.23.0）
+
+- **固件与硬件调研**：在 `ZQC-P`（BIOS 1.12）实测同时监听 `OemWMIEvent`、`WH_KEYBOARD_LL` 与 `RawInput`，按下 `Fn + Windows` 与单独按 `Left Windows` 的事件流完全一致（`vk=0x5B, scan=0x5B, flags=0x01/0x81`，无任何 WMI 或 HID 事件），固件未区分 `Fn + Win`；因此不走 `HardwareCommand.ApplyAsync`，在软件层实现并遵循 UIPI 安全边界。
+- **钩子状态机与防卡键（`WinKeyHookFilter` + `WinKeyLockService`）**：
+  - 按需安装于托盘 UI 线程（仅当 `WinKeyLockMode != Normal || WinKeyToggleShortcutEnabled` 时挂钩），退出或卸载清理时 `UnhookWindowsHookEx` 不留系统注册表修改。
+  - **三档模式**：`Normal`（正常启用）、`BlockStandalone`（放行 `Win Down` 让 `Win+L` 等原生组合可用；若松开前无其他非 `Win` 键按下则通过 `SendInput` 注入带私有 `OwnExtraInfo = 0x484D4257` 的保留键码 `0xE8` 屏蔽开始菜单弹出，防止抢占热键与卡死）与 `BlockAll`（吞掉 `Win Down` 与成对 `Win Up`，开启前已按下的 `Win` 松开时放行）。
+  - **`Ctrl + Win` 热键与防冲突**：要求 `Ctrl` 按住且未同时按 `Shift`/`Alt` 时按下 `Win` 才进入待触发状态；若期间按下第三键（如 `Ctrl + Win + Left/Right/D` 虚拟桌面快捷键）则取消触发；支持先松 `Ctrl` 再松 `Win` 并在 `BlockAll` 下依然能通过 `Ctrl + Win` 解锁。切换回调经 `BeginInvoke` 切回 UI 线程再写 `HardwareSettings`（记忆 `WinKeyLockMode` 与最近一次禁用的 `WinKeyLastDisabledMode`）、弹出 `NotificationOverlay` 卡片并刷新面板。
+- **界面与菜单**：`PanelIcon.WinKey` 绘制四格窗口图标；`KeyboardPage` 在 `FnLock` 之后、`功能键` 卡片之前新增 `Windows 键` 卡片（三档单选 + `用 Ctrl + Win 切换` 开关 + 状态行）；`KeyboardBacklightMenu` 在托盘「键盘」子菜单末尾同步加入对应分组，同时调整 `!FnLockController.IsSupported()` 分支结构使不支持 Fn Lock 的机型仍能显示 Windows 键选项；`HotkeyAction.WinKeyLock` 支持在可重映射功能键中绑定该切换动作。
+- **验证**：外部临时工程链接 `WinKeyHookFilter.cs` 覆盖 11 条按键时序用例全部通过；`pwsh` 下 `dotnet build` 0 警告 0 错误。
+
+
 
 
 

@@ -511,8 +511,8 @@ internal sealed class DisplayPage : ControlPanelPage
                         if (_colorStatus is not null)
                             SetBusy(_colorStatus, L.T("Применяется…", "Applying…", "正在应用…"));
 
-                        var outcome = await Task.Run(() => _eyeCare.SetColorSpace(value));
-                        if (IsDisposed || generation != _colorGeneration)
+                        if (await _eyeCare.SetColorSpaceAsync(value) is not { } outcome
+                            || IsDisposed || generation != _colorGeneration)
                             return;
 
                         if (_colorTitleStatus is not null)

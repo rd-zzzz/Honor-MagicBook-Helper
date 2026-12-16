@@ -829,6 +829,9 @@ internal sealed class BatteryPage : ControlPanelPage
             return;
         }
 
+        if (enablePerformance && !HardwareSettings.PerformanceModeActive)
+            HardwareSettings.WindowsPowerModeBeforePerformance = null;
+
         if (IsDisposed)
             return;
 

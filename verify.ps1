@@ -426,6 +426,11 @@ internal static class VerifyMain
             new HonorServicesController.HonorServiceActionResult(yesterday, "core", false, 4, 2, 0, null));
         Assert(yesterdayLine.StartsWith(yesterday.ToString("yyyy-MM-dd HH:mm"), StringComparison.Ordinal),
             "Previous-day service action includes date prefix");
+
+        var (restoredLine, restoredError) = HonorServicesPage.FormatOperationLine(
+            new HonorServicesController.HonorServiceActionResult(DateTime.Now, "core", true, 5, 0, 0, null));
+        Assert(!restoredError && (restoredLine.Contains("已恢复 5", StringComparison.Ordinal) || restoredLine.Contains("restored", StringComparison.Ordinal)),
+            "Core re-enable formats as restored");
     }
 }
 '@

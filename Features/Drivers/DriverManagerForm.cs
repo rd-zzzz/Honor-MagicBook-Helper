@@ -675,6 +675,9 @@ internal sealed class DriverManagerForm : Form
                 _updatesLabel.ForeColor = _turbo;
                 return;
             }
+            if (!result.PlatformSucceeded)
+                ClearUpdateCheckCache(attempted);
+
             var componentsChanged = HaveComponentIdsChanged(_components, result.Components);
             _components = result.Components;
             if (componentsChanged)
@@ -684,10 +687,24 @@ internal sealed class DriverManagerForm : Form
 
             var count = result.Updates.Count(update => update.IsUpdate
                 && _driverRows.ContainsKey(update.Component.Id));
-            _updatesLabel.Text = count == 0
-                ? L.T("Новых обновлений нет", "No new updates", "暂无更新")
-                : L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新");
-            _updatesLabel.ForeColor = count == 0 ? _eco : _turbo;
+            if (count > 0)
+            {
+                _updatesLabel.Text = L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新");
+                _updatesLabel.ForeColor = _turbo;
+            }
+            else if (!result.PlatformSucceeded)
+            {
+                _updatesLabel.Text = L.T(
+                    "Платформа не ответила; в каталоге обновлений нет",
+                    "Platform source did not respond; no updates in catalog",
+                    "平台源未响应，支持站暂无更新");
+                _updatesLabel.ForeColor = _turbo;
+            }
+            else
+            {
+                _updatesLabel.Text = L.T("Новых обновлений нет", "No new updates", "暂无更新");
+                _updatesLabel.ForeColor = _eco;
+            }
         }
         catch (OperationCanceledException)
         {

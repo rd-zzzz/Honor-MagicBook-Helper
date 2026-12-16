@@ -146,17 +146,30 @@ internal static class ExternalMonitorBrightness
                     return (false, clamped, error);
                 }
 
-                // Read back to confirm the display actually applied the DDC/CI command rather than
-                // acknowledging it while keeping its own panel level (OSD lock / power save / KVM).
-                if (!GetMonitorBrightness(physical.Handle, out var rbMin, out var rbCurrent, out var rbMax)
-                    || rbMax <= rbMin)
-                    return (false, clamped, "Monitor did not verify DDC/CI brightness.");
+                // Read back with short retries because some monitors/docks apply DDC/CI asynchronously
+                // in their MCU and report the previous value immediately after SetMonitorBrightness.
+                const int readbackAttempts = 3;
+                const int readbackRetryDelayMilliseconds = 80;
+                var actualPercent = clamped;
+                var verifiedReadback = false;
+                for (var attempt = 0; attempt < readbackAttempts; attempt++)
+                {
+                    if (attempt > 0)
+                        Thread.Sleep(readbackRetryDelayMilliseconds);
 
-                var actualPercent = ToPercent(rbCurrent, rbMin, rbMax);
-                if (Math.Abs(actualPercent - clamped) > 3)
-                    return (false, actualPercent, "Monitor rejected DDC/CI brightness.");
+                    if (GetMonitorBrightness(physical.Handle, out var rbMin, out var rbCurrent, out var rbMax)
+                        && rbMax > rbMin)
+                    {
+                        verifiedReadback = true;
+                        actualPercent = ToPercent(rbCurrent, rbMin, rbMax);
+                        if (Math.Abs(actualPercent - clamped) <= 3)
+                            return (true, actualPercent, null);
+                    }
+                }
 
-                return (true, actualPercent, null);
+                return (false, actualPercent, verifiedReadback
+                    ? "Monitor rejected DDC/CI brightness."
+                    : "Monitor did not verify DDC/CI brightness.");
             }
             finally
             {

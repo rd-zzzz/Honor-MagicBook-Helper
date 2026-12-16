@@ -414,9 +414,9 @@ internal sealed class HonorServicesPage : ControlPanelPage
                             "{0}  部分已重新启用 {1} 个荣耀服务"),
                         time, result.Services)
                     : string.Format(
-                        L.T("{0}  службы HONOR включены обратно · {1}",
-                            "{0}  HONOR services re-enabled · {1}",
-                            "{0}  已重新启用 {1} 个荣耀服务"),
+                        L.T("{0}  службы HONOR восстановлены · {1}",
+                            "{0}  HONOR services restored · {1}",
+                            "{0}  已恢复 {1} 个荣耀服务"),
                         time, result.Services);
         }
         else if (hasError && result.Services == 0 && result.ProcessesStopped == 0)

@@ -45,6 +45,8 @@ internal sealed class EyeCareService : IDisposable
     private string? _previousProfile;
     private string? _gammaError;
     private string? _lutError;
+    private long _toneTicket;
+    private long _lutTicket;
 
     internal EyeCareService()
     {
@@ -116,6 +118,23 @@ internal sealed class EyeCareService : IDisposable
         }
     }
 
+    internal Task<EyeCareOutcome?> SetEnabledAsync(bool enabled)
+    {
+        HardwareSettings.EyeCareEnabled = enabled;
+        var ticket = Interlocked.Increment(ref _toneTicket);
+        return Task.Run<EyeCareOutcome?>(() =>
+        {
+            lock (_gate)
+            {
+                if (_disposed || ticket != Volatile.Read(ref _toneTicket))
+                    return null;
+                var outcome = SyncLocked("toggle");
+                ArmLocked();
+                return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
+            }
+        });
+    }
+
     internal EyeCareOutcome SetTemperature(EyeCareTemperature temperature)
     {
         HardwareSettings.EyeCareTemperature = temperature;
@@ -128,6 +147,24 @@ internal sealed class EyeCareService : IDisposable
         }
     }
 
+    internal Task<EyeCareOutcome?> SetTemperatureAsync(EyeCareTemperature temperature)
+    {
+        HardwareSettings.EyeCareTemperature = temperature;
+        var ticket = Interlocked.Increment(ref _toneTicket);
+        return Task.Run<EyeCareOutcome?>(() =>
+        {
+            lock (_gate)
+            {
+                if (_disposed || ticket != Volatile.Read(ref _toneTicket))
+                    return null;
+                if (!_applied)
+                    return new EyeCareOutcome(false, _gammaError);
+                var outcome = SyncLocked("temperature", force: true);
+                return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
+            }
+        });
+    }
+
     /// <summary>Re-reads the schedule settings and applies whatever they mean right now.</summary>
     internal EyeCareOutcome RefreshSchedule()
     {
@@ -138,6 +175,22 @@ internal sealed class EyeCareService : IDisposable
             ArmLocked();
             return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
         }
+    }
+
+    internal Task<EyeCareOutcome?> RefreshScheduleAsync()
+    {
+        var ticket = Interlocked.Increment(ref _toneTicket);
+        return Task.Run<EyeCareOutcome?>(() =>
+        {
+            lock (_gate)
+            {
+                if (_disposed || ticket != Volatile.Read(ref _toneTicket))
+                    return null;
+                var outcome = SyncLocked("schedule settings");
+                ArmLocked();
+                return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
+            }
+        });
     }
 
     internal EyeCareOutcome SetNaturalLight(bool enabled)
@@ -170,39 +223,55 @@ internal sealed class EyeCareService : IDisposable
     /// E-book uses the 3D LUT (cross-channel paper matrix); comfort display uses Intel's 1D LUT B
     /// alongside eye comfort so it composes cleanly with any calibrated colour space.
     /// </summary>
-    internal EyeCareOutcome SetColorMode(EyeCareColorMode mode)
+    internal Task<EyeCareOutcome?> SetColorModeAsync(EyeCareColorMode mode)
     {
         HardwareSettings.EyeCareColorMode = mode;
-        lock (_gate)
+        var toneTicket = Interlocked.Increment(ref _toneTicket);
+        var lutTicket = Interlocked.Increment(ref _lutTicket);
+        return Task.Run<EyeCareOutcome?>(() =>
         {
-            var lutOutcome = SyncLutLocked("mode");
-            var toneOutcome = SyncLocked("mode");
-            // E-book is the only mode whose matrix changes by itself, so entering or leaving
-            // it changes whether the six-hour boundary matters.
-            ArmLocked();
-            return mode switch
+            lock (_gate)
             {
-                EyeCareColorMode.Ebook => lutOutcome,
-                EyeCareColorMode.Comfort => toneOutcome,
-                _ => lutOutcome.Error is not null
-                    ? lutOutcome
-                    : toneOutcome.Error is not null
-                        ? toneOutcome
-                        : new EyeCareOutcome(false, null)
-            };
-        }
+                if (_disposed)
+                    return null;
+                var lutCurrent = lutTicket == Volatile.Read(ref _lutTicket);
+                var toneCurrent = toneTicket == Volatile.Read(ref _toneTicket);
+                if (!lutCurrent && !toneCurrent)
+                    return null;
+
+                var lutOutcome = lutCurrent ? SyncLutLocked("mode") : new EyeCareOutcome(false, null);
+                var toneOutcome = toneCurrent ? SyncLocked("mode") : new EyeCareOutcome(false, null);
+                ArmLocked();
+                return mode switch
+                {
+                    EyeCareColorMode.Ebook => lutCurrent ? lutOutcome : null,
+                    EyeCareColorMode.Comfort => toneCurrent ? toneOutcome : null,
+                    _ => lutOutcome.Error is not null
+                        ? lutOutcome
+                        : toneOutcome.Error is not null
+                            ? toneOutcome
+                            : new EyeCareOutcome(false, null)
+                };
+            }
+        });
     }
 
     /// <summary>The gamut shares the same LUT slot for the same reason.</summary>
-    internal EyeCareOutcome SetColorSpace(EyeCareColorSpace space)
+    internal Task<EyeCareOutcome?> SetColorSpaceAsync(EyeCareColorSpace space)
     {
         HardwareSettings.EyeCareColorSpace = space;
-        lock (_gate)
+        var ticket = Interlocked.Increment(ref _lutTicket);
+        return Task.Run<EyeCareOutcome?>(() =>
         {
-            var outcome = SyncLutLocked("colour space");
-            ArmLocked();
-            return outcome;
-        }
+            lock (_gate)
+            {
+                if (_disposed || ticket != Volatile.Read(ref _lutTicket))
+                    return null;
+                var outcome = SyncLutLocked("colour space");
+                ArmLocked();
+                return outcome;
+            }
+        });
     }
 
     /// <summary>Wake: the driver is back to its own curve, the person is not.</summary>

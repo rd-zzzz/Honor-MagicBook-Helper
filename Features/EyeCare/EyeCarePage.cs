@@ -78,8 +78,8 @@ internal sealed class EyeCarePage : ControlPanelPage
                     return;
 
                 var generation = ++_eyeCareGeneration;
-                var outcome = await Task.Run(() => _eyeCare.SetTemperature(temperature));
-                if (!IsDisposed && generation == _eyeCareGeneration)
+                if (await _eyeCare.SetTemperatureAsync(temperature) is { } outcome
+                    && !IsDisposed && generation == _eyeCareGeneration)
                     ShowOutcome(_status, outcome, false);
             };
             _temperatures.Add((temperature, button));
@@ -101,8 +101,8 @@ internal sealed class EyeCarePage : ControlPanelPage
             var enabled = _enabled.Checked;
             _temperatureGroup.Enabled = enabled;
             var generation = ++_eyeCareGeneration;
-            var outcome = await Task.Run(() => _eyeCare.SetEnabled(enabled));
-            if (!IsDisposed && generation == _eyeCareGeneration)
+            if (await _eyeCare.SetEnabledAsync(enabled) is { } outcome
+                && !IsDisposed && generation == _eyeCareGeneration)
                 ShowOutcome(_status, outcome, false);
         };
         section.Controls.Add(_enabled);
@@ -158,11 +158,12 @@ internal sealed class EyeCarePage : ControlPanelPage
                         return;
 
                     var generation = ++_colorModeGeneration;
-                    var outcome = await Task.Run(() => _eyeCare.SetColorMode(value));
-                    if (IsDisposed || generation != _colorModeGeneration)
-                        return;
-                    ShowOutcome(_modeStatus!, outcome, true);
-                    SyncColorModes();
+                    if (await _eyeCare.SetColorModeAsync(value) is { } outcome
+                        && !IsDisposed && generation == _colorModeGeneration)
+                    {
+                        ShowOutcome(_modeStatus!, outcome, true);
+                        SyncColorModes();
+                    }
                 };
                 _modeButtons.Add((mode, button));
                 modeChoices.Add(button);
@@ -191,8 +192,8 @@ internal sealed class EyeCarePage : ControlPanelPage
             HardwareSettings.EyeCareScheduleEnabled = _scheduleEnabled.Checked;
             SetScheduleEditingEnabled(_scheduleEnabled.Checked);
             var generation = ++_scheduleGeneration;
-            var outcome = await Task.Run(_eyeCare.RefreshSchedule);
-            if (!IsDisposed && generation == _scheduleGeneration)
+            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
+                && !IsDisposed && generation == _scheduleGeneration)
                 ShowOutcome(_scheduleStatus, outcome, false);
         };
         schedule.Controls.Add(_scheduleEnabled);
@@ -208,8 +209,8 @@ internal sealed class EyeCarePage : ControlPanelPage
 
             HardwareSettings.EyeCareOnHour = _onHour.Value;
             var generation = ++_scheduleGeneration;
-            var outcome = await Task.Run(_eyeCare.RefreshSchedule);
-            if (!IsDisposed && generation == _scheduleGeneration)
+            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
+                && !IsDisposed && generation == _scheduleGeneration)
                 ShowOutcome(_scheduleStatus, outcome, false);
         };
         _offHour.ValueChanged += async (_, _) =>
@@ -219,8 +220,8 @@ internal sealed class EyeCarePage : ControlPanelPage
 
             HardwareSettings.EyeCareOffHour = _offHour.Value;
             var generation = ++_scheduleGeneration;
-            var outcome = await Task.Run(_eyeCare.RefreshSchedule);
-            if (!IsDisposed && generation == _scheduleGeneration)
+            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
+                && !IsDisposed && generation == _scheduleGeneration)
                 ShowOutcome(_scheduleStatus, outcome, false);
         };
 

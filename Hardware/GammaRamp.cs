@@ -131,15 +131,14 @@ internal static class GammaRamp
 
                 try
                 {
-                    SetDeviceGammaRamp(dc, original);
+                    if (SetDeviceGammaRamp(dc, original))
+                        Captured.Remove(device);
                 }
                 finally
                 {
                     DeleteDC(dc);
                 }
             }
-
-            Captured.Clear();
         }
     }
 

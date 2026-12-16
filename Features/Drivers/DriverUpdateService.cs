@@ -37,7 +37,8 @@ internal sealed record DriverCheckResult(
     IReadOnlyList<DriverComponent> Components,
     IReadOnlyList<DriverUpdate> Updates,
     IReadOnlyDictionary<int, string> AvailableVersions,
-    bool IsComplete = true);
+    bool IsComplete = true,
+    bool PlatformSucceeded = true);
 
 internal sealed partial class DriverUpdateService
 {
@@ -217,7 +218,7 @@ internal sealed partial class DriverUpdateService
         AppLog.Info($"HONOR driver update check completed; "
             + $"{updates.Count(update => update.IsUpdate)} update(s), "
             + $"{updates.Count} package(s)");
-        return new DriverCheckResult(components, updates, availableVersions, platformSucceeded && siteCheckComplete);
+        return new DriverCheckResult(components, updates, availableVersions, siteCheckComplete, platformSucceeded);
     }
 
     private static async Task<(IReadOnlyList<DriverUpdate> Updates, bool HasUnverified)> FilterAvailableDownloadsAsync(

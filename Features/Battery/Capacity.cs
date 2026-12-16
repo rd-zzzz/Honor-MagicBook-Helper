@@ -25,6 +25,7 @@ internal readonly record struct BatteryCapacity(long DesignMilliwattHours, long 
 internal static class BatteryCapacityReader
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(1);
+    private static readonly Lock CacheLock = new();
     private static BatteryCapacity? _cached;
     private static DateTime _cachedAt;
 
@@ -35,12 +36,15 @@ internal static class BatteryCapacityReader
     /// </summary>
     internal static BatteryCapacity? Read()
     {
-        if (_cached is { } cached && DateTime.UtcNow - _cachedAt < Lifetime)
-            return cached;
+        lock (CacheLock)
+        {
+            if (_cached is { } cached && DateTime.UtcNow - _cachedAt < Lifetime)
+                return cached;
 
-        _cached = Query();
-        _cachedAt = DateTime.UtcNow;
-        return _cached;
+            _cached = Query();
+            _cachedAt = DateTime.UtcNow;
+            return _cached;
+        }
     }
 
     private static BatteryCapacity? Query()

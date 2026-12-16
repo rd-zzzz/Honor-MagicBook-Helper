@@ -71,6 +71,25 @@ internal sealed class FlatSlider : Control
         base.OnEnabledChanged(eventArgs);
     }
 
+    protected override void OnGotFocus(EventArgs eventArgs)
+    {
+        Invalidate();
+        base.OnGotFocus(eventArgs);
+    }
+
+    protected override void OnLostFocus(EventArgs eventArgs)
+    {
+        Invalidate();
+        base.OnLostFocus(eventArgs);
+    }
+
+    protected override void OnChangeUICues(UICuesEventArgs eventArgs)
+    {
+        if (eventArgs.ChangeFocus)
+            Invalidate();
+        base.OnChangeUICues(eventArgs);
+    }
+
     protected override void OnMouseEnter(EventArgs eventArgs)
     {
         _hovered = true;

@@ -2745,21 +2745,22 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **启动收尾与关窗空闲内存收敛**：新增 `Infrastructure/ProcessMemory.cs`，由 `HelperApplicationContext` 统计打开的控制面板/驱动窗口引用计数（排除隐藏的 `NotificationOverlay`），在启动完成 20 秒且无窗口打开时、以及主窗口关闭 2 秒仍空闲时，防抖执行一次优化 Gen2 压缩 GC 与 `SetProcessWorkingSetSizeEx(-1, -1, -1)` 工作集裁剪。
 - **节律亮度、外接屏事件与概览传感器轻量化**：`BrightnessRhythm` 改为动态单次定时器（`0–30 s` 平台期按 5 秒唤醒、曲线变化期对齐下一整数亮度跳变点、暂停态退避至 15 秒），相比固定 1 秒轮询减少约四分之三唤醒；`ExternalBrightnessService` 延迟启动后台 DDC/CI 写循环至首次写入，并对 `DisplaySettingsChanged` 增加 400 ms 防抖；`PowerSensors` 复用 `BatteryStatus` WMI `ManagementObjectSearcher`，`SystemStateReader` 改用 `GetDiskFreeSpaceExW` 与 `iphlpapi.dll` `GetIfEntry2`（`MIB_IF_ROW2` 64 位单接口读取），消除概览页每秒全网卡枚举与托管分配。
 - **启动/唤醒特权链路收敛与原生 PnP 驱动枚举**：`DriverUpdateService.ReadInstalledComponents` 改用 `setupapi.dll`（读取 `DEVPKEY_Device_DriverDesc` 以保持英文驱动匹配键与 WMI 零差异）+ `cfgmgr32.dll` `CM_Get_DevNode_Status`（直接提取 Error 28 缺失设备）+ 注册表 `BIOSVersion` 读取（仅失败或空值时兜底 WMI），本地扫描耗时由 `~2.4 s` 降至 `~41 ms`；`PrivilegedHardware` 新增复合命令 `--apply-resume-state`，将唤醒后的背光状态与阈值检查/恢复合并进同一特权进程，移除开机后重复 3 次的电池阈值轮询（改为消费首轮启动传感器快照），并将 `OnDisplayResume` 内的触控板 HID 重设移出 UI 线程。
-- **二次启动唤起面板与 WMI 断线自动重连**：`Program.RunTray` 在检测到单实例互斥锁 `HonorMagicBookHelper.SingleInstance` 已被占用时，通过命名自动重置事件 `HonorMagicBookHelper.ActivatePanel` 配合 `AllowSetForegroundWindow` 唤醒已有实例；`HelperApplicationContext` 经 `ThreadPool.RegisterWaitForSingleObject` 零轮询触发 `ActivateControlPanel` 打开或前置控制面板（保持已打开页签）。`PowerModeEventService` 与 `ExternalBrightnessService` 为各自的 `ManagementEventWatcher` 绑定 `Stopped` 事件，在非主动停止/释放情况下按退避策略（2 s / 5 s / 15 s / 30 s）自动重连 WMI 订阅，并只在主动 `Dispose`/`Stop` 前摘除事件以防虚假重连。
+- **二次启动唤起面板与 WMI 断线自动重连**：`Program.RunTray` 在检测到单实例互斥锁 `HonorMagicBookHelper.SingleInstance` 已被占用时，通过命名自动重置事件 `HonorMagicBookHelper.ActivatePanel` 配合 `AllowSetForegroundWindow` 唤醒已有实例；`HelperApplicationContext` 在构造初期注册事件，经 `ThreadPool.RegisterWaitForSingleObject` 零轮询触发 `ActivateControlPanel` 打开或前置控制面板（保持已打开页签）。提取 `Hardware/ResilientWmiWatcher.cs` 统一封装 `PowerModeEventService` 与 `ExternalBrightnessService` 的 `ManagementEventWatcher` 生命周期，确保启动异常时立即回收 watcher 并按健康时长（60 秒）重置或递增重连退避（2 s / 5 s / 15 s / 30 s / 30 s），避免异步 `Stopped` 引发 2 秒死循环。
+- **低级键盘钩子严格异步投递与安全桌面复位**：`HelperApplicationContext` 通过专用 `PostOnUiThread`（始终经 `_uiDispatcher.BeginInvoke` 入队）驱动 `WinKeyLockService.TryToggle`，避免 UI 线程上的 `WH_KEYBOARD_LL` 回调内同步写注册表与刷新面板；并挂载 `EVENT_SYSTEM_DESKTOPSWITCH` 在切换至 UAC / `Ctrl+Alt+Del` 安全桌面时重置过滤状态。
 
 ---
 
 ## 62. 可访问性、面板键盘导航、设置页特权绑定与并发检查（2.23.0）
 
 - **焦点提示与无障碍元数据**：
-  - `FlatSlider.OnPaint` 统一改为 `Focused && ShowFocusCues`，消除鼠标拖动外接屏亮度滑块后残留焦点框的视觉不一致，并为 `FlatSlider`（`AccessibleRole.Slider` + 百分比 `Value` + `DisplayPage` 显示器名）与 `HourStepper`（`AccessibleRole.SpinButton` + 关联 `"开启时间"` / `"关闭时间"` 与 `"−"`/`"+"` 子按钮 `AccessibleName`）及顶栏关闭按钮 / 底栏置顶按钮补充无障碍元数据。
+  - `FlatSlider.OnPaint` 统一改为 `Focused && ShowFocusCues`，并覆写 `OnGotFocus` / `OnLostFocus` / `OnChangeUICues` 触发重绘，消除鼠标拖动外接屏亮度滑块后残留焦点框及 `Tab` 焦点切换不重绘的问题；并为 `FlatSlider`（`AccessibleRole.Slider` + 百分比 `Value` + `DisplayPage` 显示器名）与 `HourStepper`（`AccessibleRole.SpinButton` + 关联 `"开启时间"` / `"关闭时间"` 与 `"−"`/`"+"` 子按钮 `AccessibleName`）及顶栏关闭按钮 / 底栏置顶按钮补充无障碍元数据。
 - **全局切页快捷键与重建滚动延续**：
   - `ControlPanelForm` 重写 `ProcessCmdKey` 并提纯 `TryResolvePageShortcut`，支持 `Ctrl+Tab` / `Ctrl+Shift+Tab` 循环切页及 `Ctrl` / `Alt + 1..9` 直达各栏；提取统一的 `BeginRebuild()` 收拢外观变更与系统深浅色切换两条重建路径，在 `_reopen(index, scrollOffset)` 中记录当前页 `-AutoScrollPosition.Y` 并在重建显示后通过 `RestorePageScroll` 还原垂直滚动条位置。
 - **设置页特权任务状态与一键重绑**：
   - `PrivilegedHardware` 提取只读状态枚举与探测记录（`PrivilegedTaskState` / `PrivilegedTaskInspection` / `InspectTask()`），在 `SettingsPage` 的「启动与通知」卡片底部增加「免 UAC 后台任务」状态行与 Secondary 按钮（未注册或路径指向其他位置时高亮 `Danger` 并启用「绑定到当前路径」按钮，点击后才按用户授权拉起 `--install-privileged-tasks` 并刷新结果）。
 - **驱动检查并发与零依赖自检脚本**：
   - `DriverUpdateService.CheckAsync` 改为同时发起平台接口探测与支持站目录拉取，仅当平台响应完整覆盖所有请求组件且全部可用时再取消支持站请求；`DriverManagerForm` 移除构造期无条件 `CreateGraphics()`，改用 `WindowDpi.ScaleOf(screen) ?? WindowDpi.ScaleOf(this)`，刷新列表按组件 `Id` 序列比对替代仅比对数量，并支持空闲时按 `Esc` 关闭窗口。
-  - 新增根目录 `verify.ps1` 并接入 `.github/workflows/build.yml` 构建前校验：在临时目录生成不引入第三方测试框架或新包依赖的自检工程，对 `TryResolvePageShortcut`、`FlatSlider`/`HourStepper` 无障碍对象、`WinKeyHookFilter`、`BrightnessRhythm`、`BatteryProtectionController`、`RefreshRateController`、`DisplayColorProfile`、`HardwareSensorSnapshot`、`PrivilegedHardware`、`DriverUpdateService` 与 `DriverManagerForm.HaveComponentIdsChanged` 执行验证（运行完自动删除临时目录）。
+  - 新增根目录 `verify.ps1` 并接入 `.github/workflows/build.yml` 构建前校验：在临时目录生成不引入第三方测试框架或新包依赖的自检工程，对 `TryResolvePageShortcut`、`FlatSlider`/`HourStepper` 无障碍对象、`WinKeyHookFilter`、`BrightnessRhythm`、`BatteryProtectionController`、`RefreshRateController`、`DisplayColorProfile`、`HardwareSensorSnapshot`、`PrivilegedHardware`、`DriverUpdateService`、`DriverManagerForm.HaveComponentIdsChanged` 与 `ResilientWmiWatcher.ComputeNextReconnectAttempt` 执行验证（运行完自动删除临时目录）。
 
 
 

@@ -116,14 +116,17 @@ internal sealed class AudioPage : ControlPanelPage
             return;
         }
 
-        if (IsDisposed || generation != _refreshGeneration || _busy)
+        if (IsDisposed || generation != _refreshGeneration)
             return;
 
         _updating = true;
         try
         {
-            foreach (var (value, button) in _profiles)
-                button.Checked = profile == value;
+            if (!_busy)
+            {
+                foreach (var (value, button) in _profiles)
+                    button.Checked = profile == value;
+            }
 
             foreach (var (value, button) in _scenes)
                 button.Checked = scene == value;

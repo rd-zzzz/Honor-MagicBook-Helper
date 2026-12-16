@@ -165,7 +165,7 @@ internal static class Program
 
     private static void SignalRunningInstance()
     {
-        for (var attempt = 0; attempt < 10; attempt++)
+        for (var attempt = 0; attempt < 30; attempt++)
         {
             if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var activateEvent))
             {
@@ -177,7 +177,7 @@ internal static class Program
                 return;
             }
 
-            Thread.Sleep(30);
+            Thread.Sleep(50);
         }
     }
 

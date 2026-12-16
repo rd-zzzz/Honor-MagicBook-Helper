@@ -484,6 +484,7 @@ internal sealed class DriverManagerForm : Form
         _progress.Visible = true;
         var succeeded = false;
         _busyWithTransfer = true;
+        _scanCancellation?.Cancel();
         try
         {
             var result = await operation(_transferCancellation.Token);
@@ -648,6 +649,9 @@ internal sealed class DriverManagerForm : Form
 
     private async Task ScanAsync(bool force)
     {
+        if (_busyWithTransfer)
+            return;
+
         _scanCancellation?.Cancel();
         _scanCancellation?.Dispose();
         _scanCancellation = new CancellationTokenSource();
@@ -661,6 +665,8 @@ internal sealed class DriverManagerForm : Form
             attempted = GetUpdateCheckTask(force, _components, cancellation);
             var check = await attempted.WaitAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
+            if (IsDisposed || _busyWithTransfer)
+                return;
             var result = check.Drivers;
             if (!result.IsComplete)
             {
@@ -702,7 +708,7 @@ internal sealed class DriverManagerForm : Form
         {
             // The old cancellation no longer controls this window: a new check might have
             // managed to set the busy state, and it must not be cleared.
-            if (!cancellation.IsCancellationRequested)
+            if (!cancellation.IsCancellationRequested && !_busyWithTransfer && !IsDisposed)
                 SetBusy(false);
         }
     }
@@ -1077,6 +1083,7 @@ internal sealed class DriverManagerForm : Form
 
         var versionText = link.Text;
         _busyWithTransfer = true;
+        _scanCancellation?.Cancel();
         SetDownloadInteractionEnabled(false);
         link.Text = L.T("Загрузка... 0%", "Downloading... 0%", "正在下载… 0%");
         _progress.Style = ProgressBarStyle.Continuous;

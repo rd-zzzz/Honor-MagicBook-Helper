@@ -60,6 +60,7 @@ internal static class VerifyMain
         Run("PrivilegedHardware.ResumeAndPatch", VerifyPrivilegedResumeAndPatch);
         Run("DriverUpdateService.HostAndVersions", VerifyDriverHostAndVersions);
         Run("DriverManagerForm.HaveComponentIdsChanged", VerifyDriverComponentDiff);
+        Run("ResilientWmiWatcher.Backoff", VerifyWmiBackoff);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -283,6 +284,14 @@ internal static class VerifyMain
         Assert(!DriverManagerForm.HaveComponentIdsChanged([a, b], [a, b with { CurrentVersion = "1.1" }]), "Same component IDs keep rows");
         Assert(DriverManagerForm.HaveComponentIdsChanged([a, b], [a, c]), "Replaced ID with same count triggers rebuild");
         Assert(DriverManagerForm.HaveComponentIdsChanged([a, b], [a, b, c]), "Count mismatch triggers rebuild");
+    }
+
+    private static void VerifyWmiBackoff()
+    {
+        // Immediate async failure (<60 s) keeps advancing backoff instead of spinning at 2 s forever.
+        AssertEqual(ResilientWmiWatcher.ComputeNextReconnectAttempt(10_000, 10_250, 2), 2, "Short failure keeps attempt");
+        // Sustained healthy session (>=60 s) resets backoff back to initial 2 s delay.
+        AssertEqual(ResilientWmiWatcher.ComputeNextReconnectAttempt(10_000, 75_000, 4), 0, "Healthy run resets attempt");
     }
 }
 '@

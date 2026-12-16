@@ -121,7 +121,29 @@ internal sealed partial class DriverUpdateService
         using var supportSiteCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var supportSiteTask = CheckSupportSiteAsync(machine, serverRequestComponents, supportSiteCts.Token);
 
-        var (apiUpdates, apiVersions, availableApiUpdates) = await platformTask;
+        IReadOnlyList<DriverUpdate> apiUpdates;
+        IReadOnlyDictionary<int, string> apiVersions;
+        IReadOnlyList<DriverUpdate> availableApiUpdates;
+        try
+        {
+            (apiUpdates, apiVersions, availableApiUpdates) = await platformTask;
+        }
+        catch
+        {
+            supportSiteCts.Cancel();
+            try
+            {
+                await supportSiteTask;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("HONOR support catalog failed during cancelled update check", exception);
+            }
+            throw;
+        }
         var platformHasMissingDownloads = availableApiUpdates.Count < apiUpdates.Count;
         // A component the platform did not answer for is not a component that is up to date:
         // on the tested model the platform lists 9 packages where the catalog has 58, and the
@@ -255,6 +277,10 @@ internal sealed partial class DriverUpdateService
             {
                 AppLog.Info($"Driver package availability check timed out for {group.Url.Host}");
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception exception)
             {
                 AppLog.Error($"Driver package availability check failed for {group.Url.Host}", exception);
@@ -305,6 +331,10 @@ internal sealed partial class DriverUpdateService
         {
             AppLog.Info("HONOR update platform request timed out; using support catalog");
             return ([], new Dictionary<int, string>());
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception exception)
         {
@@ -921,6 +951,10 @@ internal sealed partial class DriverUpdateService
                     AppLog.Info($"HONOR support catalog {endpoint.CountryCode} timed out"
                         + (last ? string.Empty : "; retrying"));
                     hadFailure |= last;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception exception) when (!last && exception is HttpRequestException or IOException)
                 {

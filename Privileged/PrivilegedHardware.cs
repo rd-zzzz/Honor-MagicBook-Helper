@@ -230,6 +230,10 @@ internal static class PrivilegedHardware
     {
         var inspection = InspectTaskCore(logMismatch: false);
         _tasksVerified = inspection.State == PrivilegedTaskState.Ready;
+        if (inspection.State == PrivilegedTaskState.InvalidArguments)
+            AppLog.Error($"Privileged task '{TaskName}' has unexpected arguments");
+        else if (inspection.State == PrivilegedTaskState.Unavailable)
+            AppLog.Error($"Could not inspect privileged task '{TaskName}': {inspection.Error}");
         return inspection;
     }
 
@@ -246,7 +250,10 @@ internal static class PrivilegedHardware
 
             using var process = Process.Start(startInfo);
             if (process is null)
+            {
+                AppLog.Error("Could not start elevated process to bind the privileged hardware task");
                 return PrivilegedTaskRebindOutcome.Failed;
+            }
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             try
@@ -260,14 +267,21 @@ internal static class PrivilegedHardware
             }
 
             if (process.ExitCode != 0)
+            {
+                AppLog.Error($"Privileged task registration exited with code {process.ExitCode}");
                 return PrivilegedTaskRebindOutcome.Failed;
+            }
 
             _tasksVerified = false;
             _taskMismatchReported = false;
             Interlocked.Exchange(ref _taskSettingsReported, 0);
-            return InspectTask().State == PrivilegedTaskState.Ready
-                ? PrivilegedTaskRebindOutcome.Bound
-                : PrivilegedTaskRebindOutcome.Failed;
+            var inspection = InspectTask();
+            if (inspection.State != PrivilegedTaskState.Ready)
+            {
+                AppLog.Error($"Privileged task verification failed after binding: {inspection.State} ({inspection.Error ?? inspection.RegisteredPath ?? "none"})");
+                return PrivilegedTaskRebindOutcome.Failed;
+            }
+            return PrivilegedTaskRebindOutcome.Bound;
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {

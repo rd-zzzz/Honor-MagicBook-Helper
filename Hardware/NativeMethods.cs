@@ -539,8 +539,12 @@ internal static partial class NativeMethods
     internal const uint LlkfInjected = 0x10;
     internal const uint InputKeyboard = 1;
     internal const uint KeyEventFKeyUp = 0x0002;
+    internal const uint EventSystemDesktopSwitch = 0x0020;
+    internal const uint WinEventOutOfContext = 0x0000;
 
     internal delegate IntPtr LowLevelKeyboardProc(int code, IntPtr wParam, IntPtr lParam);
+    internal delegate void WinEventProc(
+        IntPtr winEventHook, uint eventType, IntPtr window, int objectId, int childId, uint eventThread, uint eventTime);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct KbdLlHookStruct
@@ -602,6 +606,15 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool UnhookWindowsHookEx(IntPtr hook);
+
+    [DllImport("user32.dll")]
+    internal static extern IntPtr SetWinEventHook(
+        uint eventMin, uint eventMax, IntPtr moduleWinEventProc, WinEventProc winEventProc,
+        uint processId, uint threadId, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool UnhookWinEvent(IntPtr winEventHook);
 
     [LibraryImport("user32.dll")]
     internal static partial IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);

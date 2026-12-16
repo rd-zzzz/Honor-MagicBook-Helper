@@ -15,10 +15,12 @@ internal sealed class WinKeyLockService : IDisposable
     private readonly Action<string, PanelIcon?> _notify;
     private readonly WinKeyHookFilter _filter = new();
     private readonly NativeMethods.LowLevelKeyboardProc _hookProc;
+    private readonly NativeMethods.WinEventProc _desktopSwitchProc;
     private readonly NativeMethods.Input[] _maskInputs;
     private readonly int _inputStructSize = Marshal.SizeOf<NativeMethods.Input>();
 
     private IntPtr _hookHandle;
+    private IntPtr _desktopHookHandle;
     private WinKeyLockMode _mode;
     private bool _toggleShortcutEnabled;
     private bool _disposed;
@@ -28,6 +30,7 @@ internal sealed class WinKeyLockService : IDisposable
         _postToUiThread = postToUiThread;
         _notify = notify;
         _hookProc = HookCallback;
+        _desktopSwitchProc = OnDesktopSwitch;
         _maskInputs = CreateMaskInputs();
         _mode = HardwareSettings.WinKeyLockMode;
         _toggleShortcutEnabled = HardwareSettings.WinKeyToggleShortcutEnabled;
@@ -178,7 +181,20 @@ internal sealed class WinKeyLockService : IDisposable
         var module = NativeMethods.GetModuleHandle(null);
         _hookHandle = NativeMethods.SetWindowsHookExW(NativeMethods.WhKeyboardLl, _hookProc, module, 0);
         if (_hookHandle != IntPtr.Zero)
+        {
+            if (_desktopHookHandle == IntPtr.Zero)
+            {
+                _desktopHookHandle = NativeMethods.SetWinEventHook(
+                    NativeMethods.EventSystemDesktopSwitch,
+                    NativeMethods.EventSystemDesktopSwitch,
+                    IntPtr.Zero,
+                    _desktopSwitchProc,
+                    0,
+                    0,
+                    NativeMethods.WinEventOutOfContext);
+            }
             return true;
+        }
 
         var code = Marshal.GetLastWin32Error();
         error = new Win32Exception(code).Message;
@@ -188,12 +204,26 @@ internal sealed class WinKeyLockService : IDisposable
 
     private void UninstallHook()
     {
+        if (_desktopHookHandle != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWinEvent(_desktopHookHandle);
+            _desktopHookHandle = IntPtr.Zero;
+        }
         if (_hookHandle != IntPtr.Zero)
         {
             NativeMethods.UnhookWindowsHookEx(_hookHandle);
             _hookHandle = IntPtr.Zero;
         }
         _filter.Reset();
+    }
+
+    private void OnDesktopSwitch(
+        IntPtr winEventHook, uint eventType, IntPtr window, int objectId, int childId, uint eventThread, uint eventTime)
+    {
+        // UAC / Ctrl+Alt+Del Secure Desktop switches do not raise SessionSwitch, so a held Win
+        // key released there would otherwise stay marked suppressed until the next Win release.
+        if (!_disposed)
+            _filter.Reset();
     }
 
     private IntPtr HookCallback(int code, IntPtr wParam, IntPtr lParam)

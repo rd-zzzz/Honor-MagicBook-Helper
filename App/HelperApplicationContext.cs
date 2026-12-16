@@ -44,7 +44,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private IntPtr _tooltipText;
     private bool _tooltipAdded;
     private volatile bool _disposed;
+    private readonly Lock _sensorRefreshLock = new();
     private int _sensorRefreshInProgress;
+    private Task _activeSensorRefresh = Task.CompletedTask;
     // The Fn+P key shows the card only when the mode has been applied, so
     // the "this was a key press" flag survives the transition to the UI thread.
     private int _modeKeyNotificationPending;
@@ -82,6 +84,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _window = new MessageWindow(OnMenuTooltip, OnDisplayResume, OnHidDeviceChange);
         _uiDispatcher = new Control();
         _ = _uiDispatcher.Handle;
+        // Register activation early so a rapid second launch during startup initialization is caught.
+        RegisterSecondInstanceActivation();
         // Failures are reported through this thread: it owns the tray icon, and the
         // exception that has to be announced may have come from any other one.
         Program.ReportFailure = ReportFailure;
@@ -105,7 +109,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _eyeCare = new EyeCareService();
         _externalBrightness = new ExternalBrightnessService();
         _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, PanelIcon.Awake));
-        _winKeyLock = new WinKeyLockService(RunOnUiThread, (title, icon) => ShowNotification(title, icon));
+        // WH_KEYBOARD_LL runs on this UI thread, so RunOnUiThread would execute synchronously inside
+        // the hook callback; PostOnUiThread forces BeginInvoke so registry I/O and UI stay off-hook.
+        _winKeyLock = new WinKeyLockService(PostOnUiThread, (title, icon) => ShowNotification(title, icon));
         _winKeyLock.StateChanged += OnWinKeyLockStateChanged;
         _powerAlerts = new PowerAlertService(message => ShowNotification(message, PanelIcon.Battery));
         _applicationUpdates = new ApplicationUpdateWatcher();
@@ -161,7 +167,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _winKeyLock.Start();
         _eyeCare.Start();
         _externalBrightness.Start();
-        RegisterSecondInstanceActivation();
         ScheduleIdleTrimIfQuiet(StartupTrimDelayMilliseconds);
         _ = Task.Run(StartHardwareServices);
     }
@@ -299,17 +304,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // 120 Hz even if the person chose 60. The check is delayed: right after
         // sign-in the driver is still applying the mode and answers with stale data.
         _ = ApplyRefreshRateAfterStartupAsync();
-        // End a one-time full charge if the machine was shut down or unplugged while away.
-        _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync("startup", NotifyOneTimeFullChargeRestored);
         WindowsPowerModeService.ApplyForCurrentPowerSource("startup");
         _powerAlerts.Observe();
 
-        var startupSensors = RefreshSensorsAsync();
+        _ = VerifyStartupBatteryAndSensorsAsync();
+    }
 
-        // After a crash or an update from a version with charge
-        // hold, someone else's thresholds could remain in the EC. Compare them once with
-        // the startup snapshot instead of launching three extra polling tasks at boot.
-        _ = _batteryProtection.VerifyStartupThresholdsAsync(startupSensors);
+    private async Task VerifyStartupBatteryAndSensorsAsync()
+    {
+        // End a one-time full charge before reading sensors/verifying limits so the two tasks
+        // do not race for RunLock and the startup snapshot already sees any restored limit.
+        await _batteryProtection.CheckOneTimeFullChargeRestoreAsync("startup", NotifyOneTimeFullChargeRestored);
+        if (_disposed)
+            return;
+
+        var startupSensors = RefreshSensorsAsync();
+        await _batteryProtection.VerifyStartupThresholdsAsync(startupSensors);
     }
 
     /// <summary>
@@ -921,8 +931,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
             for (var attempt = 0; attempt < ResumeRestoreCheckCount && !_disposed; attempt++)
             {
                 await Task.Delay(ResumeRestoreIntervalMilliseconds);
-                if (_disposed || !PrivilegedHardware.AreTasksAvailable())
+                if (_disposed)
                     return;
+                if (!PrivilegedHardware.AreTasksAvailable())
+                    break;
 
                 var backlightLevel = _backlightSchedule.DesiredResumeLevel();
                 var batteryMode = _batteryProtection.DesiredResumeMode();
@@ -1579,25 +1591,33 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _notifyIcon.Text = text;
     }
 
-    private async Task RefreshSensorsAsync(bool force = false)
+    private Task RefreshSensorsAsync(bool force = false)
     {
         if (_disposed)
-            return;
+            return Task.CompletedTask;
 
-        if (!force && Environment.TickCount64 - Interlocked.Read(ref _lastSensorRefresh) < SensorRefreshIntervalMilliseconds)
+        lock (_sensorRefreshLock)
         {
-            // Nothing was read, and a window waiting for a snapshot has to hear that:
-            // otherwise it would keep saying that a read is in progress.
-            NotifySensorsFinished(succeeded: false);
-            return;
+            if (_sensorRefreshInProgress != 0)
+                return _activeSensorRefresh;
+
+            if (!force && Environment.TickCount64 - Interlocked.Read(ref _lastSensorRefresh) < SensorRefreshIntervalMilliseconds)
+            {
+                // Nothing was read, and a window waiting for a snapshot has to hear that:
+                // otherwise it would keep saying that a read is in progress.
+                NotifySensorsFinished(succeeded: false);
+                return Task.CompletedTask;
+            }
+
+            _sensorRefreshInProgress = 1;
+            Interlocked.Exchange(ref _lastSensorRefresh, Environment.TickCount64);
+            _activeSensorRefresh = RunSensorRefreshAsync();
+            return _activeSensorRefresh;
         }
+    }
 
-        // A read that is already running answers for both: a second privileged instance
-        // would only queue behind the first one for the same command slot.
-        if (Interlocked.Exchange(ref _sensorRefreshInProgress, 1) != 0)
-            return;
-
-        Interlocked.Exchange(ref _lastSensorRefresh, Environment.TickCount64);
+    private async Task RunSensorRefreshAsync()
+    {
         var succeeded = false;
         try
         {
@@ -1620,7 +1640,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
         finally
         {
-            Interlocked.Exchange(ref _sensorRefreshInProgress, 0);
+            lock (_sensorRefreshLock)
+                _sensorRefreshInProgress = 0;
             NotifySensorsFinished(succeeded);
         }
     }
@@ -1836,6 +1857,23 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // debounce. It runs on the UI thread: some steps touch
             // devices and the icon, and the power event arrives from another thread.
             PostRestoreAfterResume();
+        }
+    }
+
+    private void PostOnUiThread(Action action)
+    {
+        if (_disposed || _uiDispatcher.IsDisposed)
+            return;
+        try
+        {
+            _uiDispatcher.BeginInvoke(() =>
+            {
+                if (!_disposed)
+                    action();
+            });
+        }
+        catch (InvalidOperationException)
+        {
         }
     }
 

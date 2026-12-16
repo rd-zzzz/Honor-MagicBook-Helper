@@ -215,6 +215,7 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         _touchscreen = CreateSwitch(
             L.T("Включить сенсорный экран", "Enable touchscreen", "启用触摸屏"), PanelIcon.Touchscreen);
+        _touchscreen.Enabled = false;
         _touchscreen.CheckedChanged += (_, _) =>
         {
             if (!_updating)
@@ -296,7 +297,7 @@ internal sealed class TouchpadPage : ControlPanelPage
             enabled = null;
         }
 
-        if (IsDisposed || generation != _touchscreenGeneration || _touchscreen is null)
+        if (IsDisposed || generation != _touchscreenGeneration || _touchscreen is null || _busy)
             return;
 
         _updating = true;
@@ -314,8 +315,7 @@ internal sealed class TouchpadPage : ControlPanelPage
             }
             else
             {
-                if (!_busy)
-                    _touchscreen.Enabled = true;
+                _touchscreen.Enabled = true;
                 _touchscreen.Checked = enabled.Value;
                 if (_touchscreenNote is not null)
                 {
@@ -488,13 +488,14 @@ internal sealed class TouchpadPage : ControlPanelPage
             if (_touchscreen is not null)
             {
                 _updating = true;
-                _touchscreen.Checked = TouchscreenController.IsEnabled() != false;
+                _touchscreen.Checked = off;
                 _updating = false;
             }
             return;
         }
 
         _busy = true;
+        _touchscreenGeneration++;
         if (_touchscreenStatus is not null)
             SetBusy(_touchscreenStatus, L.T("Применяется…", "Applying…", "正在应用…"));
         var (outcome, error) = await HardwareCommand.ApplyInlineAsync(

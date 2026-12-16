@@ -671,7 +671,7 @@ internal sealed class BatteryPage : ControlPanelPage
             return;
         }
 
-        if (IsDisposed || generation != _probeGeneration)
+        if (IsDisposed || generation != _probeGeneration || _reportBusy)
             return;
 
         ApplyCapacity(capacity);
@@ -754,6 +754,7 @@ internal sealed class BatteryPage : ControlPanelPage
             return;
 
         _reportBusy = true;
+        _probeGeneration++;
         _reportButton.Enabled = false;
         _enableDiagnosticsButton.Enabled = false;
         try
@@ -806,6 +807,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private async Task RunReportAsync()
     {
         _reportBusy = true;
+        _probeGeneration++;
         _reportButton.Enabled = false;
         _enableDiagnosticsButton.Enabled = false;
         SetBusy(_reportStatus, L.T("Формируется…", "Generating…", "正在生成…"));

@@ -6,6 +6,7 @@ internal sealed class BacklightScheduleService : IDisposable
     private readonly Lock _timerLock = new();
     private readonly System.Threading.Timer _timer;
     private DateTime? _manualOverrideUntil;
+    private int _manualOverrideGeneration;
     private volatile bool _disposed;
     private volatile bool _pendingSettingsChange;
 
@@ -17,22 +18,44 @@ internal sealed class BacklightScheduleService : IDisposable
     internal void Start() => _ = ApplyIfNeededAsync();
 
     /// <summary>True while a manual level choice is in effect, up to the next schedule boundary.</summary>
-    internal bool ManualOverrideActive => _manualOverrideUntil is { } until && until > DateTime.Now;
+    internal bool ManualOverrideActive
+    {
+        get
+        {
+            lock (_timerLock)
+                return _manualOverrideUntil is { } until && until > DateTime.Now;
+        }
+    }
 
-    internal void PrepareResumeRestore() => _manualOverrideUntil = null;
+    internal void PrepareResumeRestore()
+    {
+        lock (_timerLock)
+            _manualOverrideUntil = null;
+    }
 
     internal KeyboardBacklightLevel? DesiredResumeLevel()
         => _disposed || ManualOverrideActive ? null : DesiredLevel(DateTime.Now);
 
     internal async Task FinishResumeRestoreAsync(KeyboardBacklightLevel? appliedLevel, bool restored)
     {
-        if (_disposed || ManualOverrideActive)
-            return;
+        int generation;
+        lock (_timerLock)
+        {
+            if (_disposed || (_manualOverrideUntil is { } until && until > DateTime.Now))
+                return;
 
-        if (restored && appliedLevel is { } level)
+            generation = _manualOverrideGeneration;
+        }
+
+        if (restored && appliedLevel is { } level && !ManualOverrideActive)
             HardwareSettings.KeyboardBacklight = level;
 
-        _manualOverrideUntil = null;
+        lock (_timerLock)
+        {
+            if (generation == _manualOverrideGeneration)
+                _manualOverrideUntil = null;
+        }
+
         // Avoid forcing an extra child launch when the level already matches the schedule;
         // ApplyIfNeededAsync still arms the next boundary timer and only writes if the hour flipped.
         await ApplyIfNeededAsync(force: false);
@@ -51,7 +74,7 @@ internal sealed class BacklightScheduleService : IDisposable
     /// <summary>The schedule settings were changed from the menu - a UAC prompt is appropriate here.</summary>
     internal async Task SettingsChangedAsync()
     {
-        _manualOverrideUntil = null;
+        ClearManualOverride();
         _pendingSettingsChange = true;
         await ApplyIfNeededAsync(force: true, Elevation.Interactive);
     }
@@ -65,7 +88,7 @@ internal sealed class BacklightScheduleService : IDisposable
         if (_disposed)
             return (HardwareApplyOutcome.Failed, null);
 
-        _manualOverrideUntil = null;
+        ClearManualOverride();
         await _applyLock.WaitAsync();
         try
         {
@@ -105,8 +128,19 @@ internal sealed class BacklightScheduleService : IDisposable
         if (!HardwareSettings.BacklightScheduleEnabled)
             return;
 
-        _manualOverrideUntil = GetNextBoundary(DateTime.Now);
-        ScheduleNextCheck(DateTime.Now);
+        var now = DateTime.Now;
+        lock (_timerLock)
+        {
+            _manualOverrideUntil = GetNextBoundary(now);
+            _manualOverrideGeneration++;
+            ScheduleNextCheckLocked(now);
+        }
+    }
+
+    private void ClearManualOverride()
+    {
+        lock (_timerLock)
+            _manualOverrideUntil = null;
     }
 
     /// <summary>
@@ -133,13 +167,16 @@ internal sealed class BacklightScheduleService : IDisposable
                 }
 
                 var now = DateTime.Now;
-                if (_manualOverrideUntil.HasValue && now < _manualOverrideUntil.Value)
+                lock (_timerLock)
                 {
-                    ScheduleNextCheck(now);
-                    return;
-                }
+                    if (_manualOverrideUntil is { } until && now < until)
+                    {
+                        ScheduleNextCheckLocked(now);
+                        return;
+                    }
 
-                _manualOverrideUntil = null;
+                    _manualOverrideUntil = null;
+                }
                 var level = ShouldBeOn(now)
                     ? HardwareSettings.BacklightScheduleLevel
                     : KeyboardBacklightLevel.Off;
@@ -211,18 +248,21 @@ internal sealed class BacklightScheduleService : IDisposable
     private void ScheduleNextCheck(DateTime now)
     {
         lock (_timerLock)
-        {
-            if (_disposed || !HardwareSettings.BacklightScheduleEnabled)
-                return;
+            ScheduleNextCheckLocked(now);
+    }
 
-            var next = _manualOverrideUntil.HasValue && _manualOverrideUntil.Value > now
-                ? _manualOverrideUntil.Value
-                : GetNextBoundary(now);
-            // Subtract in UTC so a DST transition between now and the next boundary does not
-            // shift the timer by an hour.
-            var due = next.ToUniversalTime() - now.ToUniversalTime();
-            _timer.Change(due < TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : due, Timeout.InfiniteTimeSpan);
-        }
+    private void ScheduleNextCheckLocked(DateTime now)
+    {
+        if (_disposed || !HardwareSettings.BacklightScheduleEnabled)
+            return;
+
+        var next = _manualOverrideUntil is { } until && until > now
+            ? until
+            : GetNextBoundary(now);
+        // Subtract in UTC so a DST transition between now and the next boundary does not
+        // shift the timer by an hour.
+        var due = next.ToUniversalTime() - now.ToUniversalTime();
+        _timer.Change(due < TimeSpan.FromMilliseconds(100) ? TimeSpan.FromMilliseconds(100) : due, Timeout.InfiniteTimeSpan);
     }
 
     private static bool ShouldBeOn(DateTime now)

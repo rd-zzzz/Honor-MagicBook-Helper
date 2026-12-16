@@ -69,12 +69,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // driver restoring the output, so the refresh rate is checked later.
     private const int StartupRefreshRateDelayMilliseconds = 15_000;
     private const int ResumeRefreshRateDelayMilliseconds = 3_000;
-    // The driver inventory (Win32_PnPSignedDriver) is the heaviest WMI query
-    // in the application. Right after sign-in it would compete with autostart,
-    // so it is collected with a delay - or immediately if the driver window
-    // was opened earlier.
-    private static readonly TimeSpan DriverInventoryDelay = TimeSpan.FromMinutes(1);
-    private readonly Lazy<Task<IReadOnlyList<DriverComponent>>> _driverComponents = new(StartDriverInventory);
+    private const int StartupTrimDelayMilliseconds = 20_000;
+    private int _openWindowCount;
 
     internal HelperApplicationContext()
     {
@@ -160,32 +156,14 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _winKeyLock.Start();
         _eyeCare.Start();
         _externalBrightness.Start();
-        _ = Task.Delay(DriverInventoryDelay).ContinueWith(
-            _ =>
-            {
-                // The inventory is the heaviest WMI query in the application - it keeps the
-                // WMI provider busy for seconds - and it is only useful once the driver window
-                // is opened. On battery it waits for that window instead of spending the
-                // budget on a list nobody asked for; on mains it is ready when the window is.
-                if (_disposed || SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online)
-                    return;
-
-                _ = _driverComponents.Value;
-            },
-            TaskScheduler.Default);
+        ScheduleIdleTrimIfQuiet(StartupTrimDelayMilliseconds);
         _ = Task.Run(StartHardwareServices);
     }
 
-    private static Task<IReadOnlyList<DriverComponent>> StartDriverInventory()
-    {
-        var task = new DriverUpdateService().BuildDeviceListAsync();
-        _ = task.ContinueWith(
-            completed => AppLog.Error("Background driver device inventory failed", completed.Exception!),
-            CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
-            TaskScheduler.Default);
-        return task;
-    }
+    private void ScheduleIdleTrimIfQuiet(int delayMilliseconds = 2_000)
+        => ProcessMemory.ScheduleIdleTrim(
+            delayMilliseconds,
+            () => !_disposed && Volatile.Read(ref _openWindowCount) == 0);
 
     /// <summary>
     /// Everything that talks to WMI and HID is brought up in the background: enumerating
@@ -519,6 +497,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // painting a window that has never been on screen both take longer than a frame,
             // and paying for them inside the animation is what made the first movement late.
             form.SelectPage(pageIndex);
+            Interlocked.Increment(ref _openWindowCount);
+            form.FormClosed += (_, _) =>
+            {
+                Interlocked.Decrement(ref _openWindowCount);
+                ScheduleIdleTrimIfQuiet();
+            };
             form.SlideIn(animate);
             form.Show();
             form.Update();
@@ -620,10 +604,15 @@ internal sealed class HelperApplicationContext : ApplicationContext
                         window.Close();
                         _ = ShowDriverManager();
                     });
-                },
-                _driverComponents.Value)
+                })
             {
                 TopMost = abovePanel
+            };
+            Interlocked.Increment(ref _openWindowCount);
+            form.FormClosed += (_, _) =>
+            {
+                Interlocked.Decrement(ref _openWindowCount);
+                ScheduleIdleTrimIfQuiet();
             };
             form.Show();
             form.Activate();

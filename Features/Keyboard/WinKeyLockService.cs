@@ -208,22 +208,42 @@ internal sealed class WinKeyLockService : IDisposable
             return NativeMethods.CallNextHookEx(_hookHandle, code, wParam, lParam);
 
         var info = Marshal.PtrToStructure<NativeMethods.KbdLlHookStruct>(lParam);
-        var vk = unchecked((int)info.VkCode);
+        var isInjected = (info.Flags & NativeMethods.LlkfInjected) != 0;
+        var extraInfo = info.DwExtraInfo.ToUInt64();
+        if (isInjected && extraInfo == WinKeyHookFilter.OwnExtraInfo)
+            return NativeMethods.CallNextHookEx(_hookHandle, code, wParam, lParam);
 
-        var isLControlDown = IsKeyAsyncDown(WinKeyHookFilter.VkLControl);
-        var isRControlDown = IsKeyAsyncDown(WinKeyHookFilter.VkRControl);
-        var isAnyCtrlDown = isLControlDown || isRControlDown;
-        var isOtherCtrlDown = vk switch
+        var vk = unchecked((int)info.VkCode);
+        var isWinKey = WinKeyHookFilter.IsWinKey(vk);
+        // Fast path for normal typing: skip all GetAsyncKeyState P/Invokes when neither a Win key
+        // nor any in-flight Win/Ctrl+Win sequence is active.
+        if (!isWinKey && !_filter.HasActiveState)
+            return NativeMethods.CallNextHookEx(_hookHandle, code, wParam, lParam);
+
+        var isAnyCtrlDown = false;
+        var isOtherCtrlDown = false;
+        var isShiftOrAltDown = false;
+        var isTargetAlreadyDown = false;
+
+        if (isWinKey)
         {
-            WinKeyHookFilter.VkLControl => isRControlDown,
-            WinKeyHookFilter.VkRControl => isLControlDown,
-            _ => isAnyCtrlDown
-        };
-        var isShiftOrAltDown = IsKeyAsyncDown(WinKeyHookFilter.VkLShift)
-            || IsKeyAsyncDown(WinKeyHookFilter.VkRShift)
-            || IsKeyAsyncDown(WinKeyHookFilter.VkLMenu)
-            || IsKeyAsyncDown(WinKeyHookFilter.VkRMenu);
-        var isTargetAlreadyDown = isKeyDown && IsKeyAsyncDown(vk);
+            var isLControlDown = IsKeyAsyncDown(WinKeyHookFilter.VkLControl);
+            var isRControlDown = IsKeyAsyncDown(WinKeyHookFilter.VkRControl);
+            isAnyCtrlDown = isLControlDown || isRControlDown;
+            isOtherCtrlDown = isAnyCtrlDown;
+            isShiftOrAltDown = IsKeyAsyncDown(WinKeyHookFilter.VkLShift)
+                || IsKeyAsyncDown(WinKeyHookFilter.VkRShift)
+                || IsKeyAsyncDown(WinKeyHookFilter.VkLMenu)
+                || IsKeyAsyncDown(WinKeyHookFilter.VkRMenu);
+            isTargetAlreadyDown = isKeyDown && IsKeyAsyncDown(vk);
+        }
+        else if (_filter.IsCtrlWinPending && WinKeyHookFilter.IsCtrlKey(vk))
+        {
+            var otherCtrl = vk == WinKeyHookFilter.VkLControl
+                ? WinKeyHookFilter.VkRControl
+                : WinKeyHookFilter.VkLControl;
+            isOtherCtrlDown = IsKeyAsyncDown(otherCtrl);
+        }
 
         var decision = _filter.ProcessKey(
             _mode,
@@ -231,8 +251,8 @@ internal sealed class WinKeyLockService : IDisposable
             vk,
             isKeyDown,
             isKeyUp,
-            (info.Flags & NativeMethods.LlkfInjected) != 0,
-            info.DwExtraInfo.ToUInt64(),
+            isInjected,
+            extraInfo,
             isAnyCtrlDown,
             isOtherCtrlDown,
             isShiftOrAltDown,

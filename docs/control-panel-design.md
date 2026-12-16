@@ -1769,7 +1769,7 @@ SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE,
 | 托盘悬停读传感器 | `MouseMove` 立刻读一次，移动中每 5 秒一次，停住每 10 秒一次；只是划过图标也会读 | 指针停住 400 ms 才读，之后每 30 秒一次；划过不读 |
 | 护眼计划 | 固定 30 秒轮询，一天 2,880 次 | 只在下一次整点（有计划）或 6 小时分块（电子书）唤醒；两者都不成立时不唤醒 |
 | 类自然光 | 每秒读一次亮度（一次 WMI 往返） | 每 5 秒读一次；写入仍然只在目标档位变化时 |
-| 驱动清单 | 每次启动后 1 分钟无条件查询 `Win32_PnPSignedDriver` | 接电源才预取；用电池时等打开驱动窗口 |
+| 驱动清单 | 每次启动后 1 分钟无条件查询 `Win32_PnPSignedDriver` | 按需延迟：仅打开驱动窗口时才加载，关窗 60 秒后释放检查结果缓存 |
 
 判断依据是「有没有事要做」，不是「多久没做」：护眼能算出下一次边界，所以用一次性定时器；缓存的传感器快照本来就是 30 秒新鲜度，悬停每 30 秒读一次和每 5 秒读一次对 tooltip 没有区别。
 
@@ -1781,7 +1781,7 @@ SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE,
 | 划过图标不读 | 快速划过时 tooltip 先显示上一次的值，停住后才更新 | 工具提示本来就是停住才出现 |
 | 护眼只按边界唤醒 | 时区/夏令时变更、手动改系统时间后，下一次唤醒的绝对时刻会偏 | 显示设置变化、唤醒恢复、任何设置写入都会重新计算边界 |
 | 类自然光 5 秒读一次 | 手动拖亮度滑块后最多 5 秒才被认成「人改的」 | 一分钟一个周期，5 秒的滞后不会让曲线把值拽回去 |
-| 电池下不预取驱动清单 | 用电池时第一次打开驱动窗口要多等几秒 | 那是最重的一次 WMI 查询，不该为「也许要打开」付钱 |
+| 取消开机后驱动清单后台预热 | 首次打开驱动窗口需多等约 2–3 秒读取本地驱动列表 | 不必为极少打开的窗口在每次开机耗费数秒 CPU 与永久 WMI/COM 内存 |
 
 ### 42.3 验证（2026-12-10，本机）
 
@@ -2735,6 +2735,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `ControlPanelForm.ShowPage` 在首次构造目标页前先刷新侧栏高亮（`_sidebar.Update()`）；移除 `BatteryPage`、`TouchpadPage`、`DisplayPage`、`HonorServicesPage` 构造函数内与 `ShowPage` 重叠的首次同步状态刷新，`DisplayPage` 首轮复用 `BuildRefreshRateSection` 已查出的显示模式结果避免重复枚举。
   - 将电池健康与诊断策略服务探测（`BatteryPage`）、触摸屏 PnP 查询（`TouchpadPage`）、Nahimic/Realtek 音频读取（`AudioPage`）及荣耀/奇安信服务状态与复核查询（`HonorServicesPage`）下沉到 `Task.Run` 并配代次序号防过期竞态；`BatteryPage` 异步更新 `_healthNote` 后主动重排所在 `VerticalStack` 以保证多行折行高度精确。
 - **验证**：仓库外临时工程（开启 `WindowsFormsSynchronizationContext`）实测 `FlatSwitch` 动画往返、`NotificationOverlay` 淡入与尺寸缓存缩放及 `ControlPanelForm` 全页面切换+异步回填零异常；`pwsh` 下 `dotnet build` 0 警告 0 错误。
+
+---
+
+## 61. 后台资源与常驻内存优化（2.23.0）
+
+- **移除开机 1 分钟盲预热与永久更新缓存**：取消 `HelperApplicationContext` 接电状态下启动 60 秒自动执行 `Win32_PnPSignedDriver` 全量查询的 `_driverComponents` 预热，改为仅打开 `DriverManagerForm` 时按需枚举；`DriverManagerForm` 关闭后若 60 秒内未重新打开，自动清空静态 `_firstUpdateCheckTask` 缓存并释放对象引用。
+- **低级键盘钩子快路径剪枝**：`WinKeyHookFilter` 暴露 `HasActiveState` 与 `IsCtrlWinPending`；`WinKeyLockService.HookCallback` 先排除己方掩码键，对非 `Win` 键且无进行中按键序列的普通按键直接返回 `CallNextHookEx`，将日常打字的 `GetAsyncKeyState` P/Invoke 调用从每次 6–7 次降至 0 次，仅在 `Ctrl + Win` 判定期间的 `Ctrl` 按键补查另一侧 `Ctrl` 状态。
+- **启动收尾与关窗空闲内存收敛**：新增 `Infrastructure/ProcessMemory.cs`，由 `HelperApplicationContext` 统计打开的控制面板/驱动窗口引用计数（排除隐藏的 `NotificationOverlay`），在启动完成 20 秒且无窗口打开时、以及主窗口关闭 2 秒仍空闲时，防抖执行一次优化 Gen2 压缩 GC 与 `SetProcessWorkingSetSizeEx(-1, -1, -1)` 工作集裁剪。
+
 
 
 

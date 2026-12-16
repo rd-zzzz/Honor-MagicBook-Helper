@@ -47,6 +47,17 @@ internal sealed class WinKeyHookFilter
     private bool _ctrlWinThirdKey;
     private int _ctrlWinKey;
 
+    internal bool HasActiveState =>
+        _suppressedLWin
+        || _suppressedRWin
+        || _unsuppressedLWin
+        || _unsuppressedRWin
+        || _maskStartMenuOnNextLWinUp
+        || _maskStartMenuOnNextRWinUp
+        || _ctrlWinPending;
+
+    internal bool IsCtrlWinPending => _ctrlWinPending;
+
     internal void Reset()
     {
         _suppressedLWin = false;

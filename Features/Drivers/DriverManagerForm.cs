@@ -11,6 +11,8 @@ internal sealed class DriverManagerForm : Form
     private sealed record UpdateCheck(DriverCheckResult Drivers, ApplicationUpdateCheck? Application);
     private static readonly Lock UpdateCheckLock = new();
     private static Task<UpdateCheck>? _firstUpdateCheckTask;
+    private static int _cacheGeneration;
+    private const int ClosedCacheRetentionMilliseconds = 60_000;
     // The fonts are shared by all openings of the window and by the control panel:
     // a new Font for every label would pile up GDI objects when it is reopened.
     private static readonly Font BaseFont = AppTheme.BaseFont;
@@ -65,6 +67,7 @@ internal sealed class DriverManagerForm : Form
 
     internal DriverManagerForm(Action<DriverManagerForm> scaleChanged, Task<IReadOnlyList<DriverComponent>>? initialComponentsTask = null)
     {
+        Interlocked.Increment(ref _cacheGeneration);
         _scaleChanged = scaleChanged;
         _initialComponentsTask = initialComponentsTask;
         _background = AppTheme.Background;
@@ -143,6 +146,7 @@ internal sealed class DriverManagerForm : Form
             _downloadCancellation.Cancel();
             _downloadCancellation.Dispose();
             _toolTip.Dispose();
+            ScheduleClosedCacheRelease();
         };
     }
 
@@ -735,6 +739,23 @@ internal sealed class DriverManagerForm : Form
             _firstUpdateCheckTask = RunUpdateCheckAsync(components, cancellationToken);
             return _firstUpdateCheckTask;
         }
+    }
+
+    private static void ScheduleClosedCacheRelease()
+    {
+        var generation = Interlocked.Increment(ref _cacheGeneration);
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(ClosedCacheRetentionMilliseconds).ConfigureAwait(false);
+            if (Volatile.Read(ref _cacheGeneration) != generation)
+                return;
+
+            lock (UpdateCheckLock)
+            {
+                if (Volatile.Read(ref _cacheGeneration) == generation)
+                    _firstUpdateCheckTask = null;
+            }
+        });
     }
 
     /// <summary>

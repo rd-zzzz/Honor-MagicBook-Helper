@@ -7,6 +7,7 @@ Added:
 
 Changed:
 
+- Reduced background resource footprint: removed the unconditional 1-minute post-startup `Win32_PnPSignedDriver` WMI pre-warm so driver inventory runs only when opening the Drivers window (and releases its cached update-check result 60 seconds after closing), added a zero-P/Invoke fast path in `WinKeyLockService` so ordinary typing skips modifier polling unless a Windows key or `Ctrl + Win` sequence is active, and scheduled coalesced idle Gen2 GC compaction and working-set trimming (`ProcessMemory`) after startup settles and after closing panels.
 - Smoother control micro-animations and faster page switching: added a 100 ms ease-out thumb/colour transition to toggle switches (`FlatSwitch`) and a 90 ms fade-in plus cached rounded window region updates to notification cards (`NotificationOverlay`), removed duplicate synchronous constructor refreshes on first page load, painted sidebar selection before constructing pages, and moved blocking Battery capacity / DPS service checks, Touchscreen PnP reads, Audio COM reads, and HONOR service queries off the UI thread.
 
 ## Honor MagicBook Helper 2.22.0

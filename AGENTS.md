@@ -61,6 +61,7 @@
 
 - 命令一律用 `pwsh`，不用 Windows PowerShell 5.1：`Set-Content` 的默认编码、`ConvertFrom-Json -AsHashtable`、`Join-String` 在两个版本之间行为不同，会悄悄出错。
   - 例外：`ApplicationUpdateService.ReplaceElevatedAsync` 故意调用 `powershell.exe`，因为每台 Windows 都自带它。别改这一处。
+  - 从 Windows PowerShell 5.1 调用 `pwsh -Command "..."` 时，`$变量` 与内层双引号会被外层 PS 5.1 提前展开或剥离；包含变量的脚本一律改用 `-File` 或单引号传参。
 - 编译通过就是验证的上限：多数命令行分支需要管理员权限或已注册的特权任务，没有真实荣耀硬件跑不出预期效果。改了硬件相关代码，要在回复里说明在其他机型上、或硬件没有响应时会怎样降级。
 - 不依赖 WinForms/WMI 的纯逻辑写成静态纯函数（例如 `BatteryProtectionController.Thresholds`），方便以后补单测。
 - 需要实际跑一段逻辑时，在仓库外建临时项目链接本仓库源码（做法见 `docs/control-panel-design.md` §29.8），跑完就删，永远不进仓库。
@@ -122,6 +123,13 @@
 - 跟随深浅色用托盘已有的 `UserPreferenceChanged` 订阅，不新增订阅也不轮询。判断值取 `AppsUseLightTheme`，并和上一次的值比较：改一次设置会连着发好几个事件。
 - 设一张图会结束幻灯片和 Windows 聚焦，这是系统行为；提示只在真的在放幻灯片时出现，不当成功能规则。
 
+### 键盘与热键钩子
+
+- `WinKeyLockService`（`WH_KEYBOARD_LL`）与 `SystemKeys` 不写硬件、不经 `HardwareCommand.ApplyAsync`，在托盘 UI 线程运行并受 Windows UIPI 限制（不拦截管理员权限前台窗口）。
+- 荣耀笔记本的物理 `Fn` 键由键盘 EC 固件内部处理，不产生 OS 虚拟键（实测 `Fn + Win` 在 Hook、RawInput、HID 与 `OemWMIEvent` 中均与单按 `Win` 无异）；不要尝试用系统层钩子识别 `Fn` 组合。
+- `WH_KEYBOARD_LL` 回调只做纯内存状态判定，写 `HardwareSettings` 与弹出通知必须经 `BeginInvoke` 异步投递——回调内做 I/O 或 UI 操作会触发 `LowLevelHooksTimeout` 导致系统直接摘钩。
+- 注入 `0xE8` 掩码键压制开始菜单时必须写入 `OwnExtraInfo` 并在回调开头按该标记放行，防止重入死循环；切模式时只在真正 `UnhookWindowsHookEx` 时清状态，仅吞掉自己拦截过 `KeyDown` 的对应 `KeyUp`，避免热键解锁瞬间卡键。
+
 ### 状态与读数
 
 - 每秒一次的刷新只给概览页，定时器跟着 `VisibleChanged` 和 `Owner.IsSliding` 启停；页面看不见、面板收起或正在滑动时都要停。
@@ -142,7 +150,7 @@
 - 链接用 `Link` 变体，不用 `LinkLabel` 或原生 `Button`。
 - 边框宽度按设备像素取整（1 或 2），不写 1.5 这种在非整数缩放下会发虚的值。
 - 会被禁用的标签用 `FlatLabel`：系统画的禁用 `Label` 在深色卡片上几乎看不见。
-- 界面与通知图标只来自 `Controls/PanelIcons.cs`（16 单位网格、1.25 描边、圆头线帽），新图标加进 `PanelIcon` 枚举；驱动窗口与通知卡片已一并迁移过来，整个应用不再依赖 `Segoe MDL2 Assets` 图标字体。
+- 界面与通知图标只来自 `Controls/PanelIcons.cs`（16 单位网格、1.25 描边、圆头线帽），新图标加进 `PanelIcon` 枚举；控制面板、驱动窗口与通知卡片统一使用该矢量图标库，整个应用不依赖 `Segoe MDL2 Assets` 图标字体。
 
 **布局**
 

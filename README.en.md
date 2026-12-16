@@ -36,7 +36,7 @@
 | Feature | What it does | Where |
 | --- | --- | --- |
 | Battery | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%), one-time 100% charge (restores on unplug or next boot), battery condition and Windows battery report export; low-battery and low-power charger alerts | Panel, tray menu |
-| Keyboard | Three backlight levels, auto-off timeout, backlight on a schedule; the actions of the function keys (F7, F8, F10, F12, Fn+R, YOYO) can be changed | Panel, tray menu, Fn+Space |
+| Keyboard | Three backlight levels, auto-off timeout, backlight on a schedule; F1–F12 hotkey mode; Windows key lock (block standalone Start presses or all combinations); the actions of the function keys (F7, F8, F10, F12, Fn+R, YOYO) can be changed | Panel, tray menu, Fn+Space, Ctrl+Win |
 | Performance | Performance mode switch, Windows power mode (Best efficiency / Balanced / Best performance) with AC/battery auto-switching, on the same page as the charge limit | Battery & performance page, tray menu, Fn+P |
 | Display | Discovers all panel-supported refresh rates with AC/battery auto-switching or manual selection; DDC/CI external monitor brightness slider and optional sync; 13 calibrated colour modes that also switch the Windows colour profile | Panel (Display & colour), tray menu, Fn+R |
 | Eye comfort | Eye comfort mode with adjustable colour temperature (less blue light), e-book mode, comfort display, natural light; can turn on and off on a schedule | Panel, tray menu |
@@ -44,6 +44,7 @@
 | Touchscreen | Turn the touchscreen off or on | Panel, tray menu |
 | Microphone / camera | Mute the microphone and turn off the camera with one key | F7, F8 |
 | System status | CPU temperature and load, fan speed, battery power, CPU power, memory, free space on drive C, network speed | Overview page, tray icon hover |
+| Utilities | Keep awake (prevent sleep with timer options), hardware compatibility self-test (sanitized report), Windows dark mode and per-theme wallpaper | Settings page, tray menu |
 | Audio | Five speaker profiles (Dynamic / Movie / Music / Game / Call); three microphone modes (Single person / Group / Surroundings) | Panel, tray menu |
 | HONOR services | Stop or restore the HONOR PC Manager background services and QiAnXin protection | Panel, tray menu |
 | Drivers | Looks up BIOS and driver updates for your model in HONOR's official catalogue, downloads and verifies them | Drivers and BIOS window |

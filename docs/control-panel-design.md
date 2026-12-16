@@ -2744,6 +2744,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **低级键盘钩子快路径剪枝**：`WinKeyHookFilter` 暴露 `HasActiveState` 与 `IsCtrlWinPending`；`WinKeyLockService.HookCallback` 先排除己方掩码键，对非 `Win` 键且无进行中按键序列的普通按键直接返回 `CallNextHookEx`，将日常打字的 `GetAsyncKeyState` P/Invoke 调用从每次 6–7 次降至 0 次，仅在 `Ctrl + Win` 判定期间的 `Ctrl` 按键补查另一侧 `Ctrl` 状态。
 - **启动收尾与关窗空闲内存收敛**：新增 `Infrastructure/ProcessMemory.cs`，由 `HelperApplicationContext` 统计打开的控制面板/驱动窗口引用计数（排除隐藏的 `NotificationOverlay`），在启动完成 20 秒且无窗口打开时、以及主窗口关闭 2 秒仍空闲时，防抖执行一次优化 Gen2 压缩 GC 与 `SetProcessWorkingSetSizeEx(-1, -1, -1)` 工作集裁剪。
 - **节律亮度、外接屏事件与概览传感器轻量化**：`BrightnessRhythm` 改为动态单次定时器（`0–30 s` 平台期按 5 秒唤醒、曲线变化期对齐下一整数亮度跳变点、暂停态退避至 15 秒），相比固定 1 秒轮询减少约四分之三唤醒；`ExternalBrightnessService` 延迟启动后台 DDC/CI 写循环至首次写入，并对 `DisplaySettingsChanged` 增加 400 ms 防抖；`PowerSensors` 复用 `BatteryStatus` WMI `ManagementObjectSearcher`，`SystemStateReader` 改用 `GetDiskFreeSpaceExW` 与 `iphlpapi.dll` `GetIfEntry2`（`MIB_IF_ROW2` 64 位单接口读取），消除概览页每秒全网卡枚举与托管分配。
+- **启动/唤醒特权链路收敛与原生 PnP 驱动枚举**：`DriverUpdateService.ReadInstalledComponents` 改用 `setupapi.dll`（读取 `DEVPKEY_Device_DriverDesc` 以保持英文驱动匹配键与 WMI 零差异）+ `cfgmgr32.dll` `CM_Get_DevNode_Status`（直接提取 Error 28 缺失设备）+ 注册表 `BIOSVersion` 读取（仅失败或空值时兜底 WMI），本地扫描耗时由 `~2.4 s` 降至 `~41 ms`；`PrivilegedHardware` 新增复合命令 `--apply-resume-state`，将唤醒后的背光状态与阈值检查/恢复合并进同一特权进程，移除开机后重复 3 次的电池阈值轮询（改为消费首轮启动传感器快照），并将 `OnDisplayResume` 内的触控板 HID 重设移出 UI 线程。
 
 
 

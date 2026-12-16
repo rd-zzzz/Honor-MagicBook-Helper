@@ -270,6 +270,12 @@ internal static class HardwareSensorController
         }
     }
 
+    internal static (int? Start, int? End) ReadBatteryThresholds()
+    {
+        using var session = new HonorWmiSession();
+        return ReadBatteryThresholds(session);
+    }
+
     // Both charge thresholds come back in a single response, so read them together.
     private static (int? Start, int? End) ReadBatteryThresholds(HonorWmiSession session)
     {

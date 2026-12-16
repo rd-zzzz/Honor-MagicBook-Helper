@@ -502,31 +502,8 @@ internal sealed partial class DriverUpdateService
 
     private static List<DriverComponent> ReadInstalledComponents()
     {
-        // Win32_PnPSignedDriver is the slowest query of the whole check.
-        // A single-pass enumeration yields objects as they become available
-        // and does not keep the whole result in memory.
-        using var searcher = new ManagementObjectSearcher(
-            "SELECT DeviceName, DeviceID, DeviceClass, DriverVersion, DriverProviderName "
-            + "FROM Win32_PnPSignedDriver")
-        {
-            Options = ForwardOnly()
-        };
-        using var results = searcher.Get();
-        var driverList = new List<PnpDriver>();
-        foreach (var item in results)
-        {
-            using var driver = item;
-            var version = Convert.ToString(driver["DriverVersion"]) ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(version))
-                continue;
-            driverList.Add(new PnpDriver(
-                Convert.ToString(driver["DeviceName"]) ?? string.Empty,
-                Convert.ToString(driver["DeviceID"]) ?? string.Empty,
-                version,
-                Convert.ToString(driver["DriverProviderName"]) ?? string.Empty,
-                Convert.ToString(driver["DeviceClass"]) ?? string.Empty));
-        }
-        var drivers = driverList.ToArray();
+        if (!TryEnumeratePnpDevices(out var drivers, out var missingDevices))
+            (drivers, missingDevices) = EnumeratePnpDevicesWmi();
 
         var components = new List<DriverComponent>();
         Add(components, drivers, 87, "VDisplay", "Virtual Display", d => Has(d, "virtual display"));
@@ -588,34 +565,11 @@ internal sealed partial class DriverUpdateService
         Add(components, drivers, 78, "MEP", "Windows Studio Effects", d =>
             IdHas(d, "MEP_") && (Has(d, "windows camera effects") || Has(d, "windows studio effects")));
 
-        using var biosSearcher = new ManagementObjectSearcher("SELECT SMBIOSBIOSVersion FROM Win32_BIOS");
-        using var biosResults = biosSearcher.Get();
-        var biosVersion = biosResults.Cast<ManagementObject>()
-            .Select(item => Convert.ToString(item["SMBIOSBIOSVersion"]))
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+        var biosVersion = ReadBiosVersion();
         var biosPackageType = Convert.ToString(
             Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "SystemProductName", string.Empty));
         if (!string.IsNullOrWhiteSpace(biosVersion))
             components.Add(new DriverComponent(23, "BIOS", "BIOS", biosVersion, biosPackageType ?? string.Empty));
-
-        using var missingSearcher = new ManagementObjectSearcher(
-            "SELECT Name, DeviceID, PNPClass FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = 28")
-        {
-            Options = ForwardOnly()
-        };
-        using var missingResults = missingSearcher.Get();
-        // A forward-only result set releases a row when moving to the next one,
-        // so the values are copied during the walk and the copies are sorted:
-        // OrderBy over a live result set read already released objects.
-        var missingDevices = new List<(string? Name, string? DeviceId, string? PnpClass)>();
-        foreach (var item in missingResults)
-        {
-            using var device = item;
-            missingDevices.Add((
-                Convert.ToString(device["Name"]),
-                Convert.ToString(device["DeviceID"]),
-                Convert.ToString(device["PNPClass"])));
-        }
 
         var missingDeviceId = -1;
         foreach (var (name, deviceId, pnpClass) in missingDevices
@@ -633,6 +587,148 @@ internal sealed partial class DriverUpdateService
         }
 
         return components.GroupBy(component => component.Id).Select(group => group.First()).ToList();
+    }
+
+    private static string? ReadBiosVersion()
+    {
+        var raw = Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "BIOSVersion", null);
+        var fromRegistry = raw switch
+        {
+            string s => s,
+            string[] lines => lines.FirstOrDefault(line => !string.IsNullOrWhiteSpace(line)),
+            _ => null
+        };
+        if (!string.IsNullOrWhiteSpace(fromRegistry))
+            return fromRegistry.Trim();
+
+        using var biosSearcher = new ManagementObjectSearcher("SELECT SMBIOSBIOSVersion FROM Win32_BIOS");
+        using var biosResults = biosSearcher.Get();
+        return biosResults.Cast<ManagementObject>()
+            .Select(item => Convert.ToString(item["SMBIOSBIOSVersion"]))
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+    }
+
+    // Native SetupAPI + CfgMgr32 device enumeration (~40 ms) replacing WMI Win32_PnPSignedDriver
+    // + Win32_PnPEntity (~2.4 s). Reads DEVPKEY_Device_DriverDesc so component keywords remain in
+    // English on localized Windows installations, matching Win32_PnPSignedDriver.DeviceName.
+    private static bool TryEnumeratePnpDevices(
+        out PnpDriver[] drivers,
+        out List<(string? Name, string? DeviceId, string? PnpClass)> missingDevices)
+    {
+        drivers = [];
+        missingDevices = [];
+
+        var set = NativeMethods.SetupDiGetAllPresentDevices(
+            IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, NativeMethods.DigcfPresent | NativeMethods.DigcfAllClasses);
+        if (set == new IntPtr(-1))
+            return false;
+
+        const uint bufferChars = 1024;
+        const uint bufferBytes = bufferChars * 2;
+        var stringBuffer = Marshal.AllocHGlobal((int)bufferBytes);
+        var idBuffer = Marshal.AllocHGlobal((int)bufferBytes);
+        try
+        {
+            var driverList = new List<PnpDriver>(256);
+            var info = new NativeMethods.SpDevInfoData { Size = (uint)Marshal.SizeOf<NativeMethods.SpDevInfoData>() };
+            for (uint index = 0; NativeMethods.SetupDiEnumDeviceInfo(set, index, ref info); index++)
+            {
+                var deviceId = NativeMethods.SetupDiGetDeviceInstanceId(
+                    set, ref info, idBuffer, bufferChars, out _)
+                    ? Marshal.PtrToStringUni(idBuffer) ?? string.Empty
+                    : string.Empty;
+
+                var version = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyDeviceDriverVersion, stringBuffer, bufferBytes);
+                if (!string.IsNullOrWhiteSpace(version))
+                {
+                    var name = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyDeviceDriverDesc, stringBuffer, bufferBytes);
+                    if (string.IsNullOrEmpty(name))
+                        name = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyName, stringBuffer, bufferBytes);
+                    var deviceClass = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyDeviceClass, stringBuffer, bufferBytes);
+                    var provider = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyDeviceDriverProvider, stringBuffer, bufferBytes);
+                    driverList.Add(new PnpDriver(name, deviceId, version, provider, deviceClass));
+                }
+
+                if (NativeMethods.CM_Get_DevNode_Status(out var status, out var problem, info.DevInst, 0) == 0
+                    && (status & NativeMethods.DnHasProblem) != 0
+                    && problem == NativeMethods.CmProbFailedInstall)
+                {
+                    var missingName = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyName, stringBuffer, bufferBytes);
+                    if (string.IsNullOrEmpty(missingName))
+                        missingName = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyDeviceDesc, stringBuffer, bufferBytes);
+                    var pnpClass = ReadDeviceStringProperty(set, ref info, in NativeMethods.DevPKeyDeviceClass, stringBuffer, bufferBytes);
+                    missingDevices.Add((missingName, deviceId, pnpClass));
+                }
+            }
+
+            drivers = driverList.ToArray();
+            return true;
+        }
+        finally
+        {
+            NativeMethods.SetupDiDestroyDeviceInfoList(set);
+            Marshal.FreeHGlobal(stringBuffer);
+            Marshal.FreeHGlobal(idBuffer);
+        }
+    }
+
+    private static string ReadDeviceStringProperty(
+        IntPtr set,
+        ref NativeMethods.SpDevInfoData info,
+        in NativeMethods.DevPropKey key,
+        IntPtr buffer,
+        uint bufferBytes)
+    {
+        if (!NativeMethods.SetupDiGetDeviceProperty(
+                set, ref info, in key, out var propertyType, buffer, bufferBytes, out var requiredBytes, 0)
+            || propertyType != NativeMethods.DevPropTypeString
+            || requiredBytes < 2)
+            return string.Empty;
+
+        return Marshal.PtrToStringUni(buffer) ?? string.Empty;
+    }
+
+    private static (PnpDriver[] Drivers, List<(string? Name, string? DeviceId, string? PnpClass)> Missing) EnumeratePnpDevicesWmi()
+    {
+        using var searcher = new ManagementObjectSearcher(
+            "SELECT DeviceName, DeviceID, DeviceClass, DriverVersion, DriverProviderName "
+            + "FROM Win32_PnPSignedDriver")
+        {
+            Options = ForwardOnly()
+        };
+        using var results = searcher.Get();
+        var driverList = new List<PnpDriver>();
+        foreach (var item in results)
+        {
+            using var driver = item;
+            var version = Convert.ToString(driver["DriverVersion"]) ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(version))
+                continue;
+            driverList.Add(new PnpDriver(
+                Convert.ToString(driver["DeviceName"]) ?? string.Empty,
+                Convert.ToString(driver["DeviceID"]) ?? string.Empty,
+                version,
+                Convert.ToString(driver["DriverProviderName"]) ?? string.Empty,
+                Convert.ToString(driver["DeviceClass"]) ?? string.Empty));
+        }
+
+        using var missingSearcher = new ManagementObjectSearcher(
+            "SELECT Name, DeviceID, PNPClass FROM Win32_PnPEntity WHERE ConfigManagerErrorCode = 28")
+        {
+            Options = ForwardOnly()
+        };
+        using var missingResults = missingSearcher.Get();
+        var missingDevices = new List<(string? Name, string? DeviceId, string? PnpClass)>();
+        foreach (var item in missingResults)
+        {
+            using var device = item;
+            missingDevices.Add((
+                Convert.ToString(device["Name"]),
+                Convert.ToString(device["DeviceID"]),
+                Convert.ToString(device["PNPClass"])));
+        }
+
+        return (driverList.ToArray(), missingDevices);
     }
 
     private static List<DriverComponent> AddMissingCatalogComponents(IReadOnlyCollection<DriverComponent> installed)

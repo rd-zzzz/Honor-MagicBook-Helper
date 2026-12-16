@@ -98,6 +98,7 @@ internal static class PrivilegedHardware
     private const int TaskStatePollMilliseconds = 50;
     private const char CommandSeparator = '\u001F';
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
+    private const string ResumeStateArgument = "--apply-resume-state";
     private const string FnLockArgument = "--apply-fn-lock";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
     // The task is started by the scheduler, not immediately: on this machine the first
@@ -424,6 +425,17 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunBacklightStateTaskSilentlyAsync(KeyboardBacklightLevel level, ushort seconds)
         => Task.Run(() => TryRunTask(Elevation.Never, BacklightStateArgument, $"{level},{seconds}"));
 
+    /// <summary>
+    /// Combines backlight state and charge-limit verification/restoration into one privileged launch
+    /// for post-wake recovery so two timers do not contend on the single command slot.
+    /// </summary>
+    internal static Task<bool> TryRunResumeStateTaskSilentlyAsync(
+        KeyboardBacklightLevel? level, ushort seconds, BatteryProtectionMode? batteryMode)
+        => Task.Run(() => TryRunTask(
+            Elevation.Never,
+            ResumeStateArgument,
+            $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")}"));
+
     internal static Task<bool> TryReadSensorsSilentlyAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.Never));
 
@@ -587,19 +599,38 @@ internal static class PrivilegedHardware
     /// Preserves the setting that was just written when no fresh snapshot existed to carry it,
     /// because the EC may still report the previous value immediately after the write.
     /// </summary>
+    private static int? ToBacklightMode(KeyboardBacklightLevel level) => level switch
+    {
+        KeyboardBacklightLevel.Off => 0x02,
+        KeyboardBacklightLevel.Low => 0x03,
+        KeyboardBacklightLevel.High => 0x04,
+        _ => null
+    };
+
     private static Func<HardwareSensorSnapshot, HardwareSensorSnapshot>? SnapshotPatchFor(string argument, string value)
     {
         switch (argument)
         {
             case "--apply-keyboard-backlight" when Enum.TryParse<KeyboardBacklightLevel>(value, true, out var level):
-                var mode = level switch
+                return ToBacklightMode(level) is { } m ? s => s with { KeyboardBacklightMode = m } : null;
+
+            case BacklightStateArgument when TryParseBacklightState(value, out var stateLevel, out _):
+                return ToBacklightMode(stateLevel) is { } stateMode
+                    ? s => s with { KeyboardBacklightMode = stateMode }
+                    : null;
+
+            case ResumeStateArgument when TryParseResumeState(value, out var resumeLevel, out _, out var resumeBattery):
+                return s =>
                 {
-                    KeyboardBacklightLevel.Off => 0x02,
-                    KeyboardBacklightLevel.Low => 0x03,
-                    KeyboardBacklightLevel.High => 0x04,
-                    _ => (int?)null
+                    if (resumeLevel is { } targetLevel && ToBacklightMode(targetLevel) is { } resumeMode)
+                        s = s with { KeyboardBacklightMode = resumeMode };
+                    if (resumeBattery is { } targetBattery)
+                    {
+                        var (rStart, rEnd) = BatteryProtectionController.Thresholds(targetBattery);
+                        s = s with { ChargeStart = rStart, ChargeEnd = rEnd };
+                    }
+                    return s;
                 };
-                return mode is { } m ? s => s with { KeyboardBacklightMode = m } : null;
 
             case "--apply-battery-mode" when Enum.TryParse<BatteryProtectionMode>(value, true, out var batteryMode):
                 var (start, end) = BatteryProtectionController.Thresholds(batteryMode);
@@ -629,6 +660,16 @@ internal static class PrivilegedHardware
                 return true;
             case BacklightStateArgument when TryParseBacklightState(value, out var stateLevel, out var stateSeconds):
                 new KeyboardBacklightController().SetState(stateLevel, stateSeconds);
+                return true;
+            case ResumeStateArgument when TryParseResumeState(value, out var resumeLevel, out var resumeSeconds, out var resumeBattery):
+                if (resumeLevel is { } targetLevel)
+                    new KeyboardBacklightController().SetState(targetLevel, resumeSeconds);
+                if (resumeBattery is { } targetBattery)
+                {
+                    var expected = BatteryProtectionController.Thresholds(targetBattery);
+                    if (HardwareSensorController.ReadBatteryThresholds() != expected)
+                        new BatteryProtectionController().SetMode(targetBattery);
+                }
                 return true;
             case FnLockArgument when Enum.TryParse<FnLockMode>(value, true, out var fnLockMode) && Enum.IsDefined(fnLockMode):
                 new FnLockController().SetMode(fnLockMode);
@@ -706,6 +747,37 @@ internal static class PrivilegedHardware
         return separator > 0
             && Enum.TryParse(value.AsSpan(0, separator), true, out level)
             && ushort.TryParse(value.AsSpan(separator + 1), out seconds);
+    }
+
+    private static bool TryParseResumeState(
+        string value,
+        out KeyboardBacklightLevel? level,
+        out ushort seconds,
+        out BatteryProtectionMode? batteryMode)
+    {
+        level = null;
+        seconds = 0;
+        batteryMode = null;
+
+        var parts = value.Split(',');
+        if (parts.Length != 3 || !ushort.TryParse(parts[1], out seconds))
+            return false;
+
+        if (!string.Equals(parts[0], "none", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<KeyboardBacklightLevel>(parts[0], true, out var parsedLevel))
+                return false;
+            level = parsedLevel;
+        }
+
+        if (!string.Equals(parts[2], "none", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<BatteryProtectionMode>(parts[2], true, out var parsedBattery))
+                return false;
+            batteryMode = parsedBattery;
+        }
+
+        return level.HasValue || batteryMode.HasValue;
     }
 
     /// <summary>

@@ -11,8 +11,6 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class BatteryProtectionService : IDisposable
 {
-    private const int CheckDelayMilliseconds = 3000;
-    private const int CheckCount = 3;
     private readonly SemaphoreSlim _restoreLock = new(1, 1);
     private readonly SemaphoreSlim _oneTimeLock = new(1, 1);
     private bool _disposed;
@@ -104,72 +102,73 @@ internal sealed class BatteryProtectionService : IDisposable
         return Math.Abs(currentBootUtcTicks - savedBootUtcTicks) > TimeSpan.FromMinutes(2).Ticks;
     }
 
-    internal async Task RestoreAfterResumeAsync()
+    internal BatteryProtectionMode? DesiredResumeMode()
     {
         if (_disposed || HardwareSettings.PreferredBatteryProtection is not { } preferred)
-            return;
+            return null;
 
-        // Restoration happens on its own, without human involvement, so it is
-        // possible only through the background task: showing a UAC prompt after
-        // every lid opening is not acceptable.
-        if (!PrivilegedHardware.AreTasksAvailable() || !await _restoreLock.WaitAsync(0))
+        // While one-time full charge is active and still plugged in, keep 0-100% instead
+        // of reverting back to the saved preferred range on wake-up.
+        return HardwareSettings.OneTimeFullChargeRestoreMode.HasValue
+            ? BatteryProtectionMode.Disabled
+            : preferred;
+    }
+
+    internal void NoteRestoredMode(BatteryProtectionMode mode)
+        => HardwareSettings.BatteryProtection = mode;
+
+    /// <summary>
+    /// Verifies charge limits once against the startup sensor snapshot rather than running
+    /// three extra polling passes after boot.
+    /// </summary>
+    internal async Task VerifyStartupThresholdsAsync(Task startupSensorRead)
+    {
+        if (_disposed || HardwareSettings.PreferredBatteryProtection is null)
             return;
 
         try
         {
-            for (var attempt = 0; attempt < CheckCount && !_disposed; attempt++)
-            {
-                await Task.Delay(CheckDelayMilliseconds);
-                if (_disposed)
-                    return;
+            await startupSensorRead.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Startup sensor read failed before threshold check", exception);
+        }
 
-                // While one-time full charge is active and still plugged in, keep 0-100% instead
-                // of reverting back to the saved preferred range on wake-up.
-                var target = HardwareSettings.OneTimeFullChargeRestoreMode.HasValue
-                    ? BatteryProtectionMode.Disabled
-                    : HardwareSettings.PreferredBatteryProtection;
-                if (target is not { } current)
-                    return;
+        if (_disposed || !PrivilegedHardware.AreTasksAvailable() || DesiredResumeMode() is not { } current)
+            return;
 
-                var expected = BatteryProtectionController.Thresholds(current);
-                try
-                {
-                    if (await ReadThresholdsAsync() == expected)
-                        continue;
+        var expected = BatteryProtectionController.Thresholds(current);
+        if (HardwareSensorSnapshot.TryParse(HardwareSettings.SensorSnapshot, out var snapshot)
+            && snapshot.IsFresh
+            && (snapshot.ChargeStart, snapshot.ChargeEnd) == expected)
+        {
+            return;
+        }
 
-                    AppLog.Info($"Charge thresholds were lost after resume, restoring {current}");
-                    if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(current))
-                    {
-                        HardwareSettings.BatteryProtection = current;
-                    }
-                    else
-                    {
-                        AppLog.Error($"Charge thresholds {expected.Start}–{expected.End} were not restored after resume; the next power event will retry");
-                    }
-                }
-                catch (Exception exception)
-                {
-                    AppLog.Error("Charge limit restore after resume failed", exception);
-                }
-            }
+        if (!await _restoreLock.WaitAsync(0))
+            return;
+
+        try
+        {
+            if (_disposed || DesiredResumeMode() is not { } latest)
+                return;
+
+            var target = BatteryProtectionController.Thresholds(latest);
+            AppLog.Info($"Charge thresholds did not match {target.Start}–{target.End} at startup, restoring {latest}");
+            if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(latest))
+                HardwareSettings.BatteryProtection = latest;
+            else
+                AppLog.Error($"Charge thresholds {target.Start}–{target.End} were not restored at startup; the next power event will retry");
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Startup charge limit verification failed", exception);
         }
         finally
         {
             _restoreLock.Release();
         }
-    }
-
-    /// <summary>
-    /// Thresholds from the EC; (null, null) if the poll failed - then it makes
-    /// sense to apply the setting again rather than consider it survived.
-    /// </summary>
-    private static async Task<(int? Start, int? End)> ReadThresholdsAsync()
-    {
-        if (!await PrivilegedHardware.TryReadSensorsSilentlyAsync()
-            || !HardwareSensorSnapshot.TryParse(HardwareSettings.SensorSnapshot, out var snapshot))
-            return (null, null);
-
-        return (snapshot.ChargeStart, snapshot.ChargeEnd);
     }
 
     public void Dispose()

@@ -3,7 +3,6 @@ namespace HonorMagicBookHelper;
 internal sealed class BacklightScheduleService : IDisposable
 {
     private readonly SemaphoreSlim _applyLock = new(1, 1);
-    private readonly SemaphoreSlim _restoreLock = new(1, 1);
     private readonly Lock _timerLock = new();
     private readonly System.Threading.Timer _timer;
     private DateTime? _manualOverrideUntil;
@@ -18,59 +17,25 @@ internal sealed class BacklightScheduleService : IDisposable
     internal void Start() => _ = ApplyIfNeededAsync();
 
     /// <summary>True while a manual level choice is in effect, up to the next schedule boundary.</summary>
-    private bool ManualOverrideActive => _manualOverrideUntil is { } until && until > DateTime.Now;
+    internal bool ManualOverrideActive => _manualOverrideUntil is { } until && until > DateTime.Now;
 
-    internal async Task RestoreAfterResumeAsync()
+    internal void PrepareResumeRestore() => _manualOverrideUntil = null;
+
+    internal KeyboardBacklightLevel? DesiredResumeLevel()
+        => _disposed || ManualOverrideActive ? null : DesiredLevel(DateTime.Now);
+
+    internal async Task FinishResumeRestoreAsync(KeyboardBacklightLevel? appliedLevel, bool restored)
     {
-        if (_disposed || !await _restoreLock.WaitAsync(0))
+        if (_disposed || ManualOverrideActive)
             return;
 
-        try
-        {
-            // Resume events from the firmware must not count as a manual override.
-            _manualOverrideUntil = null;
-            var level = DesiredLevel(DateTime.Now);
+        if (restored && appliedLevel is { } level)
+            HardwareSettings.KeyboardBacklight = level;
 
-            // The firmware may reset the backlight a few times while the machine
-            // finishes waking, so re-apply the target level several times.
-            // Level and timeout travel as one privileged command: every separate
-            // command would start one more privileged instance of the app.
-            var restored = false;
-            for (var attempt = 0; attempt < 3 && !_disposed; attempt++)
-            {
-                await Task.Delay(2000);
-                if (_disposed)
-                    return;
-                // A manual change made meanwhile wins: the remaining attempts
-                // would write the level computed at the start of the restore.
-                if (ManualOverrideActive)
-                    break;
-
-                try
-                {
-                    restored |= await PrivilegedHardware.TryRunBacklightStateTaskSilentlyAsync(
-                        level, HardwareSettings.KeyboardBacklightTimeout);
-                }
-                catch (Exception exception)
-                {
-                    AppLog.Error("Backlight restore after resume failed", exception);
-                }
-            }
-
-            // A manual change made during the restore wins: neither the stored
-            // level nor the schedule may overwrite it.
-            if (ManualOverrideActive)
-                return;
-
-            if (restored)
-                HardwareSettings.KeyboardBacklight = level;
-            _manualOverrideUntil = null;
-            await ApplyIfNeededAsync(force: true);
-        }
-        finally
-        {
-            _restoreLock.Release();
-        }
+        _manualOverrideUntil = null;
+        // Avoid forcing an extra child launch when the level already matches the schedule;
+        // ApplyIfNeededAsync still arms the next boundary timer and only writes if the hour flipped.
+        await ApplyIfNeededAsync(force: false);
     }
 
     private static KeyboardBacklightLevel DesiredLevel(DateTime now)

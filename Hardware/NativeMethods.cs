@@ -38,6 +38,7 @@ internal static partial class NativeMethods
     internal static readonly IntPtr HwndTopmost = new(-1);
 
     internal const uint DigcfPresent = 0x00000002;
+    internal const uint DigcfAllClasses = 0x00000004;
     internal const uint DigcfDeviceInterface = 0x00000010;
     internal const uint GenericRead = 0x80000000;
     internal const uint GenericWrite = 0x40000000;
@@ -252,6 +253,10 @@ internal static partial class NativeMethods
     internal static partial IntPtr SetupDiGetClassDevsW(
         ref Guid classGuid, IntPtr enumerator, IntPtr parent, uint flags);
 
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetClassDevsW", SetLastError = true)]
+    internal static partial IntPtr SetupDiGetAllPresentDevices(
+        IntPtr classGuid, IntPtr enumerator, IntPtr parent, uint flags);
+
     [LibraryImport("setupapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetupDiEnumDeviceInterfaces(
@@ -286,7 +291,23 @@ internal static partial class NativeMethods
     internal const uint SpdrpHardwareId = 0x00000001;
     internal const uint DnHasProblem = 0x00000400;
     internal const uint CmProbDisabled = 22;
+    internal const uint CmProbFailedInstall = 28;
     internal const uint CmLocateDevNodeNormal = 0;
+    internal const uint DevPropTypeString = 18;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly struct DevPropKey(Guid fmtId, uint pid)
+    {
+        internal readonly Guid FmtId = fmtId;
+        internal readonly uint Pid = pid;
+    }
+
+    internal static readonly DevPropKey DevPKeyName = new(new Guid("b725f130-47ef-101a-a5f1-02608c9eebac"), 10);
+    internal static readonly DevPropKey DevPKeyDeviceDesc = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 2);
+    internal static readonly DevPropKey DevPKeyDeviceClass = new(new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 9);
+    internal static readonly DevPropKey DevPKeyDeviceDriverVersion = new(new Guid("a8b865dd-2e3d-4094-ad97-e593a70c75d6"), 3);
+    internal static readonly DevPropKey DevPKeyDeviceDriverDesc = new(new Guid("a8b865dd-2e3d-4094-ad97-e593a70c75d6"), 4);
+    internal static readonly DevPropKey DevPKeyDeviceDriverProvider = new(new Guid("a8b865dd-2e3d-4094-ad97-e593a70c75d6"), 9);
 
     /// <summary>MAX_DEVICE_ID_LEN from cfgmgr32.h: buffer for the node's string device ID.</summary>
     internal const int MaxDeviceIdLength = 200;
@@ -322,6 +343,13 @@ internal static partial class NativeMethods
     internal static partial bool SetupDiGetDeviceInstanceId(
         IntPtr deviceInfoSet, ref SpDevInfoData deviceInfoData, IntPtr deviceInstanceId,
         uint deviceInstanceIdSize, out uint requiredSize);
+
+    [LibraryImport("setupapi.dll", EntryPoint = "SetupDiGetDevicePropertyW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetupDiGetDeviceProperty(
+        IntPtr deviceInfoSet, ref SpDevInfoData deviceInfoData, in DevPropKey propertyKey,
+        out uint propertyType, IntPtr propertyBuffer, uint propertyBufferSize,
+        out uint requiredSize, uint flags);
 
     [LibraryImport("cfgmgr32.dll", EntryPoint = "CM_Locate_DevNodeW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial uint CM_Locate_DevNode(out uint deviceInstance, string deviceId, uint flags);

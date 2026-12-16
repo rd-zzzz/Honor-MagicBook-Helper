@@ -70,6 +70,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private const int StartupRefreshRateDelayMilliseconds = 15_000;
     private const int ResumeRefreshRateDelayMilliseconds = 3_000;
     private const int StartupTrimDelayMilliseconds = 20_000;
+    private const int ResumeRestoreCheckCount = 3;
+    private const int ResumeRestoreIntervalMilliseconds = 2_500;
+    private readonly SemaphoreSlim _resumeRestoreLock = new(1, 1);
     private int _openWindowCount;
 
     internal HelperApplicationContext()
@@ -264,12 +267,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
         WindowsPowerModeService.ApplyForCurrentPowerSource("startup");
         _powerAlerts.Observe();
 
-        _ = RefreshSensorsAsync();
+        var startupSensors = RefreshSensorsAsync();
 
         // After a crash or an update from a version with charge
-        // hold, someone else's thresholds could remain in the EC. We compare them with
-        // the selected mode on every launch to restore the working limit.
-        _ = _batteryProtection.RestoreAfterResumeAsync();
+        // hold, someone else's thresholds could remain in the EC. Compare them once with
+        // the startup snapshot instead of launching three extra polling tasks at boot.
+        _ = _batteryProtection.VerifyStartupThresholdsAsync(startupSensors);
     }
 
     /// <summary>
@@ -837,18 +840,79 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         Interlocked.Exchange(ref _lastResumeRestore, now);
         Interlocked.Exchange(ref _suppressBacklightEventsUntil, now + ResumeSettleMilliseconds);
-        _ = _backlightSchedule.RestoreAfterResumeAsync();
-        _ = _batteryProtection.RestoreAfterResumeAsync();
+        _ = RestoreHardwareAfterResumeAsync();
         // The driver drops the gamma curves on wake, so the eye-care mode is written again.
         _eyeCare.ReapplyAfterResume();
-        TouchpadPressureController.Reapply();
-        TouchpadHapticsController.Reapply();
-        TouchpadGesturesController.Reapply();
+        _ = Task.Run(ReapplyTouchpadControllers);
         // The firmware does not restore the microphone indicator after sleep.
         _ = Task.Run(_micMute.Sync);
         // After wake the driver returns the default rate, so
         // the display mode is checked again.
         _ = ApplyRefreshRateAfterResumeAsync();
+    }
+
+    private void ReapplyTouchpadControllers()
+    {
+        if (_disposed)
+            return;
+
+        TouchpadPressureController.Reapply();
+        TouchpadHapticsController.Reapply();
+        TouchpadGesturesController.Reapply();
+    }
+
+    /// <summary>
+    /// Reapplies keyboard backlight state and (if drifted) battery charge limits together inside
+    /// a single privileged launch per resume pass instead of racing two separate loops on the slot.
+    /// </summary>
+    private async Task RestoreHardwareAfterResumeAsync()
+    {
+        if (_disposed || !await _resumeRestoreLock.WaitAsync(0))
+            return;
+
+        try
+        {
+            _backlightSchedule.PrepareResumeRestore();
+            var backlightRestored = false;
+            KeyboardBacklightLevel? lastBacklightLevel = null;
+
+            for (var attempt = 0; attempt < ResumeRestoreCheckCount && !_disposed; attempt++)
+            {
+                await Task.Delay(ResumeRestoreIntervalMilliseconds);
+                if (_disposed || !PrivilegedHardware.AreTasksAvailable())
+                    return;
+
+                var backlightLevel = _backlightSchedule.DesiredResumeLevel();
+                var batteryMode = _batteryProtection.DesiredResumeMode();
+                if (!backlightLevel.HasValue && !batteryMode.HasValue)
+                    break;
+
+                try
+                {
+                    if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
+                            backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode))
+                    {
+                        if (backlightLevel is { } appliedBacklight)
+                        {
+                            backlightRestored = true;
+                            lastBacklightLevel = appliedBacklight;
+                        }
+                        if (batteryMode is { } appliedBattery)
+                            _batteryProtection.NoteRestoredMode(appliedBattery);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    AppLog.Error("Hardware state restore after resume failed", exception);
+                }
+            }
+
+            await _backlightSchedule.FinishResumeRestoreAsync(lastBacklightLevel, backlightRestored);
+        }
+        finally
+        {
+            _resumeRestoreLock.Release();
+        }
     }
 
     private void HandleKeyboardBacklightChanged(KeyboardBacklightLevel level)

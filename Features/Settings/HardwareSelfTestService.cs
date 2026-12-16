@@ -88,15 +88,17 @@ internal static class HardwareSelfTestService
             var core = HonorServicesController.QueryCoreServices();
             var running = core.Count(item => item.Running);
             var installed = core.Count(item => item.Installed);
-            var security = HonorServicesController.QuerySecuritySdk();
-            if (installed == 0 && !security.Installed)
+            var security = HonorServicesController.QuerySecurityServices();
+            var secInstalled = security.Count(item => item.Installed);
+            var secRunning = security.Count(item => item.Running);
+            if (installed == 0 && secInstalled == 0)
                 AddOk("HONOR PC Manager services", "none installed");
-            else if (running > 0 || security.Running)
+            else if (running > 0 || secRunning > 0)
                 AddAttention("HONOR PC Manager services",
-                    $"installed={installed}, running={running}, SecuritySDK running={security.Running}");
+                    $"installed={installed}, running={running}, Security installed={secInstalled}, running={secRunning}");
             else
                 AddOk("HONOR PC Manager services",
-                    $"installed={installed}, all stopped (SecuritySDK installed={security.Installed})");
+                    $"installed={installed}, all stopped (Security installed={secInstalled})");
         }
         catch (Exception exception)
         {

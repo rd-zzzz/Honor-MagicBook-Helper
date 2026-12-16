@@ -18,10 +18,10 @@ namespace HonorMagicBookHelper;
 /// Manual or delayed-autostart services. There is no autostart through the
 /// scheduler or HKCU\…\Run for these services - everything rests on the SCM.
 ///
-/// QAXDefender.SDK is kept separate (the QiAnXin antivirus SDK that ships with
-/// PC Manager): it is a real protection component, not merely a
-/// tray/OSD one, so disabling it is a standalone, explicit action
-/// that is not part of the main "disable/enable HONOR services" pair.
+/// The bundled QiAnXin protection (QAXDefender.SDK and its companion QaxEngManager
+/// engine service) is kept separate: it is a real protection component rather than
+/// a tray/OSD one, so disabling it is a standalone, explicit action that is not
+/// part of the main "disable/enable HONOR services" pair.
 /// </summary>
 internal static partial class HonorServicesController
 {
@@ -89,7 +89,11 @@ internal static partial class HonorServicesController
     private static readonly string[] CoreServiceNames =
         ["MBAMainService", "GuardService", "OSDServer", "HnUpdateService"];
 
-    private const string SecuritySdkServiceName = "QAXDefender.SDK";
+    // QaxEngManager (...\qianxin\ifl\QaxEngManager.exe) ships alongside QAXDefender.SDK
+    // as part of the bundled HONOR QiAnXin protection ("qaxry") and keeps running as an
+    // unstoppable LocalSystem service unless both are managed together.
+    private static readonly string[] SecurityServiceNames =
+        ["QAXDefender.SDK", "QaxEngManager"];
 
     // SCM access rights and start types from winsvc.h. The start type must be
     // changed through ChangeServiceConfig rather than by writing the Start
@@ -100,10 +104,14 @@ internal static partial class HonorServicesController
     private const uint ScManagerConnect = 0x0001;
     private const uint ServiceQueryConfig = 0x0001;
     private const uint ServiceChangeConfig = 0x0002;
+    private const uint ServiceQueryStatus = 0x0004;
     private const uint ServiceNoChange = 0xFFFFFFFF;
     private const uint ServiceAutoStart = 0x00000002;
     private const uint ServiceDisabled = 0x00000004;
     private const uint ServiceConfigDelayedAutoStartInfo = 3;
+    private const uint ServiceAcceptStop = 0x00000001;
+    private const int ScStatusProcessInfo = 0;
+    private const uint Th32csSnapProcess = 0x00000002;
     private const int ErrorServiceDoesNotExist = 1060;
 
     /// <summary>
@@ -120,6 +128,35 @@ internal static partial class HonorServicesController
     {
         // BOOL, kept as int so the structure stays blittable.
         internal int DelayedAutostart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ServiceStatusProcess
+    {
+        internal uint ServiceType;
+        internal uint CurrentState;
+        internal uint ControlsAccepted;
+        internal uint Win32ExitCode;
+        internal uint ServiceSpecificExitCode;
+        internal uint CheckPoint;
+        internal uint WaitHint;
+        internal int ProcessId;
+        internal uint ServiceFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct ProcessEntry32
+    {
+        internal uint Size;
+        internal uint Usage;
+        internal int ProcessId;
+        internal IntPtr DefaultHeapId;
+        internal uint ModuleId;
+        internal uint Threads;
+        internal int ParentProcessId;
+        internal int PriorityClassBase;
+        internal uint Flags;
+        internal fixed ushort ExeFile[260];
     }
 
     [LibraryImport("advapi32.dll", EntryPoint = "OpenSCManagerW", SetLastError = true,
@@ -146,7 +183,27 @@ internal static partial class HonorServicesController
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryServiceStatusEx(
+        IntPtr service, int infoLevel, out ServiceStatusProcess status, int bufferSize, out int bytesNeeded);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseServiceHandle(IntPtr handle);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "Process32FirstW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool Process32First(IntPtr snapshot, ref ProcessEntry32 entry);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "Process32NextW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool Process32Next(IntPtr snapshot, ref ProcessEntry32 entry);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr handle);
 
 
     /// <summary>
@@ -163,10 +220,10 @@ internal static partial class HonorServicesController
     /// stale with the next PC Manager update. That is why all processes whose
     /// file lies inside the directories the services themselves live in are taken.
     /// </summary>
-    private static List<string> InstallRoots()
+    private static List<string> InstallRoots(string[] serviceNames)
     {
         var roots = new List<string>();
-        foreach (var name in CoreServiceNames)
+        foreach (var name in serviceNames)
         {
             var imagePath = ServiceImagePath(name);
             if (imagePath is null)
@@ -185,34 +242,50 @@ internal static partial class HonorServicesController
     /// carry arguments; a path via \SystemRoot\ or \??\ is not parsed - such
     /// services simply yield no root.
     /// </summary>
-    private static string? ServiceImagePath(string name)
+    private static string? ServiceImagePath(string name, bool requireFileExists = true)
     {
         try
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                 @"SYSTEM\CurrentControlSet\Services\" + name);
-            if (key?.GetValue("ImagePath") is not string raw || string.IsNullOrWhiteSpace(raw))
+            var parsed = ParseImagePath(key?.GetValue("ImagePath") as string);
+            if (parsed is null)
                 return null;
-
-            var path = raw.Trim();
-            if (path.StartsWith('"'))
-            {
-                var end = path.IndexOf('"', 1);
-                path = end > 1 ? path[1..end] : path.Trim('"');
-            }
-            else
-            {
-                var exe = path.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
-                if (exe > 0)
-                    path = path[..(exe + 4)];
-            }
-            return System.IO.Path.IsPathRooted(path) && System.IO.File.Exists(path) ? path : null;
+            return !requireFileExists || System.IO.File.Exists(parsed) ? parsed : null;
         }
         catch (Exception exception)
         {
             AppLog.Error($"Could not read the image path of HONOR service {name}", exception);
             return null;
         }
+    }
+
+    internal static string? ParseImagePath(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return null;
+
+        var path = raw.Trim();
+        if (path.StartsWith('"'))
+        {
+            var end = path.IndexOf('"', 1);
+            path = end > 1 ? path[1..end] : path.Trim('"');
+        }
+        else
+        {
+            var exe = path.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (exe > 0)
+                path = path[..(exe + 4)];
+        }
+
+        // Kernel/NT object paths such as \??\ or \SystemRoot\ cannot be passed to Directory/Path
+        // checks directly; require a rooted Win32 drive or UNC path without device prefixes.
+        if (!System.IO.Path.IsPathRooted(path)
+            || path.StartsWith(@"\??\", StringComparison.Ordinal)
+            || path.StartsWith(@"\SystemRoot\", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return path;
     }
 
     /// <summary>
@@ -251,6 +324,17 @@ internal static partial class HonorServicesController
         "HnTrustCircleService",
         "HnCloudService",
         "HnServiceMonitor"
+    ];
+
+    private static readonly string[] KnownSecurityProcessNames =
+    [
+        "qaxdefender",
+        "QAXDefenderHelper",
+        "QaxEngManager",
+        "BaeHelper",
+        "QesSelfProtectRules",
+        "trantorAgent",
+        "logagent"
     ];
 
 
@@ -303,7 +387,7 @@ internal static partial class HonorServicesController
         try
         {
             var outcome = enabled
-                ? EnableAll([SecuritySdkServiceName], observeComponents: false)
+                ? EnableAll(EnableOrder(SecurityServiceNames).ToArray(), observeComponents: false)
                 : DisableSecuritySdk();
             Record("security", enabled, outcome, outcome.Ok ? null : enabled
                 ? L.T("Не удалось включить защиту QiAnXin. Подробности в журнале.",
@@ -328,18 +412,22 @@ internal static partial class HonorServicesController
     /// the report of the privileged instance.
     /// </summary>
     internal static IReadOnlyList<HonorServiceState> QueryCoreServices()
+        => QueryServices(CoreServiceNames);
+
+    /// <summary>
+    /// State of the QiAnXin protection services (QAXDefender.SDK and QaxEngManager), read
+    /// without administrator rights so the window and self-test reflect both together.
+    /// </summary>
+    internal static IReadOnlyList<HonorServiceState> QuerySecurityServices()
+        => QueryServices(SecurityServiceNames);
+
+    private static IReadOnlyList<HonorServiceState> QueryServices(string[] names)
     {
-        var states = new List<HonorServiceState>(CoreServiceNames.Length);
-        foreach (var name in CoreServiceNames)
+        var states = new List<HonorServiceState>(names.Length);
+        foreach (var name in names)
             states.Add(QueryService(name));
         return states;
     }
-
-    /// <summary>
-    /// State of the QiAnXin SDK service, read the same way as the core services and without
-    /// administrator rights, so the window can show it next to the title of its card.
-    /// </summary>
-    internal static HonorServiceState QuerySecuritySdk() => QueryService(SecuritySdkServiceName);
 
     private static HonorServiceState QueryService(string name)
     {
@@ -380,98 +468,204 @@ internal static partial class HonorServicesController
             DateTime.Now, target, enabled, outcome.Services,
             outcome.ProcessesStopped, outcome.ProcessesRemaining, error).Serialize();
 
+    private const uint ServiceStateStartPending = 2;
+    private const uint ServiceStateRunning = 4;
+
     private static ActionOutcome DisableAll(string[] names)
     {
-        var ok = true;
-        var handled = 0;
+        var installedByName = new Dictionary<string, bool>(names.Length, StringComparer.OrdinalIgnoreCase);
+        var installedCount = 0;
         foreach (var name in names)
         {
             var installed = QueryService(name).Installed;
-            // Stopping and disabling autostart are separate attempts: if the
-            // service did not manage to stop in time, disabling autostart
-            // must still go through, otherwise after a failed stop the service
-            // would keep starting up on every boot.
-            var stopped = TryStopService(name);
-            var disabled = TryDisableAutostart(name);
-            if (installed && stopped && disabled)
-                handled++;
-            if (!stopped || !disabled)
-                ok = false;
+            installedByName[name] = installed;
+            if (installed)
+                installedCount++;
         }
 
-        var (processesOk, killed, remaining) = StopLeftoverProcesses();
-        return new ActionOutcome(ok && processesOk, handled, killed, remaining);
+        // Capture install roots before altering service state, in case registry queries fail later.
+        var roots = InstallRoots(names);
+        if (installedCount == 0 && roots.Count == 0 && !AnyProcessRunning(KnownComponentProcessNames))
+            return new ActionOutcome(true, 0, 0, 0);
+
+        // Disable autostart for all target services BEFORE stopping any of them:
+        // ChangeServiceConfig(DISABLED) does not prevent stopping a running service,
+        // and immediately blocks SCM failure-recovery restarts or watchdogs from calling StartService.
+        var disabledByName = new Dictionary<string, bool>(names.Length, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in names)
+            disabledByName[name] = TryDisableAutostart(name);
+
+        var protectedIds = CollectProtectedProcessIds();
+        var killedDuringStop = 0;
+        foreach (var name in names)
+        {
+            TryStopService(name);
+            // Once MBAMainService stops, kill MBAProcessWatcher right away so it does not keep
+            // respawning companion components while the remaining services wind down.
+            if (string.Equals(name, names[0], StringComparison.OrdinalIgnoreCase))
+                killedDuringStop += KillProcesses(WatcherProcessName, protectedIds);
+        }
+
+        var (processesOk, killedLeftover, remaining) = StopLeftoverProcesses(roots, protectedIds, installedCount);
+        var handled = 0;
+        var allDisabled = true;
+        var allStopped = true;
+        foreach (var name in names)
+        {
+            var disabled = disabledByName[name];
+            var stopped = !QueryService(name).Running;
+            if (!disabled)
+                allDisabled = false;
+            if (!stopped)
+                allStopped = false;
+            if (installedByName[name] && disabled && stopped)
+                handled++;
+        }
+
+        return new ActionOutcome(allDisabled && allStopped && processesOk, handled, killedDuringStop + killedLeftover, remaining);
     }
 
     /// <summary>
-    /// QiAnXin is a separate service whose process is not stoppable through the
-    /// SCM (<c>sc queryex</c> reports NOT_STOPPABLE), so it must not use the
-    /// core sweep: that sweep is rooted at the whole HONOR directory and would
-    /// take the PC Manager tray and its helpers with it. Only the qspublic
-    /// directory is touched here, and the service is stopped by terminating
-    /// its own process; its autostart type is restored on the next enable.
+    /// QiAnXin protection ships as QAXDefender.SDK paired with QaxEngManager, both of
+    /// which report NOT_STOPPABLE through the SCM. Disabling uses only their own service
+    /// roots and SCM PIDs so the rest of PC Manager is never swept.
     /// </summary>
     private static ActionOutcome DisableSecuritySdk()
     {
-        var installed = QueryService(SecuritySdkServiceName).Installed;
-        var disabled = TryDisableAutostart(SecuritySdkServiceName);
-        var root = SecuritySdkRoot();
-        if (root is null)
+        var installedByName = new Dictionary<string, bool>(SecurityServiceNames.Length, StringComparer.OrdinalIgnoreCase);
+        var installedCount = 0;
+        foreach (var name in SecurityServiceNames)
         {
-            AppLog.Error("Could not determine the QiAnXin installation directory");
-            return new ActionOutcome(false, installed && disabled ? 1 : 0, 0, -1);
+            var installed = QueryService(name).Installed;
+            installedByName[name] = installed;
+            if (installed)
+                installedCount++;
         }
 
-        // Only sweep the QiAnXin directory: matching KnownComponentProcessNames here would
-        // pull in unrelated PC Manager core processes when their MainModule is inaccessible.
-        var killed = KillUnderRoots([root], includeKept: true, matchKnownComponents: false);
-        Thread.Sleep(500);
-        var remaining = RemainingUnderRoots([root], includeKept: true, matchKnownComponents: false);
-        if (remaining.Count > 0)
+        if (installedCount == 0 && !AnyProcessRunning(KnownSecurityProcessNames))
+            return new ActionOutcome(true, 0, 0, 0);
+
+        var disabledByName = new Dictionary<string, bool>(SecurityServiceNames.Length, StringComparer.OrdinalIgnoreCase);
+        var roots = new List<string>();
+        var targetPids = new HashSet<int>();
+        foreach (var name in SecurityServiceNames)
         {
-            killed += KillUnderRoots([root], includeKept: true, matchKnownComponents: false);
+            disabledByName[name] = TryDisableAutostart(name);
+            var (running, acceptsStop, pid) = QueryServiceRuntime(name);
+            if (pid > 0)
+                targetPids.Add(pid);
+
+            var dir = SecurityServiceDirectory(name);
+            if (dir is not null && !roots.Contains(dir, StringComparer.OrdinalIgnoreCase))
+                roots.Add(dir);
+
+            if (running && acceptsStop)
+                TryStopService(name);
+        }
+
+        foreach (var name in SecurityServiceNames)
+        {
+            var (_, _, pid) = QueryServiceRuntime(name);
+            if (pid > 0)
+                targetPids.Add(pid);
+        }
+
+        var killed = 0;
+        var remaining = new List<string>();
+        if (roots.Count > 0 || targetPids.Count > 0 || AnyProcessRunning(KnownSecurityProcessNames))
+        {
+            killed += KillMatching(roots, includeKept: true, KnownSecurityProcessNames, targetPids);
             Thread.Sleep(500);
-            remaining = RemainingUnderRoots([root], includeKept: true, matchKnownComponents: false);
+            RefreshSecurityPids(targetPids);
+            remaining = RemainingMatching(roots, includeKept: true, KnownSecurityProcessNames, targetPids);
+            if (remaining.Count > 0 || AnyServiceRunning(SecurityServiceNames))
+            {
+                killed += KillMatching(roots, includeKept: true, KnownSecurityProcessNames, targetPids);
+                Thread.Sleep(500);
+                RefreshSecurityPids(targetPids);
+                remaining = RemainingMatching(roots, includeKept: true, KnownSecurityProcessNames, targetPids);
+            }
         }
 
         // The service only reaches Stopped after its process is gone; give the
         // SCM a moment to update the record before judging the outcome.
         var deadline = Environment.TickCount64 + 3000;
-        while (Environment.TickCount64 < deadline && QueryService(SecuritySdkServiceName).Running)
+        while (Environment.TickCount64 < deadline && AnyServiceRunning(SecurityServiceNames))
             Thread.Sleep(200);
 
-        var stopped = !QueryService(SecuritySdkServiceName).Running;
-        var ok = disabled && stopped && remaining.Count == 0;
-        return new ActionOutcome(ok, installed && disabled ? 1 : 0, killed, remaining.Count);
+        foreach (var item in remaining)
+            AppLog.Error($"QiAnXin process {item} is still running after the kill attempts");
+
+        var handled = 0;
+        var allOk = true;
+        foreach (var name in SecurityServiceNames)
+        {
+            var disabled = disabledByName[name];
+            var stopped = !QueryService(name).Running;
+            if (!disabled || !stopped)
+                allOk = false;
+            if (installedByName[name] && disabled && stopped)
+                handled++;
+        }
+
+        var ok = allOk && remaining.Count == 0;
+        return new ActionOutcome(ok, handled, killed, remaining.Count);
     }
 
-    private static string? SecuritySdkRoot()
+    private static void RefreshSecurityPids(HashSet<int> targetPids)
     {
-        var image = ServiceImagePath(SecuritySdkServiceName);
-        return image is null ? null : System.IO.Path.GetDirectoryName(image);
+        foreach (var name in SecurityServiceNames)
+        {
+            var (_, _, pid) = QueryServiceRuntime(name);
+            if (pid > 0)
+                targetPids.Add(pid);
+        }
     }
 
-    /// <summary>
-    /// Finishes off what is left after the services stop: first the watcher, then
-    /// all processes inside the installation directories. The second pass is needed
-    /// because of the watcher - it could have managed to raise a neighbour between the passes.
-    ///
-    /// The outcome is judged by the final state, not by each attempt: on the
-    /// test machine HnRSMService did not manage to close within the allotted three
-    /// seconds, but disappeared on its own a little later - a hasty failure would
-    /// have shown "could not disable" although the goal was actually reached.
-    /// </summary>
-    private static (bool Ok, int Killed, int Remaining) StopLeftoverProcesses()
+    private static bool AnyServiceRunning(string[] names)
     {
-        // The watcher brings killed neighbours back up, so it goes down first.
-        var killed = KillProcesses(WatcherProcessName);
+        foreach (var name in names)
+        {
+            if (QueryService(name).Running)
+                return true;
+        }
+        return false;
+    }
+
+    private static bool AnyProcessRunning(string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (IsProcessRunning(name))
+                return true;
+        }
+        return false;
+    }
+
+    private static string? SecurityServiceDirectory(string name)
+    {
+        var image = ServiceImagePath(name, requireFileExists: false);
+        var directory = image is null ? null : System.IO.Path.GetDirectoryName(image);
+        return !string.IsNullOrEmpty(directory) && System.IO.Directory.Exists(directory)
+            ? directory
+            : null;
+    }
+
+    private static (bool Ok, int Killed, int Remaining) StopLeftoverProcesses(
+        List<string> roots, HashSet<int> protectedIds, int installedCoreCount)
+    {
+        // The watchdogs bring killed neighbours back up, so they go down first.
+        var killed = KillProcesses(WatcherProcessName, protectedIds);
+        killed += KillProcesses("HnServiceMonitor", protectedIds);
         Thread.Sleep(300);
 
-        var roots = InstallRoots();
         if (roots.Count == 0)
         {
-            // Without roots there is nothing to enumerate: an honest failure is better
-            // than a success report while the PC Manager tray is still running.
+            if (installedCoreCount == 0 && !AnyProcessRunning(KnownComponentProcessNames))
+                return (true, killed, 0);
+
+            // Services exist or components are running without a root to enumerate:
+            // an honest failure is better than claiming success.
             AppLog.Error("Could not determine the HONOR installation directories");
             return (false, killed, -1);
         }
@@ -479,20 +673,20 @@ internal static partial class HonorServicesController
 
         for (var pass = 0; pass < 2; pass++)
         {
-            killed += KillUnderRoots(roots);
+            killed += KillMatching(roots, includeKept: false, KnownComponentProcessNames, fallbackIds: null, protectedIds);
             Thread.Sleep(200);
         }
 
-        var remaining = RemainingUnderRoots(roots);
+        var remaining = RemainingMatching(roots, includeKept: false, KnownComponentProcessNames, fallbackIds: null);
         if (remaining.Count > 0)
         {
             // Some component may have been re-raised by a watcher that was
             // not visible yet. One more pass after a short pause is cheap and
             // avoids reporting "still running" for a process that is already
             // on its way out.
-            killed += KillUnderRoots(roots);
+            killed += KillMatching(roots, includeKept: false, KnownComponentProcessNames, fallbackIds: null, protectedIds);
             Thread.Sleep(500);
-            remaining = RemainingUnderRoots(roots);
+            remaining = RemainingMatching(roots, includeKept: false, KnownComponentProcessNames, fallbackIds: null);
         }
 
         foreach (var name in remaining)
@@ -500,10 +694,11 @@ internal static partial class HonorServicesController
         return (remaining.Count == 0, killed, remaining.Count);
     }
 
-    private static List<string> RemainingUnderRoots(List<string> roots, bool includeKept = false, bool matchKnownComponents = true)
+    private static List<string> RemainingMatching(
+        List<string> roots, bool includeKept, string[] fallbackNames, HashSet<int>? fallbackIds)
     {
         var remaining = new List<string>();
-        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept, matchKnownComponents))
+        foreach (var (process, path) in ProcessesMatching(roots, includeKept, fallbackNames, fallbackIds))
         {
             using (process)
                 remaining.Add($"{process.ProcessName} ({process.Id}) {path}");
@@ -511,60 +706,57 @@ internal static partial class HonorServicesController
         return remaining;
     }
 
-    /// <summary>
-    /// All processes whose exe lies inside the installation directories. The path is
-    /// returned together with the process: it gets into the log, and it later shows what
-    /// exactly was closed if some hardware feature stops
-    /// working.
-    /// </summary>
-    private static List<(Process Process, string Path)> ProcessesUnderRoots(List<string> roots, bool includeKept = false, bool matchKnownComponents = true)
+    private static List<(Process Process, string Path)> ProcessesMatching(
+        List<string> roots, bool includeKept, string[]? fallbackNames, HashSet<int>? fallbackIds)
     {
         var result = new List<(Process, string)>();
         foreach (var process in Process.GetProcesses())
         {
+            if (process.Id == Environment.ProcessId)
+            {
+                process.Dispose();
+                continue;
+            }
+
+            string? path = null;
             try
             {
-                if (process.Id == Environment.ProcessId)
-                {
-                    process.Dispose();
-                    continue;
-                }
-
-                var path = process.MainModule?.FileName;
-                if (path is null)
-                {
-                    if (matchKnownComponents && IsKnownComponentProcess(process.ProcessName))
-                        result.Add((process, "<unknown>"));
-                    else
-                        process.Dispose();
-                    continue;
-                }
-
-                if (!IsUnder(path, roots) || (!includeKept && IsKept(path)))
-                {
-                    process.Dispose();
-                    continue;
-                }
-                result.Add((process, path));
+                path = process.MainModule?.FileName;
             }
             catch
             {
-                // The process has exited, or its module is inaccessible without
-                // rights. A known PC Manager component must still be attempted:
-                // protected components are exactly the ones that would otherwise
-                // survive the sweep while the UI reports success.
-                if (matchKnownComponents && IsKnownComponentProcess(process.ProcessName))
-                    result.Add((process, "<unknown>"));
-                else
-                    process.Dispose();
+                // The process has exited, or its module is inaccessible (for example WOW64/self-protected).
+            }
+
+            if (path is not null)
+            {
+                var kept = !includeKept && IsKeptProcessPath(path);
+                if (!kept && (IsUnder(path, roots) || fallbackIds?.Contains(process.Id) == true))
+                {
+                    result.Add((process, path));
+                    continue;
+                }
+
+                process.Dispose();
+                continue;
+            }
+
+            if (fallbackIds?.Contains(process.Id) == true
+                || (fallbackNames is not null && IsKnownName(process.ProcessName, fallbackNames)))
+            {
+                result.Add((process, "<unknown>"));
+            }
+            else
+            {
+                process.Dispose();
             }
         }
         return result;
     }
 
-    private static bool IsKnownComponentProcess(string name)
+    private static bool IsKnownName(string name, string[] names)
     {
-        foreach (var known in KnownComponentProcessNames)
+        foreach (var known in names)
         {
             if (string.Equals(known, name, StringComparison.OrdinalIgnoreCase))
                 return true;
@@ -583,7 +775,7 @@ internal static partial class HonorServicesController
         return false;
     }
 
-    private static bool IsKept(string path)
+    internal static bool IsKeptProcessPath(string path)
     {
         foreach (var fragment in KeptPathFragments)
         {
@@ -593,21 +785,26 @@ internal static partial class HonorServicesController
         return string.Equals(System.IO.Path.GetFileName(path), "HonorMagicBookHelper.exe", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static int KillUnderRoots(List<string> roots, bool includeKept = false, bool matchKnownComponents = true)
+    private static int KillMatching(
+        List<string> roots,
+        bool includeKept,
+        string[]? fallbackNames,
+        HashSet<int>? fallbackIds,
+        HashSet<int>? protectedIds = null)
     {
         var killed = 0;
-        foreach (var (process, path) in ProcessesUnderRoots(roots, includeKept, matchKnownComponents))
+        foreach (var (process, path) in ProcessesMatching(roots, includeKept, fallbackNames, fallbackIds))
         {
             using (process)
             {
-                if (Kill(process, process.ProcessName, path))
+                if (Kill(process, process.ProcessName, path, protectedIds))
                     killed++;
             }
         }
         return killed;
     }
 
-    private static int KillProcesses(string name)
+    private static int KillProcesses(string name, HashSet<int>? protectedIds = null)
     {
         Process[] processes;
         try
@@ -625,32 +822,38 @@ internal static partial class HonorServicesController
         {
             using (process)
             {
-                if (Kill(process, name))
+                if (Kill(process, name, path: null, protectedIds))
                     killed++;
             }
         }
         return killed;
     }
 
-    private static bool Kill(Process process, string name, string? path = null)
+    private static bool Kill(Process process, string name, string? path = null, HashSet<int>? protectedIds = null)
     {
         var location = path is null ? string.Empty : $" {path}";
         try
         {
             var processId = process.Id;
-            // Entire tree, not just the parent: PC Manager components often
-            // spawn helpers that would otherwise keep the tray or notification
-            // centre alive after the visible process is gone. A protected child
-            // can deny the tree walk even to an elevated caller; in that case
-            // still terminate the process itself and let the final sweep report
-            // whatever survives.
-            try
+            if (protectedIds is { Count: > 0 }
+                && SubtreeContainsProtected(processId, protectedIds, out var safeDescendants))
             {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (AggregateException)
-            {
+                // A kept process sits below this parent; terminate only the non-protected nodes
+                // instead of entireProcessTree so KeptPathFragments cannot be bypassed.
                 process.Kill();
+                foreach (var childId in safeDescendants)
+                    KillNonTreeById(childId);
+            }
+            else
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (AggregateException)
+                {
+                    process.Kill();
+                }
             }
             if (process.WaitForExit(3000))
                 AppLog.Info($"HONOR process stopped: {name} ({processId}){location}");
@@ -670,8 +873,160 @@ internal static partial class HonorServicesController
         }
     }
 
+    private static HashSet<int> CollectProtectedProcessIds()
+    {
+        var protectedIds = new HashSet<int> { Environment.ProcessId };
+        foreach (var name in SecurityServiceNames)
+        {
+            var (_, _, pid) = QueryServiceRuntime(name);
+            if (pid > 0)
+                protectedIds.Add(pid);
+        }
+
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.Id == Environment.ProcessId)
+                        continue;
+                    var path = process.MainModule?.FileName;
+                    if (path is not null && IsKeptProcessPath(path))
+                        protectedIds.Add(process.Id);
+                }
+                catch
+                {
+                }
+            }
+        }
+        return protectedIds;
+    }
+
+    private static void KillNonTreeById(int processId)
+    {
+        try
+        {
+            using var child = Process.GetProcessById(processId);
+            child.Kill();
+        }
+        catch
+        {
+        }
+    }
+
+    private static bool SubtreeContainsProtected(
+        int rootId, HashSet<int> protectedIds, out List<int> safeDescendants)
+    {
+        safeDescendants = new List<int>();
+        var childrenByParent = SnapshotProcessChildren();
+        if (childrenByParent.Count == 0)
+            return false;
+
+        var hitProtected = false;
+        var visited = new HashSet<int> { rootId };
+        var queue = new Queue<int>();
+        queue.Enqueue(rootId);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!childrenByParent.TryGetValue(current, out var children))
+                continue;
+            foreach (var childId in children)
+            {
+                if (!visited.Add(childId))
+                    continue;
+                if (protectedIds.Contains(childId))
+                {
+                    hitProtected = true;
+                    continue;
+                }
+                safeDescendants.Add(childId);
+                queue.Enqueue(childId);
+            }
+        }
+        return hitProtected;
+    }
+
+    private static unsafe Dictionary<int, List<int>> SnapshotProcessChildren()
+    {
+        var map = new Dictionary<int, List<int>>();
+        var snapshot = CreateToolhelp32Snapshot(Th32csSnapProcess, 0);
+        if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1))
+            return map;
+
+        try
+        {
+            var entry = new ProcessEntry32 { Size = (uint)sizeof(ProcessEntry32) };
+            if (!Process32First(snapshot, ref entry))
+                return map;
+
+            do
+            {
+                if (entry.ProcessId != 0 && entry.ParentProcessId != entry.ProcessId)
+                {
+                    if (!map.TryGetValue(entry.ParentProcessId, out var list))
+                    {
+                        list = new List<int>();
+                        map[entry.ParentProcessId] = list;
+                    }
+                    list.Add(entry.ProcessId);
+                }
+            } while (Process32Next(snapshot, ref entry));
+        }
+        finally
+        {
+            CloseHandle(snapshot);
+        }
+        return map;
+    }
+
+    private static (bool Running, bool AcceptsStop, int ProcessId) QueryServiceRuntime(string name)
+    {
+        var scManager = IntPtr.Zero;
+        var service = IntPtr.Zero;
+        try
+        {
+            scManager = OpenSCManager(null, null, ScManagerConnect);
+            if (scManager == IntPtr.Zero)
+                return default;
+
+            service = OpenService(scManager, name, ServiceQueryStatus);
+            if (service == IntPtr.Zero)
+                return default;
+
+            if (!QueryServiceStatusEx(service, ScStatusProcessInfo, out var status,
+                    Marshal.SizeOf<ServiceStatusProcess>(), out _))
+                return default;
+
+            var running = status.CurrentState is ServiceStateRunning or ServiceStateStartPending;
+            var acceptsStop = (status.ControlsAccepted & ServiceAcceptStop) != 0;
+            return (running, acceptsStop, status.ProcessId);
+        }
+        catch
+        {
+            return default;
+        }
+        finally
+        {
+            if (service != IntPtr.Zero)
+                CloseServiceHandle(service);
+            if (scManager != IntPtr.Zero)
+                CloseServiceHandle(scManager);
+        }
+    }
+
     private static ActionOutcome EnableAll(string[] names, bool observeComponents = true)
     {
+        var installedCount = 0;
+        foreach (var name in names)
+        {
+            if (QueryService(name).Installed)
+                installedCount++;
+        }
+        if (installedCount == 0)
+            return new ActionOutcome(true, 0, 0, 0);
+
         var ok = true;
         var handled = 0;
         // GuardService starts and immediately exits; waiting for it must not
@@ -703,9 +1058,16 @@ internal static partial class HonorServicesController
     private static List<string> EnableOrder(string[] names)
     {
         var ordered = new List<string>(names.Length);
+        // Bring QaxEngManager up before QAXDefender.SDK so the SDK sees its engine ready.
         foreach (var name in names)
         {
-            if (!IsGuardService(name))
+            if (string.Equals(name, "QaxEngManager", StringComparison.OrdinalIgnoreCase))
+                ordered.Add(name);
+        }
+        foreach (var name in names)
+        {
+            if (!IsGuardService(name)
+                && !string.Equals(name, "QaxEngManager", StringComparison.OrdinalIgnoreCase))
                 ordered.Add(name);
         }
         foreach (var name in names)
@@ -718,6 +1080,9 @@ internal static partial class HonorServicesController
 
     private static bool IsGuardService(string name)
         => string.Equals(name, "GuardService", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSecurityService(string name)
+        => IsKnownName(name, SecurityServiceNames);
 
     private static void WaitForComponentProcesses()
     {
@@ -765,10 +1130,11 @@ internal static partial class HonorServicesController
         try
         {
             using var service = new System.ServiceProcess.ServiceController(name);
-            if (service.Status is not System.ServiceProcess.ServiceControllerStatus.Stopped
-                and not System.ServiceProcess.ServiceControllerStatus.StopPending)
+            var status = service.Status;
+            if (status != System.ServiceProcess.ServiceControllerStatus.Stopped)
             {
-                service.Stop();
+                if (status != System.ServiceProcess.ServiceControllerStatus.StopPending)
+                    service.Stop();
                 service.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
             }
             AppLog.Info($"HONOR service stopped: {name}");
@@ -795,10 +1161,11 @@ internal static partial class HonorServicesController
         try
         {
             using var service = new System.ServiceProcess.ServiceController(name);
-            if (service.Status is not System.ServiceProcess.ServiceControllerStatus.Running
-                and not System.ServiceProcess.ServiceControllerStatus.StartPending)
+            var status = service.Status;
+            if (status != System.ServiceProcess.ServiceControllerStatus.Running)
             {
-                service.Start();
+                if (status != System.ServiceProcess.ServiceControllerStatus.StartPending)
+                    service.Start();
                 // GuardService exits on its own almost immediately; a long
                 // wait here used to add ten seconds to every re-enable.
                 service.WaitForStatus(
@@ -814,8 +1181,7 @@ internal static partial class HonorServicesController
             // and immediately exits, so waiting for Running always times out.
             // For MBAMainService, OSD and updates a timeout means they did not
             // come up and the caller must see the failure.
-            if (IsGuardService(name)
-                || string.Equals(name, SecuritySdkServiceName, StringComparison.OrdinalIgnoreCase))
+            if (IsGuardService(name) || IsSecurityService(name))
             {
                 // GuardService exits immediately by design; the QiAnXin SDK is
                 // known to take longer than the wait on some installations and

@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("HonorMagicBookHelperVerify_" + [System.Guid]::NewGuid().ToString('N'))
@@ -62,6 +62,7 @@ internal static class VerifyMain
         Run("DriverManagerForm.HaveComponentIdsChanged", VerifyDriverComponentDiff);
         Run("ResilientWmiWatcher.Backoff", VerifyWmiBackoff);
         Run("WindowsPowerModeService.Binding", VerifyWindowsPowerModeBinding);
+        Run("HonorServices.ParsingAndFormatting", VerifyHonorServices);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -359,6 +360,61 @@ internal static class VerifyMain
             !WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
                 true, true, WindowsPowerMode.BestPerformance, PowerLineStatus.Online, PowerLineStatus.Online, false),
             "Pending AC BestPerformance stays deferred below 20%");
+    }
+
+    private static void VerifyHonorServices()
+    {
+        AssertEqual(
+            HonorServicesController.ParseImagePath("\"c:\\program files (x86)\\qianxin\\ifl\\QaxEngManager.exe\" /svc-QaxEngManager"),
+            @"c:\program files (x86)\qianxin\ifl\QaxEngManager.exe",
+            "Quoted ImagePath with arguments");
+        AssertEqual(
+            HonorServicesController.ParseImagePath(@"C:\Windows\System32\RPC\OSD\osdservice.exe"),
+            @"C:\Windows\System32\RPC\OSD\osdservice.exe",
+            "Unquoted ImagePath");
+        AssertEqual(HonorServicesController.ParseImagePath(@"\SystemRoot\System32\svchost.exe"), null, "SystemRoot rejected");
+        AssertEqual(HonorServicesController.ParseImagePath(@"\??\C:\driver.sys"), null, "NT device path rejected");
+
+        Assert(HonorServicesController.IsKeptProcessPath(@"C:\Program Files\HONOR\PCManager\qspublic\qaxdefender.exe"), "qspublic kept");
+        Assert(HonorServicesController.IsKeptProcessPath(@"C:\Program Files\HONOR\HnLcdEnhancement\LCD_Service.exe"), "HnLcdEnhancement kept");
+        Assert(HonorServicesController.IsKeptProcessPath(@"C:\Program Files\HONOR\Driver\helper.exe"), "Driver kept");
+        Assert(HonorServicesController.IsKeptProcessPath(@"D:\Portable Software\HonorMagicBookHelper.exe"), "Helper exe kept");
+        Assert(!HonorServicesController.IsKeptProcessPath(@"C:\Program Files\HONOR\BasicService\HnCloudService.exe"), "Core component swept");
+
+        AssertEqual(
+            HonorServicesPage.FormatServicesSummary([
+                new HonorServicesController.HonorServiceState("QAXDefender.SDK", false, false, false),
+                new HonorServicesController.HonorServiceState("QaxEngManager", false, false, false)
+            ], isCore: false),
+            L.T("не установлена", "not installed", "未安装"),
+            "Uninstalled security summary");
+
+        AssertEqual(
+            HonorServicesPage.FormatServicesSummary([
+                new HonorServicesController.HonorServiceState("QAXDefender.SDK", true, false, true),
+                new HonorServicesController.HonorServiceState("QaxEngManager", true, true, false)
+            ], isCore: false),
+            string.Format(L.T("работает {0} из {1}", "running {0} of {1}", "运行中 {0} / {1}"), 1, 2),
+            "Partial running security summary shows 1 of 2");
+
+        AssertEqual(
+            HonorServicesPage.FormatServicesSummary([
+                new HonorServicesController.HonorServiceState("QAXDefender.SDK", true, false, true),
+                new HonorServicesController.HonorServiceState("QaxEngManager", true, false, true)
+            ], isCore: false),
+            L.T("отключена", "disabled", "已禁用"),
+            "Both security services disabled summary");
+
+        var (_, notInstalledError) = HonorServicesPage.FormatOperationLine(
+            new HonorServicesController.HonorServiceActionResult(DateTime.Now, "security", false, 0, 0, 0, null));
+        Assert(!notInstalledError, "Uninstalled security action is not an error");
+
+        var (secFailLine, secFailError) = HonorServicesPage.FormatOperationLine(
+            new HonorServicesController.HonorServiceActionResult(DateTime.Now, "security", false, 1, 0, 0, "未能禁用奇安信防护，详情见日志。"));
+        Assert(secFailError, "Failed security disable is error");
+        Assert(!secFailLine.Contains("已禁用 1 项", StringComparison.Ordinal)
+            && !secFailLine.Contains("disabled · 1", StringComparison.Ordinal),
+            "Failed partial security disable must not claim full disable");
     }
 }
 '@

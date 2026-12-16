@@ -184,18 +184,20 @@ internal sealed class HonorServicesPage : ControlPanelPage
     {
         var generation = ++_stateGeneration;
         IReadOnlyList<HonorServicesController.HonorServiceState> core;
-        HonorServicesController.HonorServiceState security;
+        IReadOnlyList<HonorServicesController.HonorServiceState> security;
         string verification;
         try
         {
             (core, security, verification) = await Task.Run(() =>
             {
                 var coreStates = HonorServicesController.QueryCoreServices();
-                var securityState = HonorServicesController.QuerySecuritySdk();
+                var securityStates = HonorServicesController.QuerySecurityServices();
                 var detail = result is { } parsed && string.IsNullOrWhiteSpace(parsed.Error)
-                    ? FormatCoreVerification(parsed.Target == "core", coreStates)
+                    ? FormatVerification(
+                        parsed.Target == "core",
+                        parsed.Target == "core" ? coreStates : securityStates)
                     : string.Empty;
-                return (coreStates, securityState, detail);
+                return (coreStates, securityStates, detail);
             });
         }
         catch (Exception exception)
@@ -224,23 +226,39 @@ internal sealed class HonorServicesPage : ControlPanelPage
     /// </summary>
     private void ApplyServiceStates(
         IReadOnlyList<HonorServicesController.HonorServiceState> core,
-        HonorServicesController.HonorServiceState security)
+        IReadOnlyList<HonorServicesController.HonorServiceState> security)
     {
-        var installed = core.Count(state => state.Installed);
-        _coreTitleStatus.Text = installed == 0
-            ? L.T("не установлены", "not installed", "未安装")
-            : string.Format(
-                L.T("работает {0} из {1}", "running {0} of {1}", "运行中 {0} / {1}"),
-                core.Count(state => state.Installed && state.Running),
-                installed);
+        _coreTitleStatus.Text = FormatServicesSummary(core, isCore: true);
+        _securityTitleStatus.Text = FormatServicesSummary(security, isCore: false);
+    }
 
-        _securityTitleStatus.Text = !security.Installed
-            ? L.T("не установлена", "not installed", "未安装")
-            : security.Running
-                ? L.T("работает", "running", "运行中")
-                : security.AutostartDisabled
-                    ? L.T("отключена", "disabled", "已禁用")
-                    : L.T("остановлена", "stopped", "已停止");
+    internal static string FormatServicesSummary(
+        IReadOnlyList<HonorServicesController.HonorServiceState> states, bool isCore)
+    {
+        var installed = states.Count(state => state.Installed);
+        if (installed == 0)
+        {
+            return isCore
+                ? L.T("не установлены", "not installed", "未安装")
+                : L.T("не установлена", "not installed", "未安装");
+        }
+
+        var running = states.Count(state => state.Installed && state.Running);
+        if (isCore || running > 0 && installed > 1)
+        {
+            return string.Format(
+                L.T("работает {0} из {1}", "running {0} of {1}", "运行中 {0} / {1}"),
+                running,
+                installed);
+        }
+
+        if (running > 0)
+            return L.T("работает", "running", "运行中");
+
+        var disabled = states.Count(state => state.Installed && state.AutostartDisabled);
+        return disabled == installed
+            ? L.T("отключена", "disabled", "已禁用")
+            : L.T("остановлена", "stopped", "已停止");
     }
 
     private async Task RunAsync(bool enable, bool security)
@@ -270,13 +288,32 @@ internal sealed class HonorServicesPage : ControlPanelPage
         SetCoreButtonsEnabled(true);
         SetSecurityButtonsEnabled(true);
 
+        var parsed = ShowResult();
         if (outcome == HardwareApplyOutcome.Applied)
-            SetApplied(status);
+        {
+            var expectedTarget = security ? "security" : "core";
+            if (parsed is { Services: 0, ProcessesStopped: 0, ProcessesRemaining: 0, Error: null } actionResult
+                && string.Equals(actionResult.Target, expectedTarget, StringComparison.Ordinal))
+            {
+                SetStatus(status, security
+                    ? L.T("Защита QiAnXin не установлена.",
+                        "QiAnXin protection is not installed.",
+                        "未安装奇安信防护，无需操作。")
+                    : L.T("Службы HONOR не установлены.",
+                        "HONOR services are not installed.",
+                        "未安装荣耀服务，无需操作。"), null);
+            }
+            else
+            {
+                SetApplied(status);
+            }
+        }
         else
+        {
             SetStatus(status, DescribeOutcome(outcome, error),
                 outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+        }
 
-        var parsed = ShowResult();
         await RefreshServiceStatesAsync(parsed);
     }
 
@@ -310,10 +347,37 @@ internal sealed class HonorServicesPage : ControlPanelPage
             return null;
         }
 
+        var (line, isError) = FormatOperationLine(result);
+        _resultLine.Text = line;
+        _resultLine.ForeColor = isError ? AppTheme.Danger : AppTheme.Foreground;
+
+        if (!string.IsNullOrWhiteSpace(result.Error))
+        {
+            _resultDetail.Text = result.Error;
+            _resultDetail.ForeColor = AppTheme.Danger;
+            return result;
+        }
+
+        _resultDetail.ForeColor = AppTheme.Muted;
+        _resultDetail.Text = string.Empty;
+        return result;
+    }
+
+    internal static (string Line, bool IsError) FormatOperationLine(HonorServicesController.HonorServiceActionResult result)
+    {
         var time = result.Timestamp.ToString("HH:mm:ss");
         var target = result.Target == "security"
             ? L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护组件")
             : L.T("Службы HONOR", "HONOR services", "荣耀后台服务");
+
+        var hasError = !string.IsNullOrWhiteSpace(result.Error) || result.ProcessesRemaining > 0;
+        if (!hasError && result.Services == 0 && result.ProcessesStopped == 0)
+        {
+            var notInstalled = result.Target == "security"
+                ? L.T("не установлена, делать нечего", "not installed, nothing to do", "未安装，无需操作")
+                : L.T("не установлены, делать нечего", "not installed, nothing to do", "未安装，无需操作");
+            return ($"{time}  {target} · {notInstalled}", false);
+        }
 
         string line;
         if (result.Target == "security")
@@ -321,10 +385,14 @@ internal sealed class HonorServicesPage : ControlPanelPage
             line = result.Enabled
                 ? result.Services == 0
                     ? $"{time}  {target} · " + L.T("включить не удалось", "could not be re-enabled", "重新启用失败")
-                    : $"{time}  {target} · " + L.T($"включено · {result.Services}", $"re-enabled · {result.Services}", $"已重新启用 {result.Services} 项")
+                    : hasError
+                        ? $"{time}  {target} · " + L.T($"включено частично · {result.Services}", $"partially re-enabled · {result.Services}", $"部分已重新启用 · {result.Services} 项")
+                        : $"{time}  {target} · " + L.T($"включено · {result.Services}", $"re-enabled · {result.Services}", $"已重新启用 {result.Services} 项")
                 : result.Services == 0
                     ? $"{time}  {target} · " + L.T("отключить не удалось", "could not be disabled", "禁用失败")
-                    : $"{time}  {target} · " + L.T($"отключено · {result.Services}", $"disabled · {result.Services}", $"已禁用 {result.Services} 项");
+                    : hasError
+                        ? $"{time}  {target} · " + L.T($"отключено частично · {result.Services}", $"partially disabled · {result.Services}", $"部分已禁用 · {result.Services} 项")
+                        : $"{time}  {target} · " + L.T($"отключено · {result.Services}", $"disabled · {result.Services}", $"已禁用 {result.Services} 项");
         }
         else if (result.Enabled)
         {
@@ -334,11 +402,25 @@ internal sealed class HonorServicesPage : ControlPanelPage
                         "{0}  HONOR services could not be re-enabled",
                         "{0}  荣耀服务重新启用失败"),
                     time)
-                : string.Format(
-                    L.T("{0}  службы HONOR включены обратно · {1}",
-                        "{0}  HONOR services re-enabled · {1}",
-                        "{0}  已重新启用 {1} 个荣耀服务"),
-                    time, result.Services);
+                : hasError
+                    ? string.Format(
+                        L.T("{0}  службы HONOR включены частично · {1}",
+                            "{0}  HONOR services partially re-enabled · {1}",
+                            "{0}  部分已重新启用 {1} 个荣耀服务"),
+                        time, result.Services)
+                    : string.Format(
+                        L.T("{0}  службы HONOR включены обратно · {1}",
+                            "{0}  HONOR services re-enabled · {1}",
+                            "{0}  已重新启用 {1} 个荣耀服务"),
+                        time, result.Services);
+        }
+        else if (hasError && result.Services == 0 && result.ProcessesStopped == 0)
+        {
+            line = string.Format(
+                L.T("{0}  службы HONOR отключить не удалось",
+                    "{0}  HONOR services could not be disabled",
+                    "{0}  荣耀服务禁用失败"),
+                time);
         }
         else
         {
@@ -356,21 +438,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
                 result.ProcessesRemaining);
         }
 
-        _resultLine.Text = line;
-        _resultLine.ForeColor = result.Error is null && result.ProcessesRemaining == 0
-            ? AppTheme.Foreground
-            : AppTheme.Danger;
-
-        if (!string.IsNullOrWhiteSpace(result.Error))
-        {
-            _resultDetail.Text = result.Error;
-            _resultDetail.ForeColor = AppTheme.Danger;
-            return result;
-        }
-
-        _resultDetail.ForeColor = AppTheme.Muted;
-        _resultDetail.Text = string.Empty;
-        return result;
+        return (line, hasError);
     }
 
     /// <summary>
@@ -378,15 +446,16 @@ internal sealed class HonorServicesPage : ControlPanelPage
     /// are read from an ordinary process too, so "actually stopped
     /// and disabled" is confirmed by fact, not only by the task's report.
     /// </summary>
-    private static string FormatCoreVerification(
+    private static string FormatVerification(
         bool core, IReadOnlyList<HonorServicesController.HonorServiceState> states)
     {
-        if (!core)
-            return string.Empty;
-
         var installed = states.Count(state => state.Installed);
         if (installed == 0)
-            return L.T("PC Manager не установлен, служб нет.", "PC Manager is not installed, no services.", "电脑管家未安装，无服务可停用。");
+        {
+            return core
+                ? L.T("PC Manager не установлен, служб нет.", "PC Manager is not installed, no services.", "电脑管家未安装，无服务可操作。")
+                : L.T("Защита QiAnXin не установлена, служб нет.", "QiAnXin protection is not installed, no services.", "奇安信防护未安装，无服务可操作。");
+        }
 
         var running = states.Count(state => state.Installed && state.Running);
         var autostart = states.Count(state => state.Installed && !state.AutostartDisabled);

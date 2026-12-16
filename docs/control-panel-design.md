@@ -2771,6 +2771,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **电源插拔自动切换调整**：`电池供电` 行移除「最佳性能」并保留「最佳能效 / 平衡」，历史存量 `BestPerformance` 在读取时按「平衡」归一化；`接通电源` 行保留「最佳性能」并在开机完成一次充满检查后与插拔电源 `StatusChange` 时通过 `Elevation.Never` 静默联动（不足 20% 时记 `_pendingAcPerformanceOnCharge` 并在充至 20% 后自动补切；保持 `Online` 时的常规 1% 电量变化不再覆盖用户手动关闭）。
 - **验证**：`verify.ps1` 新增 `WindowsPowerModeService.Binding` 测试用例；`dotnet build` 与 `verify.ps1` 全量通过。
 
+---
+
+## 64. 荣耀服务与奇安信防护禁用链路修复（2.23.1）
+
+- **奇安信双服务并列治理**：`HonorServicesController` 将 `SecurityServiceNames` 扩展为 `["QAXDefender.SDK", "QaxEngManager"]`（禁用同时关闭自启、检查并终止两个安装目录及 SCM `QueryServiceStatusEx` 查出的服务 `dwProcessId` 进程，恢复时按 `QaxEngManager` → `QAXDefender.SDK` 顺序恢复并启动）；`HonorServicesPage` 与 `HardwareSelfTestService` 同步展示两项防护服务的汇总运行状态。
+- **停服顺序与保留目录防误杀**：`DisableAll` 改为先对全部核心服务调用 `TryDisableAutostart` 阻止看门狗或 SCM 故障重启策略重新拉起，停掉 `MBAMainService` 后立即清理 `MBAProcessWatcher`，并通过 `CreateToolhelp32Snapshot` 检查进程子树——仅当子树不含 `IsKeptProcessPath`（`qspublic` / `HnLcdEnhancement` / `Driver` / `HonorMagicBookHelper.exe`）及奇安信服务 PID 时才使用整树结束；同时修复 `TryStopService` / `TryStartService` 在 `StopPending` / `StartPending` 状态跳过 `WaitForStatus` 的问题。
+- **未安装与部分失败文案对齐**：核心或奇安信服务全部未安装时不再按失败报错，而是直接提示「未安装，无需操作」并写中性结果行；`DisableSecuritySdk` 仅在服务确实已停止且已禁用自启时计入完成数，`HonorServicesPage.FormatOperationLine` 在存在失败或残留进程时按失败/部分完成展示，避免主行出现「已禁用 1 项」的矛盾提示。
+- **验证**：`verify.ps1` 新增 `HonorServices.ParsingAndFormatting` 测试用例，校验 `ParseImagePath`、`IsKeptProcessPath`、未安装与多服务状态摘要及失败结果行格式化。
+
 
 
 

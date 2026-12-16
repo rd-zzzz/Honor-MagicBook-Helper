@@ -73,6 +73,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private const int ResumeRestoreCheckCount = 3;
     private const int ResumeRestoreIntervalMilliseconds = 2_500;
     private readonly SemaphoreSlim _resumeRestoreLock = new(1, 1);
+    private EventWaitHandle? _activateEvent;
+    private RegisteredWaitHandle? _activateWait;
     private int _openWindowCount;
 
     internal HelperApplicationContext()
@@ -159,8 +161,43 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _winKeyLock.Start();
         _eyeCare.Start();
         _externalBrightness.Start();
+        RegisterSecondInstanceActivation();
         ScheduleIdleTrimIfQuiet(StartupTrimDelayMilliseconds);
         _ = Task.Run(StartHardwareServices);
+    }
+
+    private void RegisterSecondInstanceActivation()
+    {
+        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ActivateEventName);
+        _activateWait = ThreadPool.RegisterWaitForSingleObject(
+            _activateEvent,
+            (_, _) => RunOnUiThread(ActivateControlPanel),
+            state: null,
+            millisecondsTimeOutInterval: Timeout.Infinite,
+            executeOnlyOnce: false);
+    }
+
+    private void ActivateControlPanel()
+    {
+        if (_disposed)
+            return;
+
+        var existing = Application.OpenForms.OfType<ControlPanelForm>().FirstOrDefault();
+        if (existing is { IsDisposed: false })
+        {
+            if (existing.IsHiding)
+                existing.SlideIn();
+            if (existing.WindowState == FormWindowState.Minimized)
+                existing.WindowState = FormWindowState.Normal;
+            NativeMethods.SetForegroundWindow(existing.Handle);
+            existing.Activate();
+            existing.BringToFront();
+            return;
+        }
+
+        var panel = ShowControlPanel();
+        if (!panel.IsDisposed)
+            NativeMethods.SetForegroundWindow(panel.Handle);
     }
 
     private void ScheduleIdleTrimIfQuiet(int delayMilliseconds = 2_000)
@@ -344,6 +381,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _hidNotification = IntPtr.Zero;
             }
             NotificationOverlay.Shutdown();
+            _activateWait?.Unregister(null);
+            _activateWait = null;
+            _activateEvent?.Dispose();
+            _activateEvent = null;
             _uiDispatcher.Dispose();
             _trayHoverTimer.Dispose();
             _trayHoverSettleTimer.Dispose();

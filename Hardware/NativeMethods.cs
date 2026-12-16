@@ -199,9 +199,15 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool AppendMenuW(IntPtr menu, uint flags, IntPtr idNewItem, string? newItem);
 
+    internal const uint AsfwAny = unchecked((uint)-1);
+
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetForegroundWindow(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool AllowSetForegroundWindow(uint processId);
 
     [LibraryImport("user32.dll")]
     internal static partial int TrackPopupMenuEx(

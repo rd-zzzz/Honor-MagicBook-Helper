@@ -27,6 +27,7 @@ internal sealed class ExternalBrightnessService : IDisposable
     private int _probing;
     private int _displayChangeGeneration;
     private int _writeWorkerStarted;
+    private int _wmiReconnectGeneration;
     private int? _syncWriteResult; // null = idle, 1 = applied, 0 = failed
     private string? _lastWriteError;
     private ManagementEventWatcher? _wmiWatcher;
@@ -261,6 +262,7 @@ internal sealed class ExternalBrightnessService : IDisposable
                 scope.Connect();
                 var watcher = new ManagementEventWatcher(scope, new WqlEventQuery("SELECT * FROM WmiMonitorBrightnessEvent"));
                 watcher.EventArrived += OnInternalBrightnessEvent;
+                watcher.Stopped += OnWmiWatcherStopped;
                 watcher.Start();
                 _wmiWatcher = watcher;
             }
@@ -384,6 +386,7 @@ internal sealed class ExternalBrightnessService : IDisposable
         try
         {
             watcher.EventArrived -= OnInternalBrightnessEvent;
+            watcher.Stopped -= OnWmiWatcherStopped;
             watcher.Stop();
         }
         catch (Exception)
@@ -392,6 +395,57 @@ internal sealed class ExternalBrightnessService : IDisposable
         finally
         {
             watcher.Dispose();
+        }
+    }
+
+    private void OnWmiWatcherStopped(object sender, StoppedEventArgs eventArgs)
+    {
+        int generation;
+        lock (_watcherLock)
+        {
+            if (_disposed || !ReferenceEquals(sender, _wmiWatcher))
+                return;
+
+            StopWmiWatcherLocked();
+            generation = ++_wmiReconnectGeneration;
+        }
+
+        AppLog.Error($"WmiMonitorBrightnessEvent watcher stopped ({eventArgs.Status}); scheduling reconnect");
+        _ = ReconnectWmiWatcherAsync(generation);
+    }
+
+    private async Task ReconnectWmiWatcherAsync(int generation)
+    {
+        int[] delays = [2_000, 5_000, 15_000];
+        foreach (var delay in delays)
+        {
+            try
+            {
+                await Task.Delay(delay, _disposeCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (_disposed || Volatile.Read(ref _wmiReconnectGeneration) != generation)
+                return;
+
+            UpdateInternalSyncSubscription();
+            lock (_watcherLock)
+            {
+                if (_disposed || _wmiReconnectGeneration != generation)
+                    return;
+
+                var stillNeeded = HardwareSettings.ExternalBrightnessSync
+                    && Monitors.Any(monitor => monitor.SupportsBrightness);
+                if (!stillNeeded || _wmiWatcher is not null)
+                {
+                    if (_wmiWatcher is not null)
+                        AppLog.Info("WmiMonitorBrightnessEvent monitoring restored");
+                    return;
+                }
+            }
         }
     }
 

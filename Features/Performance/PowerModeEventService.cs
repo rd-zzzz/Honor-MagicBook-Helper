@@ -60,7 +60,12 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action _onControlPanelKey;
     private readonly Action? _onYoyoKey;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
+    private static readonly int[] ReconnectDelaysMilliseconds = [2_000, 5_000, 15_000, 30_000, 30_000];
+
+    private readonly Lock _watcherLock = new();
     private ManagementEventWatcher? _watcher;
+    private int _reconnectGeneration;
+    private volatile bool _disposed;
     private long _lastEventTime = -500;
     // Negative values, so that soon after system boot, when
     // TickCount64 is still small, the first press does not fall under its own threshold.
@@ -104,28 +109,124 @@ internal sealed class PowerModeEventService : IDisposable
 
     internal void Start()
     {
-        var scope = new ManagementScope(@"\\.\root\wmi");
-        scope.Connect();
-        _watcher = new ManagementEventWatcher(scope, new WqlEventQuery("SELECT * FROM OemWMIEvent"));
-        _watcher.EventArrived += OnEventArrived;
-        _watcher.Start();
+        lock (_watcherLock)
+        {
+            if (_disposed || _watcher is not null)
+                return;
+
+            StartWatcherLocked();
+        }
     }
 
     public void Dispose()
     {
-        if (_watcher is null)
+        lock (_watcherLock)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+            _reconnectGeneration++;
+            StopWatcherLocked();
+        }
+    }
+
+    private void StartWatcherLocked()
+    {
+        var scope = new ManagementScope(@"\\.\root\wmi");
+        scope.Connect();
+        var watcher = new ManagementEventWatcher(scope, new WqlEventQuery("SELECT * FROM OemWMIEvent"));
+        watcher.EventArrived += OnEventArrived;
+        watcher.Stopped += OnWatcherStopped;
+        watcher.Start();
+        _watcher = watcher;
+    }
+
+    private void StopWatcherLocked()
+    {
+        var watcher = Interlocked.Exchange(ref _watcher, null);
+        if (watcher is null)
             return;
 
-        _watcher.EventArrived -= OnEventArrived;
+        watcher.EventArrived -= OnEventArrived;
+        watcher.Stopped -= OnWatcherStopped;
         try
         {
-            _watcher.Stop();
+            watcher.Stop();
         }
         catch (ManagementException)
         {
         }
-        _watcher.Dispose();
-        _watcher = null;
+        catch (System.Runtime.InteropServices.COMException)
+        {
+        }
+        finally
+        {
+            watcher.Dispose();
+        }
+    }
+
+    private void OnWatcherStopped(object sender, StoppedEventArgs eventArgs)
+    {
+        int generation;
+        lock (_watcherLock)
+        {
+            if (_disposed || !ReferenceEquals(sender, _watcher))
+                return;
+
+            StopWatcherLocked();
+            generation = ++_reconnectGeneration;
+        }
+
+        AppLog.Error($"HONOR WMI event monitoring stopped ({eventArgs.Status}); scheduling reconnect");
+        ScheduleReconnect(attempt: 0, generation);
+    }
+
+    private void ScheduleReconnect(int attempt, int generation)
+    {
+        if (_disposed || attempt >= ReconnectDelaysMilliseconds.Length)
+            return;
+
+        var delay = ReconnectDelaysMilliseconds[attempt];
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(delay).ConfigureAwait(false);
+            if (_disposed)
+                return;
+
+            try
+            {
+                lock (_watcherLock)
+                {
+                    if (_disposed || generation != _reconnectGeneration)
+                        return;
+
+                    StartWatcherLocked();
+                }
+
+                AppLog.Info("HONOR WMI event monitoring restored");
+            }
+            catch (Exception exception)
+            {
+                lock (_watcherLock)
+                {
+                    if (_disposed || generation != _reconnectGeneration)
+                        return;
+
+                    StopWatcherLocked();
+                }
+
+                if (attempt + 1 < ReconnectDelaysMilliseconds.Length)
+                {
+                    AppLog.Error($"HONOR WMI reconnect attempt {attempt + 1} failed", exception);
+                    ScheduleReconnect(attempt + 1, generation);
+                }
+                else
+                {
+                    AppLog.Error("HONOR WMI event monitoring could not be restored after retries", exception);
+                }
+            }
+        });
     }
 
     private void OnEventArrived(object sender, EventArrivedEventArgs eventArgs)

@@ -4,6 +4,8 @@ namespace HonorMagicBookHelper;
 
 internal static class Program
 {
+    internal const string ActivateEventName = "HonorMagicBookHelper.ActivatePanel";
+
     /// <summary>
     /// Applies a single hardware setting. Returns false if the argument
     /// value was not parsed; throws an exception when the hardware refuses.
@@ -161,11 +163,32 @@ internal static class Program
         return RunTray();
     }
 
+    private static void SignalRunningInstance()
+    {
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var activateEvent))
+            {
+                using (activateEvent)
+                {
+                    NativeMethods.AllowSetForegroundWindow(NativeMethods.AsfwAny);
+                    activateEvent.Set();
+                }
+                return;
+            }
+
+            Thread.Sleep(30);
+        }
+    }
+
     private static int RunTray()
     {
         using var mutex = new Mutex(false, "HonorMagicBookHelper.SingleInstance", out var createdNew);
         if (!createdNew)
+        {
+            SignalRunningInstance();
             return 0;
+        }
 
         // A slot left by the previous process that died between reserving it and
         // starting the task would block every later command: nothing else can clear

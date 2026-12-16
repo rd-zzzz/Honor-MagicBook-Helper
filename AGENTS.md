@@ -63,10 +63,11 @@
   - 例外：`ApplicationUpdateService.ReplaceElevatedAsync` 故意调用 `powershell.exe`，因为每台 Windows 都自带它。别改这一处。
   - 从 Windows PowerShell 5.1 调用 `pwsh -Command "..."` 时，`$变量` 与内层双引号会被外层 PS 5.1 提前展开或剥离；包含变量的脚本一律改用 `-File` 或单引号传参。
 - 编译通过就是验证的上限：多数命令行分支需要管理员权限或已注册的特权任务，没有真实荣耀硬件跑不出预期效果。改了硬件相关代码，要在回复里说明在其他机型上、或硬件没有响应时会怎样降级。
-- 不依赖 WinForms/WMI 的纯逻辑写成静态纯函数（例如 `BatteryProtectionController.Thresholds`），方便以后补单测。
+- 不依赖 WinForms/WMI 的纯逻辑写成静态纯函数（例如 `BatteryProtectionController.Thresholds`），并纳入零依赖的 `.\verify.ps1`（临时目录构建后即删）校验回归。
 - 需要实际跑一段逻辑时，在仓库外建临时项目链接本仓库源码（做法见 `docs/control-panel-design.md` §29.8），跑完就删，永远不进仓库。
   - 离屏验证异步 UI 前先装上 `WindowsFormsSynchronizationContext`，否则 `await` 之后的代码跑在线程池上，读到的控件状态是竞态结果，看起来像产品 bug。
 - 离屏渲染测不出真实点击、键盘焦点和其他缩放比例。没在真机上看过的，在回复和设计稿的验证小节里写明。
+- 涉及异步化、并发取消、锁/事件订阅、`Dispose()`、键盘钩子或焦点重绘的改动，提交前必须对照 diff 做一次调用链对抗自审（核对调用线程、`await` 后 `_busy`/代数守卫、外层 `catch` 是否吞取消、提前 `return` 是否跳过收尾、`Dispose` 与工作协程谁先结束）——`dotnet build` 0 警告拦不住竞态与生命周期缺陷。
 
 ### 3. 替换本机正在运行的版本
 
@@ -87,8 +88,8 @@
 
 满足下面三条就直接提交到当前分支：
 
-- `dotnet build` 0 警告 0 错误；
-- 已按[完成前检查](#完成前检查文档同步)补齐文档；
+- `dotnet build` 0 警告 0 错误，且 `.\verify.ps1` 全部通过；
+- 已按[完成前检查](#完成前检查文档同步)补齐文档（含并发/生命周期改动的对抗自审）；
 - 临时探针和调试文件已清理。
 
 提交写法：
@@ -127,8 +128,8 @@
 
 - `WinKeyLockService`（`WH_KEYBOARD_LL`）与 `SystemKeys` 不写硬件、不经 `HardwareCommand.ApplyAsync`，在托盘 UI 线程运行并受 Windows UIPI 限制（不拦截管理员权限前台窗口）。
 - 荣耀笔记本的物理 `Fn` 键由键盘 EC 固件内部处理，不产生 OS 虚拟键（实测 `Fn + Win` 在 Hook、RawInput、HID 与 `OemWMIEvent` 中均与单按 `Win` 无异）；不要尝试用系统层钩子识别 `Fn` 组合。
-- `WH_KEYBOARD_LL` 回调只做纯内存状态判定，写 `HardwareSettings` 与弹出通知必须经 `BeginInvoke` 异步投递——回调内做 I/O 或 UI 操作会触发 `LowLevelHooksTimeout` 导致系统直接摘钩。
-- 注入 `0xE8` 掩码键压制开始菜单时必须写入 `OwnExtraInfo` 并在回调开头按该标记放行，防止重入死循环；切模式时只在真正 `UnhookWindowsHookEx` 时清状态，仅吞掉自己拦截过 `KeyDown` 的对应 `KeyUp`，避免热键解锁瞬间卡键。
+- `WH_KEYBOARD_LL` 回调只做纯内存状态判定，写 `HardwareSettings` 与弹出通知必须经 `BeginInvoke` 异步投递（如 `PostOnUiThread`）——不得经过带 `if (!InvokeRequired) action()` 短路的分发器，因为低级钩子本身就跑在 UI 线程上，短路会退化成同步执行并触发 `LowLevelHooksTimeout`。
+- 注入 `0xE8` 掩码键压制开始菜单时必须写入 `OwnExtraInfo` 并在回调开头按该标记放行，防止重入死循环；切模式时只在真正 `UnhookWindowsHookEx` 时清状态，仅吞掉自己拦截过 `KeyDown` 的对应 `KeyUp`，并挂接 `EVENT_SYSTEM_DESKTOPSWITCH` 在切入 UAC / `Ctrl+Alt+Del` 安全桌面时重置过滤状态，避免丢 `KeyUp` 卡键。
 
 ### 状态与读数
 
@@ -136,6 +137,13 @@
 - 能算出下一次时机的用一次性定时器（护眼、定时背光），没有计划就不唤醒；固定间隔轮询一天会把 CPU 从空闲里叫醒几千次。
 - 每秒读数不用 `Win32_PerfFormattedData_*`（一次几百毫秒，会卡 UI 线程），改用 PDH（`PdhAddEnglishCounter` 在中文系统上也能用）或 P/Invoke。
 - 网络速率只统计默认路由所在的网卡（`GetBestInterface`），否则 Hyper-V/WSL 的虚拟网卡会把同一份流量算两遍。
+
+### 异步、并发与 WMI 订阅
+
+- 同步查询移进 `Task.Run` 前，先给共享静态缓存加锁；`await` 回到 UI 线程后除 `IsDisposed` 与代数外，还需检查 `_busy` 等操作锁，否则窗口激活回刷会把正在应用的用户状态覆写回旧值。
+- 支持联动 `CancellationToken` 的方法禁止在最外层用无条件 `catch (Exception)` 吞掉 `OperationCanceledException`，并行任务异常退出前需先等待已取消的兄弟任务，避免误报错误日志或触发 `UnobservedTaskException`。
+- 含后台工作循环的 `IDisposable` 服务在 `Dispose()` 中先置 `_disposed` 并取消令牌，不要在工作循环仍在排空退出时提前释放它正在读取的 `CancellationTokenSource` 或 `SemaphoreSlim`（未访问 WaitHandle 时无内核句柄泄漏），且等待与排空必须完整位于 `try/catch (OperationCanceledException)` 内。
+- `ManagementEventWatcher` 订阅与重连统一使用 `Hardware/ResilientWmiWatcher.cs`——`Start()` 可能同步成功随后异步触发 `Stopped`，只有在 `Start()` 成功后才记录引用且仅在连续健康运行后才重置退避，防止泄漏 watcher 或陷入 2 秒无限重连风暴。
 
 ### 控制面板 UI
 
@@ -164,6 +172,7 @@
 - 每秒刷新的读数用普通 `Label`，不用 `FadingLabel`：后者每次赋值都重新淡入，一秒一次就是闪烁。
 - 尺寸会变、又自己画边框的控件，构造时设 `ResizeRedraw` 或改完尺寸立刻 `Invalidate()`：系统只重绘新露出的那一条。
 - `ButtonBase` 派生的自绘控件不触发 `Paint`，调 `base.OnPaint` 会把系统按钮画到上面。要在它上面叠装饰，就用一个包住它的 `Panel` 画。
+- 直接继承 `Control`（非 `ButtonBase`）且依赖 `Focused` / `ShowFocusCues` 的自绘控件，必须覆写 `OnGotFocus`、`OnLostFocus` 和 `OnChangeUICues(ChangeFocus)` 调用 `Invalidate()`——`Control` 基类不会在焦点变化时自动重绘。
 - 卡片标题行右侧的状态只放控件本身显示不出来的信息（实时值、读数失效的原因）。
 
 **语言、主题与文案**

@@ -117,9 +117,11 @@ internal sealed partial class DriverUpdateService
             + $"{installedComponents.Count} detected, {serverRequestComponents.Count} requested");
         AppLog.Info($"Installed component versions: {dashboard}");
 
-        var (apiUpdates, apiVersions) = await CheckPlatformAsync(
-            request, serverRequestComponents, cancellationToken);
-        var availableApiUpdates = await FilterAvailableDownloadsAsync(apiUpdates, cancellationToken);
+        var platformTask = CheckAndFilterPlatformAsync(request, serverRequestComponents, cancellationToken);
+        using var supportSiteCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var supportSiteTask = CheckSupportSiteAsync(machine, serverRequestComponents, supportSiteCts.Token);
+
+        var (apiUpdates, apiVersions, availableApiUpdates) = await platformTask;
         var platformHasMissingDownloads = availableApiUpdates.Count < apiUpdates.Count;
         // A component the platform did not answer for is not a component that is up to date:
         // on the tested model the platform lists 9 packages where the catalog has 58, and the
@@ -128,12 +130,32 @@ internal sealed partial class DriverUpdateService
         // about - otherwise the BIOS card and a dozen rows would lose their version.
         var platformCoveredIds = availableApiUpdates.Select(update => update.Component.Id).ToHashSet();
         var platformCoversRequest = serverRequestComponents.All(component => platformCoveredIds.Contains(component.Id));
-        var (siteComponents, siteUpdates, siteVersions, siteCheckComplete) = !platformHasMissingDownloads
+
+        IReadOnlyList<DriverComponent> siteComponents;
+        IReadOnlyList<DriverUpdate> siteUpdates;
+        IReadOnlyDictionary<int, string> siteVersions;
+        bool siteCheckComplete;
+        if (!platformHasMissingDownloads
             && platformCoversRequest
-            && (availableApiUpdates.Count > 0 || apiVersions.Count > 0)
-            ? (Array.Empty<DriverComponent>(), Array.Empty<DriverUpdate>(),
-                (IReadOnlyDictionary<int, string>)new Dictionary<int, string>(), true)
-            : await CheckSupportSiteAsync(machine, serverRequestComponents, cancellationToken);
+            && (availableApiUpdates.Count > 0 || apiVersions.Count > 0))
+        {
+            supportSiteCts.Cancel();
+            try
+            {
+                await supportSiteTask;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+            }
+            siteComponents = Array.Empty<DriverComponent>();
+            siteUpdates = Array.Empty<DriverUpdate>();
+            siteVersions = new Dictionary<int, string>();
+            siteCheckComplete = true;
+        }
+        else
+        {
+            (siteComponents, siteUpdates, siteVersions, siteCheckComplete) = await supportSiteTask;
+        }
         var availableSiteUpdates = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
         // When several packages map to the same component, prefer one whose version
         // can be compared with the installed driver at all: a build-date package
@@ -244,6 +266,19 @@ internal sealed partial class DriverUpdateService
             return group.Updates;
         });
         return (await Task.WhenAll(checks)).SelectMany(group => group).ToArray();
+    }
+
+    private static async Task<(
+        IReadOnlyList<DriverUpdate> Updates,
+        IReadOnlyDictionary<int, string> AvailableVersions,
+        IReadOnlyList<DriverUpdate> AvailableUpdates)> CheckAndFilterPlatformAsync(
+        object request,
+        IReadOnlyList<DriverComponent> components,
+        CancellationToken cancellationToken)
+    {
+        var (updates, versions) = await CheckPlatformAsync(request, components, cancellationToken);
+        var availableUpdates = await FilterAvailableDownloadsAsync(updates, cancellationToken);
+        return (updates, versions, availableUpdates);
     }
 
     private static async Task<(
@@ -1318,7 +1353,7 @@ internal sealed partial class DriverUpdateService
     // not one of the domains the request itself goes to. Missing it dropped every package
     // the platform offered: the check reported "0 updates" while HONOR did have them, and
     // only the slower support catalog - which hosts its files on honor.com - stayed.
-    private static bool IsOfficialDriverHost(string host)
+    internal static bool IsOfficialDriverHost(string host)
         => IsHostWithin(host, "honor.com")
             || IsHostWithin(host, "hihonor.com")
             || IsHostWithin(host, "hihonorcloud.com")
@@ -1404,7 +1439,7 @@ internal sealed partial class DriverUpdateService
         return match.Success ? match.Value.ToUpperInvariant() : string.Empty;
     }
 
-    private static int CompareVersions(string left, string right)
+    internal static int CompareVersions(string left, string right)
     {
         var a = VersionParts(left);
         var b = VersionParts(right);
@@ -1428,7 +1463,7 @@ internal sealed partial class DriverUpdateService
     private static bool IsNewerVersion(string available, string installed)
         => IsComparableVersion(available, installed) && CompareVersions(available, installed) > 0;
 
-    private static bool IsComparableVersion(string available, string installed)
+    internal static bool IsComparableVersion(string available, string installed)
     {
         if (string.IsNullOrWhiteSpace(available) || string.IsNullOrWhiteSpace(installed)
             || installed == "0")

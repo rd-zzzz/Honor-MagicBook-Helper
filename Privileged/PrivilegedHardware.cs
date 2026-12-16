@@ -56,6 +56,28 @@ internal sealed class HardwareCommandBusyException(string message) : InvalidOper
 /// </summary>
 internal sealed class HardwareCommandUnconfirmedException(string message) : InvalidOperationException(message);
 
+internal enum PrivilegedTaskState
+{
+    Ready,
+    NotRegistered,
+    PathMismatch,
+    InvalidArguments,
+    Unavailable
+}
+
+internal enum PrivilegedTaskRebindOutcome
+{
+    Bound,
+    Declined,
+    Failed
+}
+
+internal sealed record PrivilegedTaskInspection(
+    PrivilegedTaskState State,
+    string? RegisteredPath,
+    string ExpectedPath,
+    string? Error = null);
+
 internal static class PrivilegedHardware
 {
     private const string TaskName = "Honor MagicBook Helper Privileged Hardware";
@@ -199,6 +221,68 @@ internal static class PrivilegedHardware
         if (_tasksVerified)
             return true;
 
+        var inspection = InspectTaskCore(logMismatch: true);
+        _tasksVerified = inspection.State == PrivilegedTaskState.Ready;
+        return _tasksVerified;
+    }
+
+    internal static PrivilegedTaskInspection InspectTask()
+    {
+        var inspection = InspectTaskCore(logMismatch: false);
+        _tasksVerified = inspection.State == PrivilegedTaskState.Ready;
+        return inspection;
+    }
+
+    internal static async Task<PrivilegedTaskRebindOutcome> RebindTaskElevatedAsync()
+    {
+        try
+        {
+            var startInfo = new ProcessStartInfo(GetExecutablePath())
+            {
+                UseShellExecute = true,
+                Verb = "runas"
+            };
+            startInfo.ArgumentList.Add("--install-privileged-tasks");
+
+            using var process = Process.Start(startInfo);
+            if (process is null)
+                return PrivilegedTaskRebindOutcome.Failed;
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                AppLog.Error("Privileged task registration did not finish in time");
+                return PrivilegedTaskRebindOutcome.Failed;
+            }
+
+            if (process.ExitCode != 0)
+                return PrivilegedTaskRebindOutcome.Failed;
+
+            _tasksVerified = false;
+            _taskMismatchReported = false;
+            Interlocked.Exchange(ref _taskSettingsReported, 0);
+            return InspectTask().State == PrivilegedTaskState.Ready
+                ? PrivilegedTaskRebindOutcome.Bound
+                : PrivilegedTaskRebindOutcome.Failed;
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
+        {
+            return PrivilegedTaskRebindOutcome.Declined;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not rebind the privileged hardware task", exception);
+            return PrivilegedTaskRebindOutcome.Failed;
+        }
+    }
+
+    private static PrivilegedTaskInspection InspectTaskCore(bool logMismatch)
+    {
+        var expected = GetExecutablePath();
         dynamic? service = null;
         dynamic? folder = null;
         dynamic? task = null;
@@ -208,31 +292,46 @@ internal static class PrivilegedHardware
         {
             service = CreateService();
             folder = service.GetFolder("\\");
-            task = folder.GetTask(TaskName);
+            try
+            {
+                task = folder.GetTask(TaskName);
+            }
+            catch (FileNotFoundException)
+            {
+                return new PrivilegedTaskInspection(PrivilegedTaskState.NotRegistered, null, expected);
+            }
+            catch (COMException exception) when ((uint)exception.HResult == 0x80070002)
+            {
+                return new PrivilegedTaskInspection(PrivilegedTaskState.NotRegistered, null, expected);
+            }
+
             definition = task.Definition;
             action = definition.Actions.Item(1);
-            var executablePath = Convert.ToString(action.Path);
-            _tasksVerified = !string.IsNullOrWhiteSpace(executablePath)
-                && File.Exists(executablePath)
-                && string.Equals(Path.GetFullPath(executablePath), Path.GetFullPath(GetExecutablePath()), StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Convert.ToString(action.Arguments)?.Trim(), "--run-pending-hardware-command", StringComparison.Ordinal);
-            if (!_tasksVerified)
+            var registeredPath = Convert.ToString(action.Path);
+            var arguments = Convert.ToString(action.Arguments)?.Trim();
+            if (string.IsNullOrWhiteSpace(registeredPath)
+                || !File.Exists(registeredPath)
+                || !string.Equals(Path.GetFullPath(registeredPath), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase))
             {
-                // Without this line the log only kept "task unavailable",
-                // and the cause had to be searched for manually: most often the task
-                // was left over from another build because the last elevated
-                // run had re-registered it.
-                ReportTaskMismatch(executablePath);
+                if (logMismatch)
+                    ReportTaskMismatch(registeredPath);
+                return new PrivilegedTaskInspection(PrivilegedTaskState.PathMismatch, registeredPath, expected);
             }
-            else
+
+            if (!string.Equals(arguments, "--run-pending-hardware-command", StringComparison.Ordinal))
             {
+                if (logMismatch)
+                    ReportTaskMismatch(registeredPath);
+                return new PrivilegedTaskInspection(PrivilegedTaskState.InvalidArguments, registeredPath, expected);
+            }
+
+            if (logMismatch)
                 ReportTimeLimit(definition);
-            }
-            return _tasksVerified;
+            return new PrivilegedTaskInspection(PrivilegedTaskState.Ready, registeredPath, expected);
         }
-        catch
+        catch (Exception exception)
         {
-            return false;
+            return new PrivilegedTaskInspection(PrivilegedTaskState.Unavailable, null, expected, exception.Message);
         }
         finally
         {
@@ -607,7 +706,7 @@ internal static class PrivilegedHardware
         _ => null
     };
 
-    private static Func<HardwareSensorSnapshot, HardwareSensorSnapshot>? SnapshotPatchFor(string argument, string value)
+    internal static Func<HardwareSensorSnapshot, HardwareSensorSnapshot>? SnapshotPatchFor(string argument, string value)
     {
         switch (argument)
         {
@@ -749,7 +848,7 @@ internal static class PrivilegedHardware
             && ushort.TryParse(value.AsSpan(separator + 1), out seconds);
     }
 
-    private static bool TryParseResumeState(
+    internal static bool TryParseResumeState(
         string value,
         out KeyboardBacklightLevel? level,
         out ushort seconds,

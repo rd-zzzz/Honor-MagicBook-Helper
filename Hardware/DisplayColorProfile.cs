@@ -143,7 +143,7 @@ internal static class DisplayColorProfile
         return inverted is null ? adapted : Multiply(inverted, adapted);
     }
 
-    private static double[,]? ReadChad(byte[] bytes, int offset)
+    internal static double[,]? ReadChad(byte[] bytes, int offset)
     {
         if (offset < 0 || offset + 44 > bytes.Length)
             return null;
@@ -156,7 +156,7 @@ internal static class DisplayColorProfile
         return matrix;
     }
 
-    private static double[,] Multiply(double[,] left, double[,] right)
+    internal static double[,] Multiply(double[,] left, double[,] right)
     {
         var result = new double[3, 3];
         for (var row = 0; row < 3; row++)
@@ -171,7 +171,7 @@ internal static class DisplayColorProfile
         return result;
     }
 
-    private static double[,]? Invert(double[,] source)
+    internal static double[,]? Invert(double[,] source)
     {
         var matrix = (double[,])source.Clone();
         var inverse = new double[3, 3];

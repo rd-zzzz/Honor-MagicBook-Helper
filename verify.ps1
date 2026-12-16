@@ -1,0 +1,289 @@
+$ErrorActionPreference = 'Stop'
+
+$root = $PSScriptRoot
+$tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("HonorMagicBookHelperVerify_" + [System.Guid]::NewGuid().ToString('N'))
+
+try {
+    New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+
+    $csproj = @"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>HonorMagicBookHelper</RootNamespace>
+    <StartupObject>HonorMagicBookHelper.VerifyMain</StartupObject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.0" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="VerifyMain.cs" />
+    <Compile Include="$root\**\*.cs" Exclude="$root\obj\**\*;$root\bin\**\*" />
+  </ItemGroup>
+</Project>
+"@
+
+    $programCs = @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace HonorMagicBookHelper;
+
+internal static class VerifyMain
+{
+    private static int _passed;
+
+    [STAThread]
+    private static int Main()
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        WindowsFormsSynchronizationContext.AutoInstall = false;
+
+        Run("ControlPanelForm.TryResolvePageShortcut", VerifyPageShortcuts);
+        Run("Controls.Accessibility", VerifyControlAccessibility);
+        Run("WinKeyHookFilter", VerifyWinKeyHookFilter);
+        Run("BrightnessRhythm.Scheduling", VerifyBrightnessRhythm);
+        Run("BatteryProtectionController", VerifyBatteryProtection);
+        Run("RefreshRateController", VerifyRefreshRates);
+        Run("DisplayColorProfile", VerifyColorProfile);
+        Run("HardwareSensorSnapshot", VerifySensorSnapshot);
+        Run("PrivilegedHardware.ResumeAndPatch", VerifyPrivilegedResumeAndPatch);
+        Run("DriverUpdateService.HostAndVersions", VerifyDriverHostAndVersions);
+
+        Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
+        return 0;
+    }
+
+    private static void Run(string name, Action body)
+    {
+        body();
+        _passed++;
+        Console.WriteLine($"[PASS] {name}");
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException("Assertion failed: " + message);
+    }
+
+    private static void AssertEqual<T>(T actual, T expected, string message)
+    {
+        if (!EqualityComparer<T>.Default.Equals(actual, expected))
+            throw new InvalidOperationException($"{message}: expected <{expected}>, got <{actual}>.");
+    }
+
+    private static void VerifyPageShortcuts()
+    {
+        Assert(ControlPanelForm.TryResolvePageShortcut(Keys.Control | Keys.Tab, 0, 9, out var next), "Ctrl+Tab should resolve");
+        AssertEqual(next, 1, "Ctrl+Tab from 0");
+        Assert(ControlPanelForm.TryResolvePageShortcut(Keys.Control | Keys.Tab, 8, 9, out var wrapForward), "Ctrl+Tab wrap");
+        AssertEqual(wrapForward, 0, "Ctrl+Tab wrap to 0");
+        Assert(ControlPanelForm.TryResolvePageShortcut(Keys.Control | Keys.Shift | Keys.Tab, 0, 9, out var wrapBack), "Ctrl+Shift+Tab wrap");
+        AssertEqual(wrapBack, 8, "Ctrl+Shift+Tab wrap to 8");
+        Assert(ControlPanelForm.TryResolvePageShortcut(Keys.Alt | Keys.D3, 0, 9, out var alt3), "Alt+3");
+        AssertEqual(alt3, 2, "Alt+3 maps to index 2");
+        Assert(ControlPanelForm.TryResolvePageShortcut(Keys.Control | Keys.NumPad5, 0, 9, out var ctrlPad5), "Ctrl+NumPad5");
+        AssertEqual(ctrlPad5, 4, "Ctrl+NumPad5 maps to index 4");
+        Assert(!ControlPanelForm.TryResolvePageShortcut(Keys.Alt | Keys.D9, 0, 8, out _), "Out-of-range page index must not match");
+        Assert(!ControlPanelForm.TryResolvePageShortcut(Keys.Control | Keys.Tab, 0, 0, out _), "Zero pages must not match");
+        Assert(!ControlPanelForm.TryResolvePageShortcut(Keys.Control | Keys.Shift | Keys.D2, 0, 9, out _), "Ctrl+Shift+digit is not bound");
+    }
+
+    private static void VerifyControlAccessibility()
+    {
+        using var slider = new FlatSlider { AccessibleName = "External Display", Value = 65 };
+        AssertEqual(slider.AccessibilityObject.Role, AccessibleRole.Slider, "FlatSlider role");
+        AssertEqual(slider.AccessibilityObject.Value, "65%", "FlatSlider initial value");
+        slider.Value = 150;
+        AssertEqual(slider.Value, 100, "FlatSlider clamp max");
+        AssertEqual(slider.AccessibilityObject.Value, "100%", "FlatSlider clamped accessible value");
+
+        using var stepper = new HourStepper { Caption = "Turn on at", Value = 8 };
+        AssertEqual(stepper.AccessibilityObject.Role, AccessibleRole.SpinButton, "HourStepper role");
+        AssertEqual(stepper.AccessibilityObject.Value, "08:00", "HourStepper value");
+        AssertEqual(stepper.AccessibleName, "Turn on at", "HourStepper caption AccessibleName");
+
+        using var scrollHost = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, Location = new Point(-20000, -20000), Size = new Size(300, 200) };
+        var panel = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        panel.Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(200, 600) });
+        scrollHost.Controls.Add(panel);
+        scrollHost.Show();
+        panel.PerformLayout();
+        panel.AutoScrollPosition = new Point(0, 180);
+        AssertEqual(-panel.AutoScrollPosition.Y, 180, "Scroll offset applied cleanly");
+        scrollHost.Close();
+    }
+
+    private static void VerifyWinKeyHookFilter()
+    {
+        var filter = new WinKeyHookFilter();
+
+        // Normal mode: LWin passes through without masking; Ctrl+Win toggles once on release.
+        var downNormal = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, true, false, false, 0, false, false, false, false);
+        Assert(!downNormal.Suppress && !downNormal.EmitMaskKeyBeforePassThrough, "Normal LWin down");
+        var upNormal = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, false, true, false, 0, false, false, false, false);
+        Assert(!upNormal.Suppress && !upNormal.ToggleLockMode, "Normal LWin up");
+
+        // BlockAll: LWin down/up suppressed, own injected mask passes through.
+        filter.Reset();
+        var mask = filter.ProcessKey(WinKeyLockMode.BlockAll, true, WinKeyHookFilter.VkMask, true, false, true, WinKeyHookFilter.OwnExtraInfo, false, false, false, false);
+        Assert(!mask.Suppress, "Own injected mask key must pass through");
+        var blockDown = filter.ProcessKey(WinKeyLockMode.BlockAll, true, WinKeyHookFilter.VkLWin, true, false, false, 0, false, false, false, false);
+        Assert(blockDown.Suppress, "BlockAll suppresses LWin down");
+        var blockUp = filter.ProcessKey(WinKeyLockMode.BlockAll, true, WinKeyHookFilter.VkLWin, false, true, false, 0, false, false, false, false);
+        Assert(blockUp.Suppress, "BlockAll suppresses matching LWin up");
+
+        // BlockStandalone: Win+E leaves mask off; standalone Win emits mask before Win up.
+        filter.Reset();
+        _ = filter.ProcessKey(WinKeyLockMode.BlockStandalone, false, WinKeyHookFilter.VkLWin, true, false, false, 0, false, false, false, false);
+        var aloneUp = filter.ProcessKey(WinKeyLockMode.BlockStandalone, false, WinKeyHookFilter.VkLWin, false, true, false, 0, false, false, false, false);
+        Assert(!aloneUp.Suppress && aloneUp.EmitMaskKeyBeforePassThrough, "Standalone LWin up emits mask key");
+
+        _ = filter.ProcessKey(WinKeyLockMode.BlockStandalone, false, WinKeyHookFilter.VkLWin, true, false, false, 0, false, false, false, false);
+        _ = filter.ProcessKey(WinKeyLockMode.BlockStandalone, false, 'E', true, false, false, 0, false, false, false, false);
+        var comboUp = filter.ProcessKey(WinKeyLockMode.BlockStandalone, false, WinKeyHookFilter.VkLWin, false, true, false, 0, false, false, false, false);
+        Assert(!comboUp.Suppress && !comboUp.EmitMaskKeyBeforePassThrough, "Win+E up must not mask");
+
+        // Ctrl+Win shortcut triggers toggle; Ctrl+Win+Right does not.
+        filter.Reset();
+        _ = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, true, false, false, 0, true, true, false, false);
+        var ctrlWinUp = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, false, true, false, 0, true, true, false, false);
+        Assert(ctrlWinUp.ToggleLockMode, "Ctrl+Win toggles lock mode");
+
+        filter.Reset();
+        _ = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, true, false, false, 0, true, true, false, false);
+        _ = filter.ProcessKey(WinKeyLockMode.Normal, true, (int)Keys.Right, true, false, false, 0, true, true, false, false);
+        var ctrlWinRightUp = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, false, true, false, 0, true, true, false, false);
+        Assert(!ctrlWinRightUp.ToggleLockMode, "Ctrl+Win+Right must not toggle");
+    }
+
+    private static void VerifyBrightnessRhythm()
+    {
+        AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: true), 15_000, "Paused delay");
+        AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: false), 5_000, "Plateau read delay");
+
+        // Simulate 1 full minute with riseRange=5 and confirm every integer step 1..5 is visited cleanly.
+        var visitedSteps = new HashSet<int>();
+        long now = 0;
+        long lastRead = 0;
+        while (now <= 60_000)
+        {
+            var delay = BrightnessRhythm.ComputeNextDelayMilliseconds(now, 0, lastRead, 70, paused: false);
+            now += delay;
+            if (now - lastRead >= 5_000)
+                lastRead = now;
+            if (now >= 30_000 && now <= 60_000)
+            {
+                var sec = (now / 1000.0) % 60.0;
+                var phase = sec < 30 ? 0 : sec < 40 ? (sec - 30) / 10 : (60 - sec) / 20;
+                var step = (int)Math.Round(5 * ((1 - Math.Cos(phase * Math.PI)) / 2));
+                visitedSteps.Add(step);
+            }
+        }
+        for (var s = 0; s <= 5; s++)
+            Assert(visitedSteps.Contains(s), $"Rhythm visited step {s}");
+    }
+
+    private static void VerifyBatteryProtection()
+    {
+        AssertEqual(BatteryProtectionController.Thresholds(BatteryProtectionMode.Home), (40, 70), "Home thresholds");
+        AssertEqual(BatteryProtectionController.Thresholds(BatteryProtectionMode.Office), (70, 90), "Office thresholds");
+        AssertEqual(BatteryProtectionController.Thresholds(BatteryProtectionMode.Travel), (95, 100), "Travel thresholds");
+        AssertEqual(BatteryProtectionController.Thresholds(BatteryProtectionMode.Disabled), (0, 100), "Disabled thresholds");
+        AssertEqual(BatteryProtectionController.FromThresholds(70, 90), BatteryProtectionMode.Office, "Reverse thresholds");
+        Assert(BatteryProtectionController.FromThresholds(50, 80) is null, "Custom pair returns null mode");
+        Assert(BatteryProtectionController.TryParseThresholds("45,85", out var s, out var e) && s == 45 && e == 85, "TryParseThresholds");
+        Assert(!BatteryProtectionController.TryParseThresholds("85,45", out _, out _), "Start >= End rejected");
+    }
+
+    private static void VerifyRefreshRates()
+    {
+        var normalized = RefreshRateController.NormalizeRates([59u, 60u, 119u, 120u, 143u, 144u, 164u, 165u, 239u, 240u, 0u]);
+        Assert(normalized.SequenceEqual([60u, 120u, 144u, 165u, 240u]), "NormalizeRates drops NTSC twins and 0");
+        AssertEqual(RefreshRateController.Nearest([60u, 90u, 144u], 120u), 144u, "Nearest prefers closest (144 is 24 away vs 30)");
+        AssertEqual(RefreshRateController.Nearest([60u, 90u], 120u), 90u, "Nearest on 60/90 panel returns 90");
+    }
+
+    private static void VerifyColorProfile()
+    {
+        var id = new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+        var invId = DisplayColorProfile.Invert(id);
+        Assert(invId is not null && Math.Abs(invId[0, 0] - 1.0) < 1e-9, "Identity inverse");
+
+        var singular = new double[,] { { 1, 2, 3 }, { 2, 4, 6 }, { 0, 1, 1 } };
+        Assert(DisplayColorProfile.Invert(singular) is null, "Singular matrix returns null");
+
+        var truncated = new byte[40];
+        Assert(DisplayColorProfile.ReadChad(truncated, 10) is null, "Truncated chad buffer returns null");
+    }
+
+    private static void VerifySensorSnapshot()
+    {
+        var now = new DateTime(DateTime.UtcNow.Ticks, DateTimeKind.Utc);
+        var snap = new HardwareSensorSnapshot(now, 2100, 2200, 48, 32, 1, 70, 90, 2000, 2000, 0, 1);
+        var line = snap.Serialize("req-1");
+        Assert(HardwareSensorSnapshot.TryParse(line, out var parsed), "13-field parse");
+        AssertEqual(parsed, snap, "Snapshot roundtrip");
+
+        var future = snap with { SampledAt = DateTime.UtcNow.AddMinutes(5) };
+        Assert(!future.IsFresh, "Future snapshot is not fresh");
+        var stale = snap with { SampledAt = DateTime.UtcNow.AddSeconds(-35) };
+        Assert(!stale.IsFresh, "35s old snapshot is not fresh");
+        Assert(!HardwareSensorSnapshot.TryParse($"req|{long.MaxValue}|1|2|3|4|5|6|7|8|9|10|11", out _), "Out-of-range DateTime ticks fail safely");
+    }
+
+    private static void VerifyPrivilegedResumeAndPatch()
+    {
+        Assert(PrivilegedHardware.TryParseResumeState("Low,30,Office", out var lvl, out var sec, out var bat), "Parse combined resume");
+        AssertEqual(lvl, KeyboardBacklightLevel.Low, "Resume level");
+        AssertEqual(sec, (ushort)30, "Resume seconds");
+        AssertEqual(bat, BatteryProtectionMode.Office, "Resume battery");
+
+        Assert(PrivilegedHardware.TryParseResumeState("none,0,Travel", out lvl, out sec, out bat), "Parse battery-only resume");
+        Assert(lvl is null && sec == 0 && bat == BatteryProtectionMode.Travel, "Battery-only values");
+        Assert(!PrivilegedHardware.TryParseResumeState("none,0,none", out _, out _, out _), "No-op resume rejected");
+
+        var patch = PrivilegedHardware.SnapshotPatchFor("--apply-resume-state", "High,15,Home");
+        Assert(patch is not null, "SnapshotPatchFor resume");
+        var patched = patch!(new HardwareSensorSnapshot(DateTime.UtcNow, null, null, null, null, null, null, null, null, null, null));
+        AssertEqual(patched.KeyboardBacklightMode, 4, "Patched High mode = 4");
+        AssertEqual(patched.ChargeStart, 40, "Patched Home start = 40");
+        AssertEqual(patched.ChargeEnd, 70, "Patched Home end = 70");
+    }
+
+    private static void VerifyDriverHostAndVersions()
+    {
+        Assert(DriverUpdateService.IsOfficialDriverHost("honor.com"), "honor.com");
+        Assert(DriverUpdateService.IsOfficialDriverHost("update.platform.hihonorcloud.com"), "hihonorcloud subdomain");
+        Assert(DriverUpdateService.IsOfficialDriverHost("update.hihonorcdn.com"), "hihonorcdn subdomain");
+        Assert(!DriverUpdateService.IsOfficialDriverHost("notahonor.com"), "notahonor.com rejected");
+        Assert(!DriverUpdateService.IsOfficialDriverHost("hihonor.com.evil.example"), "suffix spoof rejected");
+
+        Assert(DriverUpdateService.CompareVersions("2.1.0.5", "2.1.0.10") < 0, "Numeric version compare");
+        Assert(DriverUpdateService.CompareVersions("1.12", "1.9") > 0, "BIOS version compare");
+    }
+}
+'@
+
+    Set-Content -Path (Join-Path $tempDir 'Verify.csproj') -Value $csproj -Encoding utf8
+    Set-Content -Path (Join-Path $tempDir 'VerifyMain.cs') -Value $programCs -Encoding utf8
+
+    dotnet run --project (Join-Path $tempDir 'Verify.csproj') --nologo
+    if ($LASTEXITCODE -ne 0) {
+        throw "Verification failed with exit code $LASTEXITCODE"
+    }
+}
+finally {
+    Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+}

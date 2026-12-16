@@ -64,6 +64,10 @@ internal sealed class SettingsPage : ControlPanelPage
     private Label _keepAwakeStatus = null!;
     private CheckBox _startup = null!;
     private CheckBox _notifications = null!;
+    private Button _rebindTask = null!;
+    private Label _taskStatus = null!;
+    private bool _checkingTask;
+    private bool _rebindingTask;
     private Button _resetPosition = null!;
     private Label _updateResult = null!;
     private FlatProgressBar _updateProgress = null!;
@@ -481,6 +485,21 @@ internal sealed class SettingsPage : ControlPanelPage
 
         _startupStatus = CreateStatusLabel();
         section.Controls.Add(_startupStatus);
+
+        section.Controls.Add(CreateRule());
+        section.Controls.Add(CreateGroupCaption(L.T(
+            "Задача без запросов UAC",
+            "UAC-free hardware task",
+            "免 UAC 后台任务")));
+
+        var rebindText = L.T("Привязать к этому файлу", "Bind current path", "绑定当前路径");
+        _rebindTask = CreateActionButton(rebindText, ActionButtonWidth(rebindText), icon: PanelIcon.Shield);
+        _rebindTask.Enabled = false;
+        _rebindTask.Click += async (_, _) => await RebindTaskAsync();
+        section.Controls.Add(_rebindTask);
+
+        _taskStatus = CreateStatusLabel();
+        section.Controls.Add(_taskStatus);
     }
 
     private void BuildDriversCard()
@@ -848,6 +867,7 @@ internal sealed class SettingsPage : ControlPanelPage
             button.Checked = duration == selectedDuration;
         _keepAwakeStopOnUnplug.Checked = HardwareSettings.KeepAwakeStopOnUnplug;
         _updating = false;
+        _ = RefreshTaskStatusAsync();
     }
 
     private void ApplyTheme(AppThemeMode mode)
@@ -1095,6 +1115,104 @@ internal sealed class SettingsPage : ControlPanelPage
             _updating = false;
             SetStatus(_startupStatus, L.T("Не удалось изменить автозапуск: ", "Could not change startup: ", "无法修改开机自启动：")
                 + exception.Message, AppTheme.Danger);
+        }
+    }
+
+    private async Task RefreshTaskStatusAsync()
+    {
+        if (_checkingTask || _rebindingTask || IsDisposed)
+            return;
+
+        _checkingTask = true;
+        try
+        {
+            var inspection = await Task.Run(PrivilegedHardware.InspectTask);
+            if (IsDisposed || _rebindingTask)
+                return;
+
+            ApplyTaskInspection(inspection);
+        }
+        finally
+        {
+            _checkingTask = false;
+        }
+    }
+
+    private void ApplyTaskInspection(PrivilegedTaskInspection inspection)
+    {
+        switch (inspection.State)
+        {
+            case PrivilegedTaskState.Ready:
+                _rebindTask.Enabled = false;
+                SetStatus(_taskStatus, L.T(
+                    "Задача привязана к этому файлу.",
+                    "Task is bound to this file.",
+                    "已绑定当前路径，修改硬件设置不弹 UAC。"));
+                break;
+            case PrivilegedTaskState.NotRegistered:
+                _rebindTask.Enabled = true;
+                SetStatus(_taskStatus, L.T(
+                    "Задача не создана, при изменении настроек появится запрос UAC.",
+                    "Task is missing, changing settings will ask for UAC.",
+                    "尚未注册计划任务，修改硬件设置时会弹出 UAC。"), AppTheme.Danger);
+                break;
+            case PrivilegedTaskState.PathMismatch:
+                _rebindTask.Enabled = true;
+                SetStatus(_taskStatus, L.T(
+                    "Задача указывает на другой файл, при изменении настроек появится запрос UAC.",
+                    "Task points to another file, changing settings will ask for UAC.",
+                    "计划任务指向其他路径，修改硬件设置时会弹出 UAC。"), AppTheme.Danger);
+                break;
+            default:
+                _rebindTask.Enabled = true;
+                SetStatus(_taskStatus, L.T(
+                    "Не удалось проверить задачу, подробности в журнале.",
+                    "Could not verify the task, see the log for details.",
+                    "特权任务状态异常，详情见日志。"), AppTheme.Danger);
+                break;
+        }
+    }
+
+    private async Task RebindTaskAsync()
+    {
+        if (_rebindingTask)
+            return;
+
+        _rebindingTask = true;
+        _rebindTask.Enabled = false;
+        SetBusy(_taskStatus, L.T("Привязываю…", "Binding…", "正在绑定…"));
+
+        try
+        {
+            var outcome = await PrivilegedHardware.RebindTaskElevatedAsync();
+            if (IsDisposed)
+                return;
+
+            switch (outcome)
+            {
+                case PrivilegedTaskRebindOutcome.Bound:
+                    _rebindTask.Enabled = false;
+                    SetStatus(_taskStatus, L.T(
+                        "Привязка обновлена.",
+                        "Binding updated.",
+                        "已绑定当前路径。"), AppTheme.Accent);
+                    break;
+                case PrivilegedTaskRebindOutcome.Declined:
+                    _rebindTask.Enabled = true;
+                    SetStatus(_taskStatus, L.T("Отменено.", "Cancelled.", "已取消。"));
+                    break;
+                default:
+                    _rebindTask.Enabled = true;
+                    SetStatus(_taskStatus, L.T(
+                        "Не удалось обновить задачу.",
+                        "Could not update the task.",
+                        "绑定失败，请查看日志。"), AppTheme.Danger);
+                    break;
+            }
+        }
+        finally
+        {
+            _rebindingTask = false;
         }
     }
 

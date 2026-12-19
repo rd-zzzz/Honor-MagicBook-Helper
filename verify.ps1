@@ -538,7 +538,7 @@ internal static class VerifyMain
         Assert(!NotificationOverlay.ContainsCjk("Микрофон выключен"), "Russian Cyrillic stays on Latin/Segoe UI font");
         Assert(!NotificationOverlay.ContainsCjk("120 Hz"), "ASCII rate stays on Latin font");
         AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: true, dpiScale: 1.0F, textScale: 1.0F), 14.0F, "CJK at 100% DPI enforces 14px readability floor");
-        AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: false, dpiScale: 1.0F, textScale: 1.0F), 14.5F, "Latin/Cyrillic at 100% DPI stays 14.5px");
+        AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: false, dpiScale: 1.0F, textScale: 1.0F), 14.0F, "Latin/Cyrillic at 100% DPI stays 14.0px");
         Assert(NotificationOverlay.ComputeFontPixels(isCjk: true, dpiScale: 1.25F, textScale: 1.25F) > 20.0F, "Accessibility TextScaleFactor scales CJK font size");
     }
 }

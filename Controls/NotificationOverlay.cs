@@ -37,7 +37,7 @@ internal sealed class NotificationOverlay : Form
     private const int SlideOutDurationMilliseconds = 150;
     private const int ReplaceOutDurationMilliseconds = 85;
     private const int MeterAnimationMilliseconds = 120;
-    private const float LatinFontDip = 14.5F;
+    private const float LatinFontDip = 14.0F;
     private const float CjkFontDip = 13.0F;
     private const float MinCjkFontPixels = 14.0F;
     private const float IconStrokeWidth = 1.05F;
@@ -69,16 +69,6 @@ internal sealed class NotificationOverlay : Form
     private const uint SwpShowWindow = 0x0040;
     private static readonly IntPtr HwndTopMost = new(-1);
     private const uint ProcessQueryLimitedInformation = 0x1000;
-
-    private const uint DttTextColor = 0x00000001;
-    private const uint DttComposited = 0x00002000;
-    private const uint DtLeft = 0x00000000;
-    private const uint DtVCenter = 0x00000004;
-    private const uint DtWordBreak = 0x00000010;
-    private const uint DtSingleLine = 0x00000020;
-    private const uint DtCalcRect = 0x00000400;
-    private const uint DtNoPrefix = 0x00000800;
-    private const uint DtEndEllipsis = 0x00008000;
 
     private const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
     // Windows 11 Acrylic flyout tint RGB (in BGR byte order for ABGR packing).
@@ -135,15 +125,13 @@ internal sealed class NotificationOverlay : Form
     private long _meterStartTimestamp;
     private bool _meterAnimating;
 
-    // Reusable 32bpp DIB backing store and uxtheme handle for crisp ClearType text on DWM glass.
+    // Reusable 32bpp DIB backing store and DirectWrite renderer for crisp text on DWM glass.
     private IntPtr _dibDc;
     private IntPtr _dibBitmap;
     private IntPtr _dibOldBitmap;
     private IntPtr _dibBits;
     private Size _dibSize;
-    private IntPtr _themeHandle;
-    private IntPtr _latinHFont;
-    private IntPtr _cjkHFont;
+    private readonly DirectWriteText? _directWrite;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Margins
@@ -208,26 +196,6 @@ internal sealed class NotificationOverlay : Form
         public int ClrImportant;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DttOpts
-    {
-        public int Size;
-        public uint Flags;
-        public uint TextColor;
-        public uint BorderColor;
-        public uint ShadowColor;
-        public int TextShadowType;
-        public Point ShadowOffset;
-        public int BorderSize;
-        public int FontPropId;
-        public int ColorPropId;
-        public int StateId;
-        public int ApplyOverlay;
-        public int GlowSize;
-        public IntPtr DrawTextCallback;
-        public IntPtr LParam;
-    }
-
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("dwmapi.dll")]
@@ -266,20 +234,6 @@ internal sealed class NotificationOverlay : Form
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int DrawTextW(IntPtr hdc, string text, int count, ref NativeRect rect, uint format);
-
-    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr OpenThemeData(IntPtr hwnd, string classList);
-
-    [DllImport("uxtheme.dll")]
-    private static extern int CloseThemeData(IntPtr hTheme);
-
-    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
-    private static extern int DrawThemeTextEx(
-        IntPtr hTheme, IntPtr hdc, int partId, int stateId, string text, int charCount,
-        uint flags, ref NativeRect rect, ref DttOpts options);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
@@ -580,8 +534,8 @@ internal sealed class NotificationOverlay : Form
 
         _latinFont = CreateLatinFont(_scale, _textScale);
         _cjkFont = CreateCjkFont(_scale, _textScale);
-        _latinHFont = _latinFont.ToHfont();
-        _cjkHFont = _cjkFont.ToHfont();
+        if (_useNativeBackdrop)
+            _directWrite = DirectWriteText.TryCreate(ComputeFontPixels(isCjk: false, _scale, _textScale));
         Size = new Size(Scale(Metrics.NotificationMaxWidth), Scale(Metrics.NotificationMinHeight));
 
         _holdTimer = new System.Windows.Forms.Timer { Interval = HoldMilliseconds };
@@ -610,7 +564,6 @@ internal sealed class NotificationOverlay : Form
         base.OnHandleCreated(eventArgs);
         if (_useNativeBackdrop)
         {
-            _themeHandle = OpenThemeData(Handle, "Window");
             ApplyNativeWindowFrame();
             ApplyNativeBackdropAlpha(_contentAlpha, force: true);
         }
@@ -618,11 +571,6 @@ internal sealed class NotificationOverlay : Form
 
     protected override void OnHandleDestroyed(EventArgs eventArgs)
     {
-        if (_themeHandle != IntPtr.Zero)
-        {
-            CloseThemeData(_themeHandle);
-            _themeHandle = IntPtr.Zero;
-        }
         ReleaseDibSurface();
         base.OnHandleDestroyed(eventArgs);
     }
@@ -792,21 +740,23 @@ internal sealed class NotificationOverlay : Form
     private static Font CreateCjkFont(float scale, float textScale)
     {
         var pixelSize = ComputeFontPixels(isCjk: true, scale, textScale);
-        try
+        foreach (var candidate in new[] { "Microsoft YaHei", "Microsoft YaHei UI" })
         {
-            using var family = new FontFamily("Microsoft YaHei UI");
-            return new Font(family, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
+            try
+            {
+                using var family = new FontFamily(candidate);
+                return new Font(family, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
+            }
+            catch (ArgumentException)
+            {
+            }
         }
-        catch (ArgumentException)
-        {
-            var systemFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
-            return new Font(systemFont.FontFamily, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
-        }
+
+        var systemFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
+        return new Font(systemFont.FontFamily, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
     }
 
     private Font FontFor(string text) => ContainsCjk(text) ? _cjkFont : _latinFont;
-
-    private IntPtr HFontFor(string text) => ContainsCjk(text) ? _cjkHFont : _latinHFont;
 
     private void Present(Spec spec, Screen screen)
     {
@@ -1028,29 +978,19 @@ internal sealed class NotificationOverlay : Form
         if (string.IsNullOrEmpty(text))
             return Size.Empty;
 
-        var dc = CreateCompatibleDC(IntPtr.Zero);
-        if (dc != IntPtr.Zero)
+        if (_directWrite is not null)
         {
-            var oldFont = SelectObject(dc, HFontFor(text));
-            try
-            {
-                var rect = new NativeRect { Left = 0, Top = 0, Right = maxWidth, Bottom = 0 };
-                var flags = DtCalcRect | DtNoPrefix | (wrap ? DtWordBreak : DtSingleLine);
-                DrawTextW(dc, text, text.Length, ref rect, flags);
-                return new Size(Math.Max(0, rect.Right - rect.Left), Math.Max(0, rect.Bottom - rect.Top));
-            }
-            finally
-            {
-                SelectObject(dc, oldFont);
-                DeleteDC(dc);
-            }
+            var dwSize = _directWrite.Measure(text, maxWidth, wrap);
+            if (!dwSize.IsEmpty)
+                return dwSize;
         }
 
-        return TextRenderer.MeasureText(
-            text,
-            FontFor(text),
-            new Size(maxWidth, 0),
-            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | (wrap ? TextFormatFlags.WordBreak : TextFormatFlags.SingleLine));
+        using var measureBitmap = new Bitmap(1, 1, PixelFormat.Format32bppPArgb);
+        using var graphics = Graphics.FromImage(measureBitmap);
+        graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
+        using var format = CreateStringFormat(wrap);
+        var measured = graphics.MeasureString(text, FontFor(text), new SizeF(maxWidth, 0), format);
+        return new Size((int)Math.Ceiling(measured.Width), (int)Math.Ceiling(measured.Height));
     }
 
     private void PaintNativeSurface()
@@ -1102,52 +1042,32 @@ internal sealed class NotificationOverlay : Form
                 }
             }
 
-            // Draw text via uxtheme DrawThemeTextEx(DTT_COMPOSITED) on the same 32bpp DIB so
-            // Windows renders native ClearType glyphs with proper alpha onto the Acrylic glass.
+            // Draw text via DirectWrite (grayscale AA, matching Windows 11 XAML flyouts and Chromium)
+            // directly onto the 32bpp premultiplied DIB without clearing existing icon/bar pixels.
             if (_activeSpec.Meter is { } meter)
             {
                 if (!string.IsNullOrEmpty(meter.ValueText))
                 {
                     var valueX = cursorX + Scale(Metrics.NotificationMeterWidth) + Scale(Metrics.NotificationMeterValueGap);
-                    var rect = new NativeRect
-                    {
-                        Left = valueX,
-                        Top = 0,
-                        Right = Math.Max(valueX + 1, size.Width - padX + 2),
-                        Bottom = size.Height
-                    };
-                    DrawCompositedText(_dibDc, meter.ValueText, rect, wrap: false, foreground);
+                    var bounds = new Rectangle(valueX, 0, Math.Max(1, size.Width - padX - valueX + 2), size.Height);
+                    DrawCompositedText(size, meter.ValueText, bounds, wrap: false, foreground);
                 }
             }
             else if (!string.IsNullOrEmpty(_activeSpec.Title))
             {
                 var availableWidth = Math.Max(1, size.Width - cursorX - padX + 2);
-                var singleLine = MeasureText(_activeSpec.Title, int.MaxValue, wrap: false);
+                var singleLine = MeasureText(_activeSpec.Title, 4096, wrap: false);
                 if (singleLine.Width <= availableWidth)
                 {
-                    // Use the same DtSingleLine | DtVCenter path as meter value labels so single-line
-                    // toggle pills (microphone, camera, performance mode) align vertically identically.
-                    var rect = new NativeRect
-                    {
-                        Left = cursorX,
-                        Top = 0,
-                        Right = cursorX + availableWidth,
-                        Bottom = size.Height
-                    };
-                    DrawCompositedText(_dibDc, _activeSpec.Title, rect, wrap: false, foreground);
+                    var bounds = new Rectangle(cursorX, 0, availableWidth, size.Height);
+                    DrawCompositedText(size, _activeSpec.Title, bounds, wrap: false, foreground);
                 }
                 else
                 {
                     var measured = MeasureText(_activeSpec.Title, availableWidth, wrap: true);
                     var top = Math.Max(padY, (size.Height - measured.Height) / 2);
-                    var rect = new NativeRect
-                    {
-                        Left = cursorX,
-                        Top = top,
-                        Right = cursorX + availableWidth,
-                        Bottom = Math.Min(size.Height, top + measured.Height + 2)
-                    };
-                    DrawCompositedText(_dibDc, _activeSpec.Title, rect, wrap: true, foreground);
+                    var bounds = new Rectangle(cursorX, top, availableWidth, Math.Max(1, Math.Min(size.Height - top, measured.Height + 2)));
+                    DrawCompositedText(size, _activeSpec.Title, bounds, wrap: true, foreground);
                 }
             }
 
@@ -1162,43 +1082,20 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    private void DrawCompositedText(IntPtr dc, string text, NativeRect rect, bool wrap, Color color)
+    private void DrawCompositedText(Size surfaceSize, string text, Rectangle bounds, bool wrap, Color color)
     {
-        if (_themeHandle != IntPtr.Zero)
-        {
-            var oldFont = SelectObject(dc, HFontFor(text));
-            try
-            {
-                var options = new DttOpts
-                {
-                    Size = Marshal.SizeOf<DttOpts>(),
-                    Flags = DttTextColor | DttComposited,
-                    TextColor = (uint)(color.R | (color.G << 8) | (color.B << 16))
-                };
-                var flags = DtLeft | DtNoPrefix | DtEndEllipsis | (wrap ? DtWordBreak : DtSingleLine | DtVCenter);
-                if (DrawThemeTextEx(_themeHandle, dc, 0, 0, text, text.Length, flags, ref rect, ref options) == 0)
-                    return;
-            }
-            finally
-            {
-                SelectObject(dc, oldFont);
-            }
-        }
+        if (_directWrite is not null && _directWrite.Draw(_dibDc, surfaceSize, text, bounds, wrap, color))
+            return;
 
-        // Fallback if uxtheme is unavailable (e.g. classic/high-contrast session).
+        // Smooth unhinted GDI+ fallback if DirectWrite is unavailable.
         using var bitmap = new Bitmap(_dibSize.Width, _dibSize.Height, _dibSize.Width * 4, PixelFormat.Format32bppPArgb, _dibBits);
         using var graphics = Graphics.FromImage(bitmap);
-        graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        graphics.TextRenderingHint = TextRenderingHint.AntiAlias;
         using var brush = new SolidBrush(color);
         using var format = CreateStringFormat(wrap);
         if (!wrap)
             format.LineAlignment = StringAlignment.Center;
-        graphics.DrawString(
-            text,
-            FontFor(text),
-            brush,
-            new RectangleF(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top),
-            format);
+        graphics.DrawString(text, FontFor(text), brush, bounds, format);
     }
 
     private static unsafe void ScaleDibPremultipliedAlpha(IntPtr bits, int pixelCount, double alpha)
@@ -1660,25 +1557,11 @@ internal sealed class NotificationOverlay : Form
             _holdTimer.Tick -= OnHoldTimerTick;
             _holdTimer.Dispose();
             _animator.Dispose();
-            if (_latinHFont != IntPtr.Zero)
-            {
-                DeleteObject(_latinHFont);
-                _latinHFont = IntPtr.Zero;
-            }
-            if (_cjkHFont != IntPtr.Zero)
-            {
-                DeleteObject(_cjkHFont);
-                _cjkHFont = IntPtr.Zero;
-            }
+            _directWrite?.Dispose();
             _latinFont.Dispose();
             _cjkFont.Dispose();
             Region?.Dispose();
             Region = null;
-            if (_themeHandle != IntPtr.Zero)
-            {
-                CloseThemeData(_themeHandle);
-                _themeHandle = IntPtr.Zero;
-            }
             ReleaseDibSurface();
         }
 

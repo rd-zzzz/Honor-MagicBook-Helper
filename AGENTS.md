@@ -115,7 +115,7 @@
 - 固件事件不等于固件动作：触控板 `0E` 报告只上报手势和按压，窗口最小化、关闭这类动作要自己实现（`WindowCornerActions`）。只写一个开关不等于功能实现了。收到不认识的 `0E` 字节至少记一行日志。
 - 需要管理员的一次性系统工具（例如 `powercfg /batteryreport`）加一个命令参数交给特权任务执行，不另开一次 UAC，页面也不自己提权。（特例：驱动导出/导入 `DriverTransferService` 有意每次单独确认 UAC，见 README。）
 - 每次传感器读取都会起一个特权进程：托盘悬停先等指针停住 400 ms，之后 30 秒一次，不要更频繁。
-- 卸载清理只删本程序自己的东西：计划任务走一次 `runas`（`--remove-privileged-task`），Run 值、`HKCU\Software\HonorMagicBookHelper` 和 `%LocalAppData%\HonorMagicBookHelper` 由托盘进程自己删。设置键要在 `Application.Run` 返回之后删，运行期间删会被重建。充电上限在硬件里，清理不替用户改。
+- 卸载清理只删本程序自己的东西：计划任务、授予当前用户的 HKLM 权限（`HonorAcpiDirect` 与 `CameraMuteController`）及 `%ProgramData%\HonorMagicBookHelper` 走一次 `runas`（`--remove-privileged-task`），Run 值、`HKCU\Software\HonorMagicBookHelper` 和 `%LocalAppData%\HonorMagicBookHelper` 由托盘进程自己删。设置键要在 `Application.Run` 返回之后删，运行期间删会被重建。充电上限在硬件里，清理不替用户改。
 
 ### 桌面壁纸
 

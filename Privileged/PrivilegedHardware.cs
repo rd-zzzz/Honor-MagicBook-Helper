@@ -148,9 +148,10 @@ internal static class PrivilegedHardware
     // pressed a button cannot be left watching a setting that does nothing.
     private const int LockWaitMilliseconds = 2_000;
     private static readonly object RunLock = new();
-    // Tracks the command currently holding RunLock so callers blocked after the
-    // scheduled task has already cleared PendingHardwareCommand still know who owns the pipeline.
+    // Tracks the command currently holding RunLock (and the previous one still exiting in Task
+    // Scheduler) so callers blocked after slot pickup still know who owns the pipeline.
     private static volatile string? _inFlightArgument;
+    private static volatile string? _lastTaskArgument;
 
     // A human closed the UAC prompt. Background actions no longer ask
     // until the end of the session; actions from the menu still ask as before.
@@ -955,6 +956,7 @@ internal static class PrivilegedHardware
                 if (!WaitWhileTaskRunning(task, elevation))
                     return false;
                 HardwareSettings.HardwareCommandResult = null;
+                _lastTaskArgument = argument;
                 runningTask = task.Run(null);
 
                 if (!WaitForPickup(command, elevation))
@@ -1145,7 +1147,7 @@ internal static class PrivilegedHardware
                 AppLog.Info("The privileged task was still running a previous command after 5 s; the step is skipped");
                 // The same outcome as an occupied slot: a menu action hears about it, a
                 // background step drops the cycle. Neither goes for an elevation prompt.
-                ReportConflict(null, elevation);
+                ReportConflict(null, elevation, _lastTaskArgument);
                 return false;
             }
 

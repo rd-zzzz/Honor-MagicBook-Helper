@@ -181,8 +181,6 @@ internal sealed class OverviewPage : ControlPanelPage
     {
         // The two cards get their own captions: an untitled pair read as one long panel,
         // and the lower card is a set of shortcuts rather than more state.
-        Owner.Resize += OnOwnerResize;
-
         var card = CreateSection(
             L.T("Состояние", "State", "系统状态"),
             null,

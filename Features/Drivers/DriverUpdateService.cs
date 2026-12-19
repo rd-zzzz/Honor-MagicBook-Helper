@@ -1000,6 +1000,11 @@ internal sealed partial class DriverUpdateService
 
                     var result = await ReadSupportPackagesAsync(
                         endpoint, offerings, components, timeout.Token);
+                    if (result.Ambiguous)
+                    {
+                        hadFailure = true;
+                        break;
+                    }
                     if (result.Updates.Count > 0)
                     {
                         AppLog.Info($"Official HONOR support matched {string.Join(',', offerings)}; "
@@ -1166,7 +1171,8 @@ internal sealed partial class DriverUpdateService
     private static async Task<(
         IReadOnlyList<DriverComponent> Components,
         IReadOnlyList<DriverUpdate> Updates,
-        IReadOnlyDictionary<int, string> AvailableVersions)> ReadSupportPackagesAsync(
+        IReadOnlyDictionary<int, string> AvailableVersions,
+        bool Ambiguous)> ReadSupportPackagesAsync(
         SupportEndpoint endpoint,
         IReadOnlyList<string> offeringCodes,
         IReadOnlyList<DriverComponent> installedComponents,
@@ -1275,7 +1281,7 @@ internal sealed partial class DriverUpdateService
         if (HasConflictingTiedOfferings(perOffering.Select(item => (IReadOnlyDictionary<int, string>)item.Versions).ToList()))
         {
             AppLog.Error($"Ambiguous tied HONOR support offerings ({string.Join(", ", offeringCodes)}) disagreed on BIOS or board drivers; skipping support catalog merge");
-            return ([], [], new Dictionary<int, string>());
+            return ([], [], new Dictionary<int, string>(), true);
         }
 
         foreach (var offering in perOffering)
@@ -1289,7 +1295,7 @@ internal sealed partial class DriverUpdateService
             }
             updates.AddRange(offering.Updates);
         }
-        return (discovered.Values.ToList(), updates, versions);
+        return (discovered.Values.ToList(), updates, versions, false);
     }
 
     /// <summary>

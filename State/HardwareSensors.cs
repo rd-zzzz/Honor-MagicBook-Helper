@@ -208,6 +208,11 @@ internal static class HardwareSensorController
             return (actual <= FanPlausibleMaxRpm ? actual : null,
                 output.Length >= 5 ? output[3] | (output[4] << 8) : null);
         }
+        catch (HonorWmiCommandException)
+        {
+            // A model without this fan sensor: BIOS rejection would otherwise spam on every poll.
+            return (null, null);
+        }
         catch (Exception exception)
         {
             AppLog.Error($"Could not read fan {index + 1} speed", exception);
@@ -263,6 +268,10 @@ internal static class HardwareSensorController
             var output = session.Call(TemperatureGetCommand | ((ulong)zone << 16), logFailure: false);
             return output.Length >= 3 ? output[2] : null;
         }
+        catch (HonorWmiCommandException)
+        {
+            return null;
+        }
         catch (Exception exception)
         {
             AppLog.Error($"Could not read temperature zone 0x{zone:X2}", exception);
@@ -286,6 +295,10 @@ internal static class HardwareSensorController
             var end = output.Length > 2 ? (int?)output[2] : null;
             return (start, end);
         }
+        catch (HonorWmiCommandException)
+        {
+            return (null, null);
+        }
         catch (Exception exception)
         {
             AppLog.Error("Could not read battery charge thresholds", exception);
@@ -299,6 +312,10 @@ internal static class HardwareSensorController
         {
             var output = session.Call(command, logFailure: false);
             return output.Length > offset ? output[offset] : null;
+        }
+        catch (HonorWmiCommandException)
+        {
+            return null;
         }
         catch (Exception exception)
         {

@@ -975,11 +975,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
                             backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode))
                     {
-                        if (backlightLevel is { } appliedBacklight
-                            && Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
+                        if (backlightLevel is { } appliedBacklight)
                         {
-                            backlightRestored = true;
-                            lastBacklightLevel = appliedBacklight;
+                            if (Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
+                            {
+                                backlightRestored = true;
+                                lastBacklightLevel = appliedBacklight;
+                            }
+                            else if (!_disposed
+                                && HardwareSettings.KeyboardBacklight is { } userLevel
+                                && userLevel != appliedBacklight)
+                            {
+                                // The user pressed Fn+Space while this resume write was already in
+                                // flight, so the privileged task overwrote the firmware with the
+                                // pre-press level; silently write the user's chosen level back once.
+                                _ = await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Never);
+                            }
                         }
                         if (batteryMode is { } appliedBattery)
                             _batteryProtection.NoteRestoredMode(appliedBattery);

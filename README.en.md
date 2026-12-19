@@ -145,12 +145,12 @@ Choose **Drivers** in the tray menu, or open it from the Drivers and BIOS card u
 
 ## Network and privacy
 
-The app collects and uploads no data. This is every time it goes online:
+The app has no telemetry and never sends serial numbers or unique device IDs. This is every time it goes online (requests to both GitHub and HONOR servers bypass the system proxy):
 
 | When | Connects to | Why |
 | --- | --- | --- |
 | 2 minutes after start, then every 6 hours; when you click **Check for updates** or open the driver window | GitHub Releases | Checks for a new version of the app |
-| When the driver window opens | The HONOR update platform `update.platform.hihonorcloud.com`, its package host `update.hihonorcdn.com`, and HONOR's official support site | Looks up drivers and BIOS for your model |
+| When the driver window opens | The HONOR update platform `update.platform.hihonorcloud.com`, its package host `update.hihonorcdn.com`, and HONOR's official support site `selfservice-{ap,eu,cn}.honor.com` | Sends model name, region code, installed driver/BIOS version list, language and OS version to look up updates |
 | When you click download or update | The addresses above | Downloads the file |
 
 **Updates of the app itself**: when a new version is out, a red dot appears on the tray icon and the menu gains **Update to …**. Clicking it downloads the update on the Settings page with a progress bar. The app then verifies the file (size, SHA-256, version information), replaces itself and restarts; if any step fails, the old version is put back.
@@ -240,7 +240,7 @@ Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.c
 2. Open **Settings → Uninstall** in the control panel and click **Clean up and exit**. The app removes the scheduled task, the autostart entry and the saved settings, then closes.
 3. Delete the exe file.
 
-The cleanup removes only what the app registered itself and changes no hardware setting. For scripted setups, an administrator command prompt can still remove the scheduled task alone with `HonorMagicBookHelper.exe --uninstall-privileged-tasks`.
+The cleanup removes only what the app registered itself (the scheduled task, autostart entry, settings, local data, and the current user's ACPI-WMI / camera switch permissions) and changes no hardware setting. For scripted setups, an administrator command prompt can remove the scheduled task and permission grants with `HonorMagicBookHelper.exe --uninstall-privileged-tasks`.
 
 ## Known limitations
 
@@ -263,14 +263,17 @@ The cleanup removes only what the app registered itself and changes no hardware 
 | --- | --- |
 | Settings | `HKCU\Software\HonorMagicBookHelper` |
 | Start with Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorMagicBookHelper` |
-| Camera switch state | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
+| Camera switch state & permission grant | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings` (including `CameraStatus`) |
+| Direct hotkey WMI permission grant | `HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security\abbc0f5b-8ea1-11d1-a000-c90629100000` |
 | Log (up to 1 MB, three old logs kept) | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
 | Battery report (the Windows report from **Export report** on the battery page, overwritten each time) | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
 | Hardware self-test report (sanitized hardware capability summary from Settings) | `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` |
+| Colour pipeline recovery markers & backup | `%LocalAppData%\HonorMagicBookHelper\` (`pixel-transformation.bin`, `onedlut-active.flag`, `icc-profile.txt`) |
+| Driver transfer result & staging files | `%ProgramData%\HonorMagicBookHelper\driver-transfer.json`, `%Temp%\HonorMagicBookHelper\` |
 | Temporary downloads (cleaned up automatically) | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`, `…\AppUpdates` |
 | Scheduled task | Task Scheduler → `Honor MagicBook Helper Privileged Hardware` |
 
-The charge limit, backlight timeout and F1–F12 hotkey mode are stored in the laptop's hardware, not by the app.
+The charge limit, backlight timeout and F1–F12 hotkey mode live in the laptop's hardware; the app also keeps your chosen preferences in `HKCU\Software\HonorMagicBookHelper` so it can restore them after wake-up if firmware resets them.
 
 ### Command-line arguments
 

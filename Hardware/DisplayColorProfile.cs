@@ -17,9 +17,9 @@ internal static class DisplayColorProfile
     private const string ColorDirectory = @"C:\Windows\System32\spool\drivers\color";
     private const string NativeProfile = "HonorNative.icc";
 
-    // WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE, COLORPROFILE_TYPE_ICC, subtype 7: the display's
-    // colour profile slot. These are the values the OEM management software uses as well.
-    private const uint SystemWideScope = 1;
+    // WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1 (SYSTEM_WIDE = 0 requires elevation),
+    // COLORPROFILE_TYPE_ICC = 0, CPST_RGB_WORKING_SPACE / display subtype = 7.
+    private const uint CurrentUserScope = 1;
     private const uint IccType = 0;
     private const uint DisplaySubtype = 7;
 
@@ -232,7 +232,7 @@ internal static class DisplayColorProfile
         if (!TryGetIdentity(out var adapter, out var source))
             return null;
 
-        var result = ColorProfileGetDisplayDefault(SystemWideScope, adapter, source, IccType, DisplaySubtype, out var name);
+        var result = ColorProfileGetDisplayDefault(CurrentUserScope, adapter, source, IccType, DisplaySubtype, out var name);
         if (result < 0 || name == IntPtr.Zero)
             return null;
 
@@ -256,7 +256,7 @@ internal static class DisplayColorProfile
             return false;
 
         var result = ColorProfileSetDisplayDefaultAssociation(
-            SystemWideScope, profileName, IccType, DisplaySubtype, adapter, source);
+            CurrentUserScope, profileName, IccType, DisplaySubtype, adapter, source);
         if (result < 0)
             return false;
 

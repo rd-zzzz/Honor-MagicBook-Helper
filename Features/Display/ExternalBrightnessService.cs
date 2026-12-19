@@ -158,7 +158,9 @@ internal sealed class ExternalBrightnessService : IDisposable
     internal void UpdateSyncSetting(bool enabled)
     {
         HardwareSettings.ExternalBrightnessSync = enabled;
-        UpdateInternalSyncSubscription();
+        // WMI scope connect/start/stop and initial brightness read can block if the WMI
+        // provider is restarting; run off the UI thread so the toggle never stalls input.
+        _ = Task.Run(UpdateInternalSyncSubscription);
     }
 
     /// <summary>
@@ -259,7 +261,8 @@ internal sealed class ExternalBrightnessService : IDisposable
 
         try
         {
-            var value = Convert.ToInt32(eventArgs.NewEvent["Brightness"]);
+            using var newEvent = eventArgs.NewEvent;
+            var value = Convert.ToInt32(newEvent["Brightness"]);
             var previous = Interlocked.Exchange(ref _lastInternalBrightness, value);
             if (previous is not { } before)
                 return;

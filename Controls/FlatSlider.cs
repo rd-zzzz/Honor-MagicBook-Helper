@@ -66,9 +66,21 @@ internal sealed class FlatSlider : Control
 
     protected override void OnEnabledChanged(EventArgs eventArgs)
     {
+        if (!Enabled && _dragging)
+        {
+            _dragging = false;
+            Capture = false;
+        }
         Cursor = Enabled ? Cursors.Hand : Cursors.Default;
         Invalidate();
         base.OnEnabledChanged(eventArgs);
+    }
+
+    protected override void OnDpiChangedAfterParent(EventArgs eventArgs)
+    {
+        base.OnDpiChangedAfterParent(eventArgs);
+        Height = Metrics.Scale(this, Metrics.SliderHeight);
+        Invalidate();
     }
 
     protected override void OnGotFocus(EventArgs eventArgs)
@@ -135,6 +147,16 @@ internal sealed class FlatSlider : Control
             Invalidate();
         }
         base.OnMouseUp(mouse);
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs eventArgs)
+    {
+        if (_dragging && !Capture)
+        {
+            _dragging = false;
+            Invalidate();
+        }
+        base.OnMouseCaptureChanged(eventArgs);
     }
 
     protected override bool IsInputKey(Keys keyData) => keyData is

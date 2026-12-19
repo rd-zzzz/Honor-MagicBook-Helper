@@ -333,6 +333,7 @@ internal sealed class DisplayPage : ControlPanelPage
             {
                 Enabled = monitor.SupportsBrightness,
                 AccessibleName = monitor.DisplayName,
+                Height = Owner.Scale(Metrics.SliderHeight),
                 Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
             };
             var key = monitor.Key;
@@ -607,8 +608,8 @@ internal sealed class DisplayPage : ControlPanelPage
                     "已保存；将在仅使用内置屏幕时自动切换。"));
                 break;
             case RefreshRateApplyOutcome.Busy:
-                rollback?.Invoke();
-                RefreshState();
+                // Keep the user's saved preference instead of reverting it if an earlier
+                // switch was still busy; the next power event or retry will pick it up.
                 SetStatus(_status, L.T(
                     "Переключение уже выполняется…",
                     "A switch is already in progress…",

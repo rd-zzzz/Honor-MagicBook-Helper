@@ -36,7 +36,6 @@ internal sealed class SystemStateReader
 {
     private const uint IfOperStatusUp = 1;
     private const uint IfTypeSoftwareLoopback = 24;
-    private const uint IfTypeTunnel = 131;
 
     private static readonly string? SystemDriveRoot = Path.GetPathRoot(Environment.SystemDirectory);
 
@@ -190,7 +189,7 @@ internal sealed class SystemStateReader
         if (GetIfEntry2(&row) != 0)
             return false;
 
-        if (row.OperStatus != IfOperStatusUp || row.Type is IfTypeSoftwareLoopback or IfTypeTunnel)
+        if (row.OperStatus != IfOperStatusUp || row.Type == IfTypeSoftwareLoopback)
             return false;
 
         received = row.InOctets;

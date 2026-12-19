@@ -87,6 +87,24 @@ internal sealed class HourStepper : Panel
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    internal int ButtonWidth
+    {
+        get => _down.Width;
+        set
+        {
+            var width = Math.Max(1, value);
+            _down.Width = width;
+            _up.Width = width;
+        }
+    }
+
+    protected override void OnDpiChangedAfterParent(EventArgs eventArgs)
+    {
+        base.OnDpiChangedAfterParent(eventArgs);
+        ButtonWidth = Metrics.Scale(this, Metrics.HourStepperButtonWidth);
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     internal int Minimum { get; set; }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]

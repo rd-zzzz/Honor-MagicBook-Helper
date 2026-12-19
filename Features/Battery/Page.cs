@@ -95,6 +95,7 @@ internal sealed class BatteryPage : ControlPanelPage
         // in words and "40–70 %" on the axis - two different representations of the same fact.
         _rangeBar = new RangeBar
         {
+            Height = AppTheme.LegendFont.Height * 2 + Owner.Scale(Metrics.RangeBarTopPadding),
             Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, Owner.Scale(Metrics.Space2))
         };
         section.Controls.Add(_rangeBar);
@@ -188,9 +189,9 @@ internal sealed class BatteryPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Высокая производительность", "High performance", "高性能模式"),
-            L.T("Выше мощность процессора, громче вентиляторы. Включает режим производительности Windows, нужны сеть и заряд от 20 %.",
-                "More processor power, louder fans, and Windows Best performance. Needs AC power and at least 20% charge.",
-                "性能更强，风扇更响，并联动 Windows 最佳性能。需接通电源且电量不低于 20%。"),
+            L.T("Выше мощность процессора, громче вентиляторы, включает режим производительности Windows.",
+                "More processor power, louder fans, and Windows Best performance.",
+                "性能更强，风扇更响，并联动 Windows 最佳性能。"),
             out _performanceTitleStatus,
             PanelIcon.Bolt);
 

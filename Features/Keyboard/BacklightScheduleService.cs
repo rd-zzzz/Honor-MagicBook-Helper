@@ -61,14 +61,16 @@ internal sealed class BacklightScheduleService : IDisposable
         await ApplyIfNeededAsync(force: false);
     }
 
-    private static KeyboardBacklightLevel DesiredLevel(DateTime now)
+    private static KeyboardBacklightLevel? DesiredLevel(DateTime now)
     {
         if (HardwareSettings.BacklightScheduleEnabled)
             return ShouldBeOn(now)
                 ? HardwareSettings.BacklightScheduleLevel
                 : KeyboardBacklightLevel.Off;
 
-        return HardwareSettings.KeyboardBacklight ?? KeyboardBacklightLevel.Off;
+        // When no level has ever been stored and scheduling is off, leave the firmware alone
+        // instead of forcing the backlight off on every display-on event.
+        return HardwareSettings.KeyboardBacklight;
     }
 
     /// <summary>The schedule settings were changed from the menu - a UAC prompt is appropriate here.</summary>

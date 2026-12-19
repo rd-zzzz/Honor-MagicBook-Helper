@@ -17,6 +17,6 @@ internal static class MicMuteLedController
     private const byte CommandMicMuteLed = 0x0B;
 
     /// <summary>Returns false if the BIOS is unavailable - the LED then simply does not change.</summary>
-    internal static bool TrySet(bool on)
-        => HonorAcpiDirect.TryCall(GroupPower, CommandMicMuteLed, on ? (byte)1 : (byte)0);
+    internal static bool TrySet(bool on, bool allowElevation = true)
+        => HonorAcpiDirect.TryCall(GroupPower, CommandMicMuteLed, on ? (byte)1 : (byte)0, allowElevation);
 }

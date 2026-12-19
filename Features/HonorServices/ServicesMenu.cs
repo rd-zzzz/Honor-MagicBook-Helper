@@ -19,10 +19,14 @@ internal static class HonorServicesMenu
             L.T("Отключить службы HONOR",
                 "Disable HONOR services",
                 "禁用荣耀服务"),
-            async () => await SetEnabledAsync(false),
+            async () =>
+            {
+                if (ConfirmDisable(security: false))
+                    await SetEnabledAsync(false);
+            },
             tooltip: L.T(
                 "Останавливает фоновые службы HONOR PC Manager и закрывает оставшиеся процессы.",
-                "Stops the HONOR PC Manager background services and closes their leftover processes.",
+                "Stops the HONOR PC Manager background services and closes their processes.",
                 "禁用电脑管家的后台服务，并关闭残留进程。"));
         menu.AddItem(
             L.T("Включить службы HONOR обратно", "Re-enable HONOR services", "重新启用荣耀服务"),
@@ -36,7 +40,11 @@ internal static class HonorServicesMenu
             L.T("Отключить защиту QiAnXin",
                 "Disable QiAnXin protection",
                 "禁用奇安信防护"),
-            async () => await SetSecuritySdkEnabledAsync(false),
+            async () =>
+            {
+                if (ConfirmDisable(security: true))
+                    await SetSecuritySdkEnabledAsync(false);
+            },
             tooltip: L.T(
                 "Файлы и сетевые соединения перестанут проверяться.",
                 "Files and network connections will no longer be checked.",
@@ -46,6 +54,25 @@ internal static class HonorServicesMenu
                 "Re-enable QiAnXin protection",
                 "重新启用奇安信防护"),
             async () => await SetSecuritySdkEnabledAsync(true));
+    }
+
+    private static bool ConfirmDisable(bool security)
+    {
+        var text = security
+            ? L.T(
+                "Отключить защиту QiAnXin?\n\nФайлы и сетевые соединения перестанут проверяться. Включить её снова можно в этом меню или в панели управления.",
+                "Disable QiAnXin protection?\n\nFiles and network connections will no longer be checked. You can turn it back on from this menu or the control panel.",
+                "要禁用奇安信防护吗？\n\n禁用后不再检查文件和网络连接，可在此菜单或控制面板中重新启用。")
+            : L.T(
+                "Отключить фоновые службы HONOR PC Manager и закрыть их процессы?\n\nВключить их снова можно в этом меню или в панели управления.",
+                "Disable the HONOR PC Manager background services and close their processes?\n\nYou can turn them back on from this menu or the control panel.",
+                "要禁用电脑管家的后台服务并关闭其进程吗？\n\n之后可在此菜单或控制面板中重新启用。");
+
+        return MessageBox.Show(
+            text,
+            "Honor MagicBook Helper",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning) == DialogResult.Yes;
     }
 
     private static Task SetEnabledAsync(bool enabled)

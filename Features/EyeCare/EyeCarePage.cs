@@ -112,19 +112,24 @@ internal sealed class EyeCarePage : ControlPanelPage
 
         _naturalLight = CreateSwitch(
             L.T("Природный свет", "Natural light", "类自然光护眼"), PanelIcon.Moon);
-        _naturalLight.CheckedChanged += (_, _) =>
+        _naturalLight.CheckedChanged += async (_, _) =>
         {
             if (_updating)
                 return;
 
-            var outcome = _eyeCare.SetNaturalLight(_naturalLight.Checked);
+            var generation = ++_eyeCareGeneration;
+            var outcome = await _eyeCare.SetNaturalLightAsync(_naturalLight.Checked);
+            if (IsDisposed || outcome is not { } applied)
+                return;
+
             if (_naturalLight.Checked != HardwareSettings.EyeCareNaturalLight)
             {
                 _updating = true;
                 _naturalLight.Checked = HardwareSettings.EyeCareNaturalLight;
                 _updating = false;
             }
-            ShowOutcome(_status, outcome, false);
+            if (generation == _eyeCareGeneration)
+                ShowOutcome(_status, applied, false);
         };
         section.Controls.Add(_naturalLight);
         AddNaturalLightHint(section);

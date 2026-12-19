@@ -28,6 +28,13 @@ internal sealed class RangeBar : Control
         Height = Font.Height * 2 + Metrics.Scale(this, Metrics.RangeBarTopPadding);
     }
 
+    protected override void OnDpiChangedAfterParent(EventArgs eventArgs)
+    {
+        base.OnDpiChangedAfterParent(eventArgs);
+        Height = Font.Height * 2 + Metrics.Scale(this, Metrics.RangeBarTopPadding);
+        Invalidate();
+    }
+
     internal void SetRange(int start, int end)
     {
         start = Math.Clamp(start, 0, 100);

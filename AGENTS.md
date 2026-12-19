@@ -13,7 +13,7 @@
 | 编译检查 | `dotnet build`，要求 0 警告 0 错误 |
 | 产物 | `.\build.ps1` → `dist\HonorMagicBookHelper.exe`（自包含单文件便携版） |
 | Shell | PowerShell 7（`pwsh`） |
-| 测试 | 没有自动化测试；CI（[`.github/workflows/build.yml`](.github/workflows/build.yml)）只负责构建、校验 tag 与 `<Version>` 一致、发布 Release |
+| 测试 | 零依赖回归脚本 `.\verify.ps1`；CI（[`.github/workflows/build.yml`](.github/workflows/build.yml)）在构建前执行 `verify.ps1`，随后构建、校验 tag 与 `<Version>` 一致并发布 Release |
 | 命名空间 | 所有类型都在根命名空间 `HonorMagicBookHelper` |
 | 运行形态 | 不带参数 → 常驻托盘；带 `--set-*` / `--apply-*` → 一次性命令行调用（见 `Program.cs` 顶部注释、README「命令行参数」） |
 | 产品定位 | 无安装程序、无常驻服务、无遥测 |
@@ -26,7 +26,7 @@
 1. 加 LICENSE 文件，或在文档里宣称任何协议（MIT 也不行）。→ [协议与第三方代码](#协议与第三方代码)
 2. 把第三方项目或未明确授权的代码、资源搬进本项目。
 3. `git push`、打 tag、触发 CI/Release；改写已推送的提交。
-4. 绕开 `HardwareCommand.ApplyAsync` 写入硬件。
+4. 绕开 `HardwareCommand.ApplyAsync` 写入需要管理员权限的硬件接口（见下方架构不变量 1 列出的用户态直写例外）。
 5. 新增常驻服务、遥测，或 README 没写明的网络请求。
 6. 在用户没有主动点击、也没有显式传参的情况下触发 `pnputil`、计划任务注册、安装/卸载、驱动导入导出。
 7. 引入仓库里没有的测试框架或依赖。
@@ -36,7 +36,7 @@
 
 整个程序靠这几条成立。改动要违反其中任何一条，先停下来问。
 
-1. **硬件写入只走 `HardwareCommand.ApplyAsync`**：先交给已注册的特权计划任务（不弹 UAC），失败才回退到 UAC 提权。自己另起一次提权，这个设置以后每次都会弹 UAC。
+1. **需要提权的硬件写入只走 `HardwareCommand.ApplyAsync`**：先交给已注册的特权计划任务（不弹 UAC），失败才回退到 UAC 提权。自己另起一次提权，这个设置以后每次都会弹 UAC。（已知用户态直写例外：一次性授权后的 `HonorAcpiDirect` 亮度/麦克风灯与 `CameraMuteService`、触控板 HID `0E` 报告 `TouchpadVendorLink`，以及显示器 DDC/CI、IGCL LUT 与 Gamma 用户态 API。）
 2. **只有一个命令槽位** `PendingHardwareCommand`：命令带 requestId 和时间戳，托盘启动时清理过期占用。没有时间戳的占用在崩溃后永远清不掉，之后每条命令都报「另一项设置正在应用」。
 3. **exe 的完整路径就是特权任务的身份**：`PrivilegedHardware.AreTasksAvailable()` 比对完整路径，换目录或改名后下一次写入会重新弹 UAC。
 4. **硬件状态只有一个来源** `State/DeviceStateReader.cs`：托盘 tooltip 和面板都读它，新增状态加在这里，不在 Menu/Page 里各自解析。
@@ -113,7 +113,7 @@
 - 等结果用 `RegNotifyChangeKeyValue`，不 sleep 轮询；先注册通知再检查结果，否则中间那一刻的写入会被漏掉。
 - 写入成功后在特权实例里顺带读一次传感器回填快照（`RefreshSensorsBestEffort`），并保留快照里刚写入的阈值、背光、性能模式：EC 可能还没反映，页面会读回旧值。
 - 固件事件不等于固件动作：触控板 `0E` 报告只上报手势和按压，窗口最小化、关闭这类动作要自己实现（`WindowCornerActions`）。只写一个开关不等于功能实现了。收到不认识的 `0E` 字节至少记一行日志。
-- 需要管理员的一次性系统工具（例如 `powercfg /batteryreport`）加一个命令参数交给特权任务执行，不另开一次 UAC，页面也不自己提权。
+- 需要管理员的一次性系统工具（例如 `powercfg /batteryreport`）加一个命令参数交给特权任务执行，不另开一次 UAC，页面也不自己提权。（特例：驱动导出/导入 `DriverTransferService` 有意每次单独确认 UAC，见 README。）
 - 每次传感器读取都会起一个特权进程：托盘悬停先等指针停住 400 ms，之后 30 秒一次，不要更频繁。
 - 卸载清理只删本程序自己的东西：计划任务走一次 `runas`（`--remove-privileged-task`），Run 值、`HKCU\Software\HonorMagicBookHelper` 和 `%LocalAppData%\HonorMagicBookHelper` 由托盘进程自己删。设置键要在 `Application.Run` 返回之后删，运行期间删会被重建。充电上限在硬件里，清理不替用户改。
 

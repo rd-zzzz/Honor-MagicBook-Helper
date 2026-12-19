@@ -70,18 +70,18 @@ internal static class BatteryReport
         if (DiagnosticServiceDisabled)
         {
             return L.T(
-                "Отчёт не создаётся: служба «Диагностическая политика» (DPS) отключена.",
-                "The report cannot be generated: the Diagnostic Policy Service (DPS) is disabled.",
-                "无法生成报告：诊断策略服务（DPS）被禁用。");
+                "Отчёт не создаётся, служба диагностики Windows отключена.",
+                "The report cannot be generated because Windows diagnostics is disabled.",
+                "系统诊断策略服务已禁用，无法生成报告。");
         }
 
         var power = ReadService(PowerService);
         if (power is { } powerService && powerService.Status != ServiceControllerStatus.Running)
         {
             return L.T(
-                "Отчёт не создаётся: служба «Power» остановлена. Запустите её и повторите.",
-                "The report cannot be generated: the Power service is stopped. Start it and try again.",
-                "无法生成报告：Power 服务未运行。请启动该服务后重试。");
+                "Отчёт не создаётся, системная служба питания остановлена. Запустите её и повторите.",
+                "The report cannot be generated because the Windows power service is stopped. Start it and try again.",
+                "系统电源服务未运行，请启动后重试。");
         }
 
         return null;

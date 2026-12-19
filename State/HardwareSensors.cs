@@ -203,7 +203,7 @@ internal static class HardwareSensorController
     {
         try
         {
-            var output = session.Call(FanSpeedGetCommand | ((ulong)index << 16));
+            var output = session.Call(FanSpeedGetCommand | ((ulong)index << 16), logFailure: false);
             int? actual = output.Length >= 3 ? output[1] | (output[2] << 8) : null;
             return (actual <= FanPlausibleMaxRpm ? actual : null,
                 output.Length >= 5 ? output[3] | (output[4] << 8) : null);
@@ -260,7 +260,7 @@ internal static class HardwareSensorController
     {
         try
         {
-            var output = session.Call(TemperatureGetCommand | ((ulong)zone << 16));
+            var output = session.Call(TemperatureGetCommand | ((ulong)zone << 16), logFailure: false);
             return output.Length >= 3 ? output[2] : null;
         }
         catch (Exception exception)
@@ -281,7 +281,7 @@ internal static class HardwareSensorController
     {
         try
         {
-            var output = session.Call(BatteryThresholdsGetCommand);
+            var output = session.Call(BatteryThresholdsGetCommand, logFailure: false);
             var start = output.Length > 1 ? (int?)output[1] : null;
             var end = output.Length > 2 ? (int?)output[2] : null;
             return (start, end);
@@ -297,7 +297,7 @@ internal static class HardwareSensorController
     {
         try
         {
-            var output = session.Call(command);
+            var output = session.Call(command, logFailure: false);
             return output.Length > offset ? output[offset] : null;
         }
         catch (Exception exception)

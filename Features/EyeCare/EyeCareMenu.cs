@@ -22,7 +22,7 @@ internal static class EyeCareMenu
 
         menu.AddItem(
             L.T("Природный свет", "Natural light", "类自然光护眼"),
-            () => eyeCare.SetNaturalLight(!HardwareSettings.EyeCareNaturalLight),
+            () => _ = eyeCare.SetNaturalLightAsync(!HardwareSettings.EyeCareNaturalLight),
             @checked: HardwareSettings.EyeCareNaturalLight,
             tooltip: L.T(
                 "Подсветка слегка плавает. Работает от сети или при заряде выше 60 %.",

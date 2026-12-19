@@ -35,9 +35,12 @@ internal static class PowerSensors
     ];
 
     private static readonly object Gate = new();
+    private static readonly object BatteryWmiGate = new();
+    private static readonly TimeSpan WmiQueryTimeout = TimeSpan.FromSeconds(2);
     private static double? _batteryWatts;
     private static long _batteryTicks;
     private static bool _batteryRead;
+    private static int _batteryRefreshing;
     private static double? _processorWatts;
     private static long _processorTicks;
     private static bool _processorRead;
@@ -56,15 +59,59 @@ internal static class PowerSensors
             return ProcessorCounterOrNull() is not null;
     }
 
-    /// <summary>Charge/discharge power in watts: positive while charging, negative while discharging.</summary>
-    internal static double? BatteryWatts()
+    /// <summary>
+    /// Charge/discharge power in watts: positive while charging, negative while discharging.
+    /// UI callers pass <paramref name="allowBlocking"/> = false so a slow or restarting WMI
+    /// provider never stalls the UI thread or the low-level keyboard hook; a coalesced
+    /// background refresh updates the cache for the next tick.
+    /// </summary>
+    internal static double? BatteryWatts(bool allowBlocking = false)
     {
+        double? cached;
+        bool fresh;
         lock (Gate)
         {
-            if (_batteryRead && Environment.TickCount64 - _batteryTicks < CacheMilliseconds)
-                return _batteryWatts;
+            cached = _batteryWatts;
+            fresh = _batteryRead && Environment.TickCount64 - _batteryTicks < CacheMilliseconds;
+        }
 
-            _batteryWatts = ReadBatteryWatts();
+        if (fresh)
+            return cached;
+
+        if (allowBlocking)
+            return RefreshBatteryWatts();
+
+        TriggerBatteryRefresh();
+        return cached;
+    }
+
+    private static void TriggerBatteryRefresh()
+    {
+        if (Interlocked.CompareExchange(ref _batteryRefreshing, 1, 0) != 0)
+            return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                RefreshBatteryWatts();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _batteryRefreshing, 0);
+            }
+        });
+    }
+
+    private static double? RefreshBatteryWatts()
+    {
+        double? value;
+        lock (BatteryWmiGate)
+            value = ReadBatteryWatts();
+
+        lock (Gate)
+        {
+            _batteryWatts = value;
             _batteryTicks = Environment.TickCount64;
             _batteryRead = true;
             return _batteryWatts;
@@ -136,12 +183,18 @@ internal static class PowerSensors
             return _batterySearcher;
 
         var scope = new ManagementScope(@"\\.\root\wmi");
+        scope.Options.Timeout = WmiQueryTimeout;
         scope.Connect();
         _batterySearcher = new ManagementObjectSearcher(
             scope,
             new ObjectQuery("SELECT ChargeRate, DischargeRate FROM BatteryStatus"))
         {
-            Options = new System.Management.EnumerationOptions { Rewindable = false, ReturnImmediately = true }
+            Options = new System.Management.EnumerationOptions
+            {
+                Rewindable = false,
+                ReturnImmediately = true,
+                Timeout = WmiQueryTimeout
+            }
         };
         return _batterySearcher;
     }

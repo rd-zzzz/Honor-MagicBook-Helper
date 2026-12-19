@@ -44,7 +44,8 @@ internal sealed class MicMuteService : IDisposable
                 return;
 
             // The firmware could have turned the indicator off during sleep, so the write is mandatory.
-            UpdateLed(muted, force: true);
+            // Sync runs on startup and resume without a key press, so it must not trigger UAC.
+            UpdateLed(muted, force: true, allowElevation: false);
         }
     }
 
@@ -79,7 +80,7 @@ internal sealed class MicMuteService : IDisposable
                 return null;
             }
 
-            UpdateLed(target, force: false);
+            UpdateLed(target, force: false, allowElevation: true);
             AppLog.Info($"Microphone {(target ? "muted" : "unmuted")} by Fn key");
             return target;
         }
@@ -237,13 +238,13 @@ internal sealed class MicMuteService : IDisposable
     /// if the indicator is already in the right position: a mute change via the key also
     /// produces an audio engine notification, and the LED would be written twice.
     /// </summary>
-    private void UpdateLed(bool muted, bool force)
+    private void UpdateLed(bool muted, bool force, bool allowElevation)
     {
         var state = muted ? 1 : 0;
         if (Interlocked.Exchange(ref _ledState, state) == state && !force)
             return;
 
-        if (!MicMuteLedController.TrySet(muted))
+        if (!MicMuteLedController.TrySet(muted, allowElevation))
             Interlocked.CompareExchange(ref _ledState, -1, state);
     }
 
@@ -309,7 +310,7 @@ internal sealed class MicMuteService : IDisposable
 
             var muted = Marshal.ReadInt32(notificationData, CoreAudio.MutedOffset) != 0;
             if (Volatile.Read(ref owner._ledState) != (muted ? 1 : 0))
-                _ = Task.Run(() => owner.UpdateLed(muted, force: false));
+                _ = Task.Run(() => owner.UpdateLed(muted, force: false, allowElevation: false));
             return 0;
         }
     }

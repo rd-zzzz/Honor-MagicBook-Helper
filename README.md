@@ -145,12 +145,12 @@
 
 ## 联网与隐私
 
-程序不收集、不上传任何数据。下面是它联网的全部情况：
+程序无遥测，也不上传序列号或设备唯一标识。下面是它联网的全部情况（连接 GitHub 与荣耀服务器均不使用系统代理）：
 
 | 时机 | 连接到 | 用途 |
 | --- | --- | --- |
 | 启动 2 分钟后，之后每 6 小时；在设置页点「检查更新」或打开驱动窗口时 | GitHub Releases | 检查本程序是否有新版本 |
-| 打开驱动窗口时 | 荣耀更新平台 `update.platform.hihonorcloud.com`、其驱动包所在 `update.hihonorcdn.com`，以及荣耀官方支持站 | 查询本机型的驱动与 BIOS |
+| 打开驱动窗口时 | 荣耀更新平台 `update.platform.hihonorcloud.com`、其驱动包所在 `update.hihonorcdn.com`，以及荣耀官方支持站 `selfservice-{ap,eu,cn}.honor.com` | 发送机型、区域定制码、已装驱动/BIOS 版本清单、语言和系统版本，查询对应更新 |
 | 你点击下载或更新时 | 上述地址 | 下载文件 |
 
 **程序自身的更新**：有新版本时，托盘图标右上角会出现红点，菜单里多出**更新到 …**。点击后在设置页下载并显示进度，下载完成后程序会校验文件（大小、SHA-256、版本信息），然后自动替换并重启；任何一步失败都会还原旧版本。
@@ -240,7 +240,7 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 2. 打开控制面板的**设置 → 卸载**，点**清理并退出**。确认后程序会删除计划任务、开机自启动和保存的设置，然后退出。
 3. 删除 exe 文件。
 
-清理只删本程序自己注册的东西，不改动任何硬件设置。需要脚本化部署时，也可以用管理员命令行运行 `HonorMagicBookHelper.exe --uninstall-privileged-tasks` 单独删除计划任务。
+清理只删本程序自己注册的东西（含计划任务、开机自启、设置与本地缓存，以及授予当前用户的 ACPI-WMI 与摄像头键权限），不改动任何硬件设置。需要脚本化部署时，也可以用管理员命令行运行 `HonorMagicBookHelper.exe --uninstall-privileged-tasks` 单独删除计划任务与权限授予。
 
 ## 已知限制
 
@@ -263,14 +263,17 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 | --- | --- |
 | 设置 | `HKCU\Software\HonorMagicBookHelper` |
 | 开机自启动 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorMagicBookHelper` |
-| 摄像头开关状态 | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus` |
+| 摄像头开关状态与权限授予 | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings`（含 `CameraStatus`） |
+| 快捷键直连 WMI 权限授予 | `HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security\abbc0f5b-8ea1-11d1-a000-c90629100000` |
 | 日志（最大 1 MB，保留 3 份旧日志） | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
 | 电池报告（电池页「导出报告」生成的 Windows 原生报告，每次覆盖） | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
 | 硬件兼容性自检报告（设置页自检生成的脱敏纯文本报告） | `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` |
+| 色彩管道恢复标记与备份 | `%LocalAppData%\HonorMagicBookHelper\`（`pixel-transformation.bin`、`onedlut-active.flag`、`icc-profile.txt`） |
+| 驱动导出/导入结果与临时文件 | `%ProgramData%\HonorMagicBookHelper\driver-transfer.json`、`%Temp%\HonorMagicBookHelper\` |
 | 下载的临时文件（自动清理） | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`、`…\AppUpdates` |
 | 计划任务 | 任务计划程序 → `Honor MagicBook Helper Privileged Hardware` |
 
-充电上限、背光熄灭时间和 F1–F12 快捷键模式保存在笔记本硬件里，程序本身不保存。
+充电上限、背光熄灭时间和 F1–F12 快捷键模式生效于笔记本硬件中；程序同时会在 `HKCU\Software\HonorMagicBookHelper` 记录你选择的偏好，用于在睡眠唤醒后被固件重置时自动恢复。
 
 ### 命令行参数
 

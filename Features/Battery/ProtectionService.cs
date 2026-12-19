@@ -19,6 +19,7 @@ internal sealed class BatteryProtectionService : IDisposable
     {
         HardwareSettings.OneTimeFullChargeRestoreMode = restoreMode;
         HardwareSettings.OneTimeFullChargeBootStamp = CurrentBootStamp();
+        HardwareSettings.PreferredBatteryProtection = restoreMode;
         HardwareSettings.BatteryProtection = BatteryProtectionMode.Disabled;
     }
 

@@ -43,8 +43,15 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
 
     private readonly ApplicationUpdateService _service = new();
     private readonly CancellationTokenSource _cancellation = new();
+    private volatile bool _disposed;
+    private bool _offlineLogged;
 
-    internal void Start() => _ = RunAsync(_cancellation.Token);
+    internal void Start()
+    {
+        if (_disposed)
+            return;
+        _ = RunAsync(_cancellation.Token);
+    }
 
     private async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -56,6 +63,7 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
                 await Task.Delay(delay, cancellationToken);
                 // Null - GitHub did not answer substantively: the previous state of the dot remains.
                 var check = await _service.CheckAsync(cancellationToken);
+                _offlineLogged = false;
                 if (check is not null)
                     Publish(check.Update);
             }
@@ -69,6 +77,15 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
             {
                 AppLog.Info("Background application update check timed out");
             }
+            catch (System.Net.Http.HttpRequestException exception)
+            {
+                // Avoid spamming [ERROR] every six hours while the laptop stays offline.
+                if (!_offlineLogged)
+                {
+                    _offlineLogged = true;
+                    AppLog.Info($"Background application update check skipped (network unavailable: {exception.Message})");
+                }
+            }
             catch (Exception exception)
             {
                 // The network is unavailable or GitHub answered with an error - by the next
@@ -81,7 +98,11 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+            return;
+        _disposed = true;
+        // Cancel without disposing the CTS while RunAsync may still be draining or linking
+        // cancellationToken (no WaitHandle is accessed, so no kernel handle is held).
         _cancellation.Cancel();
-        _cancellation.Dispose();
     }
 }

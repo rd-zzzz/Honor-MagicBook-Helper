@@ -362,7 +362,15 @@ internal static class PixelTransformation
                         if (Int(blocks, offset + 12) != blockType)
                             continue;
 
-                        if (blockType == BlockTypeOneDLut)
+                        if (blockType == BlockTypeLut)
+                        {
+                            // If the driver reports a non-zero 3D LUT sample count that differs
+                            // from our 17-point table, skip rather than writing a mismatched LUT.
+                            var reportedSamples = Int(blocks, offset + 24);
+                            if (reportedSamples > 0 && reportedSamples != Samples)
+                                continue;
+                        }
+                        else if (blockType == BlockTypeOneDLut)
                         {
                             // Intel exposes two 1D LUT blocks: a 1-channel degamma block (1D LUT A)
                             // and a 3-channel RGB block (1D LUT B). Eye comfort and comfort display

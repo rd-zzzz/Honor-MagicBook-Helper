@@ -55,6 +55,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // do not fall under their own suppression intervals.
     private long _lastSensorRefresh = -SensorRefreshIntervalMilliseconds;
     private long _suppressBacklightEventsUntil;
+    private int _backlightUserChangeGeneration;
     private long _lastResumeRestore = -ResumeDebounceMilliseconds;
     private IntPtr _displayNotification;
     private IntPtr _hidNotification;
@@ -65,7 +66,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private long _lastTrayLeftClick = -SystemInformation.DoubleClickTime;
     private string _tooltipCache = string.Empty;
     private long _lastTooltipUpdate;
-    private const int ResumeSettleMilliseconds = 8000;
+    private const int ResumeSettleMilliseconds = 2000;
     private const int ResumeDebounceMilliseconds = 10000;
     // A display mode change at the moment of startup or wake coincides with the
     // driver restoring the output, so the refresh rate is checked later.
@@ -951,6 +952,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         try
         {
             _backlightSchedule.PrepareResumeRestore();
+            var backlightUserGeneration = Volatile.Read(ref _backlightUserChangeGeneration);
             var backlightRestored = false;
             KeyboardBacklightLevel? lastBacklightLevel = null;
 
@@ -962,7 +964,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (!PrivilegedHardware.AreTasksAvailable())
                     break;
 
-                var backlightLevel = _backlightSchedule.DesiredResumeLevel();
+                var userChangedBacklight = Volatile.Read(ref _backlightUserChangeGeneration) != backlightUserGeneration;
+                var backlightLevel = userChangedBacklight ? null : _backlightSchedule.DesiredResumeLevel();
                 var batteryMode = _batteryProtection.DesiredResumeMode();
                 if (!backlightLevel.HasValue && !batteryMode.HasValue)
                     break;
@@ -972,7 +975,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
                             backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode))
                     {
-                        if (backlightLevel is { } appliedBacklight)
+                        if (backlightLevel is { } appliedBacklight
+                            && Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
                         {
                             backlightRestored = true;
                             lastBacklightLevel = appliedBacklight;
@@ -987,7 +991,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 }
             }
 
-            await _backlightSchedule.FinishResumeRestoreAsync(lastBacklightLevel, backlightRestored);
+            if (Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
+                await _backlightSchedule.FinishResumeRestoreAsync(lastBacklightLevel, backlightRestored);
         }
         finally
         {
@@ -997,6 +1002,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private void HandleKeyboardBacklightChanged(KeyboardBacklightLevel level)
     {
+        Interlocked.Increment(ref _backlightUserChangeGeneration);
         if (_disposed || _uiDispatcher.IsDisposed)
             return;
 

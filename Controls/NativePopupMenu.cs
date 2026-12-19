@@ -145,7 +145,7 @@ internal sealed class NativePopupMenu : IDisposable
         NativeMethods.SetForegroundWindow(owner);
         var pos = Control.MousePosition;
         _activeMenu = this;
-        _state.Scale = ResolveScale(owner);
+        _state.Scale = ResolveScale(owner, pos);
         try
         {
             return NativeMethods.TrackPopupMenuEx(
@@ -164,12 +164,15 @@ internal sealed class NativePopupMenu : IDisposable
 
     /// <summary>
     /// The menu is measured and painted in physical pixels, so the design points need the
-    /// DPI of the window that owns it - the same factor the control panel computes for itself.
+    /// DPI of the monitor under the pointer rather than the tray's hidden owner window.
     /// </summary>
-    private static float ResolveScale(IntPtr owner)
+    private static float ResolveScale(IntPtr owner, Point position)
     {
         try
         {
+            if (WindowDpi.ScaleOf(Screen.FromPoint(position)) is { } monitorScale)
+                return monitorScale;
+
             using var graphics = Graphics.FromHwnd(owner);
             return Math.Max(1F, graphics.DpiX / 96F);
         }

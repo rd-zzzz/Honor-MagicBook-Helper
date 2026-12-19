@@ -62,8 +62,8 @@ internal static class Program
             "--set-audio-profile" => Interactive(AlsoRegister(SetAudioProfile), value),
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
-            "--apply-battery-mode" => Silent(SetBatteryMode, value),
-            "--apply-battery-thresholds" => Silent(SetBatteryThresholds, value),
+            "--apply-battery-mode" => Silent(ApplyBatteryMode, value),
+            "--apply-battery-thresholds" => Silent(ApplyBatteryThresholds, value),
             // The UAC fallback of the battery report: the privileged task is not installed
             // or did not answer, so this instance was raised elevated and writes it itself.
             // It registers the task on the way out, like every other --set-* command, so the
@@ -369,10 +369,39 @@ internal static class Program
             return false;
 
         new BatteryProtectionController().SetMode(mode);
+        // Keep persisted preferences aligned with direct CLI invocations so startup and
+        // post-wake verification do not overwrite the chosen mode back to an older preset.
+        BatteryProtectionService.ClearOneTimeFullCharge();
+        HardwareSettings.BatteryProtection = mode;
+        HardwareSettings.PreferredBatteryProtection = mode;
+        return true;
+    }
+
+    private static bool ApplyBatteryMode(string? value)
+    {
+        if (!Enum.TryParse<BatteryProtectionMode>(value, true, out var mode))
+            return false;
+
+        new BatteryProtectionController().SetMode(mode);
         return true;
     }
 
     private static bool SetBatteryThresholds(string? value)
+    {
+        if (!BatteryProtectionController.TryParseThresholds(value, out var start, out var end))
+            return false;
+
+        new BatteryProtectionController().SetThresholds(start, end);
+        // Custom ranges have no matching preset: clear PreferredBatteryProtection so the
+        // tray app does not revert the EC back to a previous preset on startup or resume.
+        var matchedMode = BatteryProtectionController.FromThresholds(start, end);
+        BatteryProtectionService.ClearOneTimeFullCharge();
+        HardwareSettings.BatteryProtection = matchedMode;
+        HardwareSettings.PreferredBatteryProtection = matchedMode;
+        return true;
+    }
+
+    private static bool ApplyBatteryThresholds(string? value)
     {
         if (!BatteryProtectionController.TryParseThresholds(value, out var start, out var end))
             return false;
@@ -525,12 +554,37 @@ internal static class Program
     private static bool UninstallPrivilegedTasks(string? _)
     {
         PrivilegedHardware.RemoveRegistered();
+        RevokePrivilegedGrantsBestEffort();
         return true;
     }
 
     private static bool RemovePrivilegedTask(string? _)
     {
         PrivilegedHardware.RemoveRegistered();
+        RevokePrivilegedGrantsBestEffort();
         return true;
+    }
+
+    private static void RevokePrivilegedGrantsBestEffort()
+    {
+        try
+        {
+            HonorAcpiDirect.RevokeAccess();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not revoke Honor ACPI direct access during cleanup", exception);
+        }
+
+        try
+        {
+            CameraMuteController.RevokeAccess();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not revoke camera switch access during cleanup", exception);
+        }
+
+        DriverTransferService.CleanupProgramData();
     }
 }

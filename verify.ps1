@@ -63,6 +63,7 @@ internal static class VerifyMain
         Run("ResilientWmiWatcher.Backoff", VerifyWmiBackoff);
         Run("WindowsPowerModeService.Binding", VerifyWindowsPowerModeBinding);
         Run("HonorServices.ParsingAndFormatting", VerifyHonorServices);
+        Run("AuditFixes.PureHelpers", VerifyAuditFixes);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -441,6 +442,76 @@ internal static class VerifyMain
                 L.T("службы HONOR восстановлены частично · 3", "HONOR services partially restored · 3", "部分已恢复 3 个荣耀服务"),
                 StringComparison.Ordinal),
             "Partial core restore uses restored phrasing");
+    }
+
+    private static void VerifyAuditFixes()
+    {
+        // Z5: conflict argument falls back to in-flight command after slot pickup.
+        AssertEqual(
+            PrivilegedHardware.ResolveConflictArgument("req1\u001F--apply-battery-mode\u001FOffice", "--read-sensors"),
+            "--apply-battery-mode",
+            "Slot occupant takes priority over fallback");
+        AssertEqual(
+            PrivilegedHardware.ResolveConflictArgument(null, "--read-sensors"),
+            "--read-sensors",
+            "Fallback in-flight argument used when slot already cleared");
+        AssertEqual(
+            PrivilegedHardware.ResolveConflictArgument(null, null),
+            "unknown",
+            "Missing occupant and fallback resolves to unknown");
+
+        // Z11: tied support offerings conflict detection.
+        Assert(
+            !DriverUpdateService.HasConflictingTiedOfferings([
+                new Dictionary<int, string> { [23] = "1.12", [10] = "2.0.1" },
+                new Dictionary<int, string> { [23] = "1.12", [10] = "2.0.1" }
+            ]),
+            "Identical tied offerings do not conflict");
+        Assert(
+            DriverUpdateService.HasConflictingTiedOfferings([
+                new Dictionary<int, string> { [23] = "1.12" },
+                new Dictionary<int, string> { [23] = "1.10" }
+            ]),
+            "Disagreeing BIOS versions across tied offerings conflict");
+        Assert(
+            DriverUpdateService.HasConflictingTiedOfferings([
+                new Dictionary<int, string> { [23] = "1.12", [10] = "2.0", [11] = "3.0" },
+                new Dictionary<int, string> { [23] = "1.12", [10] = "2.1", [11] = "3.1" }
+            ]),
+            "Multiple disagreeing core drivers across tied offerings conflict");
+
+        // WinTrust offline revocation classification (never accepts CERT_E_REVOKED).
+        Assert(WinTrust.IsOfflineRevocationStatus(0x800B010E), "CERT_E_REVOCATION_FAILURE is offline status");
+        Assert(WinTrust.IsOfflineRevocationStatus(0x80092013), "CRYPT_E_REVOCATION_OFFLINE is offline status");
+        Assert(!WinTrust.IsOfflineRevocationStatus(0x800B010C), "CERT_E_REVOKED must not be treated as offline");
+        Assert(!WinTrust.IsOfflineRevocationStatus(0x800B0100), "TRUST_E_NOSIGNATURE must not be treated as offline");
+
+        // #3: Task Manager StartupApproved\Run decoding.
+        Assert(StartupManager.IsStartupApprovedEnabled(null), "Null StartupApproved means enabled");
+        Assert(StartupManager.IsStartupApprovedEnabled([0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "Even 0x02 means enabled");
+        Assert(!StartupManager.IsStartupApprovedEnabled([0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "Odd 0x03 means disabled");
+        Assert(!StartupManager.IsStartupApprovedEnabled([0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "Odd 0x07 means disabled");
+
+        // #6: Short username sanitization must not corrupt technical words.
+        var sanitizedShort = HardwareSelfTestService.SanitizeText(
+            @"Profile: C:\Users\Al\AppData\Local; Intel Display Audio / SerialIO / PC Manager / DOMAIN\Al",
+            @"C:\Users\Al",
+            "Al",
+            "PC");
+        Assert(sanitizedShort.Contains("%USERPROFILE%\\AppData\\Local", StringComparison.Ordinal), "UserProfile redacted");
+        Assert(sanitizedShort.Contains("Intel Display Audio / SerialIO / PC Manager", StringComparison.Ordinal), "Short names do not corrupt prose/technical words");
+        Assert(sanitizedShort.Contains(@"DOMAIN\<USER>", StringComparison.Ordinal), "Short name redacted in account path context");
+
+        var sanitizedLong = HardwareSelfTestService.SanitizeText(
+            @"User Rodney on HONOR-TEST-PC; RodneyDesktop",
+            @"C:\Users\Rodney",
+            "Rodney",
+            "HONOR-TEST-PC");
+        Assert(sanitizedLong.Contains("User <USER> on <HOST>; RodneyDesktop", StringComparison.Ordinal), "Long names redact on token boundaries only");
+
+        // #15: HourStepper explicit ButtonWidth scaling.
+        using var stepper = new HourStepper { ButtonWidth = 26 };
+        AssertEqual(stepper.ButtonWidth, 26, "HourStepper ButtonWidth setter applies directly");
     }
 }
 '@

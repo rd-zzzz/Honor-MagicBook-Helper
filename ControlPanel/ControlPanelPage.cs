@@ -473,6 +473,7 @@ internal abstract class ControlPanelPage : Panel
     {
         Minimum = 0,
         Maximum = 23,
+        ButtonWidth = Owner.Scale(Metrics.HourStepperButtonWidth),
         Dock = DockStyle.Fill,
         Margin = Padding.Empty
     };
@@ -858,8 +859,8 @@ internal abstract class ControlPanelPage : Panel
         if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery))
             return L.T("нет батареи", "no battery", "无电池");
         return status.PowerLineStatus == PowerLineStatus.Online
-            ? L.T("от сети", "on AC power", "已接通电源")
-            : L.T("разряд", "on battery", "放电");
+            ? L.T("от сети", "on AC power", "接通电源")
+            : L.T("от батареи", "on battery", "使用电池");
     }
 
     /// <summary>
@@ -910,9 +911,9 @@ internal abstract class ControlPanelPage : Panel
     protected static string DescribeOutcome(HardwareApplyOutcome outcome, string? error) => outcome switch
     {
         HardwareApplyOutcome.Declined => L.T(
-            "Отменено (нужны права администратора).",
-            "Cancelled (administrator rights are required).",
-            "已取消（需要管理员权限）。"),
+            "Отменено, нужны права администратора.",
+            "Cancelled, administrator rights are required.",
+            "已取消，需要管理员权限。"),
         HardwareApplyOutcome.Busy => error ?? L.T(
             "Другая настройка ещё применяется.",
             "Another setting is still being applied.",

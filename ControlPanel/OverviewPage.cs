@@ -99,7 +99,7 @@ internal sealed class OverviewPage : ControlPanelPage
         // is looking at.
         _systemTimer.Tick += (_, _) =>
         {
-            if (Owner.IsSliding)
+            if (Owner.IsSliding || Owner.WindowState == FormWindowState.Minimized)
             {
                 _systemTimer.Stop();
                 return;
@@ -120,6 +120,8 @@ internal sealed class OverviewPage : ControlPanelPage
                 _systemTimer.Stop();
             }
         };
+
+        Owner.Resize += OnOwnerResize;
 
         var card = CreateSection(
             L.T("Быстрый доступ", "Quick access", "快捷入口"),
@@ -179,6 +181,8 @@ internal sealed class OverviewPage : ControlPanelPage
     {
         // The two cards get their own captions: an untitled pair read as one long panel,
         // and the lower card is a set of shortcuts rather than more state.
+        Owner.Resize += OnOwnerResize;
+
         var card = CreateSection(
             L.T("Состояние", "State", "系统状态"),
             null,
@@ -515,7 +519,7 @@ internal sealed class OverviewPage : ControlPanelPage
             _performanceSub.Text = L.T(
                 "управляется HONOR PC Manager",
                 "controlled by HONOR PC Manager",
-                "HUNTER 时：由电脑管家控制");
+                "由电脑管家控制");
         }
         else
         {
@@ -553,7 +557,7 @@ internal sealed class OverviewPage : ControlPanelPage
 
         // While the panel is moving, a one-second timer and the repaint it causes are frames
         // the slide cannot afford; SlideCompleted below starts it once the panel is in place.
-        if (!Visible || !Owner.Visible || Owner.IsSliding)
+        if (!Visible || !Owner.Visible || Owner.IsSliding || Owner.WindowState == FormWindowState.Minimized)
         {
             _systemTimer.Stop();
             return;
@@ -758,10 +762,16 @@ internal sealed class OverviewPage : ControlPanelPage
     private static string RateUnit(bool megabytes)
         => megabytes ? L.T(" МБ/с", " MB/s", " MB/s") : L.T(" КБ/с", " KB/s", " KB/s");
 
+    private void OnOwnerResize(object? sender, EventArgs eventArgs)
+        => UpdateSystemSampling();
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
+            Owner.Resize -= OnOwnerResize;
             _systemTimer.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

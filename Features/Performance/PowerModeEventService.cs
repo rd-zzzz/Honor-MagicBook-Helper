@@ -62,7 +62,10 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private readonly ResilientWmiWatcher _watcher;
     private volatile bool _disposed;
-    private long _lastEventTime = -500;
+    private const int PowerModeDebounceMilliseconds = 500;
+    private const int ToggleAfterExplicitSuppressMilliseconds = 1500;
+    private long _lastEventTime = -PowerModeDebounceMilliseconds;
+    private long _lastExplicitPowerModeTime = -ToggleAfterExplicitSuppressMilliseconds;
     // Negative values, so that soon after system boot, when
     // TickCount64 is still small, the first press does not fall under its own threshold.
     private long _lastMicMuteKeyTime = -HotkeyDebounceMilliseconds;
@@ -194,9 +197,10 @@ internal sealed class PowerModeEventService : IDisposable
 
         if (code is 0x2B1 or 0x2B2 or 0x2B3)
         {
-            // Right after wake the firmware re-initializes the backlight and emits
-            // a spurious level event; ignoring it prevents a false manual override.
-            if (_shouldIgnoreBacklightEvent?.Invoke() == true)
+            // Right after wake the firmware re-initializes the backlight and emits a spurious
+            // Off (0x2B1) event; only suppress that reset event during the brief settle window so
+            // an immediate Fn+Space press to Low or High is never ignored.
+            if (code == 0x2B1 && _shouldIgnoreBacklightEvent?.Invoke() == true)
                 return;
 
             var level = code switch
@@ -233,11 +237,24 @@ internal sealed class PowerModeEventService : IDisposable
             return;
         }
 
+        // Sliding debounce: keep pushing the window forward while a burst is arriving so
+        // late duplicates in the same press cannot toggle the mode back.
         var now = Environment.TickCount64;
-        if (now - Interlocked.Read(ref _lastEventTime) < 500)
+        var previous = Interlocked.Exchange(ref _lastEventTime, now);
+        if (now - previous < PowerModeDebounceMilliseconds)
             return;
 
-        Interlocked.Exchange(ref _lastEventTime, now);
+        if (code is 0x2A0 or 0x2A1)
+        {
+            Interlocked.Exchange(ref _lastExplicitPowerModeTime, now);
+        }
+        else if (now - Interlocked.Read(ref _lastExplicitPowerModeTime) < ToggleAfterExplicitSuppressMilliseconds)
+        {
+            // Some BIOS builds emit both an explicit 0x2A0/0x2A1 state code and a stateless
+            // 0x2A6 toggle for the same Fn+P press; ignore the trailing toggle.
+            return;
+        }
+
         // 0x2A6 reports only the fact of a toggle, so the new state
         // is taken from the actual value in the registry: the copy read when the
         // service was created went stale after a mode change from the menu or a sensor

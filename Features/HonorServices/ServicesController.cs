@@ -111,7 +111,6 @@ internal static partial class HonorServicesController
     private const uint ServiceConfigDelayedAutoStartInfo = 3;
     private const uint ServiceAcceptStop = 0x00000001;
     private const int ScStatusProcessInfo = 0;
-    private const uint Th32csSnapProcess = 0x00000002;
     private const int ErrorServiceDoesNotExist = 1060;
 
     /// <summary>
@@ -144,21 +143,6 @@ internal static partial class HonorServicesController
         internal uint ServiceFlags;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private unsafe struct ProcessEntry32
-    {
-        internal uint Size;
-        internal uint Usage;
-        internal int ProcessId;
-        internal IntPtr DefaultHeapId;
-        internal uint ModuleId;
-        internal uint Threads;
-        internal int ParentProcessId;
-        internal int PriorityClassBase;
-        internal uint Flags;
-        internal fixed ushort ExeFile[260];
-    }
-
     [LibraryImport("advapi32.dll", EntryPoint = "OpenSCManagerW", SetLastError = true,
         StringMarshalling = StringMarshalling.Utf16)]
     private static partial IntPtr OpenSCManager(string? machineName, string? databaseName, uint desiredAccess);
@@ -189,21 +173,6 @@ internal static partial class HonorServicesController
     [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseServiceHandle(IntPtr handle);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    private static partial IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
-
-    [LibraryImport("kernel32.dll", EntryPoint = "Process32FirstW", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool Process32First(IntPtr snapshot, ref ProcessEntry32 entry);
-
-    [LibraryImport("kernel32.dll", EntryPoint = "Process32NextW", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool Process32Next(IntPtr snapshot, ref ProcessEntry32 entry);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CloseHandle(IntPtr handle);
 
 
     /// <summary>
@@ -841,26 +810,13 @@ internal static partial class HonorServicesController
         try
         {
             var processId = process.Id;
-            if (protectedIds is { Count: > 0 }
-                && SubtreeContainsProtected(processId, protectedIds, out var safeDescendants))
-            {
-                // A kept process sits below this parent; terminate only the non-protected nodes
-                // instead of entireProcessTree so KeptPathFragments cannot be bypassed.
-                process.Kill();
-                foreach (var childId in safeDescendants)
-                    KillNonTreeById(childId);
-            }
-            else
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (AggregateException)
-                {
-                    process.Kill();
-                }
-            }
+            if (processId == Environment.ProcessId || protectedIds?.Contains(processId) == true)
+                return false;
+
+            // Terminate only the matched HONOR process itself, never the entire process tree:
+            // StopLeftoverProcesses sweeps HONOR roots across multiple passes, while entireProcessTree
+            // would also terminate unrelated user apps (such as a browser) opened from PC Manager.
+            process.Kill();
             var exited = process.WaitForExit(3000);
             if (exited)
                 AppLog.Info($"HONOR process stopped: {name} ({processId}){location}");
@@ -907,84 +863,6 @@ internal static partial class HonorServicesController
             }
         }
         return protectedIds;
-    }
-
-    private static void KillNonTreeById(int processId)
-    {
-        try
-        {
-            using var child = Process.GetProcessById(processId);
-            child.Kill();
-        }
-        catch
-        {
-        }
-    }
-
-    private static bool SubtreeContainsProtected(
-        int rootId, HashSet<int> protectedIds, out List<int> safeDescendants)
-    {
-        safeDescendants = new List<int>();
-        var childrenByParent = SnapshotProcessChildren();
-        if (childrenByParent.Count == 0)
-            return false;
-
-        var hitProtected = false;
-        var visited = new HashSet<int> { rootId };
-        var queue = new Queue<int>();
-        queue.Enqueue(rootId);
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            if (!childrenByParent.TryGetValue(current, out var children))
-                continue;
-            foreach (var childId in children)
-            {
-                if (!visited.Add(childId))
-                    continue;
-                if (protectedIds.Contains(childId))
-                {
-                    hitProtected = true;
-                    continue;
-                }
-                safeDescendants.Add(childId);
-                queue.Enqueue(childId);
-            }
-        }
-        return hitProtected;
-    }
-
-    private static unsafe Dictionary<int, List<int>> SnapshotProcessChildren()
-    {
-        var map = new Dictionary<int, List<int>>();
-        var snapshot = CreateToolhelp32Snapshot(Th32csSnapProcess, 0);
-        if (snapshot == IntPtr.Zero || snapshot == new IntPtr(-1))
-            return map;
-
-        try
-        {
-            var entry = new ProcessEntry32 { Size = (uint)sizeof(ProcessEntry32) };
-            if (!Process32First(snapshot, ref entry))
-                return map;
-
-            do
-            {
-                if (entry.ProcessId != 0 && entry.ParentProcessId != entry.ProcessId)
-                {
-                    if (!map.TryGetValue(entry.ParentProcessId, out var list))
-                    {
-                        list = new List<int>();
-                        map[entry.ParentProcessId] = list;
-                    }
-                    list.Add(entry.ProcessId);
-                }
-            } while (Process32Next(snapshot, ref entry));
-        }
-        finally
-        {
-            CloseHandle(snapshot);
-        }
-        return map;
     }
 
     private static (bool Running, bool AcceptsStop, int ProcessId) QueryServiceRuntime(string name)

@@ -148,6 +148,9 @@ internal static class PrivilegedHardware
     // pressed a button cannot be left watching a setting that does nothing.
     private const int LockWaitMilliseconds = 2_000;
     private static readonly object RunLock = new();
+    // Tracks the command currently holding RunLock so callers blocked after the
+    // scheduled task has already cleared PendingHardwareCommand still know who owns the pipeline.
+    private static volatile string? _inFlightArgument;
 
     // A human closed the UAC prompt. Background actions no longer ask
     // until the end of the session; actions from the menu still ask as before.
@@ -447,8 +450,8 @@ internal static class PrivilegedHardware
         }
     }
 
-    internal static bool TryRunGrantBrightnessAccessTask()
-        => TryRunTask(Elevation.UnlessDeclined, "--grant-brightness-access", "1");
+    internal static bool TryRunGrantBrightnessAccessTask(Elevation elevation = Elevation.UnlessDeclined)
+        => TryRunTask(elevation, "--grant-brightness-access", "1");
 
     internal static bool TryRunCameraTask(bool off)
         => TryRunTask(Elevation.Interactive, "--apply-camera-off", off.ToString());
@@ -514,7 +517,7 @@ internal static class PrivilegedHardware
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-audio-profile", profile.ToString()));
 
     internal static Task<bool> TryReadSensorsTaskAsync()
-        => Task.Run(() => TryReadSensorsTask(Elevation.UnlessDeclined));
+        => Task.Run(() => TryReadSensorsTask(Elevation.Never));
 
     internal static Task<bool> TryReadSensorsTaskAsync(Elevation elevation)
         => Task.Run(() => TryReadSensorsTask(elevation));
@@ -918,10 +921,11 @@ internal static class PrivilegedHardware
             // person started hears that the pipeline is busy, and a background step skips
             // the cycle. The result slot is shared by every command, which is why the wait
             // cannot simply be moved outside the lock.
-            ReportConflict(HardwareSettings.PendingHardwareCommand, elevation);
+            ReportConflict(HardwareSettings.PendingHardwareCommand, elevation, _inFlightArgument);
             return false;
         }
 
+        _inFlightArgument = argument;
         try
         {
             if (!AreTasksAvailable())
@@ -987,6 +991,7 @@ internal static class PrivilegedHardware
         }
         finally
         {
+            _inFlightArgument = null;
             Monitor.Exit(RunLock);
         }
     }
@@ -1188,19 +1193,35 @@ internal static class PrivilegedHardware
     /// must say so: otherwise the caller will decide that the task did not respond
     /// and will go for UAC. Background steps simply skip the cycle.
     /// </summary>
-    private static void ReportConflict(string? occupant, Elevation elevation)
+    private static void ReportConflict(string? occupant, Elevation elevation, string? fallbackArgument = null)
     {
-        var parts = occupant?.Split(CommandSeparator);
-        var argument = parts is { Length: >= 2 } ? parts[1] : "unknown";
+        var argument = ResolveConflictArgument(occupant, fallbackArgument);
         AppLog.Info($"Pending hardware command slot is busy with {argument}; step skipped");
 
         if (elevation != Elevation.Interactive)
             return;
 
+        if (string.Equals(argument, "--read-sensors", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new HardwareCommandBusyException(L.T(
+                "Обновляются данные датчиков. Подождите пару секунд и повторите.",
+                "Refreshing hardware sensors. Wait a moment and try again.",
+                "正在刷新硬件读数，请稍候再试。"));
+        }
+
         throw new HardwareCommandBusyException(L.T(
             "Другая настройка ещё применяется. Подождите пару секунд и повторите.",
             "Another setting is still being applied. Wait a moment and try again.",
             "另一项设置正在应用，请稍候再试。"));
+    }
+
+    internal static string ResolveConflictArgument(string? occupant, string? fallbackArgument = null)
+    {
+        var parts = occupant?.Split(CommandSeparator);
+        if (parts is { Length: >= 2 } && !string.IsNullOrWhiteSpace(parts[1]))
+            return parts[1];
+
+        return string.IsNullOrWhiteSpace(fallbackArgument) ? "unknown" : fallbackArgument;
     }
 
     private static bool CanElevate(Elevation elevation) => elevation switch

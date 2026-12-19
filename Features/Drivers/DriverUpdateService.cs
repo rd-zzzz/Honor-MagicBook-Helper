@@ -355,7 +355,7 @@ internal sealed partial class DriverUpdateService
         }
     }
 
-    internal async Task DownloadAsync(
+    internal async Task<string> DownloadAsync(
         DriverUpdate update,
         IProgress<int>? progress = null,
         CancellationToken cancellationToken = default,
@@ -542,6 +542,7 @@ internal sealed partial class DriverUpdateService
             if (!destinationPath.StartsWith(
                     packageDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 TryDeleteDirectory(packageDirectory);
+            return destinationPath;
         }
         catch
         {
@@ -1177,6 +1178,11 @@ internal sealed partial class DriverUpdateService
         var discovered = new Dictionary<int, DriverComponent>();
         var updates = new List<DriverUpdate>();
         var versions = new Dictionary<int, string>();
+        var perOffering = new List<(
+            string OfferingCode,
+            List<DriverComponent> Discovered,
+            List<DriverUpdate> Updates,
+            Dictionary<int, string> Versions)>(offeringCodes.Count);
         foreach (var offeringCode in offeringCodes)
         {
             using var catalogDocument = await GetSupportJsonAsync(catalogEndpoint,
@@ -1236,6 +1242,10 @@ internal sealed partial class DriverUpdateService
                     requestSlots.Release();
                 }
             });
+
+            var offeringDiscovered = new List<DriverComponent>();
+            var offeringUpdates = new List<DriverUpdate>();
+            var offeringVersions = new Dictionary<int, string>();
             foreach (var package in (await Task.WhenAll(packageTasks)).SelectMany(items => items))
             {
                 var id = SupportComponentId(package.Title, package.CategoryId, package.CategoryName);
@@ -1250,17 +1260,75 @@ internal sealed partial class DriverUpdateService
                     component = new DriverComponent(id, catalogItem?.Name ?? package.Title,
                         catalogItem?.DisplayName ?? package.CategoryName, "0", string.Empty,
                         NormalizeSupportTitle(package.Title, package.Version), catalogItem?.AppName);
-                    discovered.TryAdd(id, component);
+                    offeringDiscovered.Add(component);
                 }
-                if (!versions.TryGetValue(id, out var known) || CompareVersions(package.Version, known) > 0)
-                    versions[id] = package.Version;
-                updates.Add(new DriverUpdate(component, package.Version, string.Empty, package.Url, 0, null,
+                if (!offeringVersions.TryGetValue(id, out var known) || CompareVersions(package.Version, known) > 0)
+                    offeringVersions[id] = package.Version;
+                offeringUpdates.Add(new DriverUpdate(component, package.Version, string.Empty, package.Url, 0, null,
                     NormalizeReleaseDate(package.UpdateTime),
                     IsNewerVersion(package.Version, component.CurrentVersion),
                     NormalizeSupportTitle(package.Title, package.Version)));
             }
+            perOffering.Add((offeringCode, offeringDiscovered, offeringUpdates, offeringVersions));
+        }
+
+        if (HasConflictingTiedOfferings(perOffering.Select(item => (IReadOnlyDictionary<int, string>)item.Versions).ToList()))
+        {
+            AppLog.Error($"Ambiguous tied HONOR support offerings ({string.Join(", ", offeringCodes)}) disagreed on BIOS or board drivers; skipping support catalog merge");
+            return ([], [], new Dictionary<int, string>());
+        }
+
+        foreach (var offering in perOffering)
+        {
+            foreach (var component in offering.Discovered)
+                discovered.TryAdd(component.Id, component);
+            foreach (var (id, version) in offering.Versions)
+            {
+                if (!versions.TryGetValue(id, out var known) || CompareVersions(version, known) > 0)
+                    versions[id] = version;
+            }
+            updates.AddRange(offering.Updates);
         }
         return (discovered.Values.ToList(), updates, versions);
+    }
+
+    /// <summary>
+    /// Tied top-score support offerings are safe to merge only when they represent identical
+    /// motherboards (e.g., RAM/SSD/colour SKUs sharing one BIOS and driver set). If tied
+    /// offerings disagree on BIOS (id 23) or on multiple shared core components, merging and
+    /// picking the highest version could offer a sibling board's firmware or driver.
+    /// </summary>
+    internal static bool HasConflictingTiedOfferings(
+        IReadOnlyList<IReadOnlyDictionary<int, string>> perOfferingVersions)
+    {
+        if (perOfferingVersions.Count <= 1)
+            return false;
+
+        string? biosVersion = null;
+        var baseline = new Dictionary<int, string>();
+        var conflictedComponents = new HashSet<int>();
+        foreach (var offering in perOfferingVersions)
+        {
+            if (offering.TryGetValue(23, out var bios))
+            {
+                if (biosVersion is null)
+                    biosVersion = bios;
+                else if (CompareVersions(biosVersion, bios) != 0)
+                    return true;
+            }
+
+            foreach (var (id, version) in offering)
+            {
+                if (id <= 0 || id == 23)
+                    continue;
+                if (!baseline.TryGetValue(id, out var first))
+                    baseline[id] = version;
+                else if (CompareVersions(first, version) != 0)
+                    conflictedComponents.Add(id);
+            }
+        }
+
+        return conflictedComponents.Count > 1;
     }
 
     private static async Task<JsonDocument> GetSupportJsonAsync(
@@ -1711,14 +1779,50 @@ internal sealed partial class DriverUpdateService
 internal static class WinTrust
 {
     private static readonly Guid ActionGenericVerifyV2 = new("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
+    // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT (recommended over checking root CAs).
+    private const uint RevocationCheckChainExcludeRoot = 0x00000080;
+    private const uint RevocationCheckNone = 0x00000010;
+    private const uint CacheOnlyUrlRetrieval = 0x00001000;
+    private const uint CertERevocationFailure = 0x800B010E;
+    private const uint CryptERevocationOffline = 0x80092013;
 
     internal static bool IsSignatureValid(string filePath)
     {
+        var status = Verify(filePath, RevocationCheckChainExcludeRoot);
+        if (status == 0)
+            return true;
+
+        // If the only problem was unreachable CRL/OCSP servers (e.g., offline or stale
+        // WinINET proxy), re-verify the full Authenticode chain without network revocation
+        // so valid signed installers are not falsely rejected, while revoked/tampered
+        // signatures (CERT_E_REVOKED, TRUST_E_*) still fail.
+        if (IsOfflineRevocationStatus(status))
+        {
+            var offlineStatus = Verify(filePath, RevocationCheckNone | CacheOnlyUrlRetrieval);
+            if (offlineStatus == 0)
+            {
+                AppLog.Info($"Installer signature valid, but revocation check could not reach server (0x{status:X8}) for {Path.GetFileName(filePath)}");
+                return true;
+            }
+
+            AppLog.Error($"Installer signature verification failed (0x{status:X8}, offline recheck 0x{offlineStatus:X8}) for {Path.GetFileName(filePath)}");
+            return false;
+        }
+
+        AppLog.Error($"Installer signature verification failed (0x{status:X8}) for {Path.GetFileName(filePath)}");
+        return false;
+    }
+
+    internal static bool IsOfflineRevocationStatus(uint status)
+        => status is CertERevocationFailure or CryptERevocationOffline;
+
+    private static uint Verify(string filePath, uint providerFlags)
+    {
         var fileInfo = new WinTrustFileInfo(filePath);
-        var data = new WinTrustData(fileInfo);
+        var data = new WinTrustData(fileInfo, providerFlags);
         try
         {
-            return WinVerifyTrust(IntPtr.Zero, ActionGenericVerifyV2, data) == 0;
+            return WinVerifyTrust(IntPtr.Zero, ActionGenericVerifyV2, data);
         }
         finally
         {
@@ -1764,11 +1868,12 @@ internal static class WinTrust
         private readonly uint StateAction = 0;
         private readonly IntPtr StateData = IntPtr.Zero;
         private readonly string? URLReference = null;
-        private readonly uint ProviderFlags = 0x00000040;
+        private readonly uint ProviderFlags;
         private readonly uint UIContext = 0;
 
-        internal WinTrustData(WinTrustFileInfo fileInfo)
+        internal WinTrustData(WinTrustFileInfo fileInfo, uint providerFlags)
         {
+            ProviderFlags = providerFlags;
             FileInfoPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<WinTrustFileInfo>());
             Marshal.StructureToPtr(fileInfo, FileInfoPtr, false);
         }

@@ -218,9 +218,9 @@ internal sealed class DriverManagerForm : Form
     {
         var title = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
         var description = L.T(
-            "BIOS, драйверы HONOR и обновление приложения.",
-            "BIOS, HONOR drivers and application updates.",
-            "BIOS、荣耀驱动与应用更新。");
+            "Проверка и резервное копирование BIOS и драйверов HONOR.",
+            "Check and back up BIOS and HONOR drivers.",
+            "检查并备份 BIOS 与荣耀驱动。");
         // Measured instead of autosized: the height of the panel is what the window fitting
         // below adds up, and an autosized label has no height before the first layout pass.
         var titleSize = TextRenderer.MeasureText(title, TitleFont);
@@ -591,11 +591,8 @@ internal sealed class DriverManagerForm : Form
 
         _legendSamples.Add(LegendSample(
             L.T("Версия не определена", "Can't check local version", "无法检测本地版本"), _muted));
-        // The dot for "updated" is the accent green, not the foreground: the neutral text and
-        // the muted grey were one shade apart at this size, so the two dots read the same. The
-        // rows themselves stay neutral on purpose - a version column painted green end to end
-        // hides the one row that has an update - so this dot is a state key, not a copy of the
-        // row colour.
+        // The dot for "updated" is the accent green, matching checked rows whose local
+        // version is current; unchecked or failed-check rows stay neutral foreground.
         _legendSamples.Add(LegendSample(L.T("Актуально", "Updated", "已更新"), _eco));
         _legendSamples.Add(LegendSample(
             L.T("Доступно обновление", "Update Available", "有可用更新"), _turbo));
@@ -671,6 +668,7 @@ internal sealed class DriverManagerForm : Form
             if (!result.IsComplete && !result.PlatformSucceeded)
             {
                 ClearUpdateCheckCache(attempted);
+                ResetRowsToUnchecked();
                 _updatesLabel.Text = L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后重试");
                 _updatesLabel.ForeColor = _turbo;
                 return;
@@ -678,36 +676,29 @@ internal sealed class DriverManagerForm : Form
             if (!result.IsComplete || !result.PlatformSucceeded)
                 ClearUpdateCheckCache(attempted);
 
+            var fullyChecked = result.IsComplete && result.PlatformSucceeded;
             var componentsChanged = HaveComponentIdsChanged(_components, result.Components);
             _components = result.Components;
             if (componentsChanged)
-                RenderRows(_components, result.Updates);
+                RenderRows(_components, result.Updates, fullyChecked);
             else
-                ApplyUpdates(result.Updates);
+                ApplyUpdates(result.Updates, fullyChecked);
 
             var count = result.Updates.Count(update => update.IsUpdate
                 && _driverRows.ContainsKey(update.Component.Id));
             if (count > 0)
             {
-                _updatesLabel.Text = result.IsComplete
+                _updatesLabel.Text = fullyChecked
                     ? L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新")
-                    : L.T($"Новых обновлений: {count} (каталог не ответил)", $"New updates: {count} (catalog did not respond)", $"有 {count} 项更新（支持站未响应）");
+                    : L.T($"Новых обновлений: {count}, часть серверов не ответила", $"New updates: {count}, some servers did not respond", $"有 {count} 项更新，部分服务器未响应");
                 _updatesLabel.ForeColor = _turbo;
             }
-            else if (!result.IsComplete)
+            else if (!fullyChecked)
             {
                 _updatesLabel.Text = L.T(
-                    "Каталог не ответил; попробуйте позже",
-                    "Support catalog did not respond; try again later",
-                    "支持站未响应，请稍后重试");
-                _updatesLabel.ForeColor = _turbo;
-            }
-            else if (!result.PlatformSucceeded)
-            {
-                _updatesLabel.Text = L.T(
-                    "Платформа не ответила; в каталоге обновлений нет",
-                    "Platform source did not respond; no updates in catalog",
-                    "平台源未响应，支持站暂无更新");
+                    "Часть серверов не ответила, попробуйте позже",
+                    "Some servers did not respond, try again later",
+                    "部分服务器未响应，请稍后重试");
                 _updatesLabel.ForeColor = _turbo;
             }
             else
@@ -728,6 +719,7 @@ internal sealed class DriverManagerForm : Form
             // A failed check says nothing about the driver versions either: the next
             // opening has to ask again instead of replaying the same failure.
             ClearUpdateCheckCache(attempted);
+            ResetRowsToUnchecked();
             _updatesLabel.Text = L.T("Ошибка проверки", "Check failed", "检查失败");
             _updatesLabel.ForeColor = _turbo;
         }
@@ -891,7 +883,8 @@ internal sealed class DriverManagerForm : Form
 
     private void RenderRows(
         IReadOnlyList<DriverComponent> components,
-        IReadOnlyList<DriverUpdate> updates)
+        IReadOnlyList<DriverUpdate> updates,
+        bool checkedOnline = false)
     {
         SuspendLayout();
         try
@@ -905,7 +898,7 @@ internal sealed class DriverManagerForm : Form
                 .ToDictionary(group => group.Key, group => group.First());
             var bios = components.FirstOrDefault(component => component.Id == 23);
             if (bios is not null)
-                AddRow(_biosTable, bios, updatesById.GetValueOrDefault(23));
+                AddRow(_biosTable, bios, updatesById.GetValueOrDefault(23), checkedOnline);
             else
                 AddEmptyRow(_biosTable, L.T(
                     "BIOS не найден в списке устройств.",
@@ -914,7 +907,7 @@ internal sealed class DriverManagerForm : Form
             foreach (var component in components
                          .Where(c => c.Id > 0 && c.Id != 23 && c.Id is not 87 and not 88)
                          .OrderBy(Category).ThenBy(c => c.DisplayName))
-                AddRow(_driversTable, component, updatesById.GetValueOrDefault(component.Id));
+                AddRow(_driversTable, component, updatesById.GetValueOrDefault(component.Id), checkedOnline);
             Text = $"{L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新")}: {ReadModel()} {bios?.CurrentVersion}";
             _initialListRendered = true;
             FitWindowToRows();
@@ -990,7 +983,7 @@ internal sealed class DriverManagerForm : Form
         table.SetColumnSpan(label, 5);
     }
 
-    private void AddRow(TableLayoutPanel table, DriverComponent component, DriverUpdate? update)
+    private void AddRow(TableLayoutPanel table, DriverComponent component, DriverUpdate? update, bool checkedOnline)
     {        var row = table.RowCount++;
         table.RowStyles.Add(new RowStyle(
             SizeType.Absolute,
@@ -1005,12 +998,8 @@ internal sealed class DriverManagerForm : Form
         table.Controls.Add(date, 2, row);
         // The version cell is the one place a link stands in for data, and the colour is the
         // state key the legend at the bottom of the window explains: grey when the local
-        // version could not be read, green when it is up to date, red when HONOR has a
-        // newer one. A version that can be downloaded is underlined all the time, because
-        // nothing else in the row says it can be clicked. The green column was tried before
-        // and reverted because the row that needed attention was lost in it; the answer is
-        // that the row is red, which does stand out of a green column, and that a neutral
-        // column left "up to date" and "unknown" looking the same.
+        // version could not be read, green when verified up to date, red when HONOR has a
+        // newer one, and neutral foreground before a check completes or after a check fails.
         var version = new FlatActionButton
         {
             Text = DisplayVersion(update, component),
@@ -1023,7 +1012,7 @@ internal sealed class DriverManagerForm : Form
                 Scale(Metrics.DriverCellPaddingBottom)),
             BackColor = _card,
             Variant = ActionButtonVariant.Link,
-            LinkColor = RowStateColour(component, update),
+            LinkColor = RowStateColour(component, update, checkedOnline || update is not null),
             Cursor = update is null ? Cursors.Default : Cursors.Hand,
             Underline = update is null ? LinkUnderline.Never : LinkUnderline.Always
         };
@@ -1055,16 +1044,26 @@ internal sealed class DriverManagerForm : Form
     }
 
     /// <summary>
-    /// The colour of a version cell, and the legend at the bottom of the window says the same
-    /// three things: grey when the installed version could not be read, green when the row is
-    /// up to date, red when HONOR offers a newer package.
+    /// Single source of truth for version-cell colouring: grey when the installed version
+    /// could not be read, neutral before a check finishes or after it fails, red when HONOR
+    /// offers a newer package, and green once verified up to date.
     /// </summary>
-    private Color RowStateColour(DriverComponent component, DriverUpdate? update)
+    private Color RowStateColour(DriverComponent component, DriverUpdate? update, bool checkedOnline)
         => component.CurrentVersion == "0"
             ? _muted
-            : update?.IsUpdate == true ? _turbo : _eco;
+            : update?.IsUpdate == true
+                ? _turbo
+                : checkedOnline ? _eco : _foreground;
 
-    private void ApplyUpdates(IReadOnlyList<DriverUpdate> updates)
+    private void ResetRowsToUnchecked()
+    {
+        if (_driverRows.Count == 0)
+            return;
+
+        ApplyUpdates([], fullyChecked: false);
+    }
+
+    private void ApplyUpdates(IReadOnlyList<DriverUpdate> updates, bool fullyChecked)
     {
         _biosTable.SuspendLayout();
         _driversTable.SuspendLayout();
@@ -1075,7 +1074,7 @@ internal sealed class DriverManagerForm : Form
                 if (!_driverRows.TryGetValue(update.Component.Id, out var row)) continue;
                 row.Date.Text = FormatDate(update.ReleaseDate);
                 row.Version.Text = DisplayVersion(update, row.Component);
-                row.Version.LinkColor = RowStateColour(row.Component, update);
+                row.Version.LinkColor = RowStateColour(row.Component, update, checkedOnline: true);
                 row.Version.Cursor = Cursors.Hand;
                 row.Version.Underline = LinkUnderline.Always;
                 row.Version.Tag = update;
@@ -1094,7 +1093,7 @@ internal sealed class DriverManagerForm : Form
                 if (updatedIds.Contains(id)) continue;
                 row.Date.Text = string.Empty;
                 row.Version.Text = DisplayVersion(null, row.Component);
-                row.Version.LinkColor = row.Component.CurrentVersion == "0" ? _muted : _foreground;
+                row.Version.LinkColor = RowStateColour(row.Component, null, checkedOnline: fullyChecked);
                 row.Version.Cursor = Cursors.Default;
                 row.Version.Underline = LinkUnderline.Never;
                 row.Version.Tag = null;
@@ -1123,7 +1122,7 @@ internal sealed class DriverManagerForm : Form
         _progress.Visible = true;
         try
         {
-            await _service.DownloadAsync(update, new Progress<int>(percent =>
+            var savedPath = await _service.DownloadAsync(update, new Progress<int>(percent =>
             {
                 if (IsDisposed)
                     return;
@@ -1133,6 +1132,18 @@ internal sealed class DriverManagerForm : Form
                     ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载… {percent}%")
                     : L.T("Проверка файла...", "Verifying file...", "正在验证文件…");
             }), _downloadCancellation.Token, owner: this);
+
+            if (!IsDisposed && !string.IsNullOrEmpty(savedPath))
+            {
+                MessageBox.Show(
+                    this,
+                    L.T($"Файл сохранён.\n{savedPath}",
+                        $"File saved.\n{savedPath}",
+                        $"文件已保存。\n{savedPath}"),
+                    Text,
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)

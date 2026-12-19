@@ -60,9 +60,7 @@ internal sealed class TouchpadBrightnessService : IDisposable
             if (_disposed)
                 return;
             if (!StartCore(_cancellation.Token))
-                _reportError(L.T("Совместимый тачпад Honor не найден.",
-                    "No compatible Honor touchpad was found.",
-                    "未找到兼容的荣耀触控板。"));
+                AppLog.Info("No compatible Honor touchpad was found");
         }
     }
 

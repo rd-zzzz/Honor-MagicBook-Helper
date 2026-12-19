@@ -41,8 +41,9 @@ internal static class HonorAcpiDirect
     /// Returns false if the direct path is unavailable - the caller decides
     /// what to fall back to: brightness reverts to WmiSetBrightness,
     /// the microphone indicator simply stays as it is.
+    /// Background callers pass allowElevation: false so startup and mixer sync never trigger UAC.
     /// </summary>
-    internal static bool TryCall(byte group, byte command, byte value)
+    internal static bool TryCall(byte group, byte command, byte value, bool allowElevation = true)
     {
         lock (Gate)
         {
@@ -53,7 +54,7 @@ internal static class HonorAcpiDirect
                 // rate-limits itself to one attempt per five minutes, so asking again here
                 // is what keeps the promised retry alive - without it the direct path stays
                 // closed until the process restarts.
-                RequestAccessOnce();
+                RequestAccessOnce(allowElevation);
                 return false;
             }
 
@@ -66,7 +67,7 @@ internal static class HonorAcpiDirect
                 // Only a lack of rights means the path is closed until the permission
                 // is granted. Previously any failure landed here, and one WMI
                 // timeout disabled the direct path for the rest of the process lifetime.
-                DenyAccess(group, command, exception);
+                DenyAccess(group, command, exception, allowElevation);
                 return false;
             }
             catch (Exception)
@@ -79,7 +80,7 @@ internal static class HonorAcpiDirect
                 }
                 catch (UnauthorizedAccessException exception)
                 {
-                    DenyAccess(group, command, exception);
+                    DenyAccess(group, command, exception, allowElevation);
                     return false;
                 }
                 catch (Exception retryException)
@@ -96,14 +97,14 @@ internal static class HonorAcpiDirect
         }
     }
 
-    private static void DenyAccess(byte group, byte command, Exception exception)
+    private static void DenyAccess(byte group, byte command, Exception exception, bool allowElevation)
     {
         _accessDenied = true;
         Reset();
         AppLog.Error(
             $"Honor ACPI direct command {group:X2} {command:X2} needs access",
             exception);
-        RequestAccessOnce();
+        RequestAccessOnce(allowElevation);
     }
 
     private static bool CallCore(byte group, byte command, byte value)
@@ -157,9 +158,14 @@ internal static class HonorAcpiDirect
 
     // Once per session, asks the privileged task to grant the current user
     // the right to call the data block. After success the path becomes available again.
-    private static void RequestAccessOnce()
+    private static void RequestAccessOnce(bool allowElevation)
     {
         if (_grantRequested)
+            return;
+
+        // Background syncs must not trigger UAC on fresh installs, and skipping them must
+        // not start the five-minute cooldown that would hold back an explicit hotkey press.
+        if (!allowElevation && !PrivilegedHardware.AreTasksAvailable())
             return;
 
         // The right is not granted instantly, and a failed attempt must not start
@@ -168,12 +174,13 @@ internal static class HonorAcpiDirect
         if (now < Interlocked.Read(ref _nextGrantAttempt))
             return;
 
+        var elevation = allowElevation ? Elevation.UnlessDeclined : Elevation.Never;
         _grantRequested = true;
         _ = Task.Run(() =>
         {
             try
             {
-                if (!PrivilegedHardware.TryRunGrantBrightnessAccessTask())
+                if (!PrivilegedHardware.TryRunGrantBrightnessAccessTask(elevation))
                     return;
             }
             catch (Exception exception)
@@ -207,13 +214,98 @@ internal static class HonorAcpiDirect
         var sid = WindowsIdentity.GetCurrent().User
             ?? throw new InvalidOperationException("Не удалось определить SID пользователя.");
 
-        var descriptor = new RawSecurityDescriptor(
-            $"O:BAG:BAD:(A;;0x1fffff;;;SY)(A;;0x1fffff;;;BA)(A;;0x2001f;;;{sid.Value})");
-        var binary = new byte[descriptor.BinaryLength];
-        descriptor.GetBinaryForm(binary, 0);
-
         using var key = Registry.LocalMachine.CreateSubKey(SecurityKeyPath, true)
             ?? throw new InvalidOperationException("Не удалось открыть ветку безопасности WMI.");
+
+        RawSecurityDescriptor descriptor;
+        if (key.GetValue(DataBlockGuid) is byte[] existing && existing.Length > 0)
+        {
+            try
+            {
+                descriptor = new RawSecurityDescriptor(existing, 0);
+            }
+            catch (Exception)
+            {
+                descriptor = CreateDefaultDescriptor();
+            }
+        }
+        else
+        {
+            descriptor = CreateDefaultDescriptor();
+        }
+
+        descriptor.DiscretionaryAcl ??= new RawAcl(GenericAcl.AclRevision, 3);
+        var hasUserAce = false;
+        for (var i = 0; i < descriptor.DiscretionaryAcl.Count; i++)
+        {
+            if (descriptor.DiscretionaryAcl[i] is CommonAce ace
+                && ace.AceType == AceType.AccessAllowed
+                && ace.SecurityIdentifier == sid
+                && (ace.AccessMask & 0x2001f) == 0x2001f)
+            {
+                hasUserAce = true;
+                break;
+            }
+        }
+
+        if (!hasUserAce)
+        {
+            descriptor.DiscretionaryAcl.InsertAce(
+                descriptor.DiscretionaryAcl.Count,
+                new CommonAce(AceFlags.None, AceQualifier.AccessAllowed, 0x2001f, sid, false, null));
+        }
+
+        var binary = new byte[descriptor.BinaryLength];
+        descriptor.GetBinaryForm(binary, 0);
         key.SetValue(DataBlockGuid, binary, RegistryValueKind.Binary);
     }
+
+    // Runs in the elevated uninstall cleanup instance: removes the user ACE added by GrantAccess
+    // while keeping SYSTEM, Administrators, and any pre-existing entries intact.
+    internal static void RevokeAccess()
+    {
+        var sid = WindowsIdentity.GetCurrent().User;
+        if (sid is null)
+            return;
+
+        using var key = Registry.LocalMachine.OpenSubKey(SecurityKeyPath, true);
+        if (key?.GetValue(DataBlockGuid) is not byte[] existing || existing.Length == 0)
+            return;
+
+        RawSecurityDescriptor descriptor;
+        try
+        {
+            descriptor = new RawSecurityDescriptor(existing, 0);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        var dacl = descriptor.DiscretionaryAcl;
+        if (dacl is null)
+            return;
+
+        var removed = false;
+        for (var i = dacl.Count - 1; i >= 0; i--)
+        {
+            if (dacl[i] is CommonAce ace
+                && ace.AceType == AceType.AccessAllowed
+                && ace.SecurityIdentifier == sid)
+            {
+                dacl.RemoveAce(i);
+                removed = true;
+            }
+        }
+
+        if (!removed)
+            return;
+
+        var binary = new byte[descriptor.BinaryLength];
+        descriptor.GetBinaryForm(binary, 0);
+        key.SetValue(DataBlockGuid, binary, RegistryValueKind.Binary);
+    }
+
+    private static RawSecurityDescriptor CreateDefaultDescriptor()
+        => new("O:BAG:BAD:(A;;0x1fffff;;;SY)(A;;0x1fffff;;;BA)");
 }

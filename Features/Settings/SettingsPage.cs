@@ -878,7 +878,9 @@ internal sealed class SettingsPage : ControlPanelPage
 
         _wallpaperSync.Checked = HardwareSettings.WallpaperSyncEnabled;
         _wallpaperRows.Visible = HardwareSettings.WallpaperSyncEnabled;
-        _wallpaperSlideshowNote.Visible = HardwareSettings.WallpaperSyncEnabled && DesktopWallpaper.IsSlideshow;
+        // Show the slideshow notice before the switch is enabled so the user knows turning
+        // wallpaper sync on will stop an active Windows slideshow.
+        _wallpaperSlideshowNote.Visible = DesktopWallpaper.IsSlideshow;
         UpdateWallpaperTexts();
 
         _keepAwakeSwitch.Checked = Owner.KeepAwake.IsActive;
@@ -969,6 +971,7 @@ internal sealed class SettingsPage : ControlPanelPage
         // flipped just before that: the status line would then belong to a disposed page.
         if (IsDisposed)
             return;
+        _wallpaperSlideshowNote.Visible = DesktopWallpaper.IsSlideshow;
         ReportWallpaperSwitch(result);
     }
 
@@ -1036,6 +1039,7 @@ internal sealed class SettingsPage : ControlPanelPage
         // does, and it must not land on a page that a rebuild has disposed.
         if (IsDisposed)
             return;
+        _wallpaperSlideshowNote.Visible = DesktopWallpaper.IsSlideshow;
         ReportWallpaperSwitch(result);
     }
 
@@ -1168,30 +1172,30 @@ internal sealed class SettingsPage : ControlPanelPage
             case PrivilegedTaskState.Ready:
                 _rebindTask.Enabled = false;
                 SetStatus(_taskStatus, L.T(
-                    "Задача привязана к этому файлу.",
-                    "Task is bound to this file.",
-                    "已绑定当前路径，修改硬件设置不弹 UAC。"));
+                    "Фоновый доступ привязан к этому файлу.",
+                    "Background access is bound to this file.",
+                    "已绑定当前路径，修改硬件设置无需重复确认。"));
                 break;
             case PrivilegedTaskState.NotRegistered:
                 _rebindTask.Enabled = true;
                 SetStatus(_taskStatus, L.T(
-                    "Задача не создана, при изменении настроек появится запрос UAC.",
-                    "Task is missing, changing settings will ask for UAC.",
-                    "尚未注册计划任务，修改硬件设置时会弹出 UAC。"), AppTheme.Danger);
+                    "Фоновый доступ ещё не настроен, при изменении настроек потребуется подтверждение администратора.",
+                    "Background access is not set up yet, changing settings will ask for administrator confirmation.",
+                    "尚未配置免确认权限，修改硬件设置时会请求管理员确认。"));
                 break;
             case PrivilegedTaskState.PathMismatch:
                 _rebindTask.Enabled = true;
                 SetStatus(_taskStatus, L.T(
-                    "Задача указывает на другой файл, при изменении настроек появится запрос UAC.",
-                    "Task points to another file, changing settings will ask for UAC.",
-                    "计划任务指向其他路径，修改硬件设置时会弹出 UAC。"), AppTheme.Danger);
+                    "Фоновый доступ привязан к другому файлу, при изменении настроек потребуется подтверждение администратора.",
+                    "Background access points to another file, changing settings will ask for administrator confirmation.",
+                    "免确认权限指向其他路径，修改硬件设置时会请求管理员确认。"), AppTheme.Danger);
                 break;
             default:
                 _rebindTask.Enabled = true;
                 SetStatus(_taskStatus, L.T(
-                    "Не удалось проверить задачу, подробности в журнале.",
-                    "Could not verify the task, see the log for details.",
-                    "特权任务状态异常，详情见日志。"), AppTheme.Danger);
+                    "Не удалось проверить фоновый доступ, подробности в журнале.",
+                    "Could not verify background access, see the log for details.",
+                    "免确认权限状态异常，详情见日志。"), AppTheme.Danger);
                 break;
         }
     }

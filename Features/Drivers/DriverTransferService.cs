@@ -320,9 +320,37 @@ internal static class DriverTransferService
         return path;
     }
 
+    /// <summary>
+    /// Removes the shared ProgramData transfer result file during elevated uninstall cleanup.
+    /// </summary>
+    internal static void CleanupProgramData()
+    {
+        try
+        {
+            if (File.Exists(ResultPath))
+                File.Delete(ResultPath);
+            var directory = Path.GetDirectoryName(ResultPath);
+            if (!string.IsNullOrEmpty(directory)
+                && Directory.Exists(directory)
+                && !Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory, recursive: false);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not clean up driver transfer ProgramData state", exception);
+        }
+    }
+
     private static void TryDelete(string path)
     {
         try { File.Delete(path); }
+        catch (UnauthorizedAccessException) when (string.Equals(path, ResultPath, StringComparison.OrdinalIgnoreCase))
+        {
+            // The elevated child writes ResultPath under ProgramData; an unelevated parent
+            // may lack delete rights and the elevated child overwrites it on the next run.
+        }
         catch (Exception exception) { AppLog.Error($"Could not delete {path}", exception); }
     }
 

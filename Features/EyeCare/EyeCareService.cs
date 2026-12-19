@@ -193,30 +193,38 @@ internal sealed class EyeCareService : IDisposable
         });
     }
 
-    internal EyeCareOutcome SetNaturalLight(bool enabled)
+    private int _naturalLightTicket;
+
+    internal Task<EyeCareOutcome?> SetNaturalLightAsync(bool enabled)
     {
-        lock (_gate)
+        HardwareSettings.EyeCareNaturalLight = enabled;
+        var ticket = Interlocked.Increment(ref _naturalLightTicket);
+        return Task.Run<EyeCareOutcome?>(() =>
         {
-            if (enabled)
+            lock (_gate)
             {
-                HardwareSettings.EyeCareNaturalLight = true;
-                _rhythm.Start();
-                if (!_rhythm.IsActive)
+                if (_disposed || ticket != Volatile.Read(ref _naturalLightTicket))
+                    return null;
+
+                if (enabled)
                 {
-                    HardwareSettings.EyeCareNaturalLight = false;
-                    return new EyeCareOutcome(false, L.T(
-                        "Управление яркостью недоступно на этом экране.",
-                        "Brightness control is unavailable on this display.",
-                        "当前屏幕不支持亮度调节。"));
+                    _rhythm.Start();
+                    if (!_rhythm.IsActive)
+                    {
+                        HardwareSettings.EyeCareNaturalLight = false;
+                        return new EyeCareOutcome(false, L.T(
+                            "Управление яркостью недоступно на этом экране.",
+                            "Brightness control is unavailable on this display.",
+                            "当前屏幕不支持亮度调节。"));
+                    }
                 }
+                else
+                {
+                    _rhythm.Stop();
+                }
+                return new EyeCareOutcome(enabled, null);
             }
-            else
-            {
-                HardwareSettings.EyeCareNaturalLight = false;
-                _rhythm.Stop();
-            }
-            return new EyeCareOutcome(enabled, null);
-        }
+        });
     }
 
     /// <summary>
@@ -533,13 +541,13 @@ internal sealed class EyeCareService : IDisposable
         _applied = false;
         _gammaError = result.Outcome == PixelTransformationOutcome.Unavailable
             ? L.T(
-                "Дисплей не поддерживает 1D-LUT (нужен Intel).",
-                "This display has no RGB 1D LUT (an Intel GPU is required).",
-                "当前显示器不提供 RGB 1D LUT（需要 Intel 显卡）。")
+                "Этот экран не поддерживает настройку оттенка на данной видеокарте.",
+                "This display does not support screen tint adjustments on this graphics card.",
+                "当前屏幕或显卡不支持此项护眼调节。")
             : L.T(
-                "Драйвер не принял цветовую кривую: включён HDR или автоматическое управление цветом.",
-                "HDR or automatic colour management is on, so the tone curve was rejected.",
-                "HDR 或自动色彩管理已开启，护眼或舒视曲线暂不生效。");
+                "Включён HDR или автоматическое управление цветом, режим временно не применяется.",
+                "HDR or automatic colour management is on, so this mode cannot take effect.",
+                "已开启 HDR 或自动色彩管理，护眼与舒视显示暂不生效。");
         AppLog.Error($"1D tone pipeline was not applied ({reason}): {_gammaError}");
         return new EyeCareOutcome(false, _gammaError);
     }
@@ -561,9 +569,9 @@ internal sealed class EyeCareService : IDisposable
         _gammaError = result.Outcome == GammaRampOutcome.NoDisplay
             ? L.T("Экран не найден.", "No display was found.", "未找到可用的显示器。")
             : L.T(
-                "Драйвер не принял кривые гаммы: включён HDR или автоматическое управление цветом.",
+                "Включён HDR или автоматическое управление цветом, защита зрения не применяется.",
                 "HDR or automatic colour management is on, so eye comfort has no effect.",
-                "HDR 或自动色彩管理已开启，护眼暂不生效。");
+                "已开启 HDR 或自动色彩管理，护眼暂不生效。");
         AppLog.Error($"Eye care was not applied ({reason}): {_gammaError}");
         return new EyeCareOutcome(false, _gammaError);
     }
@@ -619,13 +627,13 @@ internal sealed class EyeCareService : IDisposable
             // the display and must still be restored when returning to native or exiting.
             _lutError = result.Outcome == PixelTransformationOutcome.Unavailable
                 ? L.T(
-                    "Дисплей не поддерживает 3D-LUT (нужен Intel).",
-                    "This display has no 3D LUT (an Intel GPU is required).",
-                    "当前显示器不提供 3D LUT（需要 Intel 显卡）。")
+                    "Этот экран не поддерживает цветовые режимы на данной видеокарте.",
+                    "This display does not support colour modes on this graphics card.",
+                    "当前屏幕或显卡不支持色彩模式。")
                 : L.T(
-                    "Драйвер отклонил цветовую таблицу.",
-                    "The driver rejected the colour table.",
-                    "驱动拒绝了颜色表。");
+                    "Драйвер не применил цветовой режим.",
+                    "The driver did not apply the colour mode.",
+                    "驱动未能应用色彩模式。");
             AppLog.Error($"Colour pipeline was not applied ({reason}): {_lutError}");
             return new EyeCareOutcome(false, _lutError);
         }

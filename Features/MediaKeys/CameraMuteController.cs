@@ -137,4 +137,28 @@ internal static class CameraMuteController
             AccessControlType.Allow));
         key.SetAccessControl(security);
     }
+
+    // Runs in the elevated uninstall cleanup instance: removes the user ACE added by GrantAccess.
+    internal static void RevokeAccess()
+    {
+        var sid = WindowsIdentity.GetCurrent().User;
+        if (sid is null)
+            return;
+
+        using var key = Registry.LocalMachine.OpenSubKey(
+            SettingsPath,
+            RegistryKeyPermissionCheck.ReadWriteSubTree,
+            RegistryRights.ReadPermissions | RegistryRights.ChangePermissions);
+        if (key is null)
+            return;
+
+        var security = key.GetAccessControl(AccessControlSections.Access);
+        security.RemoveAccessRule(new RegistryAccessRule(
+            sid,
+            RegistryRights.QueryValues | RegistryRights.SetValue,
+            InheritanceFlags.None,
+            PropagationFlags.None,
+            AccessControlType.Allow));
+        key.SetAccessControl(security);
+    }
 }

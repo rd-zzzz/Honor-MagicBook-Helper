@@ -25,8 +25,9 @@ internal sealed class RefreshRateService
     private const int DebounceMilliseconds = 1_500;
     private const int RetryDelayMilliseconds = 500;
     private const int Attempts = 2;
+    private const int InteractiveWaitMilliseconds = 5_000;
 
-    private int _inProgress;
+    private readonly SemaphoreSlim _applyLock = new(1, 1);
     private long _lastApply = -DebounceMilliseconds;
 
     /// <summary>
@@ -42,11 +43,17 @@ internal sealed class RefreshRateService
         if (!HardwareSettings.RefreshRateSwitch)
             return RefreshRateApplyOutcome.Skipped;
 
-        if (Interlocked.Exchange(ref _inProgress, 1) != 0)
+        // Explicit user changes (force: true) wait for an in-flight automatic switch to
+        // finish so the chosen rate is applied right after instead of rolling back on Busy.
+        var waitMs = force ? InteractiveWaitMilliseconds : 0;
+        if (!await _applyLock.WaitAsync(waitMs))
             return RefreshRateApplyOutcome.Busy;
 
         try
         {
+            if (!HardwareSettings.RefreshRateSwitch)
+                return RefreshRateApplyOutcome.Skipped;
+
             var now = Environment.TickCount64;
             if (!force && now - Interlocked.Read(ref _lastApply) < DebounceMilliseconds)
                 return RefreshRateApplyOutcome.Skipped;
@@ -87,14 +94,14 @@ internal sealed class RefreshRateService
         }
         finally
         {
-            Interlocked.Exchange(ref _inProgress, 0);
+            _applyLock.Release();
         }
     }
 
     /// <summary>Explicitly switches the internal display to <paramref name="hertz"/> immediately.</summary>
     internal async Task<RefreshRateApplyOutcome> ApplyManualAsync(uint hertz, string trigger)
     {
-        if (Interlocked.Exchange(ref _inProgress, 1) != 0)
+        if (!await _applyLock.WaitAsync(InteractiveWaitMilliseconds))
             return RefreshRateApplyOutcome.Busy;
 
         try
@@ -120,7 +127,7 @@ internal sealed class RefreshRateService
         }
         finally
         {
-            Interlocked.Exchange(ref _inProgress, 0);
+            _applyLock.Release();
         }
     }
 

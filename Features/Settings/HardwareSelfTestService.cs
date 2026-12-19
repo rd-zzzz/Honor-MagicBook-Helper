@@ -118,7 +118,7 @@ internal static class HardwareSelfTestService
         else
             AddAttention("Internal WmiMonitorBrightness", brightErr);
 
-        var batteryWatts = SafeCall(PowerSensors.BatteryWatts, out _);
+        var batteryWatts = SafeCall(() => PowerSensors.BatteryWatts(allowBlocking: true), out _);
         if (batteryWatts is { } watts)
             AddOk("Battery telemetry (WMI)", $"{watts:0.0} W");
         else
@@ -455,22 +455,43 @@ internal static class HardwareSelfTestService
     }
 
     internal static string Sanitize(string text)
+        => SanitizeText(
+            text,
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Environment.UserName,
+            Environment.MachineName);
+
+    internal static string SanitizeText(string text, string? userProfile, string? userName, string? machineName)
     {
         if (string.IsNullOrEmpty(text))
             return text;
 
         var result = text;
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrEmpty(userProfile))
             result = result.Replace(userProfile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
 
-        if (!string.IsNullOrEmpty(Environment.UserName) && Environment.UserName.Length >= 2)
-            result = result.Replace(Environment.UserName, "<USER>", StringComparison.OrdinalIgnoreCase);
-
-        if (!string.IsNullOrEmpty(Environment.MachineName) && Environment.MachineName.Length >= 2)
-            result = result.Replace(Environment.MachineName, "<HOST>", StringComparison.OrdinalIgnoreCase);
-
+        result = ReplaceSensitiveToken(result, userName, "<USER>");
+        result = ReplaceSensitiveToken(result, machineName, "<HOST>");
         return result;
+    }
+
+    private static string ReplaceSensitiveToken(string text, string? token, string replacement)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length < 2)
+            return text;
+
+        var escaped = System.Text.RegularExpressions.Regex.Escape(token);
+        // Short 2-3 character names (such as "Al", "PC", "IO") collide with technical words in
+        // hardware reports if replaced everywhere; match them only in path/account contexts.
+        var pattern = token.Length < 4
+            ? $@"(?<=[\\/]){escaped}(?=[\\/:\s]|$)"
+            : $@"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])";
+
+        return System.Text.RegularExpressions.Regex.Replace(
+            text,
+            pattern,
+            replacement,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     }
 
     private static bool IsProcessElevated()

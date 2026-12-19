@@ -5,6 +5,7 @@ namespace HonorMagicBookHelper;
 internal static class StartupManager
 {
     private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string StartupApprovedPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string ValueName = "HonorMagicBookHelper";
 
     internal static bool IsEnabled
@@ -19,11 +20,20 @@ internal static class StartupManager
                 // would turn autostart off.
                 var registered = value.Trim().Trim('"');
                 if (string.Equals(registered, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
-                    return true;
+                    return IsApprovedInTaskManager();
             }
 
             return false;
         }
+    }
+
+    internal static bool IsStartupApprovedEnabled(byte[]? raw)
+        => raw is null || raw.Length == 0 || (raw[0] & 1) == 0;
+
+    private static bool IsApprovedInTaskManager()
+    {
+        using var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedPath);
+        return IsStartupApprovedEnabled(approved?.GetValue(ValueName) as byte[]);
     }
 
     internal static void SetEnabled(bool enabled)
@@ -37,10 +47,19 @@ internal static class StartupManager
                     "Could not determine the application path.",
                     "无法确定应用程序路径。"));
             key.SetValue(ValueName, $"\"{executable}\"");
+            // Clear any Task Manager disabled override so re-enabling here actually takes effect.
+            ClearStartupApprovedOverride();
         }
         else
         {
             key.DeleteValue(ValueName, false);
+            ClearStartupApprovedOverride();
         }
+    }
+
+    private static void ClearStartupApprovedOverride()
+    {
+        using var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedPath, writable: true);
+        approved?.DeleteValue(ValueName, false);
     }
 }

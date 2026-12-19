@@ -103,7 +103,7 @@ internal sealed class PowerAlertService
             return;
         }
 
-        var watts = PowerSensors.BatteryWatts();
+        var watts = PowerSensors.BatteryWatts(allowBlocking: true);
         var now = Environment.TickCount64;
         var shouldNotify = false;
 

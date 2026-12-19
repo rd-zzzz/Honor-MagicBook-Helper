@@ -16,3 +16,6 @@ panel-redraw-sample.html
 
 # Local computer-use guide for recording/editing tutorial videos & posts; not part of the app.
 media_production_guide.md
+
+# Local media-production workspace (video, subtitles, scripts, backups); kept inside the repo folder on request, never committed.
+media_work/

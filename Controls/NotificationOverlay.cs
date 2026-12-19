@@ -95,6 +95,14 @@ internal sealed class NotificationOverlay : Form
 
     private static NotificationOverlay? _current;
 
+    // The text renderer is shared by every card because it outlives them: on Windows 11 each
+    // card is a new window (see FinishHide), and creating the Direct2D factory and the text
+    // formats costs about 40 ms on the interface thread, most of what presenting a card takes.
+    // A failed creation is remembered as well: a machine without DirectWrite then stays on the
+    // GDI+ fallback instead of paying for the attempt again on every card.
+    private static DirectWriteText? _sharedRenderer;
+    private static float _sharedRendererFontPixels = -1F;
+
     private readonly bool _useNativeBackdrop;
     private readonly bool _dark;
     private readonly bool _transparencyEnabled;
@@ -131,6 +139,7 @@ internal sealed class NotificationOverlay : Form
     private IntPtr _dibOldBitmap;
     private IntPtr _dibBits;
     private Size _dibSize;
+    // Borrowed from SharedRenderer and not owned: Dispose must not release it.
     private readonly DirectWriteText? _directWrite;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -334,11 +343,14 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    /// <summary>Closes the card when the application exits.</summary>
+    /// <summary>Closes the card and releases the shared text renderer when the application exits.</summary>
     internal static void Shutdown()
     {
         var overlay = _current;
         _current = null;
+        _sharedRenderer?.Dispose();
+        _sharedRenderer = null;
+        _sharedRendererFontPixels = -1F;
         if (overlay is null)
             return;
 
@@ -349,6 +361,22 @@ internal sealed class NotificationOverlay : Form
         catch (ObjectDisposedException)
         {
         }
+    }
+
+    /// <summary>
+    /// The renderer for <paramref name="fontPixels"/>, built once per size. The size only changes
+    /// with the monitor's scale or the Text size setting, and a card built for another one is
+    /// discarded before this is asked again.
+    /// </summary>
+    private static DirectWriteText? SharedRenderer(float fontPixels)
+    {
+        if (Math.Abs(_sharedRendererFontPixels - fontPixels) < 0.01F)
+            return _sharedRenderer;
+
+        _sharedRenderer?.Dispose();
+        _sharedRenderer = DirectWriteText.TryCreate(fontPixels);
+        _sharedRendererFontPixels = fontPixels;
+        return _sharedRenderer;
     }
 
     /// <summary>
@@ -535,7 +563,7 @@ internal sealed class NotificationOverlay : Form
         _latinFont = CreateLatinFont(_scale, _textScale);
         _cjkFont = CreateCjkFont(_scale, _textScale);
         if (_useNativeBackdrop)
-            _directWrite = DirectWriteText.TryCreate(ComputeFontPixels(isCjk: false, _scale, _textScale));
+            _directWrite = SharedRenderer(ComputeFontPixels(isCjk: false, _scale, _textScale));
         Size = new Size(Scale(Metrics.NotificationMaxWidth), Scale(Metrics.NotificationMinHeight));
 
         _holdTimer = new System.Windows.Forms.Timer { Interval = HoldMilliseconds };
@@ -1557,7 +1585,6 @@ internal sealed class NotificationOverlay : Form
             _holdTimer.Tick -= OnHoldTimerTick;
             _holdTimer.Dispose();
             _animator.Dispose();
-            _directWrite?.Dispose();
             _latinFont.Dispose();
             _cjkFont.Dispose();
             Region?.Dispose();

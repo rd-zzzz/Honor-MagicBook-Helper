@@ -18,12 +18,15 @@ internal readonly record struct NotificationMeter(double Progress, string? Value
 
 /// <summary>
 /// A pop-up hardware indicator pill at the bottom-centre of the screen, styled after Windows 11's
-/// native volume/brightness flyout (transient Acrylic backdrop, DWM rounded corners and shadow,
-/// shell light/dark theme, system accent progress bar, and DwmFlush-paced slide transitions).
+/// native volume/brightness flyout (frosted Acrylic backdrop, DWM rounded corners and shadow,
+/// shell light/dark theme, system accent progress bar, ClearType DIB text, and DwmFlush-paced
+/// slide transitions).
 ///
-/// Replaces the <see cref="NotifyIcon"/> shell balloon, which queues consecutive messages instead
-/// of replacing them. The window never takes focus (WS_EX_NOACTIVATE) and never appears in the
-/// taskbar or Alt+Tab list.
+/// On Windows 11 (build &gt;= 22000), <c>WS_EX_LAYERED</c> (<see cref="Form.Opacity"/>) is
+/// intentionally never used: Windows 11 DWM disables <c>ACCENT_ENABLE_ACRYLICBLURBEHIND</c>
+/// on layered popups (producing flat grey or solid black after hide/show). Instead, slide
+/// transitions animate position, backdrop tint alpha, and premultiplied DIB foreground alpha
+/// directly at compositor cadence.
 ///
 /// On Windows 10 (build &lt; 22000), falls back to a rounded translucent card with the same layout.
 /// </summary>
@@ -34,7 +37,9 @@ internal sealed class NotificationOverlay : Form
     private const int SlideOutDurationMilliseconds = 150;
     private const int ReplaceOutDurationMilliseconds = 85;
     private const int MeterAnimationMilliseconds = 120;
-    private const float ContentFontSizePt = 10.5F;
+    private const float LatinFontDip = 14.5F;
+    private const float LocalizedFontDip = 12.2F;
+    private const float IconStrokeWidth = 1.05F;
     private const double LegacyShownOpacity = 0.94;
 
     private const int WmNcCalcSize = 0x0083;
@@ -51,18 +56,37 @@ internal sealed class NotificationOverlay : Form
     private const int DwmwaCloaked = 14;
     private const int DwmwaUseImmersiveDarkMode = 20;
     private const int DwmwaWindowCornerPreference = 33;
+    private const int DwmwaBorderColor = 34;
     private const int DwmwcpRound = 2;
     private const int WcaAccentPolicy = 19;
     private const int AccentEnableGradient = 1;
     private const int AccentEnableAcrylicBlurBehind = 4;
     private const uint SrcCopy = 0x00CC0020;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpShowWindow = 0x0040;
+    private static readonly IntPtr HwndTopMost = new(-1);
     private const uint ProcessQueryLimitedInformation = 0x1000;
 
-    // Windows 11 Acrylic flyout tint in ABGR: matches ShellExperienceHost / ShellHost hardware OSD.
-    private const uint DarkAcrylicTintAbgr = 0xD22C2C2Cu;
-    private const uint DarkOpaqueTintAbgr = 0xFF2C2C2Cu;
-    private const uint LightAcrylicTintAbgr = 0xD6F9F9F9u;
-    private const uint LightOpaqueTintAbgr = 0xFFF9F9F9u;
+    private const uint DttTextColor = 0x00000001;
+    private const uint DttComposited = 0x00002000;
+    private const uint DtLeft = 0x00000000;
+    private const uint DtVCenter = 0x00000004;
+    private const uint DtWordBreak = 0x00000010;
+    private const uint DtSingleLine = 0x00000020;
+    private const uint DtCalcRect = 0x00000400;
+    private const uint DtNoPrefix = 0x00000800;
+    private const uint DtEndEllipsis = 0x00008000;
+
+    private const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
+    // Windows 11 Acrylic flyout tint RGB (in BGR byte order for ABGR packing).
+    // Alpha is modulated smoothly during slide-in/out without enabling WS_EX_LAYERED.
+    private const uint DarkTintBgr = 0x002F2D2Du;
+    private const byte DarkAcrylicAlpha = 0xCC;
+    private const uint LightTintBgr = 0x00F9F9F9u;
+    private const byte LightAcrylicAlpha = 0xD4;
+    private const int LightBorderColorBgr = 0x00E2E2E2;
 
     private static readonly Color DefaultDarkAccent = Color.FromArgb(76, 194, 255);
     private static readonly Color DefaultLightAccent = Color.FromArgb(0, 95, 184);
@@ -85,7 +109,8 @@ internal sealed class NotificationOverlay : Form
     private readonly bool _transparencyEnabled;
     private readonly Color _accentColor;
     private readonly float _scale;
-    private readonly Font _font;
+    private readonly Font _latinFont;
+    private readonly Font _localizedFont;
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly PanelSlideAnimator _animator;
 
@@ -96,7 +121,9 @@ internal sealed class NotificationOverlay : Form
     private int _restLeft;
     private int _restTop;
     private int _motionFromTop;
-    private double _motionFromOpacity;
+    private double _motionFromAlpha;
+    private double _contentAlpha = 1.0;
+    private byte _lastAppliedBackdropAlpha;
     private Size _lastRegionSize;
 
     // Smooth progress bar interpolation for stepped items (e.g. keyboard backlight 0 -> 1 -> 2).
@@ -106,12 +133,15 @@ internal sealed class NotificationOverlay : Form
     private long _meterStartTimestamp;
     private bool _meterAnimating;
 
-    // Reusable 32bpp DIB backing store for crisp anti-aliased rendering on DWM glass.
+    // Reusable 32bpp DIB backing store and uxtheme handle for crisp ClearType text on DWM glass.
     private IntPtr _dibDc;
     private IntPtr _dibBitmap;
     private IntPtr _dibOldBitmap;
     private IntPtr _dibBits;
     private Size _dibSize;
+    private IntPtr _themeHandle;
+    private IntPtr _latinHFont;
+    private IntPtr _localizedHFont;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Margins
@@ -176,6 +206,26 @@ internal sealed class NotificationOverlay : Form
         public int ClrImportant;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DttOpts
+    {
+        public int Size;
+        public uint Flags;
+        public uint TextColor;
+        public uint BorderColor;
+        public uint ShadowColor;
+        public int TextShadowType;
+        public Point ShadowOffset;
+        public int BorderSize;
+        public int FontPropId;
+        public int ColorPropId;
+        public int StateId;
+        public int ApplyOverlay;
+        public int GlowSize;
+        public IntPtr DrawTextCallback;
+        public IntPtr LParam;
+    }
+
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("dwmapi.dll")]
@@ -200,6 +250,10 @@ internal sealed class NotificationOverlay : Form
     private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
 
     [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(
+        IntPtr hwnd, IntPtr hwndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hwnd);
 
     [DllImport("user32.dll")]
@@ -210,6 +264,20 @@ internal sealed class NotificationOverlay : Form
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int DrawTextW(IntPtr hdc, string text, int count, ref NativeRect rect, uint format);
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenThemeData(IntPtr hwnd, string classList);
+
+    [DllImport("uxtheme.dll")]
+    private static extern int CloseThemeData(IntPtr hTheme);
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int DrawThemeTextEx(
+        IntPtr hTheme, IntPtr hdc, int partId, int stateId, string text, int charCount,
+        uint flags, ref NativeRect rect, ref DttOpts options);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
@@ -457,7 +525,10 @@ internal sealed class NotificationOverlay : Form
             : (_dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(245, 245, 245));
         ForeColor = ForegroundColor();
 
-        _font = CreateContentFont();
+        _latinFont = CreateLatinFont(_scale);
+        _localizedFont = CreateLocalizedFont(_scale);
+        _latinHFont = _latinFont.ToHfont();
+        _localizedHFont = _localizedFont.ToHfont();
         Size = new Size(Scale(Metrics.NotificationMaxWidth), Scale(Metrics.NotificationMinHeight));
 
         _holdTimer = new System.Windows.Forms.Timer { Interval = HoldMilliseconds };
@@ -485,7 +556,34 @@ internal sealed class NotificationOverlay : Form
     {
         base.OnHandleCreated(eventArgs);
         if (_useNativeBackdrop)
-            ApplyNativeBackdrop();
+        {
+            _themeHandle = OpenThemeData(Handle, "Window");
+            ApplyNativeWindowFrame();
+            ApplyNativeBackdropAlpha(_contentAlpha, force: true);
+        }
+    }
+
+    protected override void OnHandleDestroyed(EventArgs eventArgs)
+    {
+        if (_themeHandle != IntPtr.Zero)
+        {
+            CloseThemeData(_themeHandle);
+            _themeHandle = IntPtr.Zero;
+        }
+        ReleaseDibSurface();
+        base.OnHandleDestroyed(eventArgs);
+    }
+
+    protected override void OnVisibleChanged(EventArgs eventArgs)
+    {
+        base.OnVisibleChanged(eventArgs);
+        if (_useNativeBackdrop && Visible && IsHandleCreated)
+        {
+            // Re-assert Acrylic whenever the popup transitions from hidden to visible:
+            // DWM can drop AccentPolicy on hidden windows across hide/show cycles.
+            ApplyNativeWindowFrame();
+            ApplyNativeBackdropAlpha(_contentAlpha, force: true);
+        }
     }
 
     protected override void WndProc(ref Message message)
@@ -531,7 +629,7 @@ internal sealed class NotificationOverlay : Form
         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
         graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-        RenderContent(graphics, ClientSize);
+        RenderLegacyContent(graphics, ClientSize);
 
         var borderColor = _dark
             ? Color.FromArgb(48, 255, 255, 255)
@@ -541,7 +639,7 @@ internal sealed class NotificationOverlay : Form
         graphics.DrawPath(pen, path);
     }
 
-    private void ApplyNativeBackdrop()
+    private void ApplyNativeWindowFrame()
     {
         var darkVal = _dark ? 1 : 0;
         DwmSetWindowAttribute(Handle, DwmwaUseImmersiveDarkMode, ref darkVal, sizeof(int));
@@ -549,19 +647,33 @@ internal sealed class NotificationOverlay : Form
         var corner = DwmwcpRound;
         DwmSetWindowAttribute(Handle, DwmwaWindowCornerPreference, ref corner, sizeof(int));
 
+        var border = _dark ? DwmwaColorNone : LightBorderColorBgr;
+        DwmSetWindowAttribute(Handle, DwmwaBorderColor, ref border, sizeof(int));
+
         var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
         DwmExtendFrameIntoClientArea(Handle, ref margins);
+    }
 
-        // SetWindowCompositionAttribute with ACCENT_ENABLE_ACRYLICBLURBEHIND keeps the frosted
-        // blur active even while the window is non-activated (WS_EX_NOACTIVATE), whereas
-        // DWMSBT_TRANSIENTWINDOW falls back to flat inactive grey on non-activating popups.
+    private void ApplyNativeBackdropAlpha(double factor, bool force = false)
+    {
+        if (!_useNativeBackdrop || !IsHandleCreated)
+            return;
+
+        var targetAlpha = _transparencyEnabled
+            ? (_dark ? DarkAcrylicAlpha : LightAcrylicAlpha)
+            : (byte)0xFF;
+        // Keep alpha >= 1 when Acrylic is active: alpha == 0 tells DWM to treat the tint as opaque black.
+        var alpha = (byte)Math.Clamp((int)Math.Round(targetAlpha * Math.Clamp(factor, 0.0, 1.0)), 1, 255);
+        if (!force && alpha == _lastAppliedBackdropAlpha)
+            return;
+
+        _lastAppliedBackdropAlpha = alpha;
+        var baseBgr = _dark ? DarkTintBgr : LightTintBgr;
         var policy = new AccentPolicy
         {
             AccentState = _transparencyEnabled ? AccentEnableAcrylicBlurBehind : AccentEnableGradient,
             AccentFlags = 2,
-            GradientColor = _dark
-                ? (_transparencyEnabled ? DarkAcrylicTintAbgr : DarkOpaqueTintAbgr)
-                : (_transparencyEnabled ? LightAcrylicTintAbgr : LightOpaqueTintAbgr)
+            GradientColor = ((uint)alpha << 24) | baseBgr
         };
         var size = Marshal.SizeOf(policy);
         var pointer = Marshal.AllocHGlobal(size);
@@ -590,24 +702,59 @@ internal sealed class NotificationOverlay : Form
         return WindowDpi.ScaleOf(screen) is not { } scale || Math.Abs(scale - _scale) < 0.01F;
     }
 
-    private double TargetOpacity => _useNativeBackdrop ? 1.0 : LegacyShownOpacity;
-
     private Color ForegroundColor() => _dark ? Color.White : Color.FromArgb(24, 24, 24);
 
     private Color TrackColor() => _dark
-        ? Color.FromArgb(145, 255, 255, 255)
+        ? Color.FromArgb(148, 255, 255, 255)
         : Color.FromArgb(105, 0, 0, 0);
 
     private int Scale(int value) => (int)Math.Round(value * _scale);
 
-    private static Font CreateContentFont()
+    private static Font CreateLatinFont(float scale)
+    {
+        var pixelSize = LatinFontDip * scale;
+        try
+        {
+            using var family = new FontFamily("Segoe UI Variable Text");
+            return new Font(family, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
+        }
+        catch (ArgumentException)
+        {
+            try
+            {
+                using var family = new FontFamily("Segoe UI");
+                return new Font(family, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
+            }
+            catch (ArgumentException)
+            {
+                var fallback = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
+                return new Font(fallback.FontFamily, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
+            }
+        }
+    }
+
+    private static Font CreateLocalizedFont(float scale)
     {
         // SystemFonts.MessageBoxFont resolves to Microsoft YaHei UI on zh-CN Windows and
-        // Segoe UI on en/ru Windows. GDI+ does not font-link Segoe UI Variable Text to
-        // YaHei UI and falls back to serif SimSun for CJK glyphs.
+        // Segoe UI on en/ru Windows. Sized slightly smaller in pixel units than Latin so
+        // full-height CJK glyphs match the optical height of Windows 11's native flyout numerals.
         var systemFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
-        return new Font(systemFont.FontFamily, ContentFontSizePt, FontStyle.Regular, GraphicsUnit.Point);
+        return new Font(systemFont.FontFamily, LocalizedFontDip * scale, FontStyle.Regular, GraphicsUnit.Pixel);
     }
+
+    private static bool IsAsciiText(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (ch > 0x7F)
+                return false;
+        }
+        return true;
+    }
+
+    private Font FontFor(string text) => IsAsciiText(text) ? _latinFont : _localizedFont;
+
+    private IntPtr HFontFor(string text) => IsAsciiText(text) ? _latinHFont : _localizedHFont;
 
     private void Present(Spec spec, Screen screen)
     {
@@ -636,7 +783,7 @@ internal sealed class NotificationOverlay : Form
             if (_phase != MotionPhase.ReplacingOut)
             {
                 _motionFromTop = Top;
-                _motionFromOpacity = Opacity;
+                _motionFromAlpha = _contentAlpha;
                 _phase = MotionPhase.ReplacingOut;
                 _phaseStartTimestamp = Stopwatch.GetTimestamp();
                 _animator.Start();
@@ -673,14 +820,14 @@ internal sealed class NotificationOverlay : Form
         if (_phase == MotionPhase.SlidingOut && SystemInformation.UIEffectsEnabled)
         {
             _motionFromTop = Top;
-            _motionFromOpacity = Opacity;
+            _motionFromAlpha = _contentAlpha;
             _phase = MotionPhase.SlidingIn;
             _phaseStartTimestamp = Stopwatch.GetTimestamp();
         }
         else if (_phase != MotionPhase.SlidingIn)
         {
             Location = new Point(_restLeft, _restTop);
-            Opacity = TargetOpacity;
+            SetVisualAlpha(1.0);
             _phase = MotionPhase.Holding;
             _holdTimer.Start();
         }
@@ -709,9 +856,9 @@ internal sealed class NotificationOverlay : Form
             _animator.Stop();
             _phase = MotionPhase.Holding;
             Location = new Point(_restLeft, _restTop);
-            Opacity = TargetOpacity;
+            SetVisualAlpha(1.0);
             if (!Visible)
-                Show();
+                ShowTopMostNoActivate();
             Invalidate();
             _holdTimer.Start();
             return;
@@ -719,17 +866,39 @@ internal sealed class NotificationOverlay : Form
 
         var slideOffset = Scale(Metrics.NotificationSlideOffset);
         _motionFromTop = _restTop + slideOffset;
-        _motionFromOpacity = 0.0;
+        _motionFromAlpha = 0.05;
         Location = new Point(_restLeft, _motionFromTop);
-        Opacity = 0.0;
+        SetVisualAlpha(_motionFromAlpha);
 
         if (!Visible)
-            Show();
+            ShowTopMostNoActivate();
 
         Invalidate();
         _phase = MotionPhase.SlidingIn;
         _phaseStartTimestamp = Stopwatch.GetTimestamp();
         _animator.Start();
+    }
+
+    private void ShowTopMostNoActivate()
+    {
+        Show();
+        if (IsHandleCreated)
+        {
+            SetWindowPos(
+                Handle,
+                HwndTopMost,
+                0, 0, 0, 0,
+                SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
+        }
+    }
+
+    private void SetVisualAlpha(double alpha)
+    {
+        _contentAlpha = Math.Clamp(alpha, 0.0, 1.0);
+        if (_useNativeBackdrop)
+            ApplyNativeBackdropAlpha(_contentAlpha);
+        else
+            Opacity = Math.Clamp(LegacyShownOpacity * _contentAlpha, 0.0, LegacyShownOpacity);
     }
 
     private void LayoutAndComputeAnchor(Screen screen)
@@ -775,11 +944,6 @@ internal sealed class NotificationOverlay : Form
         var iconGap = Scale(Metrics.NotificationIconGap);
         var hasIcon = spec.Icon.HasValue;
 
-        using var measureBitmap = new Bitmap(1, 1, PixelFormat.Format32bppPArgb);
-        using var graphics = Graphics.FromImage(measureBitmap);
-        graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        using var format = CreateStringFormat(wrap: false);
-
         if (spec.Meter is { } meter)
         {
             var width = padX * 2 + Scale(Metrics.NotificationMeterWidth);
@@ -789,9 +953,9 @@ internal sealed class NotificationOverlay : Form
             var valueHeight = 0;
             if (!string.IsNullOrEmpty(meter.ValueText))
             {
-                var valueSize = graphics.MeasureString(meter.ValueText, _font, PointF.Empty, format);
-                width += Scale(Metrics.NotificationMeterValueGap) + (int)Math.Ceiling(valueSize.Width) + 2;
-                valueHeight = (int)Math.Ceiling(valueSize.Height);
+                var valueSize = MeasureText(meter.ValueText, maxWidth, wrap: false);
+                width += Scale(Metrics.NotificationMeterValueGap) + valueSize.Width + 2;
+                valueHeight = valueSize.Height;
             }
 
             var height = Math.Max(minHeight, Math.Max(iconSize, valueHeight) + padY * 2);
@@ -800,14 +964,41 @@ internal sealed class NotificationOverlay : Form
 
         var iconGutter = hasIcon ? iconSize + iconGap : 0;
         var maxTextWidth = Math.Max(Scale(Metrics.MinLabelWidth), maxWidth - padX * 2 - iconGutter);
-        using var wrapFormat = CreateStringFormat(wrap: true);
-        var measured = graphics.MeasureString(spec.Title, _font, new SizeF(maxTextWidth, 0), wrapFormat);
-        var textWidth = (int)Math.Ceiling(measured.Width) + 2;
-        var textHeight = (int)Math.Ceiling(measured.Height);
+        var textSize = MeasureText(spec.Title, maxTextWidth, wrap: true);
 
-        var cardWidth = Math.Min(maxWidth, padX * 2 + iconGutter + textWidth);
-        var cardHeight = Math.Max(minHeight, Math.Max(hasIcon ? iconSize : 0, textHeight) + padY * 2);
+        var cardWidth = Math.Min(maxWidth, padX * 2 + iconGutter + textSize.Width + 2);
+        var cardHeight = Math.Max(minHeight, Math.Max(hasIcon ? iconSize : 0, textSize.Height) + padY * 2);
         return new Size(cardWidth, cardHeight);
+    }
+
+    private Size MeasureText(string text, int maxWidth, bool wrap)
+    {
+        if (string.IsNullOrEmpty(text))
+            return Size.Empty;
+
+        var dc = CreateCompatibleDC(IntPtr.Zero);
+        if (dc != IntPtr.Zero)
+        {
+            var oldFont = SelectObject(dc, HFontFor(text));
+            try
+            {
+                var rect = new NativeRect { Left = 0, Top = 0, Right = maxWidth, Bottom = 0 };
+                var flags = DtCalcRect | DtNoPrefix | (wrap ? DtWordBreak : DtSingleLine);
+                DrawTextW(dc, text, text.Length, ref rect, flags);
+                return new Size(Math.Max(0, rect.Right - rect.Left), Math.Max(0, rect.Bottom - rect.Top));
+            }
+            finally
+            {
+                SelectObject(dc, oldFont);
+                DeleteDC(dc);
+            }
+        }
+
+        return TextRenderer.MeasureText(
+            text,
+            FontFor(text),
+            new Size(maxWidth, 0),
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | (wrap ? TextFormatFlags.WordBreak : TextFormatFlags.SingleLine));
     }
 
     private void PaintNativeSurface()
@@ -822,15 +1013,77 @@ internal sealed class NotificationOverlay : Form
             if (!EnsureDibSurface(hdc, size))
                 return;
 
+            var padX = Scale(Metrics.NotificationPaddingX);
+            var padY = Scale(Metrics.NotificationPaddingY);
+            var iconSize = Scale(Metrics.NotificationIconSize);
+            var iconGap = Scale(Metrics.NotificationIconGap);
+            var foreground = ForegroundColor();
+            var cursorX = padX;
+
             using (var bitmap = new Bitmap(size.Width, size.Height, size.Width * 4, PixelFormat.Format32bppPArgb, _dibBits))
             using (var graphics = Graphics.FromImage(bitmap))
             {
                 graphics.Clear(Color.Transparent);
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                RenderContent(graphics, size);
+
+                if (_activeSpec.Icon is { } icon)
+                {
+                    var iconBounds = new Rectangle(cursorX, (size.Height - iconSize) / 2, iconSize, iconSize);
+                    PanelIcons.Draw(graphics, icon, iconBounds, foreground, IconStrokeWidth);
+                    cursorX += iconSize + iconGap;
+                }
+
+                if (_activeSpec.Meter is not null)
+                {
+                    var barWidth = Scale(Metrics.NotificationMeterWidth);
+                    var barHeight = Math.Max(4, Scale(Metrics.NotificationMeterHeight));
+                    var barY = (size.Height - barHeight) / 2F;
+                    FillPill(graphics, new RectangleF(cursorX, barY, barWidth, barHeight), TrackColor());
+
+                    var fillFraction = Math.Clamp(_displayedProgress, 0.0, 1.0);
+                    if (fillFraction > 0.001)
+                    {
+                        var fillWidth = Math.Max(barHeight, (float)(barWidth * fillFraction));
+                        FillPill(graphics, new RectangleF(cursorX, barY, Math.Min(barWidth, fillWidth), barHeight), _accentColor);
+                    }
+                }
             }
+
+            // Draw text via uxtheme DrawThemeTextEx(DTT_COMPOSITED) on the same 32bpp DIB so
+            // Windows renders native ClearType glyphs with proper alpha onto the Acrylic glass.
+            if (_activeSpec.Meter is { } meter)
+            {
+                if (!string.IsNullOrEmpty(meter.ValueText))
+                {
+                    var valueX = cursorX + Scale(Metrics.NotificationMeterWidth) + Scale(Metrics.NotificationMeterValueGap);
+                    var rect = new NativeRect
+                    {
+                        Left = valueX,
+                        Top = 0,
+                        Right = Math.Max(valueX + 1, size.Width - padX + 2),
+                        Bottom = size.Height
+                    };
+                    DrawCompositedText(_dibDc, meter.ValueText, rect, wrap: false, foreground);
+                }
+            }
+            else if (!string.IsNullOrEmpty(_activeSpec.Title))
+            {
+                var availableWidth = Math.Max(1, size.Width - cursorX - padX + 2);
+                var measured = MeasureText(_activeSpec.Title, availableWidth, wrap: true);
+                var top = Math.Max(padY, (size.Height - measured.Height) / 2);
+                var rect = new NativeRect
+                {
+                    Left = cursorX,
+                    Top = top,
+                    Right = cursorX + availableWidth,
+                    Bottom = Math.Min(size.Height, top + measured.Height + 2)
+                };
+                DrawCompositedText(_dibDc, _activeSpec.Title, rect, wrap: true, foreground);
+            }
+
+            if (_contentAlpha < 0.995)
+                ScaleDibPremultipliedAlpha(_dibBits, size.Width * size.Height, _contentAlpha);
 
             BitBlt(hdc, 0, 0, size.Width, size.Height, _dibDc, 0, 0, SrcCopy);
         }
@@ -838,6 +1091,57 @@ internal sealed class NotificationOverlay : Form
         {
             EndPaint(Handle, ref paint);
         }
+    }
+
+    private void DrawCompositedText(IntPtr dc, string text, NativeRect rect, bool wrap, Color color)
+    {
+        if (_themeHandle != IntPtr.Zero)
+        {
+            var oldFont = SelectObject(dc, HFontFor(text));
+            try
+            {
+                var options = new DttOpts
+                {
+                    Size = Marshal.SizeOf<DttOpts>(),
+                    Flags = DttTextColor | DttComposited,
+                    TextColor = (uint)(color.R | (color.G << 8) | (color.B << 16))
+                };
+                var flags = DtLeft | DtNoPrefix | DtEndEllipsis | (wrap ? DtWordBreak : DtSingleLine | DtVCenter);
+                if (DrawThemeTextEx(_themeHandle, dc, 0, 0, text, text.Length, flags, ref rect, ref options) == 0)
+                    return;
+            }
+            finally
+            {
+                SelectObject(dc, oldFont);
+            }
+        }
+
+        // Fallback if uxtheme is unavailable (e.g. classic/high-contrast session).
+        using var bitmap = new Bitmap(_dibSize.Width, _dibSize.Height, _dibSize.Width * 4, PixelFormat.Format32bppPArgb, _dibBits);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        using var brush = new SolidBrush(color);
+        using var format = CreateStringFormat(wrap);
+        if (!wrap)
+            format.LineAlignment = StringAlignment.Center;
+        graphics.DrawString(
+            text,
+            FontFor(text),
+            brush,
+            new RectangleF(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top),
+            format);
+    }
+
+    private static unsafe void ScaleDibPremultipliedAlpha(IntPtr bits, int pixelCount, double alpha)
+    {
+        var scale = (int)Math.Clamp(Math.Round(alpha * 256.0), 0, 256);
+        if (scale >= 256)
+            return;
+
+        var ptr = (byte*)bits;
+        var byteCount = pixelCount * 4;
+        for (var i = 0; i < byteCount; i++)
+            ptr[i] = (byte)((ptr[i] * scale) >> 8);
     }
 
     private bool EnsureDibSurface(IntPtr hdc, Size size)
@@ -896,7 +1200,7 @@ internal sealed class NotificationOverlay : Form
         _dibSize = Size.Empty;
     }
 
-    private void RenderContent(Graphics graphics, Size size)
+    private void RenderLegacyContent(Graphics graphics, Size size)
     {
         var padX = Scale(Metrics.NotificationPaddingX);
         var padY = Scale(Metrics.NotificationPaddingY);
@@ -908,7 +1212,7 @@ internal sealed class NotificationOverlay : Form
         if (_activeSpec.Icon is { } icon)
         {
             var iconBounds = new Rectangle(cursorX, (size.Height - iconSize) / 2, iconSize, iconSize);
-            PanelIcons.Draw(graphics, icon, iconBounds, foreground);
+            PanelIcons.Draw(graphics, icon, iconBounds, foreground, IconStrokeWidth);
             cursorX += iconSize + iconGap;
         }
 
@@ -917,8 +1221,7 @@ internal sealed class NotificationOverlay : Form
             var barWidth = Scale(Metrics.NotificationMeterWidth);
             var barHeight = Math.Max(4, Scale(Metrics.NotificationMeterHeight));
             var barY = (size.Height - barHeight) / 2F;
-            var trackRect = new RectangleF(cursorX, barY, barWidth, barHeight);
-            FillPill(graphics, trackRect, TrackColor());
+            FillPill(graphics, new RectangleF(cursorX, barY, barWidth, barHeight), TrackColor());
 
             var fillFraction = Math.Clamp(_displayedProgress, 0.0, 1.0);
             if (fillFraction > 0.001)
@@ -930,11 +1233,12 @@ internal sealed class NotificationOverlay : Form
             if (!string.IsNullOrEmpty(meter.ValueText))
             {
                 using var format = CreateStringFormat(wrap: false);
+                var font = FontFor(meter.ValueText);
                 var valueX = cursorX + barWidth + Scale(Metrics.NotificationMeterValueGap);
-                var valueSize = graphics.MeasureString(meter.ValueText, _font, PointF.Empty, format);
+                var valueSize = graphics.MeasureString(meter.ValueText, font, PointF.Empty, format);
                 var valueY = (size.Height - valueSize.Height) / 2F;
                 using var brush = new SolidBrush(foreground);
-                graphics.DrawString(meter.ValueText, _font, brush, valueX, valueY, format);
+                graphics.DrawString(meter.ValueText, font, brush, valueX, valueY, format);
             }
 
             return;
@@ -942,11 +1246,12 @@ internal sealed class NotificationOverlay : Form
 
         var availableWidth = Math.Max(1, size.Width - cursorX - padX);
         using var textFormat = CreateStringFormat(wrap: true);
-        var textSize = graphics.MeasureString(_activeSpec.Title, _font, new SizeF(availableWidth, 0), textFormat);
+        var titleFont = FontFor(_activeSpec.Title);
+        var textSize = graphics.MeasureString(_activeSpec.Title, titleFont, new SizeF(availableWidth, 0), textFormat);
         var textTop = Math.Max(padY, (size.Height - textSize.Height) / 2F);
         var textRect = new RectangleF(cursorX, textTop, availableWidth, Math.Max(textSize.Height, size.Height - textTop));
         using var textBrush = new SolidBrush(foreground);
-        graphics.DrawString(_activeSpec.Title, _font, textBrush, textRect, textFormat);
+        graphics.DrawString(_activeSpec.Title, titleFont, textBrush, textRect, textFormat);
     }
 
     private static StringFormat CreateStringFormat(bool wrap)
@@ -1019,7 +1324,7 @@ internal sealed class NotificationOverlay : Form
         }
 
         _motionFromTop = Top;
-        _motionFromOpacity = Opacity;
+        _motionFromAlpha = _contentAlpha;
         _phase = MotionPhase.SlidingOut;
         _phaseStartTimestamp = Stopwatch.GetTimestamp();
         _animator.Start();
@@ -1031,6 +1336,7 @@ internal sealed class NotificationOverlay : Form
             return;
 
         var keepAnimating = false;
+        var needsRepaint = false;
 
         if (_meterAnimating)
         {
@@ -1038,7 +1344,7 @@ internal sealed class NotificationOverlay : Form
                 ElapsedMilliseconds(_meterStartTimestamp) / (double)MeterAnimationMilliseconds, 0.0, 1.0);
             var eased = Motion.SlideIn.Ease(meterProgress);
             _displayedProgress = _meterFromProgress + (_meterTargetProgress - _meterFromProgress) * eased;
-            Invalidate();
+            needsRepaint = true;
             if (meterProgress < 1.0)
                 keepAnimating = true;
             else
@@ -1056,9 +1362,10 @@ internal sealed class NotificationOverlay : Form
                     ElapsedMilliseconds(_phaseStartTimestamp) / (double)SlideInDurationMilliseconds, 0.0, 1.0);
                 var eased = Motion.SlideIn.Ease(progress);
                 var top = (int)Math.Round(_motionFromTop + (_restTop - _motionFromTop) * eased);
-                var opacity = Math.Clamp(_motionFromOpacity + (TargetOpacity - _motionFromOpacity) * eased, 0.0, TargetOpacity);
+                var alpha = _motionFromAlpha + (1.0 - _motionFromAlpha) * eased;
                 Location = new Point(_restLeft, top);
-                Opacity = opacity;
+                SetVisualAlpha(alpha);
+                needsRepaint = true;
 
                 if (progress < 1.0)
                 {
@@ -1067,7 +1374,7 @@ internal sealed class NotificationOverlay : Form
                 else
                 {
                     Location = new Point(_restLeft, _restTop);
-                    Opacity = TargetOpacity;
+                    SetVisualAlpha(1.0);
                     _phase = MotionPhase.Holding;
                     _holdTimer.Start();
                 }
@@ -1081,9 +1388,10 @@ internal sealed class NotificationOverlay : Form
                 var eased = Motion.SlideOut.Ease(progress);
                 var targetTop = _restTop + Scale(Metrics.NotificationSlideOffset);
                 var top = (int)Math.Round(_motionFromTop + (targetTop - _motionFromTop) * eased);
-                var opacity = Math.Clamp(_motionFromOpacity * (1.0 - eased), 0.0, TargetOpacity);
+                var alpha = _motionFromAlpha * (1.0 - eased);
                 Location = new Point(_restLeft, top);
-                Opacity = opacity;
+                SetVisualAlpha(alpha);
+                needsRepaint = true;
 
                 if (progress < 1.0)
                 {
@@ -1091,9 +1399,8 @@ internal sealed class NotificationOverlay : Form
                 }
                 else
                 {
-                    _phase = MotionPhase.Hidden;
-                    Hide();
-                    Opacity = TargetOpacity;
+                    FinishHide();
+                    return;
                 }
                 break;
             }
@@ -1105,9 +1412,10 @@ internal sealed class NotificationOverlay : Form
                 var eased = Motion.SlideOut.Ease(progress);
                 var targetTop = _restTop + Scale(Metrics.NotificationSlideOffset);
                 var top = (int)Math.Round(_motionFromTop + (targetTop - _motionFromTop) * eased);
-                var opacity = Math.Clamp(_motionFromOpacity * (1.0 - eased), 0.0, TargetOpacity);
+                var alpha = _motionFromAlpha * (1.0 - eased);
                 Location = new Point(_restLeft, top);
-                Opacity = opacity;
+                SetVisualAlpha(alpha);
+                needsRepaint = true;
 
                 if (progress < 1.0)
                 {
@@ -1121,13 +1429,15 @@ internal sealed class NotificationOverlay : Form
                 }
                 else
                 {
-                    _phase = MotionPhase.Hidden;
-                    Hide();
-                    Opacity = TargetOpacity;
+                    FinishHide();
+                    return;
                 }
                 break;
             }
         }
+
+        if (needsRepaint && Visible)
+            Invalidate();
 
         if (!keepAnimating)
             _animator.Stop();
@@ -1182,7 +1492,10 @@ internal sealed class NotificationOverlay : Form
                 return true;
 
             var cls = className.ToString();
-            if (cls is not ("XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "NativeHWNDHost"))
+            if (cls is not ("XamlExplorerHostIslandWindow"
+                or "Xaml_WindowedPopupClass"
+                or "Windows.UI.Core.CoreWindow"
+                or "NativeHWNDHost"))
                 return true;
 
             if (DwmGetWindowAttribute(hwnd, DwmwaCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
@@ -1231,7 +1544,9 @@ internal sealed class NotificationOverlay : Form
 
     private void OnCardClick(object? sender, EventArgs eventArgs) => Dismiss();
 
-    private void Dismiss()
+    private void Dismiss() => FinishHide();
+
+    private void FinishHide()
     {
         _holdTimer.Stop();
         _animator.Stop();
@@ -1239,7 +1554,34 @@ internal sealed class NotificationOverlay : Form
         _meterAnimating = false;
         _phase = MotionPhase.Hidden;
         Hide();
-        Opacity = TargetOpacity;
+
+        if (_useNativeBackdrop)
+        {
+            // Windows 11 DWM permanently drops ACCENT_ENABLE_ACRYLICBLURBEHIND on an HWND
+            // after ShowWindow(SW_HIDE), leaving subsequent shows solid black. Disposing on
+            // hide guarantees a fresh HWND (and releases idle DIB/thread resources) next time.
+            if (ReferenceEquals(_current, this))
+                _current = null;
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try
+                {
+                    BeginInvoke(() =>
+                    {
+                        if (!IsDisposed)
+                            Dispose();
+                    });
+                }
+                catch (InvalidOperationException)
+                {
+                    Dispose();
+                }
+            }
+        }
+        else
+        {
+            SetVisualAlpha(1.0);
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -1249,9 +1591,25 @@ internal sealed class NotificationOverlay : Form
             _holdTimer.Tick -= OnHoldTimerTick;
             _holdTimer.Dispose();
             _animator.Dispose();
-            _font.Dispose();
+            if (_latinHFont != IntPtr.Zero)
+            {
+                DeleteObject(_latinHFont);
+                _latinHFont = IntPtr.Zero;
+            }
+            if (_localizedHFont != IntPtr.Zero)
+            {
+                DeleteObject(_localizedHFont);
+                _localizedHFont = IntPtr.Zero;
+            }
+            _latinFont.Dispose();
+            _localizedFont.Dispose();
             Region?.Dispose();
             Region = null;
+            if (_themeHandle != IntPtr.Zero)
+            {
+                CloseThemeData(_themeHandle);
+                _themeHandle = IntPtr.Zero;
+            }
             ReleaseDibSurface();
         }
 

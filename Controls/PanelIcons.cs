@@ -101,7 +101,7 @@ internal static class PanelIcons
     /// Paints <paramref name="icon"/> centred in <paramref name="bounds"/>, using the
     /// shorter side as the icon size.
     /// </summary>
-    internal static void Draw(Graphics graphics, PanelIcon icon, Rectangle bounds, Color color)
+    internal static void Draw(Graphics graphics, PanelIcon icon, Rectangle bounds, Color color, float strokeWidth = StrokeWidth)
     {
         var size = Math.Min(bounds.Width, bounds.Height);
         if (size <= 0)
@@ -120,7 +120,7 @@ internal static class PanelIcons
 
         var smoothing = graphics.SmoothingMode;
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var pen = new Pen(color, StrokeWidth * scale)
+        using (var pen = new Pen(color, strokeWidth * scale)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round,

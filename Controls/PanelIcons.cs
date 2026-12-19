@@ -15,8 +15,10 @@ internal enum PanelIcon
     BatteryFull,
     Keyboard,
     Touchpad,
+    TouchpadOff,
     Display,
     Bolt,
+    BoltOff,
     Gear,
     Chip,
     Range,
@@ -35,6 +37,7 @@ internal enum PanelIcon
     ControlCenter,
     WindowCorner,
     Touchscreen,
+    TouchscreenOff,
     RefreshRate,
     Shield,
     Sun,
@@ -72,11 +75,13 @@ internal enum PanelIcon
     Window,
     Trash,
     Awake,
+    AwakeOff,
     Package,
     Camera,
     CameraOff,
     FnLock,
     WinKey,
+    WinKeyOff,
     SelfTest,
     Copy,
     Close,
@@ -141,8 +146,10 @@ internal static class PanelIcons
             case PanelIcon.BatteryFull: BatteryFull(stroke, fill); break;
             case PanelIcon.Keyboard: Keyboard(stroke, fill); break;
             case PanelIcon.Touchpad: Touchpad(stroke, fill); break;
+            case PanelIcon.TouchpadOff: TouchpadOff(stroke, fill); break;
             case PanelIcon.Display: Monitor(stroke, fill); break;
             case PanelIcon.Bolt: Bolt(stroke, fill); break;
+            case PanelIcon.BoltOff: BoltOff(stroke, fill); break;
             case PanelIcon.Gear: Gear(stroke, fill); break;
             case PanelIcon.Chip: Chip(stroke, fill); break;
             case PanelIcon.Range: Range(stroke, fill); break;
@@ -161,6 +168,7 @@ internal static class PanelIcons
             case PanelIcon.ControlCenter: ControlCenter(stroke, fill); break;
             case PanelIcon.WindowCorner: WindowCorner(stroke, fill); break;
             case PanelIcon.Touchscreen: Touchscreen(stroke, fill); break;
+            case PanelIcon.TouchscreenOff: TouchscreenOff(stroke, fill); break;
             case PanelIcon.RefreshRate: RefreshRate(stroke, fill); break;
             case PanelIcon.Shield: Shield(stroke, fill); break;
             case PanelIcon.Sun: Sun(stroke, fill); break;
@@ -198,11 +206,13 @@ internal static class PanelIcons
             case PanelIcon.Window: Window(stroke, fill); break;
             case PanelIcon.Trash: Trash(stroke, fill); break;
             case PanelIcon.Awake: Awake(stroke, fill); break;
+            case PanelIcon.AwakeOff: AwakeOff(stroke, fill); break;
             case PanelIcon.Package: Package(stroke, fill); break;
             case PanelIcon.Camera: Camera(stroke, fill); break;
             case PanelIcon.CameraOff: CameraOff(stroke, fill); break;
             case PanelIcon.FnLock: FnLock(stroke, fill); break;
             case PanelIcon.WinKey: WinKey(stroke, fill); break;
+            case PanelIcon.WinKeyOff: WinKeyOff(stroke, fill); break;
             case PanelIcon.SelfTest: SelfTest(stroke, fill); break;
             case PanelIcon.Copy: Copy(stroke, fill); break;
             case PanelIcon.Close: Close(stroke, fill); break;
@@ -315,6 +325,12 @@ internal static class PanelIcons
         Dot(fill, 8, 6.5F, 1.2F);
     }
 
+    private static void TouchpadOff(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Touchpad(stroke, fill);
+        Line(stroke, 2.2F, 2.2F, 13.8F, 13.8F);
+    }
+
     private static void Monitor(GraphicsPath stroke, GraphicsPath fill)
     {
         RoundedRect(stroke, 1.5F, 2.5F, 13, 9, 1.2F);
@@ -330,6 +346,12 @@ internal static class PanelIcons
             new PointF(6.8F, 14.2F), new PointF(11.9F, 7.1F), new PointF(8.5F, 7.1F),
         ]);
         stroke.CloseFigure();
+    }
+
+    private static void BoltOff(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Bolt(stroke, fill);
+        Line(stroke, 2.2F, 2.2F, 13.8F, 13.8F);
     }
 
     private static void Gear(GraphicsPath stroke, GraphicsPath fill)
@@ -494,6 +516,12 @@ internal static class PanelIcons
         Dot(fill, 8, 6.8F, 1.3F);
         Arc(stroke, 8.48F, 6.8F, 3.4F, 212, -64);
         Arc(stroke, 7.52F, 6.8F, 3.4F, 328, 64);
+    }
+
+    private static void TouchscreenOff(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Touchscreen(stroke, fill);
+        Line(stroke, 2.2F, 2.2F, 13.8F, 13.8F);
     }
 
     private static void RefreshRate(GraphicsPath stroke, GraphicsPath fill)
@@ -833,6 +861,12 @@ internal static class PanelIcons
         Line(stroke, 8.2F, 2.8F, 8.2F, 4.6F);
     }
 
+    private static void AwakeOff(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Awake(stroke, fill);
+        Line(stroke, 2.2F, 2.2F, 13.8F, 13.8F);
+    }
+
     private static void Package(GraphicsPath stroke, GraphicsPath fill)
     {
         stroke.StartFigure();
@@ -876,6 +910,12 @@ internal static class PanelIcons
         RoundedRect(stroke, 9.0F, 2.6F, 4.4F, 4.4F, 0.7F);
         RoundedRect(stroke, 2.6F, 9.0F, 4.4F, 4.4F, 0.7F);
         RoundedRect(stroke, 9.0F, 9.0F, 4.4F, 4.4F, 0.7F);
+    }
+
+    private static void WinKeyOff(GraphicsPath stroke, GraphicsPath fill)
+    {
+        WinKey(stroke, fill);
+        Line(stroke, 2.2F, 2.2F, 13.8F, 13.8F);
     }
 
     private static void SelfTest(GraphicsPath stroke, GraphicsPath fill)

@@ -38,7 +38,8 @@ internal sealed class NotificationOverlay : Form
     private const int ReplaceOutDurationMilliseconds = 85;
     private const int MeterAnimationMilliseconds = 120;
     private const float LatinFontDip = 14.5F;
-    private const float LocalizedFontDip = 12.2F;
+    private const float CjkFontDip = 13.0F;
+    private const float MinCjkFontPixels = 14.0F;
     private const float IconStrokeWidth = 1.05F;
     private const double LegacyShownOpacity = 0.94;
 
@@ -109,8 +110,9 @@ internal sealed class NotificationOverlay : Form
     private readonly bool _transparencyEnabled;
     private readonly Color _accentColor;
     private readonly float _scale;
+    private readonly float _textScale;
     private readonly Font _latinFont;
-    private readonly Font _localizedFont;
+    private readonly Font _cjkFont;
     private readonly System.Windows.Forms.Timer _holdTimer;
     private readonly PanelSlideAnimator _animator;
 
@@ -141,7 +143,7 @@ internal sealed class NotificationOverlay : Form
     private Size _dibSize;
     private IntPtr _themeHandle;
     private IntPtr _latinHFont;
-    private IntPtr _localizedHFont;
+    private IntPtr _cjkHFont;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Margins
@@ -322,9 +324,10 @@ internal sealed class NotificationOverlay : Form
             var dark = ShellPrefersDark();
             var transparency = ShellTransparencyEnabled();
             var accent = ShellAccentColor(dark);
+            var textScale = ShellTextScaleFactor();
 
             overlay = _current;
-            if (overlay is { IsDisposed: false } && !overlay.MatchesEnvironment(screen, dark, transparency, accent))
+            if (overlay is { IsDisposed: false } && !overlay.MatchesEnvironment(screen, dark, transparency, accent, textScale))
             {
                 overlay.Dispose();
                 overlay = null;
@@ -332,7 +335,7 @@ internal sealed class NotificationOverlay : Form
             }
 
             if (overlay is null || overlay.IsDisposed)
-                _current = overlay = new NotificationOverlay(screen, dark, transparency, accent);
+                _current = overlay = new NotificationOverlay(screen, dark, transparency, accent, textScale);
 
             overlay.Present(new Spec(title, icon, meter), screen);
             return true;
@@ -500,17 +503,67 @@ internal sealed class NotificationOverlay : Form
         return ResolveAccentColor(palette, dwmAccent, dark);
     }
 
+    /// <summary>
+    /// Returns true if <paramref name="text"/> contains CJK ideographs or full-width punctuation
+    /// that require a CJK-capable font (e.g. Microsoft YaHei UI) rather than Segoe UI Variable.
+    /// Cyrillic and accented Latin scripts return false and stay on Segoe UI Variable.
+    /// </summary>
+    internal static bool ContainsCjk(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (ch is (>= '\u2E80' and <= '\u9FFF')
+                or (>= '\uF900' and <= '\uFAFF')
+                or (>= '\uFF00' and <= '\uFFEF'))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Computes pixel em-height across display DPI scales (100%–250%+) and Windows Accessibility
+    /// TextScaleFactor (1.0–1.75). Enforces a 14 px floor for CJK glyphs so complex strokes remain
+    /// legible at 100% DPI while staying optically matched to 14.5 dip Latin/Cyrillic at high DPI.
+    /// </summary>
+    internal static float ComputeFontPixels(bool isCjk, float dpiScale, float textScale)
+    {
+        var safeDpi = Math.Max(1.0F, dpiScale);
+        var safeText = Math.Clamp(textScale, 1.0F, 1.75F);
+        if (isCjk)
+            return Math.Max(MinCjkFontPixels, CjkFontDip * safeDpi * safeText);
+
+        return Math.Max(LatinFontDip, LatinFontDip * safeDpi * safeText);
+    }
+
+    private static float ShellTextScaleFactor()
+    {
+        try
+        {
+            var value = Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility",
+                "TextScaleFactor", 100);
+            if (value is not null)
+                return Math.Clamp(Convert.ToInt32(value) / 100F, 1.0F, 1.75F);
+        }
+        catch (Exception)
+        {
+        }
+
+        return 1.0F;
+    }
+
     private static bool SupportsNativeWin11Backdrop()
         => Environment.OSVersion.Version.Major > 10
             || (Environment.OSVersion.Version.Major == 10 && Environment.OSVersion.Version.Build >= 22000);
 
-    private NotificationOverlay(Screen screen, bool dark, bool transparencyEnabled, Color accentColor)
+    private NotificationOverlay(Screen screen, bool dark, bool transparencyEnabled, Color accentColor, float textScale)
     {
         _useNativeBackdrop = SupportsNativeWin11Backdrop();
         _dark = dark;
         _transparencyEnabled = transparencyEnabled;
         _accentColor = accentColor;
         _scale = WindowDpi.ScaleOf(screen) ?? 1F;
+        _textScale = textScale;
 
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -525,10 +578,10 @@ internal sealed class NotificationOverlay : Form
             : (_dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(245, 245, 245));
         ForeColor = ForegroundColor();
 
-        _latinFont = CreateLatinFont(_scale);
-        _localizedFont = CreateLocalizedFont(_scale);
+        _latinFont = CreateLatinFont(_scale, _textScale);
+        _cjkFont = CreateCjkFont(_scale, _textScale);
         _latinHFont = _latinFont.ToHfont();
-        _localizedHFont = _localizedFont.ToHfont();
+        _cjkHFont = _cjkFont.ToHfont();
         Size = new Size(Scale(Metrics.NotificationMaxWidth), Scale(Metrics.NotificationMinHeight));
 
         _holdTimer = new System.Windows.Forms.Timer { Interval = HoldMilliseconds };
@@ -694,9 +747,12 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    private bool MatchesEnvironment(Screen screen, bool dark, bool transparencyEnabled, Color accentColor)
+    private bool MatchesEnvironment(Screen screen, bool dark, bool transparencyEnabled, Color accentColor, float textScale)
     {
-        if (dark != _dark || transparencyEnabled != _transparencyEnabled || accentColor != _accentColor)
+        if (dark != _dark
+            || transparencyEnabled != _transparencyEnabled
+            || accentColor != _accentColor
+            || Math.Abs(textScale - _textScale) >= 0.01F)
             return false;
 
         return WindowDpi.ScaleOf(screen) is not { } scale || Math.Abs(scale - _scale) < 0.01F;
@@ -710,9 +766,9 @@ internal sealed class NotificationOverlay : Form
 
     private int Scale(int value) => (int)Math.Round(value * _scale);
 
-    private static Font CreateLatinFont(float scale)
+    private static Font CreateLatinFont(float scale, float textScale)
     {
-        var pixelSize = LatinFontDip * scale;
+        var pixelSize = ComputeFontPixels(isCjk: false, scale, textScale);
         try
         {
             using var family = new FontFamily("Segoe UI Variable Text");
@@ -733,28 +789,24 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    private static Font CreateLocalizedFont(float scale)
+    private static Font CreateCjkFont(float scale, float textScale)
     {
-        // SystemFonts.MessageBoxFont resolves to Microsoft YaHei UI on zh-CN Windows and
-        // Segoe UI on en/ru Windows. Sized slightly smaller in pixel units than Latin so
-        // full-height CJK glyphs match the optical height of Windows 11's native flyout numerals.
-        var systemFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
-        return new Font(systemFont.FontFamily, LocalizedFontDip * scale, FontStyle.Regular, GraphicsUnit.Pixel);
-    }
-
-    private static bool IsAsciiText(string text)
-    {
-        foreach (var ch in text)
+        var pixelSize = ComputeFontPixels(isCjk: true, scale, textScale);
+        try
         {
-            if (ch > 0x7F)
-                return false;
+            using var family = new FontFamily("Microsoft YaHei UI");
+            return new Font(family, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
         }
-        return true;
+        catch (ArgumentException)
+        {
+            var systemFont = SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont;
+            return new Font(systemFont.FontFamily, pixelSize, FontStyle.Regular, GraphicsUnit.Pixel);
+        }
     }
 
-    private Font FontFor(string text) => IsAsciiText(text) ? _latinFont : _localizedFont;
+    private Font FontFor(string text) => ContainsCjk(text) ? _cjkFont : _latinFont;
 
-    private IntPtr HFontFor(string text) => IsAsciiText(text) ? _latinHFont : _localizedHFont;
+    private IntPtr HFontFor(string text) => ContainsCjk(text) ? _cjkHFont : _latinHFont;
 
     private void Present(Spec spec, Screen screen)
     {
@@ -1070,16 +1122,33 @@ internal sealed class NotificationOverlay : Form
             else if (!string.IsNullOrEmpty(_activeSpec.Title))
             {
                 var availableWidth = Math.Max(1, size.Width - cursorX - padX + 2);
-                var measured = MeasureText(_activeSpec.Title, availableWidth, wrap: true);
-                var top = Math.Max(padY, (size.Height - measured.Height) / 2);
-                var rect = new NativeRect
+                var singleLine = MeasureText(_activeSpec.Title, int.MaxValue, wrap: false);
+                if (singleLine.Width <= availableWidth)
                 {
-                    Left = cursorX,
-                    Top = top,
-                    Right = cursorX + availableWidth,
-                    Bottom = Math.Min(size.Height, top + measured.Height + 2)
-                };
-                DrawCompositedText(_dibDc, _activeSpec.Title, rect, wrap: true, foreground);
+                    // Use the same DtSingleLine | DtVCenter path as meter value labels so single-line
+                    // toggle pills (microphone, camera, performance mode) align vertically identically.
+                    var rect = new NativeRect
+                    {
+                        Left = cursorX,
+                        Top = 0,
+                        Right = cursorX + availableWidth,
+                        Bottom = size.Height
+                    };
+                    DrawCompositedText(_dibDc, _activeSpec.Title, rect, wrap: false, foreground);
+                }
+                else
+                {
+                    var measured = MeasureText(_activeSpec.Title, availableWidth, wrap: true);
+                    var top = Math.Max(padY, (size.Height - measured.Height) / 2);
+                    var rect = new NativeRect
+                    {
+                        Left = cursorX,
+                        Top = top,
+                        Right = cursorX + availableWidth,
+                        Bottom = Math.Min(size.Height, top + measured.Height + 2)
+                    };
+                    DrawCompositedText(_dibDc, _activeSpec.Title, rect, wrap: true, foreground);
+                }
             }
 
             if (_contentAlpha < 0.995)
@@ -1596,13 +1665,13 @@ internal sealed class NotificationOverlay : Form
                 DeleteObject(_latinHFont);
                 _latinHFont = IntPtr.Zero;
             }
-            if (_localizedHFont != IntPtr.Zero)
+            if (_cjkHFont != IntPtr.Zero)
             {
-                DeleteObject(_localizedHFont);
-                _localizedHFont = IntPtr.Zero;
+                DeleteObject(_cjkHFont);
+                _cjkHFont = IntPtr.Zero;
             }
             _latinFont.Dispose();
-            _localizedFont.Dispose();
+            _cjkFont.Dispose();
             Region?.Dispose();
             Region = null;
             if (_themeHandle != IntPtr.Zero)

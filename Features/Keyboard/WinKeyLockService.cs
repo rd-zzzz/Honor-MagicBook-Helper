@@ -80,7 +80,7 @@ internal sealed class WinKeyLockService : IDisposable
             HardwareSettings.WinKeyLastDisabledMode = mode;
 
         if (showNotification)
-            _notify(NotificationText(mode), PanelIcon.WinKey);
+            _notify(NotificationText(mode), mode == WinKeyLockMode.Normal ? PanelIcon.WinKey : PanelIcon.WinKeyOff);
 
         StateChanged?.Invoke();
         return true;

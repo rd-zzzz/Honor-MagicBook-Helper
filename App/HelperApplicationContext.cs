@@ -113,7 +113,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _refreshRate = new RefreshRateService();
         _eyeCare = new EyeCareService();
         _externalBrightness = new ExternalBrightnessService();
-        _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, PanelIcon.Awake));
+        _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, PanelIcon.AwakeOff));
         // WH_KEYBOARD_LL runs on this UI thread, so RunOnUiThread would execute synchronously inside
         // the hook callback; PostOnUiThread forces BeginInvoke so registry I/O and UI stay off-hook.
         _winKeyLock = new WinKeyLockService(PostOnUiThread, (title, icon) => ShowNotification(title, icon));
@@ -751,7 +751,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 off
                     ? L.T("Сенсорный экран выключен", "Touchscreen is off", "触摸屏已关闭")
                     : L.T("Сенсорный экран включён", "Touchscreen is on", "触摸屏已开启"),
-                PanelIcon.Touchscreen));
+                off ? PanelIcon.TouchscreenOff : PanelIcon.Touchscreen));
     }
 
     private void ToggleStartup()
@@ -845,7 +845,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 : L.T("Режим производительности выключен",
                     "Performance mode is off",
                     "高性能模式已关闭"),
-            PanelIcon.Bolt);
+            enabled ? PanelIcon.Bolt : PanelIcon.BoltOff);
 
     private void HandlePowerModeChanged(bool enabled)
     {
@@ -1361,7 +1361,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             disabled
                 ? L.T("Тачпад выключен", "Touchpad is off", "触控板已关闭")
                 : L.T("Тачпад включён", "Touchpad is on", "触控板已开启"),
-            PanelIcon.Touchpad);
+            disabled ? PanelIcon.TouchpadOff : PanelIcon.Touchpad);
     }
 
     // The refresh rate cycle, the action Fn+R carries by default. While Honor PC Manager was
@@ -2121,7 +2121,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             active
                 ? L.T("Режим «Не усыплять» включён", "Keep awake is on", "保持亮屏已开启")
                 : L.T("Режим «Не усыплять» выключен", "Keep awake is off", "保持亮屏已关闭"),
-            PanelIcon.Awake);
+            active ? PanelIcon.Awake : PanelIcon.AwakeOff);
     }
 
     private void OnWinKeyLockStateChanged()

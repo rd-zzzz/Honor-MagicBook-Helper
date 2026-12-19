@@ -534,6 +534,12 @@ internal static class VerifyMain
         AssertEqual(NotificationOverlay.StepProgress(2, 2), 1.0, "Backlight step 2 maps to 1.0");
         AssertEqual(NotificationOverlay.RateProgress(60, [60u, 120u]), 0.5, "60 Hz of 120 Hz maps to 0.5");
         AssertEqual(NotificationOverlay.RateProgress(120, [60u, 120u]), 1.0, "120 Hz of 120 Hz maps to 1.0");
+        Assert(NotificationOverlay.ContainsCjk("麦克风已关闭"), "Chinese string detected as CJK");
+        Assert(!NotificationOverlay.ContainsCjk("Микрофон выключен"), "Russian Cyrillic stays on Latin/Segoe UI font");
+        Assert(!NotificationOverlay.ContainsCjk("120 Hz"), "ASCII rate stays on Latin font");
+        AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: true, dpiScale: 1.0F, textScale: 1.0F), 14.0F, "CJK at 100% DPI enforces 14px readability floor");
+        AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: false, dpiScale: 1.0F, textScale: 1.0F), 14.5F, "Latin/Cyrillic at 100% DPI stays 14.5px");
+        Assert(NotificationOverlay.ComputeFontPixels(isCjk: true, dpiScale: 1.25F, textScale: 1.25F) > 20.0F, "Accessibility TextScaleFactor scales CJK font size");
     }
 }
 '@

@@ -38,8 +38,13 @@ internal sealed class NotificationOverlay : Form
     private const int ReplaceOutDurationMilliseconds = 85;
     private const int MeterAnimationMilliseconds = 120;
     private const float LatinFontDip = 14.0F;
+    // The smaller CJK size and the pixel floor below only reach the GDI+ fallback (Windows 10,
+    // or a machine without DirectWrite): DirectWrite lays every script out at the Latin size.
     private const float CjkFontDip = 13.0F;
     private const float MinCjkFontPixels = 14.0F;
+    // The Text size setting in Windows Accessibility runs from 100% to 225%.
+    private const float MinTextScale = 1.0F;
+    private const float MaxTextScale = 2.25F;
     private const float IconStrokeWidth = 1.05F;
     private const double LegacyShownOpacity = 0.94;
 
@@ -503,14 +508,15 @@ internal sealed class NotificationOverlay : Form
     }
 
     /// <summary>
-    /// Computes pixel em-height across display DPI scales (100%–250%+) and Windows Accessibility
-    /// TextScaleFactor (1.0–1.75). Enforces a 14 px floor for CJK glyphs so complex strokes remain
-    /// legible at 100% DPI while staying optically matched to 14.5 dip Latin/Cyrillic at high DPI.
+    /// Computes pixel em-height across display DPI scales (100%–250%+) and the Text size setting.
+    /// Enforces a 14 px floor for CJK glyphs so complex strokes remain legible at 100% DPI.
+    /// Only the GDI+ fallback draws CJK at its own size: DirectWrite lays every script out in the
+    /// Latin format.
     /// </summary>
     internal static float ComputeFontPixels(bool isCjk, float dpiScale, float textScale)
     {
         var safeDpi = Math.Max(1.0F, dpiScale);
-        var safeText = Math.Clamp(textScale, 1.0F, 1.75F);
+        var safeText = Math.Clamp(textScale, MinTextScale, MaxTextScale);
         if (isCjk)
             return Math.Max(MinCjkFontPixels, CjkFontDip * safeDpi * safeText);
 
@@ -525,7 +531,7 @@ internal sealed class NotificationOverlay : Form
                 @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility",
                 "TextScaleFactor", 100);
             if (value is not null)
-                return Math.Clamp(Convert.ToInt32(value) / 100F, 1.0F, 1.75F);
+                return Math.Clamp(Convert.ToInt32(value) / 100F, MinTextScale, MaxTextScale);
         }
         catch (Exception)
         {

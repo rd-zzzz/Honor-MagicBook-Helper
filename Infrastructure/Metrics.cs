@@ -220,11 +220,19 @@ internal static class Metrics
     internal const int ResultBoxPaddingY = 8;
 
     // ---- Notification card -----------------------------------------------------
-    internal const int NotificationMaxWidth = 460;
-    internal const int NotificationInitialHeight = 56;
-    internal const int NotificationPadding = 22;
-    internal const int NotificationIconGap = 10;
-    internal const int NotificationRadius = 12;
+    internal const int NotificationMaxWidth = 420;
+    internal const int NotificationMinHeight = 48;
+    internal const int NotificationPaddingX = 16;
+    internal const int NotificationPaddingY = 12;
+    internal const int NotificationIconSize = 16;
+    internal const int NotificationIconGap = 12;
+    internal const int NotificationMeterWidth = 112;
+    internal const int NotificationMeterHeight = 4;
+    internal const int NotificationMeterValueGap = 12;
+    internal const int NotificationBottomMargin = 16;
+    internal const int NotificationStackGap = 8;
+    internal const int NotificationSlideOffset = 12;
+    internal const int NotificationRadius = 8;
 
     // ---- Driver window ---------------------------------------------------------
     // The driver window keeps its own numbers: it is a wide table rather than a column of

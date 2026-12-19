@@ -2790,6 +2790,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **电池、音频、触控板与 UI 并发细节（M5 / M6 / M14–M18 / L1–L7 / L12）**：`BatteryProtectionService` 在无新鲜启动传感器快照时跳过盲写并为一键充满失败补充日志与通知；`BatteryPage` 在高性能切入失败/取消时清理 `WindowsPowerModeBeforePerformance`；`BatteryPage` / `TouchpadPage` / `KeyboardPage` `RefreshState` 增加 `_busy` 保护、对容量/DPS 探测去重（`BatteryCapacityReader` 同样缓存 `null` 读数 1 分钟）并移除只写无读的 `PowerUnlock` 键；`TouchpadGesturesController.Reapply` 在未配置时将 4 项边缘手势统一写入固件；`MicrophoneSceneController` 失败探测改为 5 s 冷却，音频页麦克风切换移入后台线程；`ApplicationUpdateService` 发布静态进度状态以便主题/语言/DPI 重建后的 `SettingsPage` 续接进度条，`DisplayPage` 为刷新率与色彩切换增加请求代数与 `Busy` 回滚；`BacklightScheduleService` 对 `on == off` 全天排程不再每日空唤醒，`WinKeyLockService` 记录安全桌面钩子与 `SendInput` 失败日志。
 - **验证**：`verify.ps1` 更新 `BrightnessRhythm` 步进与间隔断言并扩展 `HonorServices` 旧格式与跨天日期测试；`dotnet build` 与 `verify.ps1` 全部通过。
 
+---
+
+## 66. Windows 11 原生风格亚克力通知浮层（2.23.2）
+
+- **原生硬件指示条材质与版式**：`NotificationOverlay` 在 Windows 11（Build ≥ 22000）上改为无标题栏 DWM 窗口（`WS_POPUP | WS_THICKFRAME | WS_CAPTION` + `WM_NCCALCSIZE` 返回 0 + `WM_NCHITTEST` 返回 `HTCLIENT`），启用 `DWMWA_USE_IMMERSIVE_DARK_MODE`、`DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` 与 `DwmExtendFrameIntoClientArea(-1)`，并通过 `SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)` 在非激活窗口（`WS_EX_NOACTIVATE`）下保持实时亚克力磨砂（系统关闭透明效果时回退为纯色 `ACCENT_ENABLE_GRADIENT`，Windows 10 保留圆角 `Region` 半透明卡片）。深浅色跟随系统壳层 `SystemUsesLightTheme`，并在 `UserPreferenceChanged` 时失效重建。
+- **32bpp 预乘 DIB 绘制与多档位进度条**：移除子控件 `Label` / `PanelIconView`，改为在 `WM_PAINT` 中复用 32bpp `PARGB` DIB 绘制矢量图标、胶囊进度条与 `SystemFonts.MessageBoxFont` 文字再 `BitBlt` 到窗口 DC（规避 GDI 在玻璃帧上清零 Alpha 的问题，同时保证中文使用微软雅黑而非宋体）。`PanelIcons` 新增带斜线的 `MicrophoneOff` / `CameraOff`；新增 `NotificationMeter` 记录，为键盘背光（`BacklightOff` / `BacklightLow` / `BacklightHigh` + 0/1/2 档进度条 + 档位标签）与 `Fn+R` 刷新率切换提供系统强调色进度条（取 `AccentPalette` 暗色 `Light2` / 浅色 `Dark1`）。
+- **合成器帧滑入滑出与防遮挡**：复用 `PanelSlideAnimator`（`DwmFlush` 驱动）实现底部 12 dp 滑入淡入（160 ms）、2.5 s 停留、滑出淡出（150 ms）；同组多档位连续按键原地平滑插值进度条（120 ms），跨通知切换执行 85 ms 滑出再 160 ms 滑入替换。受限于 Windows 受保护壳层 Z-Order Band（`ShellHost` / `ShellExperienceHost`），普通桌面进程无法强制关闭系统音量/亮度条；`FindNativeFlyoutRect` 只读探测任务栏上方居中可见的系统浮层，若重叠则自动上移 8 dp 堆叠展示避免被系统浮层遮挡。
+- **验证**：本机 Windows 11 Build 26300（225% DPI 深色壳层）通过仓库外临时工程实机截图验证了麦克风静音、键盘背光弱/强原地切换、刷新率 120 Hz 及浅色/半透明混合帧渲染；`verify.ps1` 补充 `ResolveAccentColor` / `StepProgress` / `RateProgress` 断言；`dotnet build` 0 警告 0 错误。浅色壳层实机热切换、100%/150% DPI 与 Windows 10 降级路径未经真机实拍确认。
+
 
 
 

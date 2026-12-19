@@ -41,6 +41,7 @@ internal enum PanelIcon
     Moon,
     Speaker,
     Microphone,
+    MicrophoneOff,
     Plug,
     Home,
     Briefcase,
@@ -73,6 +74,7 @@ internal enum PanelIcon
     Awake,
     Package,
     Camera,
+    CameraOff,
     FnLock,
     WinKey,
     SelfTest,
@@ -166,6 +168,7 @@ internal static class PanelIcons
             case PanelIcon.Palette: Palette(stroke, fill); break;
             case PanelIcon.Speaker: Speaker(stroke, fill); break;
             case PanelIcon.Microphone: Microphone(stroke, fill); break;
+            case PanelIcon.MicrophoneOff: MicrophoneOff(stroke, fill); break;
             case PanelIcon.Plug: Plug(stroke, fill); break;
             case PanelIcon.Home: Home(stroke, fill); break;
             case PanelIcon.Briefcase: Briefcase(stroke, fill); break;
@@ -197,6 +200,7 @@ internal static class PanelIcons
             case PanelIcon.Awake: Awake(stroke, fill); break;
             case PanelIcon.Package: Package(stroke, fill); break;
             case PanelIcon.Camera: Camera(stroke, fill); break;
+            case PanelIcon.CameraOff: CameraOff(stroke, fill); break;
             case PanelIcon.FnLock: FnLock(stroke, fill); break;
             case PanelIcon.WinKey: WinKey(stroke, fill); break;
             case PanelIcon.SelfTest: SelfTest(stroke, fill); break;
@@ -549,6 +553,12 @@ internal static class PanelIcons
         Line(stroke, 5.8F, 15.4F, 10.2F, 15.4F);
     }
 
+    private static void MicrophoneOff(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Microphone(stroke, fill);
+        Line(stroke, 2.2F, 2.2F, 13.8F, 13.8F);
+    }
+
     private static void Moon(GraphicsPath stroke, GraphicsPath fill)
     {
         // Outer circle with a smaller one cut out of its upper right: both arcs are
@@ -841,6 +851,12 @@ internal static class PanelIcons
         RoundedRect(stroke, 2.0F, 4.8F, 12.0F, 8.4F, 1.5F);
         Polyline(stroke, 5.4F, 4.8F, 6.3F, 2.8F, 9.7F, 2.8F, 10.6F, 4.8F);
         Circle(stroke, 8.0F, 9.0F, 2.2F);
+    }
+
+    private static void CameraOff(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Camera(stroke, fill);
+        Line(stroke, 2.2F, 2.2F, 13.8F, 13.8F);
     }
 
     private static void FnLock(GraphicsPath stroke, GraphicsPath fill)

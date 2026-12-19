@@ -2,6 +2,7 @@
 
 Changed:
 
+- Redesigned on-screen notification cards (`NotificationOverlay`) to match Windows 11's native hardware indicator flyout: uses frosted Acrylic (`ACCENT_ENABLE_ACRYLICBLURBEHIND`) with DWM native rounded corners and shadow (`DWMWCP_ROUND` + `WM_NCCALCSIZE`) rendered through a 32-bit premultiplied DIB surface, follows the Windows shell theme (`SystemUsesLightTheme`) and transparency preference (`EnableTransparency`), adds a system-accent progress bar (`AccentPalette`) with smooth in-place fill transitions for stepped settings (keyboard backlight 0/1/2 and refresh-rate cycling), adds slashed muted icons (`MicrophoneOff` / `CameraOff`), drives slide-in, slide-out, and slide-out/slide-in replacement animations via `DwmFlush` (`PanelSlideAnimator`), and stacks cleanly above a simultaneously visible Windows volume/brightness flyout instead of being covered by it (Windows 10 falls back to the classic rounded translucent card).
 - Added confirmation dialogs to the tray menu's **Disable HONOR services** and **Disable QiAnXin protection** items, displayed a saved-file confirmation dialog after driver downloads complete, kept driver rows neutral until online verification finishes (and reset them to neutral if all servers fail), showed the Windows slideshow notice before turning wallpaper sync on, displayed the first-run unconfigured background-access state in neutral colour, and aligned UI wording and documentation across Chinese, English, and Russian READMEs.
 
 Fixed:

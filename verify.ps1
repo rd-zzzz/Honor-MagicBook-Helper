@@ -512,6 +512,28 @@ internal static class VerifyMain
         // #15: HourStepper explicit ButtonWidth scaling.
         using var stepper = new HourStepper { ButtonWidth = 26 };
         AssertEqual(stepper.ButtonWidth, 26, "HourStepper ButtonWidth setter applies directly");
+
+        // Windows 11 native-style NotificationOverlay accent & progress helpers.
+        var samplePalette = new byte[32];
+        samplePalette[4] = 64; samplePalette[5] = 189; samplePalette[6] = 255; // Dark Light2
+        samplePalette[16] = 0; samplePalette[17] = 85; samplePalette[18] = 161; // Light Dark1
+        AssertEqual(
+            NotificationOverlay.ResolveAccentColor(samplePalette, null, dark: true),
+            Color.FromArgb(64, 189, 255),
+            "Dark shell accent uses AccentPalette Light2 (index 1)");
+        AssertEqual(
+            NotificationOverlay.ResolveAccentColor(samplePalette, null, dark: false),
+            Color.FromArgb(0, 85, 161),
+            "Light shell accent uses AccentPalette Dark1 (index 4)");
+        AssertEqual(
+            NotificationOverlay.ResolveAccentColor(null, unchecked((int)0xFFD06B10), dark: true),
+            Color.FromArgb(0x10, 0x6B, 0xD0),
+            "DWM ABGR fallback decodes RGB bytes correctly");
+        AssertEqual(NotificationOverlay.StepProgress(0, 2), 0.0, "Backlight step 0 maps to 0.0");
+        AssertEqual(NotificationOverlay.StepProgress(1, 2), 0.5, "Backlight step 1 maps to 0.5");
+        AssertEqual(NotificationOverlay.StepProgress(2, 2), 1.0, "Backlight step 2 maps to 1.0");
+        AssertEqual(NotificationOverlay.RateProgress(60, [60u, 120u]), 0.5, "60 Hz of 120 Hz maps to 0.5");
+        AssertEqual(NotificationOverlay.RateProgress(120, [60u, 120u]), 1.0, "120 Hz of 120 Hz maps to 1.0");
     }
 }
 '@

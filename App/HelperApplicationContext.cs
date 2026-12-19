@@ -1033,25 +1033,34 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     /// <summary>
     /// Fn+Space is handled by the firmware itself; the event only reports the level
-    /// it has already applied. The card repeats the three steps of the cycle.
+    /// it has already applied. The card repeats the three steps of the cycle with a
+    /// Windows 11-style progress bar and matching backlight icon.
     /// </summary>
     private void ShowBacklightNotification(KeyboardBacklightLevel level)
     {
-        ShowNotification(level switch
+        var (title, icon, step, valueText) = level switch
         {
-            KeyboardBacklightLevel.Off => L.T(
-                "Подсветка клавиатуры: выключена",
-                "Keyboard backlight: off",
-                "键盘背光：关闭"),
-            KeyboardBacklightLevel.Low => L.T(
-                "Подсветка клавиатуры: слабая",
-                "Keyboard backlight: weak",
-                "键盘背光：弱"),
-            _ => L.T(
-                "Подсветка клавиатуры: сильная",
-                "Keyboard backlight: strong",
-                "键盘背光：强")
-        }, PanelIcon.Keyboard);
+            KeyboardBacklightLevel.Off => (
+                L.T("Подсветка клавиатуры: выключена", "Keyboard backlight: off", "键盘背光：关闭"),
+                PanelIcon.BacklightOff,
+                0,
+                L.T("Выкл", "Off", "关闭")),
+            KeyboardBacklightLevel.Low => (
+                L.T("Подсветка клавиатуры: слабая", "Keyboard backlight: weak", "键盘背光：弱"),
+                PanelIcon.BacklightLow,
+                1,
+                L.T("Слаб.", "Low", "弱")),
+            _ => (
+                L.T("Подсветка клавиатуры: сильная", "Keyboard backlight: strong", "键盘背光：强"),
+                PanelIcon.BacklightHigh,
+                2,
+                L.T("Сильн.", "High", "强"))
+        };
+
+        ShowNotification(
+            title,
+            icon,
+            meter: new NotificationMeter(NotificationOverlay.StepProgress(step, 2), valueText, "backlight"));
     }
 
     /// <summary>
@@ -1308,7 +1317,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             muted
                 ? L.T("Микрофон выключен", "Microphone is off", "麦克风已关闭")
                 : L.T("Микрофон включён", "Microphone is on", "麦克风已开启"),
-            PanelIcon.Microphone);
+            muted ? PanelIcon.MicrophoneOff : PanelIcon.Microphone);
     }
 
     // The camera switch, the action F8 carries by default. Writing to the registry and, on
@@ -1336,7 +1345,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             off
                 ? L.T("Камера выключена", "Camera is off", "摄像头已关闭")
                 : L.T("Камера включена", "Camera is on", "摄像头已开启"),
-            PanelIcon.Camera);
+            off ? PanelIcon.CameraOff : PanelIcon.Camera);
     }
 
     // The F3 key. The firmware turns the panel off and on itself, and the event already carries
@@ -1386,10 +1395,16 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 }
 
                 AppLog.Info($"Refresh rate {mode.Hertz} -> {next} Hz at {mode.Width}x{mode.Height} (function key)");
-                ShowNotification(L.T(
-                    $"Частота обновления: {next} Гц",
-                    $"Refresh rate: {next} Hz",
-                    $"刷新率：{next} Hz"), PanelIcon.RefreshRate);
+                ShowNotification(
+                    L.T(
+                        $"Частота обновления: {next} Гц",
+                        $"Refresh rate: {next} Hz",
+                        $"刷新率：{next} Hz"),
+                    PanelIcon.RefreshRate,
+                    meter: new NotificationMeter(
+                        NotificationOverlay.RateProgress(next, rates),
+                        L.T($"{next} Гц", $"{next} Hz", $"{next} Hz"),
+                        "refresh-rate"));
             }
             catch (Exception exception)
             {
@@ -1481,7 +1496,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     // First our own card is tried: the shell balloon does not replace the previous
     // message but queues it, and with frequent presses of the microphone
     // and camera keys the second notification was several seconds late.
-    private void ShowNotification(string title, PanelIcon? icon = null, bool force = false)
+    private void ShowNotification(string title, PanelIcon? icon = null, bool force = false, NotificationMeter? meter = null)
     {
         // The switch is on the settings page. A person who turned the cards off has no
         // light on the camera and microphone keys either, but that is their choice:
@@ -1493,21 +1508,21 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         try
         {
-            _uiDispatcher.BeginInvoke(() => PresentNotification(title, icon));
+            _uiDispatcher.BeginInvoke(() => PresentNotification(title, icon, meter));
         }
         catch (InvalidOperationException)
         {
         }
     }
 
-    private void PresentNotification(string title, PanelIcon? icon)
+    private void PresentNotification(string title, PanelIcon? icon, NotificationMeter? meter = null)
     {
         try
         {
             if (_disposed)
                 return;
 
-            if (NotificationOverlay.TryPresent(title, icon))
+            if (NotificationOverlay.TryPresent(title, icon, meter))
                 return;
 
             _notifyIcon.ShowBalloonTip(
@@ -1842,7 +1857,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
         WallpaperSync.Observe();
     }
 
-    private void UpdateTheme() => UpdateTrayIcon();
+    private void UpdateTheme()
+    {
+        UpdateTrayIcon();
+        NotificationOverlay.InvalidateShellAppearance();
+    }
 
     private void UpdateTrayIcon()
     {

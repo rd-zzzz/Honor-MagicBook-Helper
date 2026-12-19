@@ -158,7 +158,7 @@
 - 链接用 `Link` 变体，不用 `LinkLabel` 或原生 `Button`。
 - 边框宽度按设备像素取整（1 或 2），不写 1.5 这种在非整数缩放下会发虚的值。
 - 会被禁用的标签用 `FlatLabel`：系统画的禁用 `Label` 在深色卡片上几乎看不见。
-- 界面与通知图标只来自 `Controls/PanelIcons.cs`（16 单位网格、1.25 描边、圆头线帽），新图标加进 `PanelIcon` 枚举；控制面板、驱动窗口与通知卡片统一使用该矢量图标库，整个应用不依赖 `Segoe MDL2 Assets` 图标字体。
+- 界面与通知图标只来自 `Controls/PanelIcons.cs`（16 单位网格、1.25 描边、圆头线帽），新图标加进 `PanelIcon` 枚举；控制面板、驱动窗口与通知卡片统一使用该矢量图标库，整个应用不依赖 `Segoe MDL2 Assets` 图标字体。唯一的例外是通知卡片用 1.05 描边（`NotificationOverlay.IconStrokeWidth`），贴近 Windows 11 原生硬件指示条的线条；其他调用处不传描边宽度。
 
 **布局**
 
@@ -192,6 +192,7 @@
 - 移动居中面板的代码先判断 `_docked`，这个模式下位置和大小只由 `_dockBounds` 决定；移动时经过 `SuspendTopMost` / `ResumeTopMost`，滑动期间不置顶。用户的置顶选择读 `TopMostEnabled`，不读 `Form.TopMost`。
 - 面板滑动用 `PanelSlideAnimator`（按合成器帧 `DwmFlush` 推进，位置由时间和 `Motion` 曲线算出），不用 `System.Windows.Forms.Timer`：它在 120 Hz 屏幕上每帧要等 2–3 次刷新。不要加单帧位移上限，它会把曲线抹成匀速。
 - 滑动期间不读硬件：`OnShown` / `OnActivated` 里的刷新等 `FinishSlide` 之后再执行。
+- 通知卡片（`NotificationOverlay`）在 Windows 11 上不用 `Form.Opacity`：`WS_EX_LAYERED` 会让 DWM 丢掉亚克力，淡入淡出改调 `AccentPolicy` 的透明度。卡片隐藏后要销毁窗口、下一条通知重建，否则再次弹出是黑底；DirectWrite 渲染器按字号在进程内共享，不随窗口销毁。Windows 10 走旧的半透明卡片，窗口常驻。
 
 ### 异常与日志
 

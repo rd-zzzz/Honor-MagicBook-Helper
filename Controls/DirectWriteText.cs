@@ -10,6 +10,16 @@ namespace HonorMagicBookHelper;
 /// Windows 11's native XAML flyouts and Chromium/Electron apps: smooth unhinted stem weights,
 /// automatic font-linking from Segoe UI Variable Text to Microsoft YaHei for CJK glyphs, and
 /// crisp premultiplied alpha output directly onto DWM Acrylic glass without GDI hinting artifacts.
+///
+/// The vtable slots called below were checked against the Windows SDK's recompiled IDL headers
+/// (microsoft/win32metadata, generation/WinSDK/RecompiledIdlHeaders) and must not be
+/// "corrected" from memory: the number only comes out right when every method is counted.
+/// ID2D1Factory inherits IUnknown directly and has fourteen of its own, which puts
+/// CreateDCRenderTarget at 16. ID2D1RenderTarget inherits ID2D1Resource, so
+/// CreateSolidColorBrush is 8, DrawTextLayout 28, SetTextAntialiasMode 34, BeginDraw 48 and
+/// EndDraw 49, and ID2D1DCRenderTarget::BindDC is 57. IDWriteFactory::CreateTextFormat is 15,
+/// CreateTextLayout 18 and CreateEllipsisTrimmingSign 20; IDWriteTextFormat::SetParagraphAlignment
+/// is 4, SetWordWrapping 5 and SetTrimming 9, and IDWriteTextLayout::GetMetrics is 60.
 /// </summary>
 internal sealed unsafe class DirectWriteText : IDisposable
 {

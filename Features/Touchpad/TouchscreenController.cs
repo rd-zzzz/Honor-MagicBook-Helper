@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace HonorMagicBookHelper;
 
@@ -32,6 +33,10 @@ internal static class TouchscreenController
     // collection in the list of hardware IDs. Unlike the device name,
     // this string does not depend on the system language.
     private const string TouchscreenHardwareId = "UP:000D_U:0004";
+    // Stored under HKLM (admin/SYSTEM writable only) rather than HKCU so a standard-user
+    // process cannot point the privileged enable/disable call at another device.
+    private const string MachineRegistryPath = @"SOFTWARE\HonorMagicBookHelper";
+    private const string ControllerIdValue = "TouchscreenControllerId";
 
     /// <summary>true - the system has a touchscreen, so the menu item makes sense.</summary>
     internal static bool IsSupported() => FindControllerId() is not null;
@@ -55,7 +60,7 @@ internal static class TouchscreenController
     // Executed in the privileged instance of the application.
     internal static void SetOff(bool off)
     {
-        var controllerId = FindControllerId()
+        var controllerId = FindControllerId(persistToMachine: true)
             ?? throw new InvalidOperationException(L.T(
                 "Сенсорный экран не найден.",
                 "No touchscreen was found.",
@@ -94,26 +99,73 @@ internal static class TouchscreenController
     }
 
     /// <summary>
-    /// Controller (parent of the collection) ID. It is remembered: for a disabled
-    /// controller the child collections disappear from enumeration, and it still
-    /// has to be enabled by the same name. If the device was replaced, the saved
-    /// name is not found and the search is performed again.
+    /// Controller (parent of the collection) ID. It is remembered under HKLM (admin-only):
+    /// for a disabled controller the child collections disappear from enumeration, and it still
+    /// has to be enabled by the same name without trusting an HKCU value from user scope.
+    /// Live discovery takes priority when the touchscreen is enabled.
     /// </summary>
-    private static string? FindControllerId()
+    private static string? FindControllerId(bool persistToMachine = false)
     {
-        var stored = HardwareSettings.TouchscreenControllerId;
-        if (!string.IsNullOrEmpty(stored) && Locate(stored, out _))
-            return stored;
-
         var collection = DiscoverCollectionId();
-        if (collection is null)
-            return null;
+        if (collection is not null)
+        {
+            // There may be no parent (the collection hangs directly off the root): then we
+            // work with the collection itself - previous behavior, still better than nothing.
+            var controller = ParentIdOf(collection) ?? collection;
+            if (persistToMachine)
+                WriteStoredControllerId(controller);
+            return controller;
+        }
 
-        // There may be no parent (the collection hangs directly off the root): then we
-        // work with the collection itself - previous behavior, still better than nothing.
-        var controller = ParentIdOf(collection) ?? collection;
-        HardwareSettings.TouchscreenControllerId = controller;
-        return controller;
+        var stored = ReadStoredControllerId();
+        return !string.IsNullOrEmpty(stored) && Locate(stored, out _) ? stored : null;
+    }
+
+    private static string? ReadStoredControllerId()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(MachineRegistryPath, writable: false);
+            return key?.GetValue(ControllerIdValue) as string;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static void WriteStoredControllerId(string controllerId)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.CreateSubKey(MachineRegistryPath, writable: true);
+            key.SetValue(ControllerIdValue, controllerId, RegistryValueKind.String);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not store touchscreen controller ID in HKLM", exception);
+        }
+    }
+
+    /// <summary>Removes the HKLM touchscreen controller record during uninstall cleanup.</summary>
+    internal static void CleanupMachineState()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(MachineRegistryPath, writable: true);
+            if (key is null)
+                return;
+            key.DeleteValue(ControllerIdValue, throwOnMissingValue: false);
+            if (key.ValueCount == 0 && key.SubKeyCount == 0)
+            {
+                key.Close();
+                Registry.LocalMachine.DeleteSubKey(MachineRegistryPath, throwOnMissingSubKey: false);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not remove touchscreen state from HKLM during cleanup", exception);
+        }
     }
 
     private static string? DiscoverCollectionId()

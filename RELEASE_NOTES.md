@@ -9,6 +9,8 @@ Changed:
 Fixed:
 
 - Switched notification cards in exclusive-fullscreen games (when `SHQueryUserNotificationState` reports `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, or `QUNS_BUSY` with a temporary display resolution switch) from the DWM Acrylic frame window (`WS_CAPTION | WS_THICKFRAME` + `ACCENT_ENABLE_ACRYLICBLURBEHIND` + per-frame `SetWindowPos` resizing) to a minimal click-through, non-activating `UpdateLayeredWindow` `WS_POPUP` with no DWM frame attributes or Acrylic blur (matching HONOR's `OSD_Daemon` window profile). Normal desktop and borderless fullscreen keep the native Windows 11 Acrylic flyout.
+- Hardened application self-updates (`ApplicationUpdateService`, adapted from upstream `Wintego/Honor-PC-Helper` `v1.16.0`): ignores draft/prerelease answers, requires the exact `releases/download/<tag>/HonorMagicBookHelper.exe` URL with positive `size` and a valid 64-hex `sha256` digest, validates `html_url` stays on `github.com`, stops downloads that exceed the declared size, always checks SHA-256 before applying, and re-verifies the staged copy's SHA-256 inside the elevated PowerShell script before moving the existing executable aside.
+- Added `WM_DEVICECHANGE` matching for I2C touchpads whose interface paths omit `vid_`/`pid_` (`TouchpadBrightnessService.RememberDeviceIds`), added a 20 s timeout and full unselected-instance disposal in `HonorWmiSession`, and moved `TouchscreenController`'s stored parent controller ID from `HKCU` to `HKLM\SOFTWARE\HonorMagicBookHelper` (with uninstall cleanup) so a standard-user process cannot redirect the privileged disable call to another device.
 
 ## Honor MagicBook Helper 2.23.2
 

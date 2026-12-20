@@ -585,6 +585,15 @@ internal static class Program
             AppLog.Error("Could not revoke camera switch access during cleanup", exception);
         }
 
+        try
+        {
+            TouchscreenController.CleanupMachineState();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not clean up touchscreen state during cleanup", exception);
+        }
+
         DriverTransferService.CleanupProgramData();
     }
 }

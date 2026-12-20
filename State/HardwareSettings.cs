@@ -36,7 +36,6 @@ internal static class HardwareSettings
     private const string TouchpadPressureValue = "TouchpadPressureSensitivity";
     private const string TouchpadEdgeGesturePrefix = "TouchpadEdgeGesture.";
     private const string HotkeyBindingPrefix = "Hotkey.";
-    private const string TouchscreenControllerValue = "TouchscreenControllerId";
     private const string RefreshRateSwitchValue = "RefreshRateSwitch";
     private const string BatteryRefreshRateValue = "BatteryRefreshRate";
     private const string AcRefreshRateValue = "AcRefreshRate";
@@ -604,17 +603,6 @@ internal static class HardwareSettings
 
     internal static void SetHotkeyBinding(HotkeyKey key, HotkeyAction? action)
         => WriteEnum(HotkeyBindingPrefix + key, action);
-
-    /// <summary>
-    /// Touchscreen controller identifier (the parent I2C HID node,
-    /// for example ACPI\FTSC1000\2). Needed to turn it back on: with a
-    /// disabled node the child collections disappear from enumeration.
-    /// </summary>
-    internal static string? TouchscreenControllerId
-    {
-        get => ReadString(TouchscreenControllerValue);
-        set => WriteString(TouchscreenControllerValue, value);
-    }
 
     internal static bool PerformanceModeActive
     {

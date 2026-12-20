@@ -18,35 +18,39 @@ internal sealed class HonorWmiSession : IDisposable
     // enumeration order is not guaranteed in any way. PC Manager talks to HWMI_0.
     private const string PreferredInstance = "HWMI_0";
 
+    // A hung WMI provider would otherwise block the call and hold the privileged
+    // command slot indefinitely.
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(20);
+
     private ManagementObject? _instance;
 
-    /// <summary>Selects HWMI_0, and if it is absent - the first instance found.</summary>
+    /// <summary>
+    /// Selects HWMI_0, and if it is absent - the first instance found.
+    /// Every unselected instance is disposed immediately so COM objects are never
+    /// left waiting for the finalizer across repeated sensor polls.
+    /// </summary>
     internal static ManagementObject? SelectInstance(IEnumerable<ManagementObject> instances)
     {
-        ManagementObject? first = null;
+        ManagementObject? chosen = null;
         foreach (var instance in instances)
         {
-            if (instance["InstanceName"] is string name
-                && name.EndsWith(PreferredInstance, StringComparison.OrdinalIgnoreCase))
+            if (chosen is null || (!IsPreferred(chosen) && IsPreferred(instance)))
             {
-                // The one held back is not used after all: the sensor read creates a session
-                // every second, and leaving a COM object to the finalizer on that path is a
-                // slow leak rather than a harmless one.
-                first?.Dispose();
-                return instance;
+                chosen?.Dispose();
+                chosen = instance;
             }
-
-            if (first is null)
+            else
             {
-                first = instance;
-                continue;
+                instance.Dispose();
             }
-
-            instance.Dispose();
         }
 
-        return first;
+        return chosen;
     }
+
+    private static bool IsPreferred(ManagementObject instance)
+        => instance["InstanceName"] is string name
+            && name.EndsWith(PreferredInstance, StringComparison.OrdinalIgnoreCase);
 
     private ManagementObject GetInstance()
     {
@@ -57,7 +61,10 @@ internal sealed class HonorWmiSession : IDisposable
         scope.Options.EnablePrivileges = true;
         scope.Connect();
 
-        using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT * FROM OemWMIMethod"));
+        using var searcher = new ManagementObjectSearcher(
+            scope,
+            new ObjectQuery("SELECT * FROM OemWMIMethod"),
+            new System.Management.EnumerationOptions { Timeout = CallTimeout });
         using var instances = searcher.Get();
         return _instance = SelectInstance(instances.Cast<ManagementObject>())
             ?? throw new InvalidOperationException(L.T(
@@ -79,7 +86,10 @@ internal sealed class HonorWmiSession : IDisposable
                 var input = new byte[64];
                 BitConverter.GetBytes(command).CopyTo(input, 0);
                 parameters["u8Input"] = input;
-                using var result = instance.InvokeMethod("OemWMIfun", parameters, null);
+                using var result = instance.InvokeMethod(
+                    "OemWMIfun",
+                    parameters,
+                    new InvokeMethodOptions { Timeout = CallTimeout });
                 var output = (byte[]?)result?["u8Output"]
                     ?? throw new InvalidOperationException(L.T(
                         "BIOS не вернул ответ.",

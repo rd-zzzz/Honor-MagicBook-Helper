@@ -43,15 +43,63 @@ internal sealed class TouchpadBrightnessService : IDisposable
         _stepExternalBrightness = stepExternalBrightness;
     }
 
+    private static readonly Lock KnownDeviceIdsLock = new();
+    private static readonly HashSet<string> KnownDeviceIds = new(StringComparer.OrdinalIgnoreCase);
+
     // Checks by the device interface path (WM_DEVICECHANGE) whether it belongs
     // to the supported touchpads, so that readers are not restarted for foreign devices.
     // Both halves of the identity take part: the Goodix vendor id is also used by other
     // parts (a fingerprint reader, for one), and its device events must not restart
-    // the readers or replay the firmware settings.
+    // the readers or replay the firmware settings. I2C touchpads have no VID/PID in their
+    // interface path (e.g. \\?\HID#TOPS010&COL07#...), so hardware ID prefixes discovered
+    // at startup are matched as well.
     internal static bool IsSupportedDevicePath(string devicePath)
-        => TouchpadVendorLink.SupportedDevices.Any(device =>
-            devicePath.Contains($"vid_{device.Vendor:x4}", StringComparison.OrdinalIgnoreCase)
-            && devicePath.Contains($"pid_{device.Product:x4}", StringComparison.OrdinalIgnoreCase));
+    {
+        if (TouchpadVendorLink.SupportedDevices.Any(device =>
+                devicePath.Contains($"vid_{device.Vendor:x4}", StringComparison.OrdinalIgnoreCase)
+                && devicePath.Contains($"pid_{device.Product:x4}", StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        var prefix = ExtractDeviceIdPrefix(devicePath);
+        if (prefix is null)
+            return false;
+
+        lock (KnownDeviceIdsLock)
+            return KnownDeviceIds.Contains(prefix);
+    }
+
+    /// <summary>
+    /// Extracts the hardware ID segment from a HID interface or instance path
+    /// (e.g. <c>\\?\HID#TOPS010&amp;COL07#5&amp;...#{guid}</c> or <c>HID\TOPS010&amp;COL07\...</c>).
+    /// </summary>
+    internal static string? ExtractDeviceIdPrefix(string? devicePath)
+    {
+        if (string.IsNullOrWhiteSpace(devicePath))
+            return null;
+
+        var normalized = devicePath.Trim().Replace('\\', '#');
+        const string marker = "hid#";
+        var start = normalized.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (start < 0)
+            return null;
+
+        start += marker.Length;
+        var end = normalized.IndexOf('#', start);
+        var segment = end >= 0 ? normalized[start..end] : normalized[start..];
+        return segment.Length > 0 ? segment : null;
+    }
+
+    internal static void RememberDeviceIds(IEnumerable<string> devicePaths)
+    {
+        lock (KnownDeviceIdsLock)
+        {
+            foreach (var path in devicePaths)
+            {
+                if (ExtractDeviceIdPrefix(path) is { } prefix)
+                    KnownDeviceIds.Add(prefix);
+            }
+        }
+    }
 
     internal void Start()
     {
@@ -88,6 +136,8 @@ internal sealed class TouchpadBrightnessService : IDisposable
                 .Where(device => TouchpadVendorLink.SupportedDevices.Contains((device.VendorId, device.ProductId)))
                 .Where(device => device.UsagePage >= 0xFF00)
                 .ToArray();
+
+            RememberDeviceIds(candidates.Select(device => device.Path));
 
             foreach (var device in candidates)
                 _ = ReadDevice(device, cancellation);

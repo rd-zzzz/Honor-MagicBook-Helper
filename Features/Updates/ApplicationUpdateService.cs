@@ -13,7 +13,7 @@ internal sealed record ApplicationUpdate(
     Uri DownloadUrl,
     Uri ReleasePageUrl,
     long Size,
-    string? Sha256);
+    string Sha256);
 
 internal sealed record ApplicationUpdateCheck(
     Version? LatestVersion,
@@ -118,16 +118,14 @@ internal sealed class ApplicationUpdateService
     private const string BackupSuffix = ".old";
     private const string TempSuffix = ".new";
 
-    private static readonly Uri LatestReleaseApi =
-        new("https://api.github.com/repos/rd-zzzz/Honor-MagicBook-Helper/releases/latest");
+    private const string Repository = "rd-zzzz/Honor-MagicBook-Helper";
+    private const string AssetName = "HonorMagicBookHelper.exe";
 
-    /// <summary>
-    /// The only address the application file may come from: this repository's release assets.
-    /// The version and the checksum arrive in the same answer as the address, so neither can
-    /// guard it - whoever rewrites one rewrites all three. What is left is the address itself
-    /// and the TLS connection it is read over.
-    /// </summary>
-    private const string ReleaseDownloadPrefix = "/rd-zzzz/Honor-MagicBook-Helper/releases/download/";
+    private static readonly Uri LatestReleaseApi =
+        new($"https://api.github.com/repos/{Repository}/releases/latest");
+
+    private static readonly Uri LatestReleasePage =
+        new($"https://github.com/{Repository}/releases/latest");
 
     // Where GitHub itself sends a release asset: the api answer names github.com, and the
     // redirect that serves the bytes goes to one of the asset stores.
@@ -173,26 +171,21 @@ internal sealed class ApplicationUpdateService
         if (latestVersion <= CurrentVersion)
             return new ApplicationUpdateCheck(latestVersion, null);
 
-        if (!root.TryGetProperty("assets", out var assets))
+        if (root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True
+            || root.TryGetProperty("prerelease", out var prerelease) && prerelease.ValueKind == JsonValueKind.True)
+            return new ApplicationUpdateCheck(latestVersion, null);
+
+        if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
             return new ApplicationUpdateCheck(latestVersion, null);
         foreach (var asset in assets.EnumerateArray())
         {
-            if (!asset.TryGetProperty("name", out var name)
-                || !string.Equals(name.GetString(), "HonorMagicBookHelper.exe", StringComparison.OrdinalIgnoreCase)
-                || !asset.TryGetProperty("browser_download_url", out var downloadText)
-                || !Uri.TryCreate(downloadText.GetString(), UriKind.Absolute, out var downloadUrl))
+            var assetName = asset.TryGetProperty("name", out var name) ? name.GetString() : null;
+            if (!string.Equals(assetName, AssetName, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            if (!IsReleaseDownloadUrl(downloadUrl))
-            {
-                AppLog.Error($"Ignoring an application download address outside the release assets: {downloadUrl}");
-                continue;
-            }
-
-            var pageText = root.TryGetProperty("html_url", out var page) ? page.GetString() : null;
-            var releasePage = Uri.TryCreate(pageText, UriKind.Absolute, out var pageUrl)
-                ? pageUrl
-                : new Uri("https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest");
+            var downloadText = asset.TryGetProperty("browser_download_url", out var downloadElement)
+                ? downloadElement.GetString()
+                : null;
             var size = asset.TryGetProperty("size", out var sizeElement) && sizeElement.TryGetInt64(out var value)
                 ? value
                 : 0;
@@ -202,10 +195,24 @@ internal sealed class ApplicationUpdateService
             var sha256 = digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true
                 ? digest[7..]
                 : null;
-            if (sha256 is null)
-                AppLog.Info("The release carries no sha256 digest for the application file; only its size and its version will be checked");
+
+            // Accept only the exact release asset URL with positive size and a full SHA-256 digest:
+            // without them there is nothing reliable to verify after download or after an elevated copy.
+            if (!IsValidReleaseAsset(tag, assetName, downloadText, size, sha256)
+                || !Uri.TryCreate(downloadText, UriKind.Absolute, out var downloadUrl))
+            {
+                AppLog.Error($"Ignoring an unverified application release asset for {tag}: {downloadText ?? "(missing)"}");
+                continue;
+            }
+
+            var pageText = root.TryGetProperty("html_url", out var page) ? page.GetString() : null;
+            var releasePage = Uri.TryCreate(pageText, UriKind.Absolute, out var pageUrl)
+                && string.Equals(pageUrl.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                && IsHostWithin(pageUrl.Host, "github.com")
+                ? pageUrl
+                : LatestReleasePage;
             return new ApplicationUpdateCheck(latestVersion,
-                new ApplicationUpdate(latestVersion, downloadUrl, releasePage, size, sha256));
+                new ApplicationUpdate(latestVersion, downloadUrl, releasePage, size, sha256!));
         }
         return new ApplicationUpdateCheck(latestVersion, null);
     }
@@ -256,7 +263,7 @@ internal sealed class ApplicationUpdateService
             PreloadReferencedAssemblies();
             trackedProgress.Report(new ApplicationUpdateProgress(
                 ApplicationUpdatePhase.Installing, 100, update.Size, update.Size));
-            await ApplyUpdateAsync(downloadedPath, cancellationToken);
+            await ApplyUpdateAsync(downloadedPath, update.Sha256, cancellationToken);
             StartUpdatedApplication();
             Application.Exit();
         }
@@ -338,6 +345,16 @@ internal sealed class ApplicationUpdateService
             if (read == 0)
                 break;
 
+            if (update.Size > 0 && written + read > update.Size)
+            {
+                destination.Close();
+                TryDeleteFile(downloadedPath);
+                throw new InvalidDataException(L.T(
+                    "Размер загруженного обновления превышает указанный в релизе.",
+                    "The downloaded update exceeded the size announced by the release.",
+                    "更新文件超出发布信息声明的大小，已中止下载。"));
+            }
+
             await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             written += read;
             var percent = total > 0 ? (int)Math.Clamp(written * 100 / total, 0, 100) : 0;
@@ -381,7 +398,7 @@ internal sealed class ApplicationUpdateService
         ApplicationUpdate update,
         CancellationToken cancellationToken)
     {
-        if (update.Size > 0 && new FileInfo(path).Length != update.Size)
+        if (update.Size <= 0 || new FileInfo(path).Length != update.Size)
             throw new InvalidDataException(L.T(
                 "Размер загруженного обновления не совпадает с размером файла релиза.",
                 "The downloaded update size does not match the release asset.",
@@ -396,9 +413,14 @@ internal sealed class ApplicationUpdateService
                     "更新文件无效。"));
         }
 
-        if (!string.IsNullOrWhiteSpace(update.Sha256))
+        if (!IsValidSha256Hex(update.Sha256))
+            throw new InvalidDataException(L.T(
+                "В релизе отсутствует корректная контрольная сумма SHA-256.",
+                "The release is missing a valid SHA-256 checksum.",
+                "发布信息缺少有效的 SHA-256 校验和。"));
+
+        await using (var stream = File.OpenRead(path))
         {
-            await using var stream = File.OpenRead(path);
             var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken));
             if (!actualHash.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException(L.T(
@@ -455,13 +477,13 @@ internal sealed class ApplicationUpdateService
     /// Administrator rights are requested only where the application directory
     /// is closed for writing - for example, if the portable file lives in Program Files.
     /// </summary>
-    private async Task ApplyUpdateAsync(string downloadedPath, CancellationToken cancellationToken)
+    private async Task ApplyUpdateAsync(string downloadedPath, string sha256, CancellationToken cancellationToken)
     {
         var targetPath = ResolveTargetPath();
         var backupPath = ChooseBackupPath(targetPath);
 
         if (!TryReplaceInPlace(downloadedPath, targetPath, backupPath))
-            await ReplaceElevatedAsync(downloadedPath, targetPath, backupPath, cancellationToken);
+            await ReplaceElevatedAsync(downloadedPath, targetPath, backupPath, sha256, cancellationToken);
 
         HideBackup(backupPath);
         TryDeleteDirectory(Path.GetDirectoryName(downloadedPath));
@@ -533,20 +555,26 @@ internal sealed class ApplicationUpdateService
         }
     }
 
+    /// <summary>
+    /// Replaces a protected executable using an elevated PowerShell process.
+    /// Because the downloaded file sits in the user profile, another process running as the
+    /// same user could swap it between validation and the elevated copy. The elevated script
+    /// therefore verifies the SHA-256 hash of the staged copy inside the protected folder
+    /// before moving the existing executable aside.
+    /// </summary>
     private static async Task ReplaceElevatedAsync(
         string downloadedPath,
         string targetPath,
         string backupPath,
+        string sha256,
         CancellationToken cancellationToken)
     {
         static string PsLiteral(string value) => "'" + value.Replace("'", "''") + "'";
-        // First a copy next to the target file and only then the replacement: if
-        // the copy fails (disk full, antivirus), the previous exe stays
-        // in place. A failure of the rename itself is rolled back inside the script.
         var tempPath = targetPath + TempSuffix;
         var script = "$ErrorActionPreference='Stop';"
             + "try {"
             + $"Copy-Item -LiteralPath {PsLiteral(downloadedPath)} -Destination {PsLiteral(tempPath)} -Force;"
+            + $"if ((Get-FileHash -LiteralPath {PsLiteral(tempPath)} -Algorithm SHA256).Hash -ne {PsLiteral(sha256.ToUpperInvariant())}) {{ throw 'hash' }};"
             + $"Move-Item -LiteralPath {PsLiteral(targetPath)} -Destination {PsLiteral(backupPath)} -Force;"
             + "try {"
             + $"Move-Item -LiteralPath {PsLiteral(tempPath)} -Destination {PsLiteral(targetPath)} -Force"
@@ -554,9 +582,6 @@ internal sealed class ApplicationUpdateService
             + $"if (Test-Path -LiteralPath {PsLiteral(backupPath)}) {{ Move-Item -LiteralPath {PsLiteral(backupPath)} -Destination {PsLiteral(targetPath)} -Force }};"
             + "throw }"
             + "} catch {"
-            // A failed copy must not leave half of the new exe next to the app:
-            // the folder may be closed to the normal process, so only this
-            // script can remove the leftover.
             + $"Remove-Item -LiteralPath {PsLiteral(tempPath)} -Force -ErrorAction SilentlyContinue;"
             + "throw }";
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
@@ -710,10 +735,25 @@ internal sealed class ApplicationUpdateService
         return Version.TryParse(value, out version!);
     }
 
-    private static bool IsReleaseDownloadUrl(Uri url)
-        => string.Equals(url.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
-            && IsHostWithin(url.Host, "github.com")
-            && url.AbsolutePath.StartsWith(ReleaseDownloadPrefix, StringComparison.OrdinalIgnoreCase);
+    internal static bool IsValidReleaseAsset(
+        string? tag, string? assetName, string? downloadUrl, long size, string? sha256)
+    {
+        if (string.IsNullOrWhiteSpace(tag)
+            || tag.IndexOfAny(['/', '\\', '?', '#', ' ']) >= 0
+            || tag.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        if (!string.Equals(assetName, AssetName, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var expectedUrl = $"https://github.com/{Repository}/releases/download/{tag}/{AssetName}";
+        return string.Equals(downloadUrl, expectedUrl, StringComparison.OrdinalIgnoreCase)
+            && size > 0
+            && IsValidSha256Hex(sha256);
+    }
+
+    private static bool IsValidSha256Hex(string? sha256)
+        => sha256 is { Length: 64 } && sha256.All(char.IsAsciiHexDigit);
 
     private static bool IsReleaseAssetHost(string host)
         => ReleaseAssetHosts.Any(domain => IsHostWithin(host, domain));

@@ -564,6 +564,61 @@ internal static class VerifyMain
         Assert(NotificationOverlay.ShouldUseLayeredPopupForFullScreen(NativeMethods.QunsBusy, true), "QUNS_BUSY with temporary resolution switch uses layered popup");
         Assert(!NotificationOverlay.ShouldUseLayeredPopupForFullScreen(5, true), "Normal desktop state ignores resolution diff");
         Assert(!NotificationOverlay.ShouldUseLayeredPopupForFullScreen(null, true), "Query failure keeps native Acrylic popup");
+
+        // Upstream v1.16.0 security & stability regression checks.
+        var sampleHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        Assert(
+            ApplicationUpdateService.IsValidReleaseAsset(
+                "v2.24.0",
+                "HonorMagicBookHelper.exe",
+                "https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/download/v2.24.0/HonorMagicBookHelper.exe",
+                1024 * 1024,
+                sampleHash),
+            "Exact release asset URL with positive size and valid sha256 passes");
+        Assert(
+            !ApplicationUpdateService.IsValidReleaseAsset(
+                "v2.24.0",
+                "HonorMagicBookHelper.exe",
+                "https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/download/v1.0.0/HonorMagicBookHelper.exe",
+                1024 * 1024,
+                sampleHash),
+            "Mismatched tag URL rejected");
+        Assert(
+            !ApplicationUpdateService.IsValidReleaseAsset(
+                "v2.24.0",
+                "HonorMagicBookHelper.exe",
+                "https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/download/v2.24.0/HonorMagicBookHelper.exe",
+                0,
+                sampleHash),
+            "Zero asset size rejected");
+        Assert(
+            !ApplicationUpdateService.IsValidReleaseAsset(
+                "v2.24.0",
+                "HonorMagicBookHelper.exe",
+                "https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/download/v2.24.0/HonorMagicBookHelper.exe",
+                1024 * 1024,
+                null),
+            "Missing sha256 rejected");
+        Assert(
+            !ApplicationUpdateService.IsValidReleaseAsset(
+                "v2.24.0/../evil",
+                "HonorMagicBookHelper.exe",
+                "https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/download/v2.24.0/../evil/HonorMagicBookHelper.exe",
+                1024 * 1024,
+                sampleHash),
+            "Path traversal tag rejected");
+
+        AssertEqual(
+            TouchpadBrightnessService.ExtractDeviceIdPrefix(@"\\?\HID#TOPS010&COL07#5&1234abcd&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
+            "TOPS010&COL07",
+            "I2C HID interface path extracts hardware ID segment");
+        TouchpadBrightnessService.RememberDeviceIds([@"\\?\HID#TOPS010&COL07#5&1234abcd&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"]);
+        Assert(
+            TouchpadBrightnessService.IsSupportedDevicePath(@"\\?\HID#TOPS010&COL07#5&9999&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
+            "I2C touchpad without VID/PID matches remembered device ID");
+        Assert(
+            !TouchpadBrightnessService.IsSupportedDevicePath(@"\\?\HID#TOPS0100&COL07#5&9999&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
+            "Prefix match is exact and does not accept unrelated device ID");
     }
 }
 '@

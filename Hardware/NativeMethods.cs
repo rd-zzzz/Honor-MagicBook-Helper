@@ -400,11 +400,13 @@ internal static partial class NativeMethods
     internal const uint CdsUpdateRegistry = 0x00000001;
     internal const uint CdsTest = 0x00000002;
     internal const int EnumCurrentSettings = -1;
+    internal const int EnumRegistrySettings = -2;
     internal const int DispChangeSuccessful = 0;
     internal const int DisplayDeviceAttachedToDesktop = 0x00000001;
     internal const uint DmDisplayFlags = 0x00200000;
     internal const uint DmDisplayFrequency = 0x00400000;
     internal const uint DmInterlaced = 0x00000002;
+    internal const int QunsBusy = 2;
     internal const int QunsRunningD3dFullScreen = 3;
     internal const int QunsPresentationMode = 4;
 

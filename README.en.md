@@ -255,6 +255,7 @@ The cleanup removes only what the app registered itself (the scheduled task, aut
 - **PC Manager's screen care and AI defocus eye protection are not provided.** The first is not shown by PC Manager itself on the tested model; the second needs a full-screen process running all the time, which does not fit an app that keeps nothing running in the background.
 - **Speaker profiles may require restarting playback in some players to take effect.** Microphone pickup modes require Realtek's audio service support and are hidden on unsupported models.
 - **Windows key lock does not intercept elevated foreground windows.** The low-level keyboard hook runs in the unprivileged tray process (with no kernel driver or resident elevated service), so Windows bypasses it while Task Manager or an elevated window has focus; additionally, `Fn + Win` emits no separate firmware event, so the built-in toggle uses `Ctrl + Win`.
+- **Notification cards are skipped during exclusive-fullscreen games.** Only Windows shell flyouts (such as volume and brightness) can composite above an exclusive-fullscreen surface; a normal topmost popup causes Windows to minimize the game, especially when the game runs at a different resolution than the desktop. Cards stay enabled in borderless fullscreen and fullscreen video.
 
 ## Advanced
 

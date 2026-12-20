@@ -6,6 +6,10 @@ Changed:
 - Shortened notification card hold time from 2.5 s to 2.0 s after settling so cards clear more promptly (closer to the Windows 11 flyout while keeping text-only alerts readable).
 - Consolidated system animation checks into `Motion.AnimationsEnabled`, which checks both `SystemInformation.UIEffectsEnabled` (`SPI_GETUIEFFECTS`) and `SPI_GETCLIENTAREAANIMATION`, and applied it to `StatusLine`, `FadingLabel`, and `FlatProgressBar` so turning off Windows animation effects disables control micro-animations too (busy status lines and marquee progress bars fall back to static indicators instead of ticking timers).
 
+Fixed:
+
+- Stopped notification cards from minimizing exclusive-fullscreen games (for example, games running at 1080p on a 3K desktop): `PresentNotification` now skips showing desktop-band popups and tray balloons when `SHQueryUserNotificationState` reports `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, or `QUNS_BUSY` with a temporary display resolution switch (`ENUM_CURRENT_SETTINGS` differing from `ENUM_REGISTRY_SETTINGS`), while borderless fullscreen games and fullscreen videos at the saved desktop resolution continue showing cards normally.
+
 ## Honor MagicBook Helper 2.23.2
 
 Changed:

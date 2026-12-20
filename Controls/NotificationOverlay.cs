@@ -288,6 +288,59 @@ internal sealed class NotificationOverlay : Form
         IntPtr srcDc, int srcX, int srcY, uint rop);
 
     /// <summary>
+    /// Decides whether showing a desktop-band topmost popup should be skipped so Windows does not
+    /// force an exclusive-fullscreen application out of its display mode and minimize it.
+    /// </summary>
+    internal static bool ShouldSuppressForFullScreen(int? notificationState, bool resolutionTemporarilyChanged)
+        => notificationState is NativeMethods.QunsRunningD3dFullScreen or NativeMethods.QunsPresentationMode
+           || (notificationState == NativeMethods.QunsBusy && resolutionTemporarilyChanged);
+
+    /// <summary>
+    /// True when an exclusive-fullscreen app (or a fullscreen app that temporarily switched the
+    /// monitor resolution under <c>QUNS_BUSY</c>) is active. Borderless fullscreen games and
+    /// videos at the saved desktop resolution keep showing cards normally.
+    /// </summary>
+    internal static bool IsSuppressedForFullScreen()
+    {
+        try
+        {
+            if (NativeMethods.SHQueryUserNotificationState(out var state) != 0)
+                return false;
+
+            if (ShouldSuppressForFullScreen(state, resolutionTemporarilyChanged: false))
+                return true;
+
+            if (state != NativeMethods.QunsBusy)
+                return false;
+
+            var foreground = NativeMethods.GetForegroundWindow();
+            var screen = foreground != IntPtr.Zero
+                ? Screen.FromHandle(foreground)
+                : Screen.FromPoint(Cursor.Position);
+            return ShouldSuppressForFullScreen(state, IsResolutionTemporarilyChanged(screen.DeviceName));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsResolutionTemporarilyChanged(string? deviceName)
+    {
+        if (string.IsNullOrEmpty(deviceName))
+            return false;
+
+        var modeSize = (ushort)Marshal.SizeOf<NativeMethods.DevMode>();
+        var current = new NativeMethods.DevMode { Size = modeSize };
+        var registry = new NativeMethods.DevMode { Size = modeSize };
+        if (!NativeMethods.EnumDisplaySettingsW(deviceName, NativeMethods.EnumCurrentSettings, ref current)
+            || !NativeMethods.EnumDisplaySettingsW(deviceName, NativeMethods.EnumRegistrySettings, ref registry))
+            return false;
+
+        return current.PelsWidth != registry.PelsWidth || current.PelsHeight != registry.PelsHeight;
+    }
+
+    /// <summary>
     /// Shows the indicator pill, replacing or smoothly updating the previous one.
     /// Returns false if the window could not be created so the caller can fall back to the shell balloon.
     /// </summary>

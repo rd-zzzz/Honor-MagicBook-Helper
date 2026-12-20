@@ -1522,6 +1522,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
             if (_disposed)
                 return;
 
+            if (NotificationOverlay.IsSuppressedForFullScreen())
+                return;
+
             if (NotificationOverlay.TryPresent(title, icon, meter))
                 return;
 

@@ -557,6 +557,13 @@ internal static class VerifyMain
         Assert(Math.Abs(Motion.Drop.TimeAt(Motion.Drop.Ease(0.62)) - 0.62) < 0.001, "Drop inverts itself");
         AssertEqual(Motion.RiseMilliseconds, 345, "Rise takes as long as the shell flyout did");
         AssertEqual(Motion.DropMilliseconds, 150, "Drop takes as long as the shell flyout did");
+
+        Assert(NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsRunningD3dFullScreen, false), "Exclusive fullscreen suppresses popup");
+        Assert(NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsPresentationMode, false), "Presentation mode suppresses popup");
+        Assert(!NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsBusy, false), "Borderless/video at saved resolution keeps popup");
+        Assert(NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsBusy, true), "QUNS_BUSY with temporary resolution switch suppresses popup");
+        Assert(!NotificationOverlay.ShouldSuppressForFullScreen(5, true), "Normal desktop state ignores resolution diff");
+        Assert(!NotificationOverlay.ShouldSuppressForFullScreen(null, true), "Query failure does not suppress popup");
     }
 }
 '@

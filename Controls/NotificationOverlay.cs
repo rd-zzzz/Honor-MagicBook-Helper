@@ -295,6 +295,10 @@ internal sealed class NotificationOverlay : Form
     private static extern bool ShowWindow(IntPtr hwnd, int cmdShow);
 
     [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ValidateRect(IntPtr hwnd, IntPtr rect);
+
+    [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hwnd);
 
     [DllImport("user32.dll")]
@@ -754,6 +758,11 @@ internal sealed class NotificationOverlay : Form
 
             if (message.Msg == WmPaint)
             {
+                // The pixels come from UpdateLayeredWindow, so nothing is painted here, but the update
+                // region still has to be cleared. Left invalid, it is delivered again as soon as the loop
+                // is idle, and it outranks WM_TIMER: the loop ran at a full core and the hold timer never
+                // ticked, so the card stayed for good.
+                ValidateRect(Handle, IntPtr.Zero);
                 message.Result = IntPtr.Zero;
                 return;
             }

@@ -8,7 +8,7 @@ Changed:
 
 Fixed:
 
-- Stopped notification cards from minimizing exclusive-fullscreen games (for example, games running at 1080p on a 3K desktop): `PresentNotification` now skips showing desktop-band popups and tray balloons when `SHQueryUserNotificationState` reports `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, or `QUNS_BUSY` with a temporary display resolution switch (`ENUM_CURRENT_SETTINGS` differing from `ENUM_REGISTRY_SETTINGS`), while borderless fullscreen games and fullscreen videos at the saved desktop resolution continue showing cards normally.
+- Switched notification cards in exclusive-fullscreen games (when `SHQueryUserNotificationState` reports `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, or `QUNS_BUSY` with a temporary display resolution switch) from the DWM Acrylic frame window (`WS_CAPTION | WS_THICKFRAME` + `ACCENT_ENABLE_ACRYLICBLURBEHIND` + per-frame `SetWindowPos` resizing) to a minimal click-through, non-activating `UpdateLayeredWindow` `WS_POPUP` with no DWM frame attributes or Acrylic blur (matching HONOR's `OSD_Daemon` window profile). Normal desktop and borderless fullscreen keep the native Windows 11 Acrylic flyout.
 
 ## Honor MagicBook Helper 2.23.2
 

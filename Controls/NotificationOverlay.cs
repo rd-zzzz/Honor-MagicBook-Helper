@@ -59,8 +59,16 @@ internal sealed class NotificationOverlay : Form
     private const int WsPopup = unchecked((int)0x80000000);
     private const int WsThickFrame = 0x00040000;
     private const int WsCaption = 0x00C00000;
-    private const int WsExNoActivate = 0x08000000;
+    private const int WsExTopMost = 0x00000008;
+    private const int WsExTransparent = 0x00000020;
     private const int WsExToolWindow = 0x00000080;
+    private const int WsExLayered = 0x00080000;
+    private const int WsExNoActivate = 0x08000000;
+    private const int SwHide = 0;
+    private const int SwShowNoActivate = 4;
+    private const uint UlwAlpha = 0x00000002;
+    private const byte AcSrcOver = 0x00;
+    private const byte AcSrcAlpha = 0x01;
 
     private const int DwmwaCloaked = 14;
     private const int DwmwaUseImmersiveDarkMode = 20;
@@ -113,6 +121,7 @@ internal sealed class NotificationOverlay : Form
     private static float _sharedRendererFontPixels = -1F;
 
     private readonly bool _useNativeBackdrop;
+    private readonly bool _useLayeredPopup;
     private readonly bool _dark;
     private readonly bool _transparencyEnabled;
     private readonly Color _accentColor;
@@ -191,6 +200,29 @@ internal sealed class NotificationOverlay : Form
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSize
+    {
+        public int Width;
+        public int Height;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BlendFunction
+    {
+        public byte BlendOp;
+        public byte BlendFlags;
+        public byte SourceConstantAlpha;
+        public byte AlphaFormat;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct PaintStruct
     {
         public IntPtr Hdc;
@@ -245,6 +277,23 @@ internal sealed class NotificationOverlay : Form
     private static extern bool SetWindowPos(
         IntPtr hwnd, IntPtr hwndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UpdateLayeredWindow(
+        IntPtr hwnd,
+        IntPtr hdcDst,
+        ref NativePoint pptDst,
+        ref NativeSize psize,
+        IntPtr hdcSrc,
+        ref NativePoint pptSrc,
+        uint crKey,
+        ref BlendFunction pblend,
+        uint dwFlags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hwnd, int cmdShow);
+
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hwnd);
 
@@ -288,26 +337,27 @@ internal sealed class NotificationOverlay : Form
         IntPtr srcDc, int srcX, int srcY, uint rop);
 
     /// <summary>
-    /// Decides whether showing a desktop-band topmost popup should be skipped so Windows does not
-    /// force an exclusive-fullscreen application out of its display mode and minimize it.
+    /// Decides whether to switch from the DWM Acrylic frame window to a minimal
+    /// <c>WS_EX_LAYERED</c> + <c>UpdateLayeredWindow</c> popup (matching HONOR's own
+    /// <c>OSD_Daemon</c> window profile) so Windows does not minimize a fullscreen game.
     /// </summary>
-    internal static bool ShouldSuppressForFullScreen(int? notificationState, bool resolutionTemporarilyChanged)
+    internal static bool ShouldUseLayeredPopupForFullScreen(int? notificationState, bool resolutionTemporarilyChanged)
         => notificationState is NativeMethods.QunsRunningD3dFullScreen or NativeMethods.QunsPresentationMode
            || (notificationState == NativeMethods.QunsBusy && resolutionTemporarilyChanged);
 
     /// <summary>
     /// True when an exclusive-fullscreen app (or a fullscreen app that temporarily switched the
-    /// monitor resolution under <c>QUNS_BUSY</c>) is active. Borderless fullscreen games and
-    /// videos at the saved desktop resolution keep showing cards normally.
+    /// foreground monitor resolution under <c>QUNS_BUSY</c>) is active. Borderless fullscreen
+    /// games and videos at the saved desktop resolution keep the native Acrylic flyout.
     /// </summary>
-    internal static bool IsSuppressedForFullScreen()
+    internal static bool IsFullScreenOverlayMode()
     {
         try
         {
             if (NativeMethods.SHQueryUserNotificationState(out var state) != 0)
                 return false;
 
-            if (ShouldSuppressForFullScreen(state, resolutionTemporarilyChanged: false))
+            if (ShouldUseLayeredPopupForFullScreen(state, resolutionTemporarilyChanged: false))
                 return true;
 
             if (state != NativeMethods.QunsBusy)
@@ -317,7 +367,7 @@ internal sealed class NotificationOverlay : Form
             var screen = foreground != IntPtr.Zero
                 ? Screen.FromHandle(foreground)
                 : Screen.FromPoint(Cursor.Position);
-            return ShouldSuppressForFullScreen(state, IsResolutionTemporarilyChanged(screen.DeviceName));
+            return ShouldUseLayeredPopupForFullScreen(state, IsResolutionTemporarilyChanged(screen.DeviceName));
         }
         catch (Exception)
         {
@@ -354,9 +404,10 @@ internal sealed class NotificationOverlay : Form
             var transparency = ShellTransparencyEnabled();
             var accent = ShellAccentColor(dark);
             var textScale = ShellTextScaleFactor();
+            var layeredPopup = IsFullScreenOverlayMode();
 
             overlay = _current;
-            if (overlay is { IsDisposed: false } && !overlay.MatchesEnvironment(screen, dark, transparency, accent, textScale))
+            if (overlay is { IsDisposed: false } && !overlay.MatchesEnvironment(screen, dark, transparency, accent, textScale, layeredPopup))
             {
                 overlay.Dispose();
                 overlay = null;
@@ -364,7 +415,7 @@ internal sealed class NotificationOverlay : Form
             }
 
             if (overlay is null || overlay.IsDisposed)
-                _current = overlay = new NotificationOverlay(screen, dark, transparency, accent, textScale);
+                _current = overlay = new NotificationOverlay(screen, dark, transparency, accent, textScale, layeredPopup);
 
             overlay.Present(new Spec(title, icon, meter), screen);
             return true;
@@ -605,9 +656,10 @@ internal sealed class NotificationOverlay : Form
         => Environment.OSVersion.Version.Major > 10
             || (Environment.OSVersion.Version.Major == 10 && Environment.OSVersion.Version.Build >= 22000);
 
-    private NotificationOverlay(Screen screen, bool dark, bool transparencyEnabled, Color accentColor, float textScale)
+    private NotificationOverlay(Screen screen, bool dark, bool transparencyEnabled, Color accentColor, float textScale, bool layeredPopup)
     {
-        _useNativeBackdrop = SupportsNativeWin11Backdrop();
+        _useLayeredPopup = layeredPopup;
+        _useNativeBackdrop = !layeredPopup && SupportsNativeWin11Backdrop();
         _dark = dark;
         _transparencyEnabled = transparencyEnabled;
         _accentColor = accentColor;
@@ -619,17 +671,17 @@ internal sealed class NotificationOverlay : Form
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
         AutoScaleMode = AutoScaleMode.None;
-        DoubleBuffered = !_useNativeBackdrop;
+        DoubleBuffered = !_useNativeBackdrop && !_useLayeredPopup;
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
 
-        BackColor = _useNativeBackdrop
+        BackColor = _useNativeBackdrop || _useLayeredPopup
             ? Color.Black
             : (_dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(245, 245, 245));
         ForeColor = ForegroundColor();
 
         _latinFont = CreateLatinFont(_scale, _textScale);
         _cjkFont = CreateCjkFont(_scale, _textScale);
-        if (_useNativeBackdrop)
+        if (_useNativeBackdrop || _useLayeredPopup)
             _directWrite = SharedRenderer(ComputeFontPixels(isCjk: false, _scale, _textScale));
         Size = new Size(Scale(Metrics.NotificationMaxWidth), Scale(Metrics.NotificationMinHeight));
 
@@ -647,6 +699,14 @@ internal sealed class NotificationOverlay : Form
         get
         {
             var parameters = base.CreateParams;
+            if (_useLayeredPopup)
+            {
+                // Match HONOR's OSD_Daemon window profile: plain WS_POPUP with UpdateLayeredWindow,
+                // click-through, no DWM frame attributes, and no WS_CAPTION/WS_THICKFRAME.
+                parameters.Style = WsPopup;
+                parameters.ExStyle = WsExLayered | WsExNoActivate | WsExToolWindow | WsExTopMost | WsExTransparent;
+                return parameters;
+            }
             if (_useNativeBackdrop)
                 parameters.Style = WsPopup | WsThickFrame | WsCaption;
             parameters.ExStyle |= WsExNoActivate | WsExToolWindow;
@@ -684,6 +744,21 @@ internal sealed class NotificationOverlay : Form
 
     protected override void WndProc(ref Message message)
     {
+        if (_useLayeredPopup)
+        {
+            if (message.Msg == WmEraseBkgnd)
+            {
+                message.Result = new IntPtr(1);
+                return;
+            }
+
+            if (message.Msg == WmPaint)
+            {
+                message.Result = IntPtr.Zero;
+                return;
+            }
+        }
+
         if (_useNativeBackdrop)
         {
             if (message.Msg == WmNcCalcSize && message.WParam != IntPtr.Zero)
@@ -716,7 +791,7 @@ internal sealed class NotificationOverlay : Form
 
     protected override void OnPaint(PaintEventArgs paint)
     {
-        if (_useNativeBackdrop)
+        if (_useNativeBackdrop || _useLayeredPopup)
             return;
 
         base.OnPaint(paint);
@@ -790,11 +865,12 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
-    private bool MatchesEnvironment(Screen screen, bool dark, bool transparencyEnabled, Color accentColor, float textScale)
+    private bool MatchesEnvironment(Screen screen, bool dark, bool transparencyEnabled, Color accentColor, float textScale, bool layeredPopup)
     {
         if (dark != _dark
             || transparencyEnabled != _transparencyEnabled
             || accentColor != _accentColor
+            || layeredPopup != _useLayeredPopup
             || Math.Abs(textScale - _textScale) >= 0.01F)
             return false;
 
@@ -857,7 +933,9 @@ internal sealed class NotificationOverlay : Form
     {
         _holdTimer.Stop();
 
-        var isSameMeterGroup = Visible
+        var isVisible = _useLayeredPopup ? (IsHandleCreated && IsWindowVisible(Handle)) : Visible;
+
+        var isSameMeterGroup = isVisible
             && _phase != MotionPhase.Hidden
             && _phase != MotionPhase.ReplacingOut
             && _activeSpec.Meter is { Group.Length: > 0 } currentMeter
@@ -870,7 +948,7 @@ internal sealed class NotificationOverlay : Form
             return;
         }
 
-        var shouldReplace = Visible
+        var shouldReplace = isVisible
             && Motion.AnimationsEnabled
             && _phase is MotionPhase.SlidingIn or MotionPhase.Holding or MotionPhase.SlidingOut or MotionPhase.ReplacingOut;
 
@@ -915,6 +993,13 @@ internal sealed class NotificationOverlay : Form
             // The card turned around on its way out and is coming back.
             if (_useNativeBackdrop)
                 BeginRise(turnAround: true);
+            else if (_useLayeredPopup)
+            {
+                _motionFromAlpha = _contentAlpha;
+                _phase = MotionPhase.SlidingIn;
+                _phaseStartTimestamp = Stopwatch.GetTimestamp();
+                PresentLayeredSurface(redrawContent: true, _contentAlpha);
+            }
             else
             {
                 _motionFromTop = Top;
@@ -927,6 +1012,8 @@ internal sealed class NotificationOverlay : Form
         {
             if (_useNativeBackdrop)
                 PlaceCard(_restTop);
+            else if (_useLayeredPopup)
+                PresentLayeredSurface(redrawContent: true, 1.0);
             else
             {
                 Location = new Point(_restLeft, _restTop);
@@ -934,6 +1021,10 @@ internal sealed class NotificationOverlay : Form
             }
             _phase = MotionPhase.Holding;
             _holdTimer.Start();
+        }
+        else if (_useLayeredPopup)
+        {
+            PresentLayeredSurface(redrawContent: true, _contentAlpha);
         }
         else
         {
@@ -943,7 +1034,8 @@ internal sealed class NotificationOverlay : Form
         if (_meterAnimating || _phase == MotionPhase.SlidingIn)
             _animator.Start();
 
-        Invalidate();
+        if (!_useLayeredPopup)
+            Invalidate();
     }
 
     private void ApplySpecAndSlideIn(Spec spec, Screen screen)
@@ -961,6 +1053,8 @@ internal sealed class NotificationOverlay : Form
             _phase = MotionPhase.Holding;
             if (_useNativeBackdrop)
                 PlaceCard(_restTop);
+            else if (_useLayeredPopup)
+                PresentLayeredSurface(redrawContent: true, 1.0);
             else
             {
                 Location = new Point(_restLeft, _restTop);
@@ -968,7 +1062,8 @@ internal sealed class NotificationOverlay : Form
                 if (!Visible)
                     ShowTopMostNoActivate();
             }
-            Invalidate();
+            if (!_useLayeredPopup)
+                Invalidate();
             _holdTimer.Start();
             return;
         }
@@ -976,6 +1071,16 @@ internal sealed class NotificationOverlay : Form
         if (_useNativeBackdrop)
         {
             BeginRise(turnAround: false);
+            return;
+        }
+
+        if (_useLayeredPopup)
+        {
+            _motionFromAlpha = 0.05;
+            PresentLayeredSurface(redrawContent: true, _motionFromAlpha);
+            _phase = MotionPhase.SlidingIn;
+            _phaseStartTimestamp = Stopwatch.GetTimestamp();
+            _animator.Start();
             return;
         }
 
@@ -1071,6 +1176,11 @@ internal sealed class NotificationOverlay : Form
             _motionFromTop = _restTop;
             _phaseStartTimestamp = SlideStartTimestamp(_restTop, HiddenTop, Motion.Drop, Motion.DropMilliseconds);
         }
+        else if (_useLayeredPopup)
+        {
+            _motionFromAlpha = _contentAlpha;
+            _phaseStartTimestamp = Stopwatch.GetTimestamp();
+        }
         else
         {
             _motionFromTop = Top;
@@ -1108,11 +1218,10 @@ internal sealed class NotificationOverlay : Form
     private void LayoutAndComputeAnchor(Screen screen)
     {
         var size = MeasureCardSize(_activeSpec);
-        if (_useNativeBackdrop)
+        if (_useNativeBackdrop || _useLayeredPopup)
         {
-            // The window is sized by PlaceCard: it is shorter than the card while the card slides. WM_NCCALCSIZE
-            // returns 0, so the full window bounds are the client surface, and assigning ClientSize would make
-            // WinForms inflate Size by the hidden WS_CAPTION + WS_THICKFRAME.
+            // The window is sized by PlaceCard (Win11 Acrylic) or UpdateLayeredWindow (fullscreen layered):
+            // assigning ClientSize would make WinForms inflate Size or recreate the layered surface.
             _cardSize = size;
         }
         else
@@ -1196,6 +1305,35 @@ internal sealed class NotificationOverlay : Form
         return new Size((int)Math.Ceiling(measured.Width), (int)Math.Ceiling(measured.Height));
     }
 
+    private void PresentLayeredSurface(bool redrawContent, double alpha)
+    {
+        var size = _cardSize;
+        if (size.Width <= 0 || size.Height <= 0)
+            return;
+
+        _ = Handle;
+        _contentAlpha = Math.Clamp(alpha, 0.0, 1.0);
+        if (!EnsureDibSurface(IntPtr.Zero, size))
+            return;
+
+        if (redrawContent)
+            RenderDibContent(size, drawCardChrome: true);
+
+        var dstPos = new NativePoint { X = _restLeft, Y = _restTop };
+        var winSize = new NativeSize { Width = size.Width, Height = size.Height };
+        var srcPos = new NativePoint { X = 0, Y = 0 };
+        var blend = new BlendFunction
+        {
+            BlendOp = AcSrcOver,
+            BlendFlags = 0,
+            SourceConstantAlpha = (byte)Math.Clamp((int)Math.Round(_contentAlpha * 255.0), 0, 255),
+            AlphaFormat = AcSrcAlpha
+        };
+        UpdateLayeredWindow(Handle, IntPtr.Zero, ref dstPos, ref winSize, _dibDc, ref srcPos, 0, ref blend, UlwAlpha);
+        if (!IsWindowVisible(Handle))
+            ShowWindow(Handle, SwShowNoActivate);
+    }
+
     private void PaintNativeSurface()
     {
         var hdc = BeginPaint(Handle, out var paint);
@@ -1209,71 +1347,7 @@ internal sealed class NotificationOverlay : Form
             if (!EnsureDibSurface(hdc, size))
                 return;
 
-            var padX = Scale(Metrics.NotificationPaddingX);
-            var padY = Scale(Metrics.NotificationPaddingY);
-            var iconSize = Scale(Metrics.NotificationIconSize);
-            var iconGap = Scale(Metrics.NotificationIconGap);
-            var foreground = ForegroundColor();
-            var cursorX = padX;
-
-            using (var bitmap = new Bitmap(size.Width, size.Height, size.Width * 4, PixelFormat.Format32bppPArgb, _dibBits))
-            using (var graphics = Graphics.FromImage(bitmap))
-            {
-                graphics.Clear(Color.Transparent);
-                graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-                if (_activeSpec.Icon is { } icon)
-                {
-                    var iconBounds = new Rectangle(cursorX, (size.Height - iconSize) / 2, iconSize, iconSize);
-                    PanelIcons.Draw(graphics, icon, iconBounds, foreground, IconStrokeWidth);
-                    cursorX += iconSize + iconGap;
-                }
-
-                if (_activeSpec.Meter is not null)
-                {
-                    var barWidth = Scale(Metrics.NotificationMeterWidth);
-                    var barHeight = Math.Max(4, Scale(Metrics.NotificationMeterHeight));
-                    var barY = (size.Height - barHeight) / 2F;
-                    FillPill(graphics, new RectangleF(cursorX, barY, barWidth, barHeight), TrackColor());
-
-                    var fillFraction = Math.Clamp(_displayedProgress, 0.0, 1.0);
-                    if (fillFraction > 0.001)
-                    {
-                        var fillWidth = Math.Max(barHeight, (float)(barWidth * fillFraction));
-                        FillPill(graphics, new RectangleF(cursorX, barY, Math.Min(barWidth, fillWidth), barHeight), _accentColor);
-                    }
-                }
-            }
-
-            // Draw text via DirectWrite (grayscale AA, matching Windows 11 XAML flyouts and Chromium)
-            // directly onto the 32bpp premultiplied DIB without clearing existing icon/bar pixels.
-            if (_activeSpec.Meter is { } meter)
-            {
-                if (!string.IsNullOrEmpty(meter.ValueText))
-                {
-                    var valueX = cursorX + Scale(Metrics.NotificationMeterWidth) + Scale(Metrics.NotificationMeterValueGap);
-                    var bounds = new Rectangle(valueX, 0, Math.Max(1, size.Width - padX - valueX + 2), size.Height);
-                    DrawCompositedText(size, meter.ValueText, bounds, wrap: false, foreground);
-                }
-            }
-            else if (!string.IsNullOrEmpty(_activeSpec.Title))
-            {
-                var availableWidth = Math.Max(1, size.Width - cursorX - padX + 2);
-                var singleLine = MeasureText(_activeSpec.Title, 4096, wrap: false);
-                if (singleLine.Width <= availableWidth)
-                {
-                    var bounds = new Rectangle(cursorX, 0, availableWidth, size.Height);
-                    DrawCompositedText(size, _activeSpec.Title, bounds, wrap: false, foreground);
-                }
-                else
-                {
-                    var measured = MeasureText(_activeSpec.Title, availableWidth, wrap: true);
-                    var top = Math.Max(padY, (size.Height - measured.Height) / 2);
-                    var bounds = new Rectangle(cursorX, top, availableWidth, Math.Max(1, Math.Min(size.Height - top, measured.Height + 2)));
-                    DrawCompositedText(size, _activeSpec.Title, bounds, wrap: true, foreground);
-                }
-            }
+            RenderDibContent(size, drawCardChrome: false);
 
             if (_contentAlpha < 0.995)
                 ScaleDibPremultipliedAlpha(_dibBits, size.Width * size.Height, _contentAlpha);
@@ -1285,6 +1359,105 @@ internal sealed class NotificationOverlay : Form
         {
             EndPaint(Handle, ref paint);
         }
+    }
+
+    private void RenderDibContent(Size size, bool drawCardChrome)
+    {
+        var padX = Scale(Metrics.NotificationPaddingX);
+        var padY = Scale(Metrics.NotificationPaddingY);
+        var iconSize = Scale(Metrics.NotificationIconSize);
+        var iconGap = Scale(Metrics.NotificationIconGap);
+        var foreground = ForegroundColor();
+        var cursorX = padX;
+
+        using (var bitmap = new Bitmap(size.Width, size.Height, size.Width * 4, PixelFormat.Format32bppPArgb, _dibBits))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(Color.Transparent);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            if (drawCardChrome)
+            {
+                var fillColor = _dark
+                    ? Color.FromArgb(232, 44, 44, 44)
+                    : Color.FromArgb(242, 249, 249, 249);
+                var borderColor = _dark
+                    ? Color.FromArgb(56, 255, 255, 255)
+                    : Color.FromArgb(44, 0, 0, 0);
+                using var fill = new SolidBrush(fillColor);
+                using var border = new Pen(borderColor);
+                using var path = CreateRoundedRectPath(size, 0.5F);
+                graphics.FillPath(fill, path);
+                graphics.DrawPath(border, path);
+            }
+
+            if (_activeSpec.Icon is { } icon)
+            {
+                var iconBounds = new Rectangle(cursorX, (size.Height - iconSize) / 2, iconSize, iconSize);
+                PanelIcons.Draw(graphics, icon, iconBounds, foreground, IconStrokeWidth);
+                cursorX += iconSize + iconGap;
+            }
+
+            if (_activeSpec.Meter is not null)
+            {
+                var barWidth = Scale(Metrics.NotificationMeterWidth);
+                var barHeight = Math.Max(4, Scale(Metrics.NotificationMeterHeight));
+                var barY = (size.Height - barHeight) / 2F;
+                FillPill(graphics, new RectangleF(cursorX, barY, barWidth, barHeight), TrackColor());
+
+                var fillFraction = Math.Clamp(_displayedProgress, 0.0, 1.0);
+                if (fillFraction > 0.001)
+                {
+                    var fillWidth = Math.Max(barHeight, (float)(barWidth * fillFraction));
+                    FillPill(graphics, new RectangleF(cursorX, barY, Math.Min(barWidth, fillWidth), barHeight), _accentColor);
+                }
+            }
+        }
+
+        // Draw text via DirectWrite (grayscale AA, matching Windows 11 XAML flyouts and Chromium)
+        // directly onto the 32bpp premultiplied DIB without clearing existing icon/bar pixels.
+        if (_activeSpec.Meter is { } meter)
+        {
+            if (!string.IsNullOrEmpty(meter.ValueText))
+            {
+                var valueX = cursorX + Scale(Metrics.NotificationMeterWidth) + Scale(Metrics.NotificationMeterValueGap);
+                var bounds = new Rectangle(valueX, 0, Math.Max(1, size.Width - padX - valueX + 2), size.Height);
+                DrawCompositedText(size, meter.ValueText, bounds, wrap: false, foreground);
+            }
+        }
+        else if (!string.IsNullOrEmpty(_activeSpec.Title))
+        {
+            var availableWidth = Math.Max(1, size.Width - cursorX - padX + 2);
+            var singleLine = MeasureText(_activeSpec.Title, 4096, wrap: false);
+            if (singleLine.Width <= availableWidth)
+            {
+                var bounds = new Rectangle(cursorX, 0, availableWidth, size.Height);
+                DrawCompositedText(size, _activeSpec.Title, bounds, wrap: false, foreground);
+            }
+            else
+            {
+                var measured = MeasureText(_activeSpec.Title, availableWidth, wrap: true);
+                var top = Math.Max(padY, (size.Height - measured.Height) / 2);
+                var bounds = new Rectangle(cursorX, top, availableWidth, Math.Max(1, Math.Min(size.Height - top, measured.Height + 2)));
+                DrawCompositedText(size, _activeSpec.Title, bounds, wrap: true, foreground);
+            }
+        }
+    }
+
+    private GraphicsPath CreateRoundedRectPath(Size size, float inset)
+    {
+        var radius = Math.Max(1F, Math.Min(size.Height / 2F, Scale(Metrics.NotificationRadius)) - inset);
+        var diameter = radius * 2F;
+        var right = size.Width - inset;
+        var bottom = size.Height - inset;
+        var path = new GraphicsPath();
+        path.AddArc(inset, inset, diameter, diameter, 180, 90);
+        path.AddArc(right - diameter, inset, diameter, diameter, 270, 90);
+        path.AddArc(right - diameter, bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(inset, bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
     }
 
     private void DrawCompositedText(Size surfaceSize, string text, Rectangle bounds, bool wrap, Color color)
@@ -1505,6 +1678,7 @@ internal sealed class NotificationOverlay : Form
         var keepAnimating = false;
         var needsRepaint = false;
 
+        var meterChanged = false;
         if (_meterAnimating)
         {
             var meterProgress = Math.Clamp(
@@ -1512,6 +1686,7 @@ internal sealed class NotificationOverlay : Form
             var eased = Motion.SlideIn.Ease(meterProgress);
             _displayedProgress = _meterFromProgress + (_meterTargetProgress - _meterFromProgress) * eased;
             needsRepaint = true;
+            meterChanged = true;
             if (meterProgress < 1.0)
                 keepAnimating = true;
             else
@@ -1534,6 +1709,10 @@ internal sealed class NotificationOverlay : Form
                     // Only the window moves: the content is already opaque, as the shell's flyout is.
                     PlaceCard(top);
                 }
+                else if (_useLayeredPopup)
+                {
+                    PresentLayeredSurface(redrawContent: meterChanged, _motionFromAlpha + (1.0 - _motionFromAlpha) * eased);
+                }
                 else
                 {
                     Location = new Point(_restLeft, top);
@@ -1549,6 +1728,8 @@ internal sealed class NotificationOverlay : Form
                 {
                     if (_useNativeBackdrop)
                         PlaceCard(_restTop);
+                    else if (_useLayeredPopup)
+                        PresentLayeredSurface(redrawContent: meterChanged, 1.0);
                     else
                     {
                         Location = new Point(_restLeft, _restTop);
@@ -1572,6 +1753,10 @@ internal sealed class NotificationOverlay : Form
                 if (_useNativeBackdrop)
                 {
                     PlaceCard(top);
+                }
+                else if (_useLayeredPopup)
+                {
+                    PresentLayeredSurface(redrawContent: meterChanged, _motionFromAlpha * (1.0 - eased));
                 }
                 else
                 {
@@ -1599,9 +1784,13 @@ internal sealed class NotificationOverlay : Form
                 }
                 break;
             }
+
+            case MotionPhase.Holding when _useLayeredPopup && meterChanged:
+                PresentLayeredSurface(redrawContent: true, 1.0);
+                break;
         }
 
-        if (needsRepaint && Visible)
+        if (needsRepaint && !_useLayeredPopup && Visible)
             Invalidate();
 
         if (!keepAnimating)
@@ -1718,9 +1907,17 @@ internal sealed class NotificationOverlay : Form
         _pendingSpec = null;
         _meterAnimating = false;
         _phase = MotionPhase.Hidden;
-        Hide();
+        if (_useLayeredPopup)
+        {
+            if (IsHandleCreated)
+                ShowWindow(Handle, SwHide);
+        }
+        else
+        {
+            Hide();
+        }
 
-        if (_useNativeBackdrop)
+        if (_useNativeBackdrop || _useLayeredPopup)
         {
             // Windows 11 DWM permanently drops ACCENT_ENABLE_ACRYLICBLURBEHIND on an HWND
             // after ShowWindow(SW_HIDE), leaving subsequent shows solid black. Disposing on

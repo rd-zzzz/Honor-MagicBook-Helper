@@ -558,12 +558,12 @@ internal static class VerifyMain
         AssertEqual(Motion.RiseMilliseconds, 345, "Rise takes as long as the shell flyout did");
         AssertEqual(Motion.DropMilliseconds, 150, "Drop takes as long as the shell flyout did");
 
-        Assert(NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsRunningD3dFullScreen, false), "Exclusive fullscreen suppresses popup");
-        Assert(NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsPresentationMode, false), "Presentation mode suppresses popup");
-        Assert(!NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsBusy, false), "Borderless/video at saved resolution keeps popup");
-        Assert(NotificationOverlay.ShouldSuppressForFullScreen(NativeMethods.QunsBusy, true), "QUNS_BUSY with temporary resolution switch suppresses popup");
-        Assert(!NotificationOverlay.ShouldSuppressForFullScreen(5, true), "Normal desktop state ignores resolution diff");
-        Assert(!NotificationOverlay.ShouldSuppressForFullScreen(null, true), "Query failure does not suppress popup");
+        Assert(NotificationOverlay.ShouldUseLayeredPopupForFullScreen(NativeMethods.QunsRunningD3dFullScreen, false), "Exclusive fullscreen switches to layered popup");
+        Assert(NotificationOverlay.ShouldUseLayeredPopupForFullScreen(NativeMethods.QunsPresentationMode, false), "Presentation mode switches to layered popup");
+        Assert(!NotificationOverlay.ShouldUseLayeredPopupForFullScreen(NativeMethods.QunsBusy, false), "Borderless/video at saved resolution keeps native Acrylic popup");
+        Assert(NotificationOverlay.ShouldUseLayeredPopupForFullScreen(NativeMethods.QunsBusy, true), "QUNS_BUSY with temporary resolution switch uses layered popup");
+        Assert(!NotificationOverlay.ShouldUseLayeredPopupForFullScreen(5, true), "Normal desktop state ignores resolution diff");
+        Assert(!NotificationOverlay.ShouldUseLayeredPopupForFullScreen(null, true), "Query failure keeps native Acrylic popup");
     }
 }
 '@

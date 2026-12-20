@@ -544,6 +544,19 @@ internal static class VerifyMain
         AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: false, dpiScale: 1.0F, textScale: 2.25F), 31.5F, "Latin text honours the 225% Text size setting");
         AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: false, dpiScale: 1.0F, textScale: 9.0F), 31.5F, "Text scale is capped at 225%");
         AssertEqual(NotificationOverlay.ComputeFontPixels(isCjk: false, dpiScale: 1.0F, textScale: 0.5F), 14.0F, "Text scale never goes below 100%");
+
+        // The Windows 11 card moves like the shell's flyout: fast start on the way in, fast end on the way
+        // out, and TimeAt is what lets a slide continue from wherever the card already is.
+        AssertEqual(Motion.Rise.Ease(0.0), 0.0, "Rise starts at rest");
+        AssertEqual(Motion.Rise.Ease(1.0), 1.0, "Rise ends in place");
+        Assert(Motion.Rise.Ease(0.5) > 0.8, "Rise covers most of the way in the first half of its time");
+        Assert(Motion.Drop.Ease(0.5) < 0.2, "Drop covers little of the way in the first half of its time");
+        AssertEqual(Motion.Rise.TimeAt(0.0), 0.0, "TimeAt starts at zero");
+        AssertEqual(Motion.Rise.TimeAt(1.0), 1.0, "TimeAt ends at one");
+        Assert(Math.Abs(Motion.Rise.TimeAt(Motion.Rise.Ease(0.37)) - 0.37) < 0.001, "Rise inverts itself");
+        Assert(Math.Abs(Motion.Drop.TimeAt(Motion.Drop.Ease(0.62)) - 0.62) < 0.001, "Drop inverts itself");
+        AssertEqual(Motion.RiseMilliseconds, 345, "Rise takes as long as the shell flyout did");
+        AssertEqual(Motion.DropMilliseconds, 150, "Drop takes as long as the shell flyout did");
     }
 }
 '@

@@ -1,3 +1,9 @@
+## Honor MagicBook Helper 2.23.3
+
+Changed:
+
+- Notification cards now move like the Windows 11 volume and brightness flyout instead of fading in and out: a card rises from behind the taskbar over about 345 ms, settles into place, and drops back over about 150 ms, with timings and curves measured frame by frame from the system flyout. When another card arrives while one is on screen, the first one now leaves completely before the next one rises in its place instead of nudging aside in 85 ms, and a card that is still rising or already leaving turns around smoothly. Windows 10 keeps the previous short slide and fade.
+
 ## Honor MagicBook Helper 2.23.2
 
 Changed:

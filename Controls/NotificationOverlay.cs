@@ -24,15 +24,18 @@ internal readonly record struct NotificationMeter(double Progress, string? Value
 ///
 /// On Windows 11 (build &gt;= 22000), <c>WS_EX_LAYERED</c> (<see cref="Form.Opacity"/>) is
 /// intentionally never used: Windows 11 DWM disables <c>ACCENT_ENABLE_ACRYLICBLURBEHIND</c>
-/// on layered popups (producing flat grey or solid black after hide/show). Instead, slide
-/// transitions animate position, backdrop tint alpha, and premultiplied DIB foreground alpha
-/// directly at compositor cadence.
+/// on layered popups (producing flat grey or solid black after hide/show). A card does not
+/// fade at all there: it rises from behind the taskbar and drops back, the way the shell's own
+/// volume and brightness flyout does, and the window is made shorter while any part of the
+/// card is below the working area (see <see cref="PlaceCard"/>).
 ///
-/// On Windows 10 (build &lt; 22000), falls back to a rounded translucent card with the same layout.
+/// On Windows 10 (build &lt; 22000), falls back to a rounded translucent card with the same
+/// layout, which slides a short way and fades.
 /// </summary>
 internal sealed class NotificationOverlay : Form
 {
     private const int HoldMilliseconds = 2_500;
+    // The Windows 10 card slides a short way and fades; the Windows 11 card follows Motion.Rise and Motion.Drop.
     private const int SlideInDurationMilliseconds = 160;
     private const int SlideOutDurationMilliseconds = 150;
     private const int ReplaceOutDurationMilliseconds = 85;
@@ -70,6 +73,7 @@ internal sealed class NotificationOverlay : Form
     private const uint SrcCopy = 0x00CC0020;
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint SwpShowWindow = 0x0040;
     private static readonly IntPtr HwndTopMost = new(-1);
@@ -125,6 +129,10 @@ internal sealed class NotificationOverlay : Form
     private long _phaseStartTimestamp;
     private int _restLeft;
     private int _restTop;
+    // The card as laid out. On Windows 11 the window is this wide but shorter while the card slides: its bottom
+    // edge stays on the working area's bottom edge, which is what hides the rest of the card behind the taskbar.
+    private Size _cardSize;
+    private int _clipBottom;
     private int _motionFromTop;
     private double _motionFromAlpha;
     private double _contentAlpha = 1.0;
@@ -815,15 +823,11 @@ internal sealed class NotificationOverlay : Form
 
         if (shouldReplace)
         {
+            // Another card waits until this one is out of sight: the shell's flyouts leave and enter one after
+            // the other, never at the same time.
             _pendingSpec = spec;
             if (_phase != MotionPhase.ReplacingOut)
-            {
-                _motionFromTop = Top;
-                _motionFromAlpha = _contentAlpha;
-                _phase = MotionPhase.ReplacingOut;
-                _phaseStartTimestamp = Stopwatch.GetTimestamp();
-                _animator.Start();
-            }
+                BeginSlideOut(MotionPhase.ReplacingOut);
             return;
         }
 
@@ -855,15 +859,26 @@ internal sealed class NotificationOverlay : Form
 
         if (_phase == MotionPhase.SlidingOut && SystemInformation.UIEffectsEnabled)
         {
-            _motionFromTop = Top;
-            _motionFromAlpha = _contentAlpha;
-            _phase = MotionPhase.SlidingIn;
-            _phaseStartTimestamp = Stopwatch.GetTimestamp();
+            // The card turned around on its way out and is coming back.
+            if (_useNativeBackdrop)
+                BeginRise(turnAround: true);
+            else
+            {
+                _motionFromTop = Top;
+                _motionFromAlpha = _contentAlpha;
+                _phase = MotionPhase.SlidingIn;
+                _phaseStartTimestamp = Stopwatch.GetTimestamp();
+            }
         }
         else if (_phase != MotionPhase.SlidingIn)
         {
-            Location = new Point(_restLeft, _restTop);
-            SetVisualAlpha(1.0);
+            if (_useNativeBackdrop)
+                PlaceCard(_restTop);
+            else
+            {
+                Location = new Point(_restLeft, _restTop);
+                SetVisualAlpha(1.0);
+            }
             _phase = MotionPhase.Holding;
             _holdTimer.Start();
         }
@@ -891,12 +906,23 @@ internal sealed class NotificationOverlay : Form
         {
             _animator.Stop();
             _phase = MotionPhase.Holding;
-            Location = new Point(_restLeft, _restTop);
-            SetVisualAlpha(1.0);
-            if (!Visible)
-                ShowTopMostNoActivate();
+            if (_useNativeBackdrop)
+                PlaceCard(_restTop);
+            else
+            {
+                Location = new Point(_restLeft, _restTop);
+                SetVisualAlpha(1.0);
+                if (!Visible)
+                    ShowTopMostNoActivate();
+            }
             Invalidate();
             _holdTimer.Start();
+            return;
+        }
+
+        if (_useNativeBackdrop)
+        {
+            BeginRise(turnAround: false);
             return;
         }
 
@@ -928,6 +954,95 @@ internal sealed class NotificationOverlay : Form
         }
     }
 
+    /// <summary>
+    /// Where the card is out of sight: below the working area on Windows 11, where it rises from behind the taskbar
+    /// like the shell's own flyout; a short way down, with a fade, on Windows 10.
+    /// </summary>
+    private int HiddenTop => _useNativeBackdrop ? _clipBottom : _restTop + Scale(Metrics.NotificationSlideOffset);
+
+    private CubicBezier SlideInCurve => _useNativeBackdrop ? Motion.Rise : Motion.SlideIn;
+
+    private int SlideInMilliseconds => _useNativeBackdrop ? Motion.RiseMilliseconds : SlideInDurationMilliseconds;
+
+    private CubicBezier SlideOutCurve => _useNativeBackdrop ? Motion.Drop : Motion.SlideOut;
+
+    private int SlideOutMilliseconds => _useNativeBackdrop
+        ? Motion.DropMilliseconds
+        : (_phase == MotionPhase.SlidingOut ? SlideOutDurationMilliseconds : ReplaceOutDurationMilliseconds);
+
+    /// <summary>
+    /// Moves the card so that its top edge is at <paramref name="top"/>. While any part of the card is below the
+    /// working area the window ends at the working area's bottom edge instead: the card is cut off there, which is
+    /// what makes it rise from behind the taskbar and drop back. Nothing is shown until part of the card is in view.
+    /// </summary>
+    private void PlaceCard(int top)
+    {
+        var height = Math.Clamp(_clipBottom - top, 0, _cardSize.Height);
+        var shown = Visible;
+        if (!shown && height < 1)
+            return;
+
+        SetWindowPos(Handle, IntPtr.Zero, _restLeft, top, _cardSize.Width, height, SwpNoZOrder | SwpNoActivate);
+        if (!shown)
+            ShowTopMostNoActivate();
+    }
+
+    /// <summary>
+    /// Starts the card rising from out of sight. A card that turned around on its way out continues from where it
+    /// is rather than from the slow start of the curve. The window is not shown here: the first frame that lifts
+    /// part of the card above the working area shows it (see <see cref="PlaceCard"/>).
+    /// </summary>
+    private void BeginRise(bool turnAround)
+    {
+        // The animator posts its frames to the window, so the window has to exist while nothing is shown yet.
+        _ = Handle;
+        _motionFromTop = HiddenTop;
+        _phase = MotionPhase.SlidingIn;
+        _phaseStartTimestamp = turnAround
+            ? SlideStartTimestamp(HiddenTop, _restTop, Motion.Rise, Motion.RiseMilliseconds)
+            : Stopwatch.GetTimestamp();
+        _animator.Start();
+    }
+
+    /// <summary>
+    /// Sends the card out of sight; in <see cref="MotionPhase.ReplacingOut"/> another card is waiting to rise as
+    /// soon as it is gone.
+    /// </summary>
+    private void BeginSlideOut(MotionPhase phase)
+    {
+        _phase = phase;
+        if (_useNativeBackdrop)
+        {
+            // The clock starts where the card already is on the way down, so a card that is still rising turns
+            // around with the speed it has and one that was already leaving is not held back.
+            _motionFromTop = _restTop;
+            _phaseStartTimestamp = SlideStartTimestamp(_restTop, HiddenTop, Motion.Drop, Motion.DropMilliseconds);
+        }
+        else
+        {
+            _motionFromTop = Top;
+            _motionFromAlpha = _contentAlpha;
+            _phaseStartTimestamp = Stopwatch.GetTimestamp();
+        }
+
+        _animator.Start();
+    }
+
+    /// <summary>
+    /// The start time of a slide that has already covered the part of the way from <paramref name="fromTop"/> to
+    /// <paramref name="toTop"/> that lies between the card and where it started.
+    /// </summary>
+    private long SlideStartTimestamp(int fromTop, int toTop, CubicBezier curve, int durationMilliseconds)
+    {
+        var span = toTop - fromTop;
+        if (span == 0)
+            return Stopwatch.GetTimestamp();
+
+        var covered = Math.Clamp((Top - fromTop) / (double)span, 0.0, 1.0);
+        return Stopwatch.GetTimestamp()
+            - (long)(curve.TimeAt(covered) * durationMilliseconds * (Stopwatch.Frequency / 1000.0));
+    }
+
     private void SetVisualAlpha(double alpha)
     {
         _contentAlpha = Math.Clamp(alpha, 0.0, 1.0);
@@ -942,10 +1057,10 @@ internal sealed class NotificationOverlay : Form
         var size = MeasureCardSize(_activeSpec);
         if (_useNativeBackdrop)
         {
-            // WM_NCCALCSIZE returns 0 so the full window bounds are the client surface; assigning
-            // ClientSize would make WinForms inflate Size by the hidden WS_CAPTION + WS_THICKFRAME.
-            if (Size != size)
-                Size = size;
+            // The window is sized by PlaceCard: it is shorter than the card while the card slides. WM_NCCALCSIZE
+            // returns 0, so the full window bounds are the client surface, and assigning ClientSize would make
+            // WinForms inflate Size by the hidden WS_CAPTION + WS_THICKFRAME.
+            _cardSize = size;
         }
         else
         {
@@ -955,19 +1070,20 @@ internal sealed class NotificationOverlay : Form
         }
 
         var area = screen.WorkingArea;
-        _restLeft = area.Left + (area.Width - Width) / 2;
-        var defaultTop = area.Bottom - Scale(Metrics.NotificationBottomMargin) - Height;
+        _clipBottom = area.Bottom;
+        _restLeft = area.Left + (area.Width - size.Width) / 2;
+        var defaultTop = area.Bottom - Scale(Metrics.NotificationBottomMargin) - size.Height;
 
         // If Windows' own bottom-centre volume/brightness flyout is currently visible, stack
         // cleanly above it so the shell's higher Z-order band never covers our notification.
         if (FindNativeFlyoutRect(screen) is { } nativeRect)
         {
-            var overlapsVertically = defaultTop < nativeRect.Bottom && defaultTop + Height > nativeRect.Top;
+            var overlapsVertically = defaultTop < nativeRect.Bottom && defaultTop + size.Height > nativeRect.Top;
             if (overlapsVertically)
-                defaultTop = nativeRect.Top - Scale(Metrics.NotificationStackGap) - Height;
+                defaultTop = nativeRect.Top - Scale(Metrics.NotificationStackGap) - size.Height;
         }
 
-        _restTop = Math.Clamp(defaultTop, area.Top, Math.Max(area.Top, area.Bottom - Height));
+        _restTop = Math.Clamp(defaultTop, area.Top, Math.Max(area.Top, area.Bottom - size.Height));
     }
 
     private Size MeasureCardSize(Spec spec)
@@ -1032,8 +1148,9 @@ internal sealed class NotificationOverlay : Form
         var hdc = BeginPaint(Handle, out var paint);
         try
         {
-            var size = Size;
-            if (size.Width <= 0 || size.Height <= 0)
+            var size = _cardSize;
+            var visibleHeight = ClientSize.Height;
+            if (size.Width <= 0 || size.Height <= 0 || visibleHeight <= 0)
                 return;
 
             if (!EnsureDibSurface(hdc, size))
@@ -1108,7 +1225,8 @@ internal sealed class NotificationOverlay : Form
             if (_contentAlpha < 0.995)
                 ScaleDibPremultipliedAlpha(_dibBits, size.Width * size.Height, _contentAlpha);
 
-            BitBlt(hdc, 0, 0, size.Width, size.Height, _dibDc, 0, 0, SrcCopy);
+            // While the card slides, the window holds only the part of it that is above the working area.
+            BitBlt(hdc, 0, 0, size.Width, Math.Min(size.Height, visibleHeight), _dibDc, 0, 0, SrcCopy);
         }
         finally
         {
@@ -1323,11 +1441,7 @@ internal sealed class NotificationOverlay : Form
             return;
         }
 
-        _motionFromTop = Top;
-        _motionFromAlpha = _contentAlpha;
-        _phase = MotionPhase.SlidingOut;
-        _phaseStartTimestamp = Stopwatch.GetTimestamp();
-        _animator.Start();
+        BeginSlideOut(MotionPhase.SlidingOut);
     }
 
     private void OnAnimationFrame(long _)
@@ -1359,13 +1473,20 @@ internal sealed class NotificationOverlay : Form
             case MotionPhase.SlidingIn:
             {
                 var progress = Math.Clamp(
-                    ElapsedMilliseconds(_phaseStartTimestamp) / (double)SlideInDurationMilliseconds, 0.0, 1.0);
-                var eased = Motion.SlideIn.Ease(progress);
+                    ElapsedMilliseconds(_phaseStartTimestamp) / (double)SlideInMilliseconds, 0.0, 1.0);
+                var eased = SlideInCurve.Ease(progress);
                 var top = (int)Math.Round(_motionFromTop + (_restTop - _motionFromTop) * eased);
-                var alpha = _motionFromAlpha + (1.0 - _motionFromAlpha) * eased;
-                Location = new Point(_restLeft, top);
-                SetVisualAlpha(alpha);
-                needsRepaint = true;
+                if (_useNativeBackdrop)
+                {
+                    // Only the window moves: the content is already opaque, as the shell's flyout is.
+                    PlaceCard(top);
+                }
+                else
+                {
+                    Location = new Point(_restLeft, top);
+                    SetVisualAlpha(_motionFromAlpha + (1.0 - _motionFromAlpha) * eased);
+                    needsRepaint = true;
+                }
 
                 if (progress < 1.0)
                 {
@@ -1373,8 +1494,14 @@ internal sealed class NotificationOverlay : Form
                 }
                 else
                 {
-                    Location = new Point(_restLeft, _restTop);
-                    SetVisualAlpha(1.0);
+                    if (_useNativeBackdrop)
+                        PlaceCard(_restTop);
+                    else
+                    {
+                        Location = new Point(_restLeft, _restTop);
+                        SetVisualAlpha(1.0);
+                    }
+
                     _phase = MotionPhase.Holding;
                     _holdTimer.Start();
                 }
@@ -1382,47 +1509,32 @@ internal sealed class NotificationOverlay : Form
             }
 
             case MotionPhase.SlidingOut:
-            {
-                var progress = Math.Clamp(
-                    ElapsedMilliseconds(_phaseStartTimestamp) / (double)SlideOutDurationMilliseconds, 0.0, 1.0);
-                var eased = Motion.SlideOut.Ease(progress);
-                var targetTop = _restTop + Scale(Metrics.NotificationSlideOffset);
-                var top = (int)Math.Round(_motionFromTop + (targetTop - _motionFromTop) * eased);
-                var alpha = _motionFromAlpha * (1.0 - eased);
-                Location = new Point(_restLeft, top);
-                SetVisualAlpha(alpha);
-                needsRepaint = true;
-
-                if (progress < 1.0)
-                {
-                    keepAnimating = true;
-                }
-                else
-                {
-                    FinishHide();
-                    return;
-                }
-                break;
-            }
-
             case MotionPhase.ReplacingOut:
             {
                 var progress = Math.Clamp(
-                    ElapsedMilliseconds(_phaseStartTimestamp) / (double)ReplaceOutDurationMilliseconds, 0.0, 1.0);
-                var eased = Motion.SlideOut.Ease(progress);
-                var targetTop = _restTop + Scale(Metrics.NotificationSlideOffset);
+                    ElapsedMilliseconds(_phaseStartTimestamp) / (double)SlideOutMilliseconds, 0.0, 1.0);
+                var eased = SlideOutCurve.Ease(progress);
+                var targetTop = HiddenTop;
                 var top = (int)Math.Round(_motionFromTop + (targetTop - _motionFromTop) * eased);
-                var alpha = _motionFromAlpha * (1.0 - eased);
-                Location = new Point(_restLeft, top);
-                SetVisualAlpha(alpha);
-                needsRepaint = true;
+                if (_useNativeBackdrop)
+                {
+                    PlaceCard(top);
+                }
+                else
+                {
+                    Location = new Point(_restLeft, top);
+                    SetVisualAlpha(_motionFromAlpha * (1.0 - eased));
+                    needsRepaint = true;
+                }
 
                 if (progress < 1.0)
                 {
                     keepAnimating = true;
                 }
-                else if (_pendingSpec is { } next)
+                else if (_phase == MotionPhase.ReplacingOut && _pendingSpec is { } next)
                 {
+                    // Out of sight with another card waiting: the window stays as it is and the next card rises
+                    // in it; hiding it would make DWM drop the Acrylic backdrop for good (see FinishHide).
                     _pendingSpec = null;
                     ApplySpecAndSlideIn(next, Screen.FromPoint(Cursor.Position));
                     return;

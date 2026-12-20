@@ -1,12 +1,13 @@
 namespace HonorMagicBookHelper;
 
 /// <summary>
-/// How the panel moves: one curve per direction and the time each one runs for.
+/// How the panel and the notification cards move: one curve per direction and the time each
+/// one runs for.
 ///
 /// The shapes follow Windows' flyout motion - decelerate on the way in, accelerate on the
 /// way out - so the panel reads as part of the shell; the exact control points differ where
 /// the shell's own ones jump on a tall window (see each curve). Changing how it feels means
-/// changing these four numbers, not the code that applies them.
+/// changing these numbers, not the code that applies them.
 /// </summary>
 internal static class Motion
 {
@@ -30,6 +31,25 @@ internal static class Motion
     internal const int SlideOutMilliseconds = 200;
 
     internal static readonly CubicBezier SlideOut = new(0.42, 0, 1, 1);
+
+    /// <summary>
+    /// How the shell's own hardware flyout, the volume and brightness pill above the taskbar,
+    /// comes into view on Windows 11. Recorded frame by frame at 120 Hz: the pill starts out of
+    /// sight below the working area, rises by its own height and does not fade at all - its fill
+    /// has the same opacity in the first frame as in the last. Decelerate, 1 - (1 - t)^3, as the
+    /// bezier that is exactly that polynomial.
+    /// </summary>
+    internal const int RiseMilliseconds = 345;
+
+    internal static readonly CubicBezier Rise = new(0, 0, 0, 1);
+
+    /// <summary>
+    /// How the same flyout leaves: back behind the taskbar, accelerating all the way, again
+    /// without fading.
+    /// </summary>
+    internal const int DropMilliseconds = 150;
+
+    internal static readonly CubicBezier Drop = new(0.55, 0, 1, 0.45);
 
     /// <summary>
     /// A frame later than this distorts the curve. Twenty milliseconds is a little over one
@@ -70,6 +90,32 @@ internal readonly record struct CubicBezier(double X1, double Y1, double X2, dou
         }
 
         return Y((low + high) / 2);
+    }
+
+    /// <summary>
+    /// The point in time at which the curve has covered <paramref name="fraction"/> of the
+    /// distance: the inverse of <see cref="Ease"/>. Only meaningful on a curve that rises
+    /// monotonically, which is every curve in <see cref="Motion"/>.
+    /// </summary>
+    internal double TimeAt(double fraction)
+    {
+        if (fraction <= 0)
+            return 0;
+        if (fraction >= 1)
+            return 1;
+
+        var low = 0d;
+        var high = 1d;
+        for (var step = 0; step < 20; step++)
+        {
+            var middle = (low + high) / 2;
+            if (Ease(middle) < fraction)
+                low = middle;
+            else
+                high = middle;
+        }
+
+        return (low + high) / 2;
     }
 
     private double X(double t) => 3 * (1 - t) * (1 - t) * t * X1 + 3 * (1 - t) * t * t * X2 + t * t * t;

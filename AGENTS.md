@@ -192,7 +192,7 @@
 - 移动居中面板的代码先判断 `_docked`，这个模式下位置和大小只由 `_dockBounds` 决定；移动时经过 `SuspendTopMost` / `ResumeTopMost`，滑动期间不置顶。用户的置顶选择读 `TopMostEnabled`，不读 `Form.TopMost`。
 - 面板滑动用 `PanelSlideAnimator`（按合成器帧 `DwmFlush` 推进，位置由时间和 `Motion` 曲线算出），不用 `System.Windows.Forms.Timer`：它在 120 Hz 屏幕上每帧要等 2–3 次刷新。不要加单帧位移上限，它会把曲线抹成匀速。
 - 滑动期间不读硬件：`OnShown` / `OnActivated` 里的刷新等 `FinishSlide` 之后再执行。
-- 通知卡片（`NotificationOverlay`）在 Windows 11 上不用 `Form.Opacity`：`WS_EX_LAYERED` 会让 DWM 丢掉亚克力，淡入淡出改调 `AccentPolicy` 的透明度。卡片隐藏后要销毁窗口、下一条通知重建，否则再次弹出是黑底；DirectWrite 渲染器按字号在进程内共享，不随窗口销毁。Windows 10 走旧的半透明卡片，窗口常驻。
+- 通知卡片（`NotificationOverlay`）在 Windows 11 上不用 `Form.Opacity`：`WS_EX_LAYERED` 会让 DWM 丢掉亚克力。卡片也不淡入淡出，照 Windows 原生音量浮层从任务栏后面升起、退回（`Motion.Rise` / `Motion.Drop`），换一条通知时先完全退场再升起下一条。露在屏幕外的部分靠缩短窗口藏起来，不要用 `Region` 或 `SetWindowRgn`：它裁不掉 DWM 画的亚克力底，重绘后还会变色。卡片隐藏后要销毁窗口、下一条通知重建，否则再次弹出是黑底，所以换卡的过程里不能 `Hide()`；DirectWrite 渲染器按字号在进程内共享，不随窗口销毁。Windows 10 走旧的半透明卡片（12 dp 滑动加淡入淡出），窗口常驻。
 
 ### 异常与日志
 

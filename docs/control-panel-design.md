@@ -562,7 +562,7 @@ Phase 0 单独成阶段的原因：侧边栏、主题、刷新分发这三样一
 实现要点：
 
 1. 识别方式不变，仍按硬件 ID `UP:000D_U:0004` 找集合，再 `CM_Get_Parent` + `CM_Get_Device_IDW` 取父实例 ID；取不到父设备时退回集合本身（旧行为，聊胜于无）。
-2. 存储键从 `TouchscreenInstanceId` 改为 `TouchscreenControllerId`：值语义变了，复用旧键会让已保存的集合 ID 被当成控制器。旧键不再读取，发现阶段会重新解析一次。
+2. 存储键从 `TouchscreenInstanceId` 改为 `TouchscreenControllerId`：值语义变了，复用旧键会让已保存的集合 ID 被当成控制器。旧键不再读取，发现阶段会重新解析一次。（2.23.3 起该记录由 `HKCU` 迁至 `HKLM\SOFTWARE\HonorMagicBookHelper`，避免普通用户权限改动特权端的禁用目标；卸载清理会一并删除。）
 3. 启用后追加 `CM_Reenumerate_DevNode(父, CM_REENUMERATE_SUB_DEVICES)`（值 3）。失败只记日志，不回滚——此时父设备已经是工作状态，回滚反而更糟。
 4. 状态判断仍读 `CM_PROB_DISABLED`；禁用后父设备仍在树中（Error 而非 phantom），`CM_Locate_DevNode` 可以定位，所以 `IsEnabled()` 仍返回 false 而不是「未知」。
 
@@ -941,7 +941,7 @@ top  = area.Bottom - height          // 贴着工作区底边，不留在任务�
 | 时钟起点 | 第一个真正到达的帧 | 刚 Show 出来的窗口首帧绘制还排在队列里；从调用时刻计时，第一帧就会跳掉一大段 |
 | 迟到帧 | 迟到超过 20 ms 就把时钟往后推 | 迟到超过一个 60 Hz 刷新（16.7 ms）才算异常，这样 60 Hz 屏幕不会被误判；迟到的帧只让动画慢一点，不会让面板瞬移（单帧位移上限会抹平曲线，2.17.2 之前就是如此） |
 | 兜底 | 从第一帧算起 600 ms 强制到位 | 消息队列长期繁忙时不能让滑动无限延长 |
-| 系统动画关闭 | `SystemInformation.UIEffectsEnabled == false` → 直接到位 | 尊重「在 Windows 中显示动画」 |
+| 系统动画关闭 | `Motion.AnimationsEnabled == false`（同时检查 `SPI_GETUIEFFECTS` 与 `SPI_GETCLIENTAREAANIMATION`）→ 直接到位 | 尊重「在 Windows 中显示动画」（2.23.3 起已补齐 `StatusLine`、`FadingLabel`、`FlatProgressBar`） |
 | 原地掉头 | 从当前位置重新起一段曲线，时长按剩余行程缩放（最低 35%） | 位置连续；剩余行程短时按全程时长走会显得拖沓 |
 
 三处状态：`Idle / Showing / Hiding`。F10 在滑动中途再按一次要**掉头**，不是排队播第二段动画：`ReverseSlide()` 把 Showing 转成 SlideOutAndClose、把 Hiding 转成 SlideIn。托盘菜单的「打开控制面板」在一个正在下降的窗口上调用时，走 `IsHiding → SlideIn()` 把它接住，而不是让它滑完消失。
@@ -2798,7 +2798,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **32bpp 预乘 DIB、DirectWrite 渲染与统一开关图标**：移除子控件 `Label` / `PanelIconView` 及带粗糙 GDI 网格微调的 `DrawThemeTextEx`，新增零依赖 `Controls/DirectWriteText.cs`（原生 `d2d1.dll` + `dwrite.dll` `ID2D1DCRenderTarget` + `IDWriteTextLayout`、`D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE`），以 `Segoe UI Variable Text`（14 dip，自动经 DirectWrite 链接 `Microsoft YaHei` 渲染中文，与 Windows 11 原生 XAML 浮层及 Chromium/Electron 引擎一致）直接绘制到 32bpp `PARGB` DIB（不可用时平滑退回 `TextRenderingHint.AntiAlias`，回退路径的中文用 13 dip、100% 缩放下不低于 14 px）；同时响应 Windows 辅助功能的文字大小设置 `TextScaleFactor`（1.0–2.25×，即该设置的全部范围），单行状态提示与进度条数值共用垂直居中路径，过渡帧按预乘 Alpha 原地缩放像素并同步调节 `AccentPolicy` 透明度。`PanelIcons` 补齐全套斜线关闭态矢量图标（`MicrophoneOff` / `CameraOff` / `BoltOff` / `TouchpadOff` / `TouchscreenOff` / `AwakeOff` / `WinKeyOff`）；新增 `NotificationMeter` 记录，为键盘背光（`BacklightOff` / `BacklightLow` / `BacklightHigh` + 0/1/2 档进度条 + 档位标签）与 `Fn+R` 刷新率切换提供系统强调色进度条（取 `AccentPalette` 暗色 `Light2` / 浅色 `Dark1`）。`DirectWriteText` 按字号在进程内共享（`NotificationOverlay.SharedRenderer`），不随卡片窗口销毁，`Shutdown` 时释放：Windows 11 上每条通知都是新窗口，而重建 Direct2D 工厂与文字格式在界面线程上约需 40 ms，是一张卡片同步开销的大头；创建失败也按字号记住，没有 DirectWrite 的机器直接留在 GDI+ 回退，不在每条通知上重试。
 - **通知图标的描边例外**：通知卡片的图标用 1.05 描边（`NotificationOverlay.IconStrokeWidth`），不是图标库默认的 1.25：卡片图标只有 16 dp，细一点的线条更接近 Windows 11 原生硬件指示条。控制面板与驱动窗口仍用 1.25；`PanelIcons.Draw` 的描边参数只有通知卡片传值，其他调用处用默认值。
 - **照原生硬件指示条滑入滑出（2.23.3）**：Windows 11 上卡片不再淡入淡出，改为与原生音量浮层一致的运动。原生行为由仓库外探针逐帧实测（120 Hz，灰色底板隔开背景）：从任务栏下沿后面升起，行程等于自身高度加底部间距，`cubic-bezier(0, 0, 0, 1)`、约 345 ms；退场是 `cubic-bezier(0.55, 0, 1, 0.45)`、约 150 ms，加速落回任务栏后；全程不透明度不变，停留约 2 s（自最后一次按键起）。据此新增 `Motion.Rise` / `Motion.Drop`（`CubicBezier.TimeAt` 是曲线的反函数），`NotificationOverlay.PlaceCard` 每帧摆放窗口：卡片顶边到位移处，窗口底边钉在工作区下沿，露不出来的部分靠缩短窗口藏起来；窗口到有可见高度时才第一次显示。换一条通知时旧卡片先完全退场，新卡片随即升起（实测退场 150 ms、升起 345 ms，两者不重叠）；滑到一半来了新卡片或同组按键时，用 `TimeAt` 把时钟拨回曲线上的对应位置继续，不从曲线最慢的一端重新起步。两条约束来自实测：给这个窗口设 `Region` / `SetWindowRgn` 裁不掉 DWM 画的亚克力底，重绘后还会变色，所以不能用；换卡过程里不能 `Hide()`（原因见下一条），把窗口高度收到 0 即可。Windows 10 的卡片保持原样：12 dp 滑动加淡入淡出，160 ms 入、150 ms 出、85 ms 滑出替换。
-- **合成器帧动画与原版浮层共存边界**：动画帧复用 `PanelSlideAnimator`（`DwmFlush` 驱动），停留 2.5 s；同组多档位连续按键原地平滑插值进度条（120 ms）。原版 Windows 音量/亮度互斥替换源自 `ShellHost` / `explorer` 内部单容器切换 ViewModel，微软未公开关闭或注入该壳层浮层的 API（强制隐藏需注入/Hook 壳层进程，超出本软件无注入原则）；`FindNativeFlyoutRect` 只读探测任务栏上方居中可见的系统浮层（含 `Xaml_WindowedPopupClass`），重叠时自动上移 8 dp 堆叠避让。
+- **合成器帧动画与原版浮层共存边界**：动画帧复用 `PanelSlideAnimator`（`DwmFlush` 驱动），2.23.3 起停留由 2.5 s 缩短为 2.0 s；同组多档位连续按键原地平滑插值进度条（120 ms）。原版 Windows 音量/亮度互斥替换源自 `ShellHost` / `explorer` 内部单容器切换 ViewModel，微软未公开关闭或注入该壳层浮层的 API（强制隐藏需注入/Hook 壳层进程，超出本软件无注入原则）；`FindNativeFlyoutRect` 只读探测任务栏上方居中可见的系统浮层（含 `Xaml_WindowedPopupClass`），重叠时自动上移 8 dp 堆叠避让。独占全屏或临时切换了分辨率的游戏（`IsFullScreenOverlayMode`）下改用 `UpdateLayeredWindow` 点击穿透弹窗原地淡入淡出，拦截 `WM_PAINT` 时必须 `ValidateRect` 清除更新区域（否则占满消息循环并饿死 `WM_TIMER`）。
 - **验证**：本机 Windows 11 Build 26300（225% DPI 深色壳层）通过仓库外临时工程实机截图验证了麦克风静音、键盘背光弱、刷新率 120 Hz，以及完整自动消失（`Hide` + 销毁）后二次弹出仍保持完整亚克力无黑底；`verify.ps1` 补充 `ResolveAccentColor` / `StepProgress` / `RateProgress` 与文字缩放上下限断言；`dotnet build` 0 警告 0 错误。渲染器改为共享后，同一进程内重建窗口的卡片同步开销由约 50 ms 降到约 15 ms（仓库外探针实测，首张仍要加载 Direct2D 与 DirectWrite）。2.23.3 的动效用同一探针实测：卡片升起与退场的逐帧位置与原生浮层重合，三张卡片连续弹出、自动消失与中途替换后填充色一致（亚克力未丢）。浅色壳层实机热切换、100%/150% DPI 与 Windows 10 降级路径未经真机实拍确认。
 - **2.23.3 未实测的一项**：音量 → 亮度的原生切换本身没有录到。亮度键走 HID 消费者页的专用用法，扫描码注入、`WM_APPCOMMAND` 与 WMI 改亮度都不弹原生浮层，所以「先完全退场再升起」是按原生的退场与入场动画各自的实测结果推出来的，不是对切换过程的直接观测。
 

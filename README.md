@@ -241,7 +241,7 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 2. 打开控制面板的**设置 → 卸载**，点**清理并退出**。确认后程序会删除计划任务、开机自启动和保存的设置，然后退出。
 3. 删除 exe 文件。
 
-清理只删本程序自己注册的东西（含计划任务、开机自启、设置与本地缓存，以及授予当前用户的 ACPI-WMI 与摄像头键权限），不改动任何硬件设置。需要脚本化部署时，也可以用管理员命令行运行 `HonorMagicBookHelper.exe --uninstall-privileged-tasks` 单独删除计划任务与权限授予。
+清理只删本程序自己注册的东西（含计划任务、开机自启、设置与本地缓存、触摸屏控制器记录，以及授予当前用户的 ACPI-WMI 与摄像头键权限），不改动任何硬件设置。需要脚本化部署时，也可以用管理员命令行运行 `HonorMagicBookHelper.exe --uninstall-privileged-tasks` 单独删除计划任务与权限授予。
 
 ## 已知限制
 
@@ -267,6 +267,7 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 | 开机自启动 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorMagicBookHelper` |
 | 摄像头开关状态与权限授予 | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings`（含 `CameraStatus`） |
 | 快捷键直连 WMI 权限授予 | `HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security\abbc0f5b-8ea1-11d1-a000-c90629100000` |
+| 触摸屏父控制器记录 | `HKLM\SOFTWARE\HonorMagicBookHelper`（`TouchscreenControllerId`） |
 | 日志（最大 1 MB，保留 3 份旧日志） | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
 | 电池报告（电池页「导出报告」生成的 Windows 原生报告，每次覆盖） | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
 | 硬件兼容性自检报告（设置页自检生成的脱敏纯文本报告） | `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` |

@@ -241,7 +241,7 @@ Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.c
 2. Open **Settings → Uninstall** in the control panel and click **Clean up and exit**. The app removes the scheduled task, the autostart entry and the saved settings, then closes.
 3. Delete the exe file.
 
-The cleanup removes only what the app registered itself (the scheduled task, autostart entry, settings, local data, and the current user's ACPI-WMI / camera switch permissions) and changes no hardware setting. For scripted setups, an administrator command prompt can remove the scheduled task and permission grants with `HonorMagicBookHelper.exe --uninstall-privileged-tasks`.
+The cleanup removes only what the app registered itself (the scheduled task, autostart entry, settings, local data, stored touchscreen controller record, and the current user's ACPI-WMI / camera switch permissions) and changes no hardware setting. For scripted setups, an administrator command prompt can remove the scheduled task and permission grants with `HonorMagicBookHelper.exe --uninstall-privileged-tasks`.
 
 ## Known limitations
 
@@ -267,6 +267,7 @@ The cleanup removes only what the app registered itself (the scheduled task, aut
 | Start with Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `HonorMagicBookHelper` |
 | Camera switch state & permission grant | `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings` (including `CameraStatus`) |
 | Direct hotkey WMI permission grant | `HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security\abbc0f5b-8ea1-11d1-a000-c90629100000` |
+| Stored touchscreen controller ID | `HKLM\SOFTWARE\HonorMagicBookHelper` (`TouchscreenControllerId`) |
 | Log (up to 1 MB, three old logs kept) | `%LocalAppData%\HonorMagicBookHelper\HonorMagicBookHelper.log` |
 | Battery report (the Windows report from **Export report** on the battery page, overwritten each time) | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
 | Hardware self-test report (sanitized hardware capability summary from Settings) | `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` |

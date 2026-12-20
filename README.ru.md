@@ -3,6 +3,7 @@
 [![Последний выпуск](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)
 [![Загрузки](https://img.shields.io/github/downloads/rd-zzzz/Honor-MagicBook-Helper/total)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases)
 [![Платформа](https://img.shields.io/badge/%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-Windows%2010%20%7C%2011%20x64-blue)](#системные-требования)
+[![Лицензия](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-green)](LICENSE)
 
 [简体中文](README.md) | [English](README.en.md) | **Русский**
 
@@ -319,7 +320,7 @@ powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e
 
 ## Лицензия
 
-В этом репозитории пока не указана лицензия. Большая часть кода управления оборудованием взята из [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper), у которого собственной лицензии нет. Пока автор исходного проекта не определит условия, этот репозиторий тоже не указывает лицензию.
+Этот репозиторий распространяется по [лицензии MIT](LICENSE). Большая часть кода управления оборудованием взята из [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) (также под лицензией MIT); уведомление об авторских правах и лицензии сохранено в [LICENSE](LICENSE).
 
 ## Благодарности
 

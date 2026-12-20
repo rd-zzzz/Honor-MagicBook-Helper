@@ -3,6 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=Download)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/rd-zzzz/Honor-MagicBook-Helper/total)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-blue)](#system-requirements)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [简体中文](README.md) | **English** | [Русский](README.ru.md)
 
@@ -319,7 +320,7 @@ The output is `dist\HonorMagicBookHelper.exe`.
 
 ## License
 
-This repository does not declare a license yet. Most of the hardware control code comes from [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper), which has no license of its own. Until the upstream author makes the terms clear, this repository does not declare one either.
+This repository is licensed under the [MIT License](LICENSE). Most of the hardware control code comes from [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper), which is also under the MIT License; its copyright and permission notice are preserved in [LICENSE](LICENSE).
 
 ## Acknowledgements
 

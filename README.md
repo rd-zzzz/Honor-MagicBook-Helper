@@ -3,6 +3,7 @@
 [![最新版本](https://img.shields.io/github/v/release/rd-zzzz/Honor-MagicBook-Helper?label=%E4%B8%8B%E8%BD%BD)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest)
 [![下载量](https://img.shields.io/github/downloads/rd-zzzz/Honor-MagicBook-Helper/total)](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases)
 [![平台](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2010%20%7C%2011%20x64-blue)](#系统要求)
+[![协议](https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-MIT-green)](LICENSE)
 
 **简体中文** | [English](README.en.md) | [Русский](README.ru.md)
 
@@ -319,7 +320,7 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 
 ## 开源协议
 
-本仓库目前没有声明开源协议。硬件控制部分大多来自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，而那个仓库本身没有附带协议，在上游授权明确之前，本仓库不单独声明协议。
+本仓库基于 [MIT 协议](LICENSE)开源。硬件控制部分大多来自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)（同样采用 MIT 协议），其版权和许可声明保留在 [LICENSE](LICENSE) 中。
 
 ## 致谢
 

@@ -34,7 +34,7 @@ internal readonly record struct NotificationMeter(double Progress, string? Value
 /// </summary>
 internal sealed class NotificationOverlay : Form
 {
-    private const int HoldMilliseconds = 2_500;
+    private const int HoldMilliseconds = 2_000;
     // The Windows 10 card slides a short way and fades; the Windows 11 card follows Motion.Rise and Motion.Drop.
     private const int SlideInDurationMilliseconds = 160;
     private const int SlideOutDurationMilliseconds = 150;
@@ -818,7 +818,7 @@ internal sealed class NotificationOverlay : Form
         }
 
         var shouldReplace = Visible
-            && SystemInformation.UIEffectsEnabled
+            && Motion.AnimationsEnabled
             && _phase is MotionPhase.SlidingIn or MotionPhase.Holding or MotionPhase.SlidingOut or MotionPhase.ReplacingOut;
 
         if (shouldReplace)
@@ -841,7 +841,7 @@ internal sealed class NotificationOverlay : Form
         _activeSpec = spec;
 
         var targetProgress = Math.Clamp(spec.Meter!.Value.Progress, 0.0, 1.0);
-        if (SystemInformation.UIEffectsEnabled && Math.Abs(targetProgress - previousProgress) > 0.001)
+        if (Motion.AnimationsEnabled && Math.Abs(targetProgress - previousProgress) > 0.001)
         {
             _meterFromProgress = previousProgress;
             _meterTargetProgress = targetProgress;
@@ -857,7 +857,7 @@ internal sealed class NotificationOverlay : Form
 
         LayoutAndComputeAnchor(screen);
 
-        if (_phase == MotionPhase.SlidingOut && SystemInformation.UIEffectsEnabled)
+        if (_phase == MotionPhase.SlidingOut && Motion.AnimationsEnabled)
         {
             // The card turned around on its way out and is coming back.
             if (_useNativeBackdrop)
@@ -902,7 +902,7 @@ internal sealed class NotificationOverlay : Form
 
         LayoutAndComputeAnchor(screen);
 
-        if (!SystemInformation.UIEffectsEnabled)
+        if (!Motion.AnimationsEnabled)
         {
             _animator.Stop();
             _phase = MotionPhase.Holding;
@@ -1435,7 +1435,7 @@ internal sealed class NotificationOverlay : Form
         if (_phase != MotionPhase.Holding)
             return;
 
-        if (!SystemInformation.UIEffectsEnabled)
+        if (!Motion.AnimationsEnabled)
         {
             Dismiss();
             return;

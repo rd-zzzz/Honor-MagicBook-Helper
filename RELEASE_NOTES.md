@@ -3,6 +3,8 @@
 Changed:
 
 - Notification cards now move like the Windows 11 volume and brightness flyout instead of fading in and out: a card rises from behind the taskbar over about 345 ms, settles into place, and drops back over about 150 ms, with timings and curves measured frame by frame from the system flyout. When another card arrives while one is on screen, the first one now leaves completely before the next one rises in its place instead of nudging aside in 85 ms, and a card that is still rising or already leaving turns around smoothly. Windows 10 keeps the previous short slide and fade.
+- Shortened notification card hold time from 2.5 s to 2.0 s after settling so cards clear more promptly (closer to the Windows 11 flyout while keeping text-only alerts readable).
+- Consolidated system animation checks into `Motion.AnimationsEnabled`, which checks both `SystemInformation.UIEffectsEnabled` (`SPI_GETUIEFFECTS`) and `SPI_GETCLIENTAREAANIMATION`, and applied it to `StatusLine`, `FadingLabel`, and `FlatProgressBar` so turning off Windows animation effects disables control micro-animations too (busy status lines and marquee progress bars fall back to static indicators instead of ticking timers).
 
 ## Honor MagicBook Helper 2.23.2
 

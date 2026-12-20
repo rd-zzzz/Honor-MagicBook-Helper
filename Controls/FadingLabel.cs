@@ -49,8 +49,17 @@ internal sealed class FadingLabel : Label
     protected override void OnTextChanged(EventArgs eventArgs)
     {
         base.OnTextChanged(eventArgs);
-        if (!Animate || string.IsNullOrEmpty(Text) || !Visible)
+        if (!Animate || !Motion.AnimationsEnabled || string.IsNullOrEmpty(Text) || !Visible)
+        {
+            _timer.Stop();
+            if (ForeColor != _target)
+            {
+                _stepping = true;
+                ForeColor = _target;
+                _stepping = false;
+            }
             return;
+        }
 
         _startTimestamp = Stopwatch.GetTimestamp();
         _stepping = true;

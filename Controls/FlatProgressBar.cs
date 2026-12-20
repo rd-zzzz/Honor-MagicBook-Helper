@@ -34,6 +34,12 @@ internal sealed class FlatProgressBar : Control
             true);
         _timer.Tick += (_, _) =>
         {
+            if (!Motion.AnimationsEnabled)
+            {
+                _timer.Stop();
+                Invalidate();
+                return;
+            }
             var now = Stopwatch.GetTimestamp();
             if (_lastTickTimestamp != 0)
             {
@@ -110,7 +116,7 @@ internal sealed class FlatProgressBar : Control
         {
             var segment = Math.Max(8, Width / 4);
             var travel = Width + segment;
-            var left = (int)(_phase * travel) - segment;
+            var left = Motion.AnimationsEnabled ? (int)(_phase * travel) - segment : (Width - segment) / 2;
             var from = Math.Max(0, left);
             var to = Math.Min(Width, left + segment);
             if (to > from)
@@ -137,7 +143,7 @@ internal sealed class FlatProgressBar : Control
 
     private void UpdateAnimation()
     {
-        if (_style == ProgressBarStyle.Marquee && Visible)
+        if (_style == ProgressBarStyle.Marquee && Visible && Motion.AnimationsEnabled)
         {
             // Reset the delta base so the first tick after the bar is shown does not count the
             // time it spent hidden.

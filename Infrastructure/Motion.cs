@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace HonorMagicBookHelper;
 
 /// <summary>
@@ -60,6 +62,21 @@ internal static class Motion
 
     /// <summary>Wall-clock ceiling: a slide that keeps missing frames is put in place anyway.</summary>
     internal const int LimitMilliseconds = 600;
+
+    private const uint SpiGetClientAreaAnimation = 0x1042;
+
+    [DllImport("user32.dll")]
+    private static extern bool SystemParametersInfo(uint uiAction, uint uiParam, out bool pvParam, uint fWinIni);
+
+    /// <summary>
+    /// Whether system UI animations are enabled. Combines WinForms' <c>SPI_GETUIEFFECTS</c>
+    /// check with <c>SPI_GETCLIENTAREAANIMATION</c>, which Windows 11's Accessibility
+    /// "Animation effects" setting can toggle independently of legacy UI effects.
+    /// </summary>
+    internal static bool AnimationsEnabled => SystemInformation.UIEffectsEnabled && ClientAreaAnimationsEnabled();
+
+    private static bool ClientAreaAnimationsEnabled()
+        => !SystemParametersInfo(SpiGetClientAreaAnimation, 0, out var enabled, 0) || enabled;
 }
 
 /// <summary>

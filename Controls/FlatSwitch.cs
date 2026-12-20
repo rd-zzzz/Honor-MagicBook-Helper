@@ -78,7 +78,7 @@ internal sealed class FlatSwitch : CheckBox
     protected override void OnCheckedChanged(EventArgs eventArgs)
     {
         var target = Checked ? 1f : 0f;
-        if (!IsHandleCreated || !Visible || !SystemInformation.UIEffectsEnabled)
+        if (!IsHandleCreated || !Visible || !Motion.AnimationsEnabled)
         {
             _timer.Stop();
             _position = target;

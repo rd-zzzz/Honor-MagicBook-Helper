@@ -367,7 +367,7 @@ internal sealed class ControlPanelForm : Form
         if (!_docked)
             return;
 
-        if (!animate || !SystemInformation.UIEffectsEnabled)
+        if (!animate || !Motion.AnimationsEnabled)
         {
             Top = _dockBounds.Top;
             // In place and clear of the taskbar: the remembered choice applies again.
@@ -418,7 +418,7 @@ internal sealed class ControlPanelForm : Form
         if (!_docked || _slide == SlidePhase.Hiding)
             return;
 
-        if (!Visible || !IsHandleCreated || !SystemInformation.UIEffectsEnabled)
+        if (!Visible || !IsHandleCreated || !Motion.AnimationsEnabled)
         {
             _closeAllowed = true;
             Close();

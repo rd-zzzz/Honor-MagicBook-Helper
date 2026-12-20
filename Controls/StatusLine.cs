@@ -66,6 +66,7 @@ internal sealed class StatusLine : Label
             return;
 
         _startTimestamp = Stopwatch.GetTimestamp();
+        _timer.Interval = Motion.AnimationsEnabled ? TimerIntervalMilliseconds : HoldMilliseconds;
         if (Visible)
             _timer.Start();
     }
@@ -82,7 +83,8 @@ internal sealed class StatusLine : Label
             return;
 
         _startTimestamp = Stopwatch.GetTimestamp();
-        if (Visible)
+        _timer.Interval = TimerIntervalMilliseconds;
+        if (Visible && Motion.AnimationsEnabled)
             _timer.Start();
     }
 
@@ -133,16 +135,27 @@ internal sealed class StatusLine : Label
     protected override void OnVisibleChanged(EventArgs eventArgs)
     {
         base.OnVisibleChanged(eventArgs);
-        if (Visible && (_busy || _transient) && !string.IsNullOrEmpty(Text))
+        if (Visible && !string.IsNullOrEmpty(Text) && (_transient || (_busy && Motion.AnimationsEnabled)))
+        {
+            _timer.Interval = _busy || Motion.AnimationsEnabled ? TimerIntervalMilliseconds : HoldMilliseconds;
             _timer.Start();
+        }
         else
+        {
             _timer.Stop();
+        }
     }
 
     private void OnTick(object? sender, EventArgs eventArgs)
     {
         if (_busy)
         {
+            if (!Motion.AnimationsEnabled)
+            {
+                _timer.Stop();
+                Invalidate();
+                return;
+            }
             // The angle is read from the run clock in OnPaint; a tick only requests the next frame.
             Invalidate();
             return;
@@ -152,7 +165,23 @@ internal sealed class StatusLine : Label
 
         // Full strength for the hold; only the time after that fades. Both run from one clock.
         if (elapsed < HoldMilliseconds)
+        {
+            if (!Motion.AnimationsEnabled)
+                _timer.Interval = (int)Math.Max(15, HoldMilliseconds - elapsed);
             return;
+        }
+
+        if (!Motion.AnimationsEnabled)
+        {
+            _transient = false;
+            _timer.Stop();
+            Text = string.Empty;
+            Visible = false;
+            return;
+        }
+
+        if (_timer.Interval != TimerIntervalMilliseconds)
+            _timer.Interval = TimerIntervalMilliseconds;
 
         var progress = Math.Clamp(
             (elapsed - HoldMilliseconds) / (float)FadeDurationMilliseconds, 0f, 1f);
@@ -182,9 +211,10 @@ internal sealed class StatusLine : Label
 
         if (_busy)
         {
-            var elapsed = ElapsedMilliseconds(_startTimestamp);
-            var startAngle = (float)(elapsed % SpinnerPeriodMilliseconds)
-                / SpinnerPeriodMilliseconds * 360f;
+            var startAngle = Motion.AnimationsEnabled
+                ? (float)(ElapsedMilliseconds(_startTimestamp) % SpinnerPeriodMilliseconds)
+                    / SpinnerPeriodMilliseconds * 360f
+                : 0f;
             using var pen = new Pen(AppTheme.Accent, Math.Max(1.5F, size / 7F));
             graphics.DrawArc(pen, 0, top, size, size, startAngle, 270);
             left = BadgeSlot;

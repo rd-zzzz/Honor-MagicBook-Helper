@@ -896,10 +896,14 @@ internal abstract class ControlPanelPage : Panel
     /// <summary>The power word: the same in the overview and on the battery page.</summary>
     protected static string PowerWord(PowerStatus status)
     {
-        if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.Charging))
-            return L.T("заряжается", "charging", "充电中");
-        if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery))
-            return L.T("нет батареи", "no battery", "无电池");
+        // Unknown is 0xFF (all bits set), so HasFlag(Charging/NoSystemBattery) would match it.
+        if (status.BatteryChargeStatus != BatteryChargeStatus.Unknown)
+        {
+            if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.Charging))
+                return L.T("заряжается", "charging", "充电中");
+            if (status.BatteryChargeStatus.HasFlag(BatteryChargeStatus.NoSystemBattery))
+                return L.T("нет батареи", "no battery", "无电池");
+        }
         return status.PowerLineStatus == PowerLineStatus.Online
             ? L.T("от сети", "on AC power", "接通电源")
             : L.T("от батареи", "on battery", "使用电池");

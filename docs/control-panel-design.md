@@ -2954,3 +2954,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `600 pt` 下：`[136, 126, 116] pt`（俄文风扇同样不截断）。
 - **放弃的方案**：不把单位挪到标题行（`LegendFont` 是 `9 pt`，`Вентиляторы, об/мин` 比数值行更宽，只会把截断挪到上面）；不把俄文 `об/мин` 改成 `RPM`（与同卡和托盘/诊断的俄文单位不一致）；这次保留 `/` 两侧空格以维持可读性。
 - **未验证**：俄文真机高 DPI 截图复核待替换运行版本后查看（本机当前 `v2.23.5` 已打 tag，本次不改动已发布的 `RELEASE_NOTES.md` 或 `.csproj` `<Version>`）。
+
+## 81. 修复 `BatteryChargeStatus.Unknown`（`0xFF`）按位与导致电池百分比恒显示 `—`（未发版）
+
+- **根因**：WinForms 的 `BatteryChargeStatus.Unknown` 值为 `0xFF`（8 位全 1），而非单个标志位。原先四处代码都写了 `(status & (NoSystemBattery | Unknown)) == 0`（或 `!= 0`），等价于只接受 `status == 0`；只要带有 `High`、`Low`、`Critical` 或 `Charging` 任意一位（例如本机 90% 充电时 `High | Charging = 0x09`），都被误判为未知电量。
+- **影响范围**：
+  - `OverviewPage` 电池磁贴显示 `—`（同时刻度条不标当前电量点）；
+  - `BatteryPage` 标题栏电量与范围条标点同样失效；
+  - `PowerAlertService` 低电量/低功率充电器提醒在任意标志位下被跳过；
+  - `PerformanceModePolicy` 低电量（`< 20%`）拦截在任意标志位下失效；
+  - `ControlPanelPage.PowerWord` 在真正 `Unknown (0xFF)` 时会被 `HasFlag(Charging)` 误判为「充电中」。
+- **修复**：在 `State/DeviceStateReader.cs` 新增唯一判定入口 `DeviceState.BatteryPercent(status, lifePercent)`——用 `status != BatteryChargeStatus.Unknown` 等值判断 `0xFF`，用 `(status & BatteryChargeStatus.NoSystemBattery) == 0` 按位排除无电池，再校验 `lifePercent is >= 0 and <= 1f`（WinForms 会把 Win32 的 `255` 夹紧成 `1.0f`，所以必须先判 `status`）。上述四处全部改为调用它，`PowerWord` 先排除 `Unknown`。
+- **验证**：`verify.ps1` 新增 `DeviceState.BatteryPercent` 套件（覆盖 `High | Charging`、`Charging`、`High`、`Low`、`Critical`、`0`、`Unknown`、`NoSystemBattery` 与越界值）。

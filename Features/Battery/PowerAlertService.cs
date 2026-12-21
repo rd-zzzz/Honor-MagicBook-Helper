@@ -25,13 +25,9 @@ internal sealed class PowerAlertService
     internal void Observe()
     {
         var power = SystemInformation.PowerStatus;
-        var hasPercent =
-            (power.BatteryChargeStatus & (BatteryChargeStatus.NoSystemBattery | BatteryChargeStatus.Unknown)) == 0
-            && power.BatteryLifePercent is >= 0 and <= 1f;
-        if (!hasPercent)
+        if (DeviceState.BatteryPercent(power) is not { } percent)
             return;
 
-        var percent = (int)Math.Round(power.BatteryLifePercent * 100);
         var online = power.PowerLineStatus == PowerLineStatus.Online;
         var offline = power.PowerLineStatus == PowerLineStatus.Offline;
 

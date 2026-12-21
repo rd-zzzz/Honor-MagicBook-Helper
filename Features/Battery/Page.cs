@@ -530,16 +530,10 @@ internal sealed class BatteryPage : ControlPanelPage
         RefreshPowerAlerts();
 
         var power = SystemInformation.PowerStatus;
-        var hasBatteryPercent =
-            (power.BatteryChargeStatus & (BatteryChargeStatus.NoSystemBattery | BatteryChargeStatus.Unknown)) == 0
-            && power.BatteryLifePercent is >= 0 and <= 1f;
-        var percent = hasBatteryPercent
-            ? $"{Math.Round(power.BatteryLifePercent * 100)}%"
-            : "—";
+        var percentValue = DeviceState.BatteryPercent(power);
+        var percent = percentValue is { } value ? $"{value}%" : "—";
         _titleStatus.Text = $"{percent} · {PowerWord(power)}";
-        _rangeBar.SetMarker(hasBatteryPercent
-            ? (int)Math.Round(power.BatteryLifePercent * 100)
-            : null);
+        _rangeBar.SetMarker(percentValue);
         _ = RefreshBatteryAndDiagnosticsAsync();
 
         if (_busy)

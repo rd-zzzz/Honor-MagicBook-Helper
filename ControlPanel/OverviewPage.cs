@@ -494,12 +494,7 @@ internal sealed class OverviewPage : ControlPanelPage
         var state = DeviceState.Read();
         _state = state;
         var power = SystemInformation.PowerStatus;
-        var hasBatteryPercent =
-            (power.BatteryChargeStatus & (BatteryChargeStatus.NoSystemBattery | BatteryChargeStatus.Unknown)) == 0
-            && power.BatteryLifePercent is >= 0 and <= 1f;
-        var percent = hasBatteryPercent
-            ? (int)Math.Round(power.BatteryLifePercent * 100)
-            : (int?)null;
+        var percent = DeviceState.BatteryPercent(power);
         var percentText = percent is { } value ? $"{value}%" : "—";
 
         _batteryValue.Text = percentText;

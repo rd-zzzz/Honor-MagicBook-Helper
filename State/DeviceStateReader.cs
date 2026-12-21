@@ -82,4 +82,20 @@ internal readonly record struct DeviceState(
         BatteryProtectionMode.Disabled => (0, 100),
         _ => null
     };
+
+    /// <summary>
+    /// Reads the reported battery percentage when Windows actually knows it.
+    /// <see cref="BatteryChargeStatus.Unknown"/> is <c>0xFF</c> (all bits set), so masking
+    /// it with bitwise AND rejects every normal flag including <c>Charging</c> and <c>High</c>;
+    /// it must be compared for equality, while <c>NoSystemBattery</c> (<c>0x80</c>) is a real flag.
+    /// </summary>
+    internal static int? BatteryPercent(PowerStatus status)
+        => BatteryPercent(status.BatteryChargeStatus, status.BatteryLifePercent);
+
+    internal static int? BatteryPercent(BatteryChargeStatus status, float lifePercent)
+        => status != BatteryChargeStatus.Unknown
+            && (status & BatteryChargeStatus.NoSystemBattery) == 0
+            && lifePercent is >= 0 and <= 1f
+            ? (int)Math.Round(lifePercent * 100)
+            : null;
 }

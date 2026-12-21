@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 $root = $PSScriptRoot
 $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("HonorMagicBookHelperVerify_" + [System.Guid]::NewGuid().ToString('N'))
@@ -67,6 +67,7 @@ internal static class VerifyMain
         Run("HonorServices.ParsingAndFormatting", VerifyHonorServices);
         Run("AuditFixes.PureHelpers", VerifyAuditFixes);
         Run("OverviewPage.SensorHint", VerifySensorHint);
+        Run("DeviceState.BatteryPercent", VerifyBatteryPercent);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -701,6 +702,34 @@ internal static class VerifyMain
             "A bound task with no readings stays a stale reading");
         AssertEqual(OverviewPage.ResolveSensorHint(false, false, null), SensorHint.Stale,
             "An unanswered inspection is not an accusation");
+    }
+
+    private static void VerifyBatteryPercent()
+    {
+        // Unknown is 0xFF (all bits set): bitwise AND must not treat High/Low/Critical/Charging as unknown.
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.High | BatteryChargeStatus.Charging, 0.9f), 90,
+            "High | Charging reports percentage");
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Charging, 0.5f), 50,
+            "Charging reports percentage");
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.High, 0.85f), 85,
+            "High reports percentage");
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Low, 0.25f), 25,
+            "Low reports percentage");
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Critical, 0.04f), 4,
+            "Critical reports percentage");
+        AssertEqual(DeviceState.BatteryPercent(0, 0.55f), 55,
+            "Zero flag reports percentage");
+
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Unknown, 1.0f), null,
+            "Unknown (0xFF) returns null even though WinForms clamps 255 to 1.0");
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.NoSystemBattery, 0.0f), null,
+            "NoSystemBattery returns null");
+        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.High | BatteryChargeStatus.NoSystemBattery, 0.8f), null,
+            "NoSystemBattery flag combined with other bits still returns null");
+        AssertEqual(DeviceState.BatteryPercent(0, -0.01f), null,
+            "Negative life percent returns null");
+        AssertEqual(DeviceState.BatteryPercent(0, 1.01f), null,
+            "Out-of-range life percent returns null");
     }
 }
 '@

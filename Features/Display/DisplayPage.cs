@@ -112,7 +112,7 @@ internal sealed class DisplayPage : ControlPanelPage
         section.Controls.Add(_notice);
 
         _switch = CreateSwitch(L.T("Следовать за питанием", "Follow the power source", "随电源自动切换"),
-            PanelIcon.RefreshRate);
+            PanelIcon.Plug);
         _switch.CheckedChanged += async (_, _) =>
         {
             if (_updating)
@@ -635,17 +635,11 @@ internal sealed class DisplayPage : ControlPanelPage
         List<(uint Rate, RadioButton Button)> target, Func<uint> read, Action<uint> save)
     {
         var choices = new List<RadioButton>();
-        var slowest = rates.Count > 0 ? rates[0] : 0;
-        var fastest = rates.Count > 0 ? rates[^1] : 0;
         var compact = rates.Count > 3;
         foreach (var rate in rates)
         {
             var value = rate;
-            // On 4+ rate panels, drop per-button icons so rates like 144/165/240 Hz fit cleanly in 3 columns.
-            PanelIcon? rateIcon = compact
-                ? null
-                : value == slowest && value != fastest ? PanelIcon.SpeedSlow : PanelIcon.SpeedFast;
-            var button = CreateChoice($"{value} Hz", icon: rateIcon);
+            var button = CreateChoice($"{value} Hz");
             button.CheckedChanged += async (_, _) =>
             {
                 if (_updating || !button.Checked)

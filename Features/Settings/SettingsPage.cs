@@ -164,7 +164,7 @@ internal sealed class SettingsPage : ControlPanelPage
 
         _keepAwakeSwitch = CreateSwitch(
             L.T("Не давать компьютеру уснуть", "Keep display on and prevent sleep", "开启保持亮屏"),
-            PanelIcon.Awake);
+            PanelIcon.Power);
         _keepAwakeSwitch.CheckedChanged += (_, _) =>
         {
             if (_updating)
@@ -486,7 +486,7 @@ internal sealed class SettingsPage : ControlPanelPage
             PanelIcon.Power);
 
         _startup = CreateSwitch(L.T("Запускать вместе с Windows", "Start with Windows", "开机自启动"),
-            PanelIcon.Power);
+            PanelIcon.WinKey);
         _startup.CheckedChanged += (_, _) =>
         {
             if (!_updating)

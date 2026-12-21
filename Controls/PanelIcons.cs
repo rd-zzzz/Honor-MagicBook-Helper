@@ -29,13 +29,8 @@ internal enum PanelIcon
     BacklightOff,
     BacklightLow,
     BacklightHigh,
-    Clock,
     Calendar,
     Haptics,
-    HapticsLow,
-    HapticsMedium,
-    HapticsHigh,
-    Edge,
     Pressure,
     ControlCenter,
     WindowCorner,
@@ -52,8 +47,6 @@ internal enum PanelIcon
     Home,
     Briefcase,
     Suitcase,
-    SpeedSlow,
-    SpeedFast,
     PinTop,
     Fullscreen,
     Power,
@@ -67,8 +60,6 @@ internal enum PanelIcon
     Memory,
     Disk,
     Network,
-    Settings,
-    Language,
     Theme,
     Notifications,
     Info,
@@ -163,13 +154,8 @@ internal static class PanelIcons
             case PanelIcon.BacklightOff: KeyboardKeys(stroke, fill); break;
             case PanelIcon.BacklightLow: BacklightLow(stroke, fill); break;
             case PanelIcon.BacklightHigh: BacklightHigh(stroke, fill); break;
-            case PanelIcon.Clock: Clock(stroke, fill); break;
             case PanelIcon.Calendar: Calendar(stroke, fill); break;
             case PanelIcon.Haptics: Haptics(stroke, fill); break;
-            case PanelIcon.HapticsLow: HapticsCore(stroke, fill); break;
-            case PanelIcon.HapticsMedium: HapticsMedium(stroke, fill); break;
-            case PanelIcon.HapticsHigh: HapticsHigh(stroke, fill); break;
-            case PanelIcon.Edge: Edge(stroke, fill); break;
             case PanelIcon.Pressure: Pressure(stroke, fill); break;
             case PanelIcon.ControlCenter: ControlCenter(stroke, fill); break;
             case PanelIcon.WindowCorner: WindowCorner(stroke, fill); break;
@@ -187,8 +173,6 @@ internal static class PanelIcons
             case PanelIcon.Home: Home(stroke, fill); break;
             case PanelIcon.Briefcase: Briefcase(stroke, fill); break;
             case PanelIcon.Suitcase: Suitcase(stroke, fill); break;
-            case PanelIcon.SpeedSlow: SpeedSlow(stroke, fill); break;
-            case PanelIcon.SpeedFast: SpeedFast(stroke, fill); break;
             case PanelIcon.PinTop: PinTop(stroke, fill); break;
             case PanelIcon.Fullscreen: Fullscreen(stroke, fill); break;
             case PanelIcon.Power: Power(stroke, fill); break;
@@ -202,8 +186,6 @@ internal static class PanelIcons
             case PanelIcon.Memory: Memory(stroke, fill); break;
             case PanelIcon.Disk: Disk(stroke, fill); break;
             case PanelIcon.Network: Network(stroke, fill); break;
-            case PanelIcon.Settings: Settings(stroke, fill); break;
-            case PanelIcon.Language: Language(stroke, fill); break;
             case PanelIcon.Theme: Theme(stroke, fill); break;
             case PanelIcon.Notifications: Notifications(stroke, fill); break;
             case PanelIcon.Info: Info(stroke, fill); break;
@@ -423,10 +405,10 @@ internal static class PanelIcons
     /// <summary>The keyboard with its keys, shared by the three backlight levels.</summary>
     private static void KeyboardKeys(GraphicsPath stroke, GraphicsPath fill)
     {
-        RoundedRect(stroke, 1.5F, 6.4F, 13, 7.2F, 1.4F);
-        Dot(fill, 4.6F, 9.2F, 0.65F);
-        Dot(fill, 8, 9.2F, 0.65F);
-        Dot(fill, 11.4F, 9.2F, 0.65F);
+        RoundedRect(stroke, 1.5F, 6.8F, 13.0F, 6.8F, 1.4F);
+        Dot(fill, 4.6F, 9.4F, 0.65F);
+        Dot(fill, 8.0F, 9.4F, 0.65F);
+        Dot(fill, 11.4F, 9.4F, 0.65F);
         Line(stroke, 5.6F, 11.6F, 10.4F, 11.6F);
     }
 
@@ -441,22 +423,16 @@ internal static class PanelIcons
     private static void BacklightLow(GraphicsPath stroke, GraphicsPath fill)
     {
         KeyboardKeys(stroke, fill);
-        Line(stroke, 6.2F, 4.2F, 6.2F, 2.6F);
-        Line(stroke, 9.8F, 4.2F, 9.8F, 2.6F);
+        Line(stroke, 6.4F, 4.6F, 5.9F, 3.4F);
+        Line(stroke, 9.6F, 4.6F, 10.1F, 3.4F);
     }
 
     private static void BacklightHigh(GraphicsPath stroke, GraphicsPath fill)
     {
         KeyboardKeys(stroke, fill);
-        Line(stroke, 4.6F, 4.4F, 4.6F, 2.2F);
-        Line(stroke, 8, 4.4F, 8, 2.2F);
-        Line(stroke, 11.4F, 4.4F, 11.4F, 2.2F);
-    }
-
-    private static void Clock(GraphicsPath stroke, GraphicsPath fill)
-    {
-        Circle(stroke, 8, 8.5F, 5.5F);
-        Polyline(stroke, 8, 5.4F, 8, 8.5F, 10.3F, 9.9F);
+        Line(stroke, 8.0F, 4.4F, 8.0F, 1.9F);
+        Line(stroke, 4.7F, 4.6F, 3.4F, 2.6F);
+        Line(stroke, 11.3F, 4.6F, 12.6F, 2.6F);
     }
 
     private static void Calendar(GraphicsPath stroke, GraphicsPath fill)
@@ -471,42 +447,11 @@ internal static class PanelIcons
 
     private static void Haptics(GraphicsPath stroke, GraphicsPath fill)
     {
-        RoundedRect(stroke, 5.6F, 5.6F, 4.8F, 4.8F, 1.2F);
-        Arc(stroke, 6.73F, 8, 4.2F, 221.8F, -83.6F);
-        Arc(stroke, 9.27F, 8, 4.2F, 318.2F, 83.6F);
-        Arc(stroke, 6.82F, 8, 6.6F, 221.8F, -83.6F);
-        Arc(stroke, 9.18F, 8, 6.6F, 318.2F, 83.6F);
-    }
-
-    /// <summary>A contact point with one pair of waves; the levels add further pairs.</summary>
-    private static void HapticsCore(GraphicsPath stroke, GraphicsPath fill)
-    {
-        Dot(fill, 8, 8, 1.4F);
-        Arc(stroke, 8, 8, 3, 220, -80);
-        Arc(stroke, 8, 8, 3, 320, 80);
-    }
-
-    private static void HapticsMedium(GraphicsPath stroke, GraphicsPath fill)
-    {
-        HapticsCore(stroke, fill);
-        Arc(stroke, 8, 8, 4.8F, 220, -80);
-        Arc(stroke, 8, 8, 4.8F, 320, 80);
-    }
-
-    private static void HapticsHigh(GraphicsPath stroke, GraphicsPath fill)
-    {
-        HapticsMedium(stroke, fill);
-        Arc(stroke, 8, 8, 6.6F, 220, -80);
-        Arc(stroke, 8, 8, 6.6F, 320, 80);
-    }
-
-    private static void Edge(GraphicsPath stroke, GraphicsPath fill)
-    {
-        RoundedRect(stroke, 2.5F, 3.5F, 11, 9, 1.5F);
-        Line(stroke, 4.7F, 11.4F, 4.7F, 5.4F);
-        Polyline(stroke, 3.5F, 6.7F, 4.7F, 5.4F, 5.9F, 6.7F);
-        Line(stroke, 11.3F, 11.4F, 11.3F, 5.4F);
-        Polyline(stroke, 10.1F, 6.7F, 11.3F, 5.4F, 12.5F, 6.7F);
+        Dot(fill, 8.0F, 8.0F, 1.4F);
+        Arc(stroke, 7.78F, 8.0F, 3.6F, 221.8F, -83.6F);
+        Arc(stroke, 8.22F, 8.0F, 3.6F, 318.2F, 83.6F);
+        Arc(stroke, 7.49F, 8.0F, 6.1F, 219.7F, -79.5F);
+        Arc(stroke, 8.51F, 8.0F, 6.1F, 320.3F, 79.5F);
     }
 
     /// <summary>Downward press arrow onto a surface line: touchpad click force.</summary>
@@ -584,18 +529,22 @@ internal static class PanelIcons
         Polyline(stroke, 1.8F, 8.4F, 4.3F, 8.4F, 5.9F, 4.2F, 8.3F, 11.8F, 10.1F, 7.0F, 11.3F, 8.4F, 14.2F, 8.4F);
     }
 
-    /// <summary>
-    /// Three overlapping dots - the three channels a colour space is made of. Drawn on the
-    /// same 16-unit grid as the rest, so it sits next to them without redrawing.
-    /// </summary>
+    /// <summary>Classic painter's palette with thumb notch and three colour dots.</summary>
     private static void Palette(GraphicsPath stroke, GraphicsPath fill)
     {
-        Circle(stroke, 6.2F, 6.4F, 2.3F);
-        Circle(stroke, 9.8F, 6.4F, 2.3F);
-        Circle(stroke, 8.0F, 9.7F, 2.3F);
-        fill.AddEllipse(5.5F, 5.7F, 1.4F, 1.4F);
-        fill.AddEllipse(9.1F, 5.7F, 1.4F, 1.4F);
-        fill.AddEllipse(7.3F, 9.0F, 1.4F, 1.4F);
+        stroke.StartFigure();
+        stroke.AddArc(2.2F, 2.2F, 11.6F, 11.6F, 270F, -270F);
+        stroke.AddBezier(13.8F, 8.0F, 13.8F, 6.9F, 13.0F, 6.3F, 12.1F, 6.3F);
+        stroke.AddLine(12.1F, 6.3F, 10.9F, 6.3F);
+        stroke.AddArc(9.8F, 6.3F, 2.2F, 2.2F, 270F, -90F);
+        stroke.AddBezier(9.8F, 7.4F, 9.8F, 7.7F, 9.9F, 8.0F, 10.1F, 8.2F);
+        stroke.AddBezier(10.1F, 8.2F, 10.4F, 8.5F, 10.5F, 8.9F, 10.5F, 9.3F);
+        stroke.AddBezier(10.5F, 9.3F, 10.5F, 10.2F, 9.8F, 10.8F, 8.9F, 10.8F);
+        stroke.StartFigure();
+        stroke.AddBezier(8.0F, 2.2F, 11.2F, 2.2F, 13.8F, 4.6F, 13.8F, 7.6F);
+        Dot(fill, 5.7F, 6.4F, 0.9F);
+        Dot(fill, 8.2F, 5.0F, 0.9F);
+        Dot(fill, 5.6F, 9.5F, 0.9F);
     }
 
     private static void Sun(GraphicsPath stroke, GraphicsPath fill)
@@ -613,12 +562,12 @@ internal static class PanelIcons
 
     private static void Microphone(GraphicsPath stroke, GraphicsPath fill)
     {
-        // A capsule over a stand: the same 16-unit grid as the other icons.
-        RoundedRect(stroke, 6.2F, 2.2F, 3.6F, 7.2F, 1.8F);
+        // A capsule over a stand, kept inside y=2..14 so the base never clips.
+        RoundedRect(stroke, 6.2F, 2.0F, 3.6F, 6.4F, 1.8F);
         stroke.StartFigure();
-        stroke.AddArc(3.6F, 5.4F, 8.8F, 8.8F, 0, 180);
-        Line(stroke, 8, 14.2F, 8, 15.4F);
-        Line(stroke, 5.8F, 15.4F, 10.2F, 15.4F);
+        stroke.AddArc(3.9F, 4.3F, 8.2F, 8.2F, 0F, 180F);
+        Line(stroke, 8.0F, 12.5F, 8.0F, 14.0F);
+        Line(stroke, 5.6F, 14.0F, 10.4F, 14.0F);
     }
 
     private static void MicrophoneOff(GraphicsPath stroke, GraphicsPath fill)
@@ -653,14 +602,14 @@ internal static class PanelIcons
 
     private static void Plug(GraphicsPath stroke, GraphicsPath fill)
     {
-        Line(stroke, 5.6F, 2.4F, 5.6F, 5.4F);
-        Line(stroke, 10.4F, 2.4F, 10.4F, 5.4F);
+        Line(stroke, 5.4F, 2.2F, 5.4F, 5.2F);
+        Line(stroke, 10.6F, 2.2F, 10.6F, 5.2F);
         stroke.StartFigure();
-        stroke.AddLine(4, 5.4F, 12, 5.4F);
-        stroke.AddLine(12, 5.4F, 12, 8.4F);
-        stroke.AddArc(4, 4.4F, 8, 8, 0, 180);
+        stroke.AddLine(3.2F, 5.2F, 12.8F, 5.2F);
+        stroke.AddLine(12.8F, 5.2F, 12.8F, 7.8F);
+        stroke.AddArc(3.2F, 3.0F, 9.6F, 9.6F, 0F, 180F);
         stroke.CloseFigure();
-        Line(stroke, 8, 12.4F, 8, 14.2F);
+        Line(stroke, 8.0F, 12.6F, 8.0F, 14.2F);
     }
 
     private static void Home(GraphicsPath stroke, GraphicsPath fill)
@@ -671,14 +620,14 @@ internal static class PanelIcons
 
     private static void Briefcase(GraphicsPath stroke, GraphicsPath fill)
     {
-        RoundedRect(stroke, 2, 5, 12, 8.4F, 1.2F);
+        RoundedRect(stroke, 2.0F, 5.6F, 12.0F, 8.0F, 1.3F);
         stroke.StartFigure();
-        stroke.AddLine(5.8F, 5, 5.8F, 3.7F);
-        stroke.AddArc(5.8F, 2.7F, 2, 2, 180, 90);
-        stroke.AddLine(6.8F, 2.7F, 9.2F, 2.7F);
-        stroke.AddArc(8.2F, 2.7F, 2, 2, 270, 90);
-        stroke.AddLine(10.2F, 3.7F, 10.2F, 5);
-        Line(stroke, 2, 9.2F, 14, 9.2F);
+        stroke.AddLine(5.6F, 5.6F, 5.6F, 3.4F);
+        stroke.AddArc(5.6F, 2.3F, 2.2F, 2.2F, 180F, 90F);
+        stroke.AddLine(6.7F, 2.3F, 9.3F, 2.3F);
+        stroke.AddArc(8.2F, 2.3F, 2.2F, 2.2F, 270F, 90F);
+        stroke.AddLine(10.4F, 3.4F, 10.4F, 5.6F);
+        Line(stroke, 2.2F, 9.4F, 13.8F, 9.4F);
     }
 
     private static void Suitcase(GraphicsPath stroke, GraphicsPath fill)
@@ -687,15 +636,6 @@ internal static class PanelIcons
         Polyline(stroke, 6.6F, 4.8F, 6.6F, 2.4F, 9.4F, 2.4F, 9.4F, 4.8F);
         Dot(fill, 5.9F, 14.2F, 0.7F);
         Dot(fill, 10.1F, 14.2F, 0.7F);
-    }
-
-    private static void SpeedSlow(GraphicsPath stroke, GraphicsPath fill)
-        => Polyline(stroke, 6.4F, 4.6F, 10, 8, 6.4F, 11.4F);
-
-    private static void SpeedFast(GraphicsPath stroke, GraphicsPath fill)
-    {
-        Polyline(stroke, 4.2F, 4.6F, 7.8F, 8, 4.2F, 11.4F);
-        Polyline(stroke, 8.6F, 4.6F, 12.2F, 8, 8.6F, 11.4F);
     }
 
     /// <summary>Diagonal pushpin: always-on-top window toggle.</summary>
@@ -815,31 +755,6 @@ internal static class PanelIcons
         Polyline(stroke, 8.1F, 5.7F, 10.6F, 3.2F, 13.1F, 5.7F);
     }
 
-    /// <summary>
-    /// Two sliders, not three: three rails on a 16-unit grid are 3.6 units apart with a
-    /// 1.25 stroke, and the knobs then read as a row of dots on a burger icon. Two rails
-    /// with larger knobs stay legible at 16 pixels. A gear would collide with the one on
-    /// the HONOR services page.
-    /// </summary>
-    private static void Settings(GraphicsPath stroke, GraphicsPath fill)
-    {
-        Line(stroke, 2.4F, 5F, 13.6F, 5F);
-        Line(stroke, 2.4F, 11F, 13.6F, 11F);
-        Dot(fill, 5.4F, 5F, 2F);
-        Dot(fill, 10.6F, 11F, 2F);
-    }
-
-    /// <summary>
-    /// A globe with a central meridian: the one shape that says "language" without
-    /// letters, which cannot be drawn on this grid in any language.
-    /// </summary>
-    private static void Language(GraphicsPath stroke, GraphicsPath fill)
-    {
-        Circle(stroke, 8, 8, 5.8F);
-        Line(stroke, 2.2F, 8, 13.8F, 8);
-        stroke.StartFigure();
-        stroke.AddEllipse(5.4F, 2.2F, 5.2F, 11.6F);
-    }
 
     /// <summary>
     /// A circle with its right half filled: the light and the dark side of one shape,
@@ -886,11 +801,11 @@ internal static class PanelIcons
     /// </summary>
     private static void Trash(GraphicsPath stroke, GraphicsPath fill)
     {
-        Line(stroke, 2.6F, 4.4F, 13.4F, 4.4F);
-        Polyline(stroke, 6.2F, 4.4F, 6.2F, 2.9F, 9.8F, 2.9F, 9.8F, 4.4F);
-        Polyline(stroke, 4.3F, 4.4F, 5.2F, 13.2F, 10.8F, 13.2F, 11.7F, 4.4F);
-        Line(stroke, 6.9F, 6.6F, 7.1F, 11.2F);
-        Line(stroke, 9.1F, 6.6F, 8.9F, 11.2F);
+        Line(stroke, 2.4F, 4.4F, 13.6F, 4.4F);
+        Polyline(stroke, 6.0F, 4.4F, 6.0F, 2.7F, 10.0F, 2.7F, 10.0F, 4.4F);
+        Polyline(stroke, 3.9F, 4.4F, 4.8F, 13.4F, 11.2F, 13.4F, 12.1F, 4.4F);
+        Line(stroke, 6.6F, 6.8F, 6.6F, 11.2F);
+        Line(stroke, 9.4F, 6.8F, 9.4F, 11.2F);
     }
 
     /// <summary>A coffee cup with two short steam lines: keeps the screen awake.</summary>
@@ -970,15 +885,15 @@ internal static class PanelIcons
 
     private static void Copy(GraphicsPath stroke, GraphicsPath fill)
     {
-        RoundedRect(stroke, 5.2F, 2.4F, 8.2F, 9.2F, 1.2F);
+        RoundedRect(stroke, 5.8F, 2.2F, 7.8F, 8.8F, 1.3F);
         stroke.StartFigure();
-        stroke.AddLine(5.2F, 4.4F, 3.6F, 4.4F);
-        stroke.AddLine(3.6F, 4.4F, 2.6F, 5.4F);
-        stroke.AddLine(2.6F, 5.4F, 2.6F, 12.6F);
-        stroke.AddLine(2.6F, 12.6F, 3.6F, 13.6F);
-        stroke.AddLine(3.6F, 13.6F, 10.0F, 13.6F);
-        stroke.AddLine(10.0F, 13.6F, 11.0F, 12.6F);
-        stroke.AddLine(11.0F, 12.6F, 11.0F, 11.6F);
+        stroke.AddLine(5.8F, 4.8F, 3.7F, 4.8F);
+        stroke.AddArc(2.4F, 4.8F, 2.6F, 2.6F, 270F, -90F);
+        stroke.AddLine(2.4F, 6.1F, 2.4F, 12.3F);
+        stroke.AddArc(2.4F, 11.0F, 2.6F, 2.6F, 180F, -90F);
+        stroke.AddLine(3.7F, 13.6F, 9.1F, 13.6F);
+        stroke.AddArc(7.8F, 11.0F, 2.6F, 2.6F, 90F, -90F);
+        stroke.AddLine(10.4F, 12.3F, 10.4F, 11.0F);
     }
 
     private static void Close(GraphicsPath stroke, GraphicsPath fill)

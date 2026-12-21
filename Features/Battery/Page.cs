@@ -197,7 +197,7 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _performanceSwitch = CreateSwitch(
             L.T("Включить высокую производительность", "Enable high performance", "启用高性能模式"),
-            PanelIcon.Bolt);
+            PanelIcon.Power);
         _performanceSwitch.CheckedChanged += (_, _) =>
         {
             if (!_updating)

@@ -36,7 +36,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
                 "Stops the HONOR PC Manager background services and closes their leftover processes.",
                 "禁用电脑管家的后台服务，并关闭残留进程。"),
             out _coreTitleStatus,
-            PanelIcon.Gear);
+            PanelIcon.Honor);
 
         // The pairs in the two cards share one width: the longer caption of each pair used
         // to get its own size, so "disable" and "re-enable" stood next to each other at two

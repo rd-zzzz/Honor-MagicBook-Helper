@@ -2821,10 +2821,20 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **入口与文案同步**：三份 README 的托盘菜单表把「右下角的图钉」改成「右上角」；`SetTopMost`、`InstallApplicationUpdate`、`SettingsPage.StartUpdate` 与 `FlatActionButton` 中描述底部状态栏的注释同步改为顶栏。
 - **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 全部通过。停靠顺序用仓库外一次性探针核对过（空项目按同样的 `topRight` + 五个 `DockStyle.Right` 子控件排版，实测 `link` 在最左、`close` 最右且距右边缘 `TopBarPadding`、四个控件高度都是 24 点），探针用完即删。真机目视（三语下更新链接的宽度、150%/225% 缩放时图钉与关闭的间距、浮动模式从空白区拖动窗口）留待用户在面板里确认；没有做面板截图。
 
+## 69. 全站图标精修、同卡去重与未使用枚举清理（2.23.4）
 
-
-
-
-
-
+- **P0 图标重绘（`Controls/PanelIcons.cs`）**：
+  - `Palette`：改为经典调色板单轮廓 + 右下拇指缺口 + 3 个清晰色点（`r = 0.9`），消除原三圆重叠 + 实心点在 16 dp 下的糊团感。
+  - `Haptics`：改为中心实心圆点（`r = 1.4`）+ 左右两层宽距弧线（`r = 3.6 / 6.1`），为 16 dp 腾出呼吸空间并与上一行 `Pressure` 视觉协调。
+  - `Copy`：前页收紧为 `7.8×8.8`、后页错位加大至 `2.8` 单位并改用圆角弧线，避免 16 dp 下左下边线粘连。
+  - `Microphone`（及复用的 `MicrophoneOff`）：整体上移收进 `y = 2.0..14.0` 安全区，消除原底座 `y = 15.4` 顶出 16 网格底边导致的裁切与基线偏沉。
+- **P1 图标区分与细节微调（`Controls/PanelIcons.cs`）**：
+  - `KeyboardKeys` / `BacklightLow` / `BacklightHigh`：键盘底座微调至 `y = 6.8..13.6` 留出顶部余量；`BacklightLow` 改为 2 道内收短斜线，`BacklightHigh` 改为 3 道较长扇形放射线，在 16 dp 按钮与通知卡片下清晰区分关 / 弱 / 强三挡。
+  - `Trash`（桶身放宽，内肋间距由 `2.0` 扩至 `2.8`）、`Briefcase`（包体下沉并抬高提手释放顶部空隙）、`Plug`（主体加宽至 `9.6` 与同排开关图标视觉重量齐平）。
+- **语义统一、选项纯文字化与同卡标题/首开关去重**：
+  - `HonorServicesPage`「后台服务」卡片标题由 `PanelIcon.Gear` 改为 `PanelIcon.Honor`，使 `Gear` 专属于侧边栏「设置」。
+  - `DisplayPage.CreateRateRow` 移除刷新率选项按钮内的 `SpeedSlow` / `SpeedFast` 图标，所有刷新率挡位统一为纯文字（与触控板振感/按压挡位一致，并消除 `SpeedSlow` 与 `Chevron` 的撞车及 4+ 档位切换不一致问题）。
+  - 消除 5 处卡片标题与内部首行开关的图标重复：`BatteryPage`「启用高性能模式」（`Bolt` → `Power`）、`DisplayPage`「随电源自动切换」（`RefreshRate` → `Plug`）、`EyeCarePage`「启用护眼模式」（`Sun` → `Power`）、`SettingsPage`「开启保持亮屏」（`Awake` → `Power`）与「开机自启动」（`Power` → `WinKey`）。
+- **孤儿枚举清理**：从 `PanelIcon`、`PanelIcons.Build` 及私有绘制方法中移除 9 个全仓未引用成员（`Clock`、`HapticsLow`、`HapticsMedium`、`HapticsHigh`、`Edge`、`SpeedSlow`、`SpeedFast`、`Settings`、`Language`），枚举总数由 78 精简至 69。
+- **验证状态**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 15 个套件全部通过；`PanelIcon` 枚举由 78 个精简至 69 个，已删成员在全仓已无引用（编译通过即证明）。新图标（`Palette` / `Haptics` / `Copy` / `Microphone` / 三档背光）只做了 16×16 坐标推演，真机深浅色与 150%/225% 缩放下的实际形态、以及开关行换图标后的观感留待用户目视确认。§29 里「导航最后一项是 `PanelIcon.Settings`」记的是 2.13.7 当时的事实，该成员本轮已删除，引用设置页图标时以本节为准。
 

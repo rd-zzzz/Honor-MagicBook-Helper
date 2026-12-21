@@ -92,7 +92,7 @@ internal sealed class EyeCarePage : ControlPanelPage
             L.T("Цветовая температура", "Colour temperature", "色温"), buttons);
 
         _enabled = CreateSwitch(
-            L.T("Включить защиту зрения", "Enable eye comfort", "启用护眼模式"), PanelIcon.Sun);
+            L.T("Включить защиту зрения", "Enable eye comfort", "启用护眼模式"), PanelIcon.Power);
         _enabled.CheckedChanged += async (_, _) =>
         {
             if (_updating)

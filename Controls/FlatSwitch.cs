@@ -165,7 +165,10 @@ internal sealed class FlatSwitch : CheckBox
         var minKnobLeft = track.Left + inset;
         var maxKnobLeft = track.Right - inset - KnobSize;
         var knobLeft = minKnobLeft + (int)Math.Round((maxKnobLeft - minKnobLeft) * position);
-        using (var knob = new SolidBrush(Enabled ? Color.White : AppTheme.Muted))
+        // The knob follows the theme, not the track: the Windows 11 accent is a light cyan in
+        // dark mode, and a white knob on it is nearly invisible - the native dark toggle puts
+        // a dark thumb on the accent track for the same reason.
+        using (var knob = new SolidBrush(!Enabled ? AppTheme.Muted : AppTheme.IsDark ? AppTheme.Background : Color.White))
             graphics.FillEllipse(knob, knobLeft, top + inset, KnobSize, KnobSize);
 
         if (Icon is { } icon)

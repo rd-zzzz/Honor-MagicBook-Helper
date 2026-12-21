@@ -8,9 +8,11 @@ namespace HonorMagicBookHelper;
 /// screen reader, the "disabled" state), but paints itself.
 ///
 /// There is one important difference from the system button: the selected state is
-/// a border plus a very faint gradient at the top, not a solid accent fill. That
-/// way "high performance" reads as a glowing strip rather than a blue rectangle
-/// from another era.
+/// a full-strength accent border on the plain surface, not a solid accent fill. That
+/// way "high performance" reads as the chosen one rather than as a blue rectangle from
+/// another era. The faint tint the selected option used to carry at the top was dropped:
+/// it was the last gradient in the flat controls, and at the Windows 11 accent strength
+/// the border already says it alone.
 ///
 /// <see cref="Tone"/> gives a group its own border colour - the battery modes
 /// and the backlight levels are different kinds of setting, and one accent for all
@@ -113,33 +115,31 @@ internal sealed class FlatChoiceButton : RadioButton
         var background = BackgroundColor();
         var accent = AppTheme.ToneColor(Tone);
 
-        graphics.Clear(background);
-
-        // The selected option carries a faint tint of its own colour that fades out
-        // downwards. It is the one gradient the flat controls keep: the state has to be
-        // visible on a button whose border is a single stroke.
-        if (Enabled && Checked)
-        {
-            using var path = FlatPaint.RoundedRect(bounds, radius);
-            using var gradient = new LinearGradientBrush(
-                bounds,
-                Color.FromArgb(32, accent),
-                Color.FromArgb(0, accent),
-                LinearGradientMode.Vertical);
-            graphics.FillPath(gradient, path);
-        }
+        graphics.Clear(FlatPaint.BackdropColor(this));
 
         // The selected option is one accent stroke, a device pixel wider than the hairline of
         // its neighbours. A muted one-pixel border used to vanish next to the unselected
         // options at 225 %, and the fix then was a second hairline inside it; a single
         // stroke in the full accent carries the same weight without doubling the frame.
+        // The title stays in the regular font: in WinForms GDI, Segoe UI Bold synthesises
+        // heavy CJK strokes that clump next to regular neighbours.
         // Everything else is the plain hairline, whatever the pointer is doing.
-        if (Enabled && Checked)
-            FlatPaint.DrawBorder(graphics, new Size(Width, Height), radius, accent, 2);
-        else
-            FlatPaint.DrawBorder(graphics, new Size(Width, Height), radius, AppTheme.Separator);
+        var hairline = FlatPaint.StrokeWidth(this);
+        var borderWidth = Enabled && Checked ? hairline + 1 : hairline;
+        FlatPaint.FillAndDrawBorder(
+            graphics,
+            new Size(Width, Height),
+            radius,
+            background,
+            Enabled && Checked ? accent : AppTheme.Separator,
+            borderWidth);
 
-        var textBounds = new Rectangle(bounds.X + 2, bounds.Y + 2, bounds.Width - 3, bounds.Height - 3);
+        var textInset = Math.Max(2, borderWidth);
+        var textBounds = new Rectangle(
+            bounds.X + textInset,
+            bounds.Y + textInset,
+            Math.Max(0, bounds.Width - textInset * 2 + 1),
+            Math.Max(0, bounds.Height - textInset * 2 + 1));
         var textColor = Enabled ? ForeColor : AppTheme.Muted;
 
         // The icon and the text are centred as one block, so an option with an icon stays

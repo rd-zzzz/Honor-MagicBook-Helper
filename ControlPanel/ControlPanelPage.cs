@@ -557,7 +557,7 @@ internal abstract class ControlPanelPage : Panel
 
     /// <summary>
     /// A toggle button: a native RadioButton, but custom-painted -
-    /// the selected state is shown by an accent border and a faint gradient.
+    /// the selected state is shown by a full-strength accent border and a bold title.
     /// The behavior (Tab, space, screen reader, disabled state) stays system-provided.
     /// The size comes from the group it is added to: see <see cref="CreateChoiceGroup"/>.
     /// </summary>

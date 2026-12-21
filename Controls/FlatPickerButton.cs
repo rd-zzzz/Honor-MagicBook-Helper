@@ -105,12 +105,14 @@ internal sealed class FlatPickerButton : Button
             : _hovered ? AppTheme.Hover(AppTheme.Surface)
             : AppTheme.Surface;
 
-        graphics.Clear(background);
-        FlatPaint.DrawBorder(
+        graphics.Clear(FlatPaint.BackdropColor(this));
+        FlatPaint.FillAndDrawBorder(
             graphics,
             new Size(Width, Height),
             Metrics.Scale(this, Metrics.Radius),
-            AppTheme.Separator);
+            background,
+            AppTheme.Separator,
+            FlatPaint.StrokeWidth(this));
 
         // The label starts one inset from the left edge and ends before the chevron: a
         // long action name is shortened rather than pushed under it. A preview sits in that

@@ -417,7 +417,7 @@ internal sealed class BatteryPage : ControlPanelPage
               {
                   (WindowsPowerMode.BestPowerEfficiency, Tone.Accent),
                   (WindowsPowerMode.Balanced, Tone.Info),
-                  (WindowsPowerMode.BestPerformance, Tone.Caution)
+                  (WindowsPowerMode.BestPerformance, Tone.Accent)
               }
             : new[]
               {
@@ -514,7 +514,7 @@ internal sealed class BatteryPage : ControlPanelPage
         BatteryProtectionMode.Disabled => Tone.Muted,
         BatteryProtectionMode.Home => Tone.Accent,
         BatteryProtectionMode.Office => Tone.Accent,
-        _ => Tone.Caution
+        _ => Tone.Accent
     };
 
     internal override void RefreshState()

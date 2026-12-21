@@ -65,19 +65,23 @@ internal sealed class TouchpadPage : ControlPanelPage
         }
     }
 
-    /// <summary>Tone of the selected strength: warmer the stronger it is.</summary>
+    /// <summary>
+    /// Tone of the selected strength. The tint says "this level", not "this is wrong": the
+    /// two ends keep the muted and the accent border, and the middle one keeps the steel
+    /// blue so a strong setting never reads as a warning.
+    /// </summary>
     private static Tone TintForHaptics(TouchpadHapticsLevel level) => level switch
     {
         TouchpadHapticsLevel.Low => Tone.Info,
         TouchpadHapticsLevel.Medium => Tone.Accent,
-        _ => Tone.Caution
+        _ => Tone.Accent
     };
 
     /// <summary>Press sensitivity has only two levels; low is neutral, high is the firmer one.</summary>
     private static Tone TintForPressure(TouchpadPressureSensitivity level) => level switch
     {
         TouchpadPressureSensitivity.Low => Tone.Info,
-        _ => Tone.Caution
+        _ => Tone.Accent
     };
 
     private void BuildFeelSection(Card card)

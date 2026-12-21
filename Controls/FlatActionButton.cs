@@ -234,15 +234,23 @@ internal sealed class FlatActionButton : Button
             _ => AppTheme.Separator
         };
 
-        graphics.Clear(background);
-        // One flat stroke, whatever the pointer is doing; a disabled button goes back to the
-        // plain hairline.
+        // Clear outer corners to the parent surface for framed buttons so rounded corners
+        // never leak square Surface ears onto a darker Card backdrop.
         if (framed)
-            FlatPaint.DrawBorder(
+        {
+            graphics.Clear(FlatPaint.BackdropColor(this));
+            FlatPaint.FillAndDrawBorder(
                 graphics,
                 new Size(Width, Height),
                 radius,
-                Enabled ? variantColor : AppTheme.Separator);
+                background,
+                Enabled ? variantColor : AppTheme.Separator,
+                FlatPaint.StrokeWidth(this));
+        }
+        else
+        {
+            graphics.Clear(background);
+        }
 
         var contentColor = !Enabled
             ? AppTheme.Muted

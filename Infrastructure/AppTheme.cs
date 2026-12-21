@@ -96,7 +96,10 @@ internal static class AppTheme
     /// <summary>Separators and every unselected border, the card's own included.</summary>
     internal static Color Separator => _palette.Separator;
 
-    /// <summary>"Applied / normal", the selected option and the primary action.</summary>
+    /// <summary>
+    /// "Applied / normal", the selected option and the primary action: the Windows 11
+    /// accent (<c>#60CDFF</c> on dark, <c>#0067C0</c> on light).
+    /// </summary>
     internal static Color Accent => _palette.Accent;
 
     /// <summary>
@@ -218,9 +221,9 @@ internal static class AppTheme
             Color.FromArgb(38, 38, 38),
             Color.FromArgb(48, 48, 48),
             Color.FromArgb(52, 52, 52),
-            Color.FromArgb(86, 190, 160),
+            Color.FromArgb(96, 205, 255),
             Color.FromArgb(232, 92, 92),
-            Color.FromArgb(86, 156, 214),
+            Color.FromArgb(122, 162, 198),
             Color.FromArgb(222, 160, 60))
         : new Palette(
             false,
@@ -231,8 +234,8 @@ internal static class AppTheme
             Color.White,
             Color.FromArgb(232, 232, 232),
             Color.FromArgb(224, 224, 224),
-            Color.FromArgb(0, 140, 110),
+            Color.FromArgb(0, 103, 192),
             Color.FromArgb(180, 40, 40),
-            Color.FromArgb(0, 110, 190),
+            Color.FromArgb(62, 108, 152),
             Color.FromArgb(176, 110, 0));
 }

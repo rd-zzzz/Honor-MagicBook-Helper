@@ -106,7 +106,7 @@ Choose **Drivers** in the tray menu, or open **Settings → Drivers and BIOS** i
 
 ## Network and privacy
 
-The app has no telemetry and never sends serial numbers or unique device IDs. Every network request is listed below (connections to both GitHub and HONOR servers bypass the system proxy):
+The app has no telemetry and never sends serial numbers or unique device IDs. Every network request is listed below (connections to HONOR servers bypass the system proxy; GitHub self-update requests use the system proxy when configured and fall back to a direct connection if unreachable):
 
 | When | Connects to | Why |
 | --- | --- | --- |
@@ -186,7 +186,7 @@ Those touchpad gestures require HONOR PC Manager's background services to be sto
 <summary><b>Why is the driver list empty?</b></summary>
 <br>
 
-Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.com`, or `honor.com`. Note that the app does not use the system proxy.
+Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.com`, or `honor.com`. Note that driver lookups do not use the system proxy.
 </details>
 
 ## Uninstall

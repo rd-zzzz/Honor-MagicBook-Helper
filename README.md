@@ -106,7 +106,7 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 
 ## 联网与隐私
 
-本程序无遥测，不上传序列号或设备唯一标识。以下为联网的全部情况（访问 GitHub 与荣耀服务器均不使用系统代理）：
+本程序无遥测，不上传序列号或设备唯一标识。以下为联网的全部情况（访问荣耀服务器不使用系统代理；GitHub 程序更新在配置了系统代理时优先走代理，不可达时回退直连）：
 
 | 时机 | 连接到 | 用途 |
 | --- | --- | --- |
@@ -186,7 +186,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 <summary><b>驱动列表是空的怎么办？</b></summary>
 <br>
 
-检查防火墙是否拦截了 `hihonorcloud.com`、`hihonorcdn.com`、`hihonor.com` 和 `honor.com`。注意，本程序不使用系统代理。
+检查防火墙是否拦截了 `hihonorcloud.com`、`hihonorcdn.com`、`hihonor.com` 和 `honor.com`。注意，驱动查询不使用系统代理。
 </details>
 
 ## 卸载

@@ -50,7 +50,7 @@
 
 ### 1. 动手前先读
 
-`docs/control-panel-design.md` 不是人工写好的规范，是之前每一轮改动后由 AI 代理自己追加的实现记录（数据来源、显示规则、踩过的坑、为什么这么改），相当于给下一轮自己（或接手的另一个代理）用的外置记忆。改控制面板前先按下表定位该读的章节，改完之后把这轮的发现新开一节追加进去——这一步和改代码同等重要，不是可做可不做的收尾。
+`docs/control-panel-design.md` 不是人工写好的规范，是之前每一轮改动后由 AI 代理自己追加的实现记录（数据来源、显示规则、踩过的坑、为什么这么改），相当于给下一轮自己（或接手的另一个代理）用的外置记忆。改控制面板前先按下表定位该读的章节，改完之后把这轮的发现新开一节追加进去——这一步和改代码同等重要，不是可做可不做的收尾。`docs/control-panel-design.md` 与 `RELEASE_NOTES.md` 体积较大，读取时按标题搜索或只读首尾相关行，不要整文件读入上下文。
 
 | 要改的地方 | 先读 |
 | --- | --- |
@@ -161,7 +161,7 @@
 - 可点击的样式是固定的几种：选项按钮 `FlatChoiceButton`（选 `Tone`）、操作按钮 `FlatActionButton`（选 `ActionButtonVariant`：Secondary / Primary / Danger / Icon / Link）、开关 `FlatSwitch`、选择器 `FlatPickerButton`。调用处只选变体或色调，不传颜色、不自己画边框。觉得需要新外观时先问，不要随手给枚举加成员。
 - 每张卡片最多一个 Primary；Danger 的动作必须先弹确认框。
 - 链接用 `Link` 变体，不用 `LinkLabel` 或原生 `Button`。
-- 边框宽度按设备像素取整（1 或 2），不写 1.5 这种在非整数缩放下会发虚的值。
+- 圆角控件先用 `FlatPaint.BackdropColor` 清父底色，再走 `FlatPaint.FillAndDrawBorder`（内部已切 `PixelOffsetMode.HighQuality`）与 `FlatPaint.StrokeWidth` 取整数物理像素，不直接 `Clear(surface)` 露方角，也不写 1.5 这类小数线宽。
 - 会被禁用的标签用 `FlatLabel`：系统画的禁用 `Label` 在深色卡片上几乎看不见。
 - 界面与通知图标只来自 `Controls/PanelIcons.cs`（16 单位网格、1.25 描边、圆头线帽），新图标加进 `PanelIcon` 枚举；控制面板、驱动窗口与通知卡片统一使用该矢量图标库，整个应用不依赖 `Segoe MDL2 Assets` 图标字体。唯一的例外是通知卡片用 1.05 描边（`NotificationOverlay.IconStrokeWidth`），贴近 Windows 11 原生硬件指示条的线条；其他调用处不传描边宽度。
 
@@ -211,6 +211,7 @@
 - 平台返回的是包目录，直接请求是 403，文件在 `<目录>/full/update.zip`。
 - 域名白名单（`honor.com`、`hihonor.com`、`hihonorcloud.com`、`hihonorcdn.com`）用「等于或以 `.域名` 结尾」判断：`EndsWith("honor.com")` 会放行 `notahonor.com`。
 - 连接和传输分别受 `ConnectTimeout` / `StallTimeout` 限制，超时要显示出来，不能让进度条停着不动。
+- 代理策略两条链路分开：GitHub 程序自更新经 `SystemProxyRoute` 优先走系统代理并在不可达时回退直连；荣耀更新平台与支持站保持 `UseProxy = false` 直连，不要混用。
 
 ### 协议与第三方代码
 

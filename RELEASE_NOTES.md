@@ -1,3 +1,13 @@
+## Honor MagicBook Helper 2.23.6
+
+Changed:
+
+- The **System state** strip gives its fan column more room, so a pair of four-digit fan speeds fits in Russian: `2294 / 1946 об/мин` used to be shortened to `об/м…` at the end of the row. The battery and network columns keep their width by dropping only the last column's trailing gap.
+
+Fixed:
+
+- The battery percentage no longer shows a dash on a machine that reports a normal charge state. `BatteryChargeStatus.Unknown` is `0xFF` (every bit set), so the old bitwise test rejected any real flag combination and treated the reading as unknown: the overview's battery tile, the battery page title and its range marker, the low-battery reminders and the performance-mode charge check all inherited it.
+
 ## Honor MagicBook Helper 2.23.5
 
 Changed:

@@ -110,7 +110,7 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 
 | 时机 | 连接到 | 用途 |
 | --- | --- | --- |
-| 启动 2 分钟后、之后每 6 小时；手动点击「检查更新」或打开驱动窗口时 | GitHub Releases | 检查本程序新版本 |
+| 启动 2 分钟后、之后每 6 小时；手动点击「检查更新」或打开驱动窗口时 | GitHub Releases | 检查本程序新版本与下载更新包；系统配置了代理时经代理请求，代理连不上时回退直连 |
 | 打开驱动窗口时 | 荣耀更新平台 `update.platform.hihonorcloud.com`、`update.hihonorcdn.com` 与支持站 `selfservice-{ap,eu,cn}.honor.com` | 发送机型、区域定制码、已装驱动/BIOS 版本清单、语言和系统版本以查询更新 |
 | 点击下载或更新时 | 上述地址 | 下载文件 |
 

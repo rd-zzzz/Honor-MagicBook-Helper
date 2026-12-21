@@ -1,3 +1,15 @@
+## Honor MagicBook Helper 2.23.5
+
+Changed:
+
+- The driver window now asks the HONOR support site in the interface language: the catalog whose category names head the rows follows the panel language (Chinese → `selfservice-cn`, English → `selfservice-eu`, Russian → `selfservice-ap`) instead of always answering in Russian, and the other regions stay behind it as fallbacks in an order that language can read (Russian still falls back to the English site first). The Chinese site is queried with the hyphenated `zh-cn` language code it actually maps, because the underscore form answers "mapping langCode is null" and the catalog silently fell back to another region instead of returning the translated names.
+- Package classification no longer consults the catalog's localized category name, so a package lands in the same row group whatever language the interface is in.
+- The app's own update check and update download now use the proxy configured in Windows, which is what a tunnel set to "system proxy" mode needs: before this, the update client connected directly and such a tunnel made no difference. When the proxy is not listening, or refuses the request, the same request is retried directly once; GitHub's own answers (including a rate-limit 403) never trigger that retry.
+
+Fixed:
+
+- A GitHub rate limit now says so instead of "GitHub did not answer": 403 with no requests left for the address, or 429, is reported as the hourly limit for this IP being used up, with a suggestion to retry later or switch the network node, in Chinese, English, and Russian.
+
 ## Honor MagicBook Helper 2.23.4
 
 Changed:

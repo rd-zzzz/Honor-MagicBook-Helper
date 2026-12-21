@@ -86,6 +86,11 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
                     AppLog.Info($"Background application update check skipped (network unavailable: {exception.Message})");
                 }
             }
+            catch (ApplicationUpdateRateLimitException)
+            {
+                // The dot keeps its state: an answer the next window will repeat.
+                AppLog.Info("Background application update check hit the GitHub rate limit");
+            }
             catch (Exception exception)
             {
                 // The network is unavailable or GitHub answered with an error - by the next

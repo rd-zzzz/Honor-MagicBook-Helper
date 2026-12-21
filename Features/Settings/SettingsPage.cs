@@ -1305,6 +1305,18 @@ internal sealed class SettingsPage : ControlPanelPage
                     latest.ToString(3))
                 : L.T("Обновлений нет.", "There is no newer version.", "没有更新的版本。");
         }
+        catch (ApplicationUpdateRateLimitException)
+        {
+            // The address works, the hourly quota does not: that is not a connection problem.
+            AppLog.Info("Manual application update check hit the GitHub rate limit");
+            if (IsDisposed)
+                return;
+            _updateResult.ForeColor = AppTheme.Danger;
+            _updateResult.Text = L.T(
+                "Превышен лимит запросов к GitHub с этого IP. Повторите позже или смените сеть/прокси.",
+                "GitHub rate limit reached for this IP. Try again later or switch network/proxy.",
+                "同 IP 对 GitHub 请求次数已达上限，请稍后重试或切换网络节点。");
+        }
         catch (Exception exception)
         {
             AppLog.Error("Manual application update check failed", exception);

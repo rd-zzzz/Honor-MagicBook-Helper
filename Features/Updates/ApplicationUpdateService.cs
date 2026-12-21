@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,6 +19,14 @@ internal sealed record ApplicationUpdate(
 internal sealed record ApplicationUpdateCheck(
     Version? LatestVersion,
     ApplicationUpdate? Update);
+
+/// <summary>
+/// GitHub answered 403 or 429 for its hourly request quota. The network is fine and the same
+/// check succeeds after the window rolls or from another exit address, so the page reports it
+/// as its own state instead of "GitHub did not answer".
+/// </summary>
+internal sealed class ApplicationUpdateRateLimitException()
+    : Exception("GitHub rate limit reached for this address.");
 
 /// <summary>What the update is doing at the moment; the callers turn this into one line of text.</summary>
 internal enum ApplicationUpdatePhase
@@ -134,7 +143,15 @@ internal sealed class ApplicationUpdateService
         "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"
     ];
 
-    private static readonly HttpClient Http = CreateHttpClient();
+    // A proxy attempt is capped well below the check's own deadline so a proxy that accepts
+    // the connection and then says nothing still leaves time for the direct retry.
+    private static readonly TimeSpan ProxyAttemptTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ProxyProbeTimeout = TimeSpan.FromMilliseconds(300);
+
+    private static readonly HttpClient DirectHttp = CreateHttpClient(proxy: null);
+    private static readonly object ProxiedHttpLock = new();
+    private static HttpClient? _proxiedHttp;
+    private static Uri? _proxiedHttpFor;
 
     private static string UpdateRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -155,9 +172,19 @@ internal sealed class ApplicationUpdateService
     {
         using var checkCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         checkCancellation.CancelAfter(TimeSpan.FromSeconds(30));
-        using var response = await Http.GetAsync(LatestReleaseApi, checkCancellation.Token);
+        using var response = await GetAsync(LatestReleaseApi, checkCancellation.Token);
         if (!response.IsSuccessStatusCode)
         {
+            var remaining = response.Headers.TryGetValues("x-ratelimit-remaining", out var values)
+                ? values.FirstOrDefault()
+                : null;
+            if (IsRateLimited(response.StatusCode, remaining))
+            {
+                AppLog.Info($"Application update check is rate limited: "
+                    + $"{(int)response.StatusCode} ({response.ReasonPhrase})");
+                throw new ApplicationUpdateRateLimitException();
+            }
+
             AppLog.Info($"Application update check got no answer: {(int)response.StatusCode} ({response.ReasonPhrase})");
             return null;
         }
@@ -380,7 +407,7 @@ internal sealed class ApplicationUpdateService
         connect.CancelAfter(ConnectTimeout);
         try
         {
-            return await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, connect.Token);
+            return await GetAsync(url, connect.Token);
         }
         catch (OperationCanceledException)
             when (!cancellationToken.IsCancellationRequested && connect.IsCancellationRequested)
@@ -390,6 +417,60 @@ internal sealed class ApplicationUpdateService
                     "The server did not answer within {0} seconds: the download was not started.",
                     "服务器 {0} 秒内没有响应：下载未开始。"),
                 (int)ConnectTimeout.TotalSeconds));
+        }
+    }
+
+    /// <summary>
+    /// The one place the update traffic leaves the machine. The system proxy is used when
+    /// Windows has one, because a tunnel configured as a system proxy never reaches the
+    /// process that connects directly; it is dropped for a direct connection when nothing
+    /// listens on it or when it refuses the request, and never because of an HTTP status -
+    /// a 403 or a 502 is GitHub's answer and repeating it directly would spend it twice.
+    /// </summary>
+    private static async Task<HttpResponseMessage> GetAsync(Uri url, CancellationToken cancellationToken)
+    {
+        var proxy = SystemProxyRoute.Read(url);
+        if (proxy is not null && !await SystemProxyRoute.IsListeningAsync(proxy, ProxyProbeTimeout))
+        {
+            AppLog.Info($"Nothing listens on the system proxy {proxy}; update requests connect directly");
+            proxy = null;
+        }
+
+        if (proxy is null)
+            return await DirectHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+
+        try
+        {
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(ProxyAttemptTimeout);
+            AppLog.Info($"Update request to {url.Host} goes through the system proxy {proxy}");
+            return await ProxiedHttp(proxy)
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+        }
+        catch (Exception exception) when (SystemProxyRoute.IsConnectionFailure(exception, cancellationToken))
+        {
+            AppLog.Info($"The system proxy {proxy} did not answer ({exception.GetType().Name}: "
+                + $"{exception.Message}); retrying directly");
+            return await DirectHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// One client per proxy address, kept for the process. The previous one is left to the
+    /// garbage collector instead of being disposed: a download may still be reading its
+    /// response body, and the address changes at most a handful of times per session.
+    /// </summary>
+    private static HttpClient ProxiedHttp(Uri proxy)
+    {
+        lock (ProxiedHttpLock)
+        {
+            if (_proxiedHttp is null || !Equals(_proxiedHttpFor, proxy))
+            {
+                _proxiedHttp = CreateHttpClient(new WebProxy(proxy));
+                _proxiedHttpFor = proxy;
+            }
+
+            return _proxiedHttp;
         }
     }
 
@@ -758,14 +839,27 @@ internal sealed class ApplicationUpdateService
     private static bool IsReleaseAssetHost(string host)
         => ReleaseAssetHosts.Any(domain => IsHostWithin(host, domain));
 
+    /// <summary>
+    /// The hourly limit answers 403 with "x-ratelimit-remaining: 0"; the secondary limit
+    /// answers 429 without that header. A 403 from a blocked user agent carries no such
+    /// header and must not be read as "wait an hour".
+    /// </summary>
+    internal static bool IsRateLimited(HttpStatusCode statusCode, string? remaining)
+        => statusCode == HttpStatusCode.TooManyRequests
+            || statusCode == HttpStatusCode.Forbidden && remaining == "0";
+
     /// <summary>Equal to the domain or below it: "github.com" matches, "notgithub.com" does not.</summary>
     private static bool IsHostWithin(string host, string domain)
         => string.Equals(host, domain, StringComparison.OrdinalIgnoreCase)
             || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
 
-    private static HttpClient CreateHttpClient()
+    private static HttpClient CreateHttpClient(IWebProxy? proxy)
     {
-        var client = new HttpClient(new SocketsHttpHandler { UseProxy = false })
+        var client = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = proxy is not null,
+            Proxy = proxy
+        })
         {
             Timeout = TimeSpan.FromMinutes(10)
         };

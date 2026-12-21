@@ -971,68 +971,53 @@ internal sealed partial class DriverUpdateService
     {
         var hadFailure = false;
         var knownOfferings = KnownSupportOfferings(machine);
-        // ReadSupportPackagesAsync uses the same canonical catalog/package
-        // endpoints for a known offering, so retrying it once per regional
-        // product-tree endpoint only repeats an identical request.
-        var endpoints = knownOfferings.Count > 0 ? SupportEndpoints.Take(1) : SupportEndpoints;
-        // The catalog server sometimes hangs for a minute or two. With a single server
-        // there is no spare, so a failed request is retried once;
-        // with several, the next region serves as the spare.
-        var attempts = knownOfferings.Count > 0 ? 2 : 1;
-        foreach (var endpoint in endpoints)
+        // The catalog is localized per region, so the endpoint matching the interface
+        // language is asked first and the others serve as spares. The package rows
+        // themselves still come from the Chinese server (see ReadSupportPackagesAsync),
+        // so a fallback region changes the category names, never where files download.
+        foreach (var endpoint in PreferredSupportEndpoints())
         {
-            for (var attempt = 1; attempt <= attempts; attempt++)
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            try
             {
-                var last = attempt == attempts;
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                try
-                {
-                    // HONOR's product-tree lookup is by far the slowest part of the
-                    // check and occasionally stalls.  Prefer a verified model to
-                    // offering mapping when one is available; package metadata is
-                    // still fetched live from the official catalog.
-                    var offerings = knownOfferings.Count > 0
-                        ? knownOfferings
-                        : await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token);
-                    if (offerings.Count == 0)
-                        break;
+                // HONOR's product-tree lookup is by far the slowest part of the
+                // check and occasionally stalls.  Prefer a verified model to
+                // offering mapping when one is available; package metadata is
+                // still fetched live from the official catalog.
+                var offerings = knownOfferings.Count > 0
+                    ? knownOfferings
+                    : await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token);
+                if (offerings.Count == 0)
+                    continue;
 
-                    var result = await ReadSupportPackagesAsync(
-                        endpoint, offerings, components, timeout.Token);
-                    if (result.Ambiguous)
-                    {
-                        hadFailure = true;
-                        break;
-                    }
-                    if (result.Updates.Count > 0)
-                    {
-                        AppLog.Info($"Official HONOR support matched {string.Join(',', offerings)}; "
-                            + $"{result.Updates.Count} package(s)");
-                        return (result.Components, result.Updates, result.AvailableVersions, true);
-                    }
-                    break;
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                var result = await ReadSupportPackagesAsync(
+                    endpoint, offerings, components, timeout.Token);
+                if (result.Ambiguous)
                 {
-                    AppLog.Info($"HONOR support catalog {endpoint.CountryCode} timed out"
-                        + (last ? string.Empty : "; retrying"));
-                    hadFailure |= last;
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception exception) when (!last && exception is HttpRequestException or IOException)
-                {
-                    AppLog.Info($"HONOR support catalog {endpoint.CountryCode} failed; retrying: {exception.Message}");
-                }
-                catch (Exception exception)
-                {
-                    AppLog.Error($"HONOR support catalog {endpoint.CountryCode} failed", exception);
                     hadFailure = true;
-                    break;
+                    continue;
                 }
+                if (result.Updates.Count > 0)
+                {
+                    AppLog.Info($"Official HONOR support matched {string.Join(',', offerings)}; "
+                        + $"{result.Updates.Count} package(s)");
+                    return (result.Components, result.Updates, result.AvailableVersions, true);
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                AppLog.Info($"HONOR support catalog {endpoint.CountryCode} timed out");
+                hadFailure = true;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error($"HONOR support catalog {endpoint.CountryCode} failed", exception);
+                hadFailure = true;
             }
         }
         AppLog.Info($"Official HONOR support has no catalog match for {machine.DeviceName}/{machine.CVersion}");
@@ -1178,7 +1163,11 @@ internal sealed partial class DriverUpdateService
         IReadOnlyList<DriverComponent> installedComponents,
         CancellationToken cancellationToken)
     {
-        var catalogEndpoint = SupportEndpoints[0];
+        // The category tree follows the interface language so the groups read translated,
+        // while the package rows are only served by the Chinese site. The two requests
+        // therefore address different hosts on purpose; the category ids are the key that
+        // ties them together.
+        var catalogEndpoint = endpoint;
         var packageEndpoint = ChinesePackageEndpoint;
         var byId = installedComponents.ToDictionary(component => component.Id);
         var discovered = new Dictionary<int, DriverComponent>();
@@ -1254,7 +1243,7 @@ internal sealed partial class DriverUpdateService
             var offeringVersions = new Dictionary<int, string>();
             foreach (var package in (await Task.WhenAll(packageTasks)).SelectMany(items => items))
             {
-                var id = SupportComponentId(package.Title, package.CategoryId, package.CategoryName);
+                var id = SupportComponentId(package.Title, package.CategoryId);
                 DriverComponent component;
                 if (id > 0 && byId.TryGetValue(id, out var installed))
                     component = installed;
@@ -1381,24 +1370,28 @@ internal sealed partial class DriverUpdateService
         return 1000 + (int)(hash % 1_000_000);
     }
 
-    private static int SupportComponentId(string title, string category, string categoryName)
+    // Classification deliberately ignores the catalog's category name: the name is
+    // localized by whichever endpoint the interface language picked, so matching on it
+    // would classify the same package differently in Chinese, English, and Russian. The
+    // numeric category id is language-stable, and the title always comes from the
+    // Chinese package server.
+    private static int SupportComponentId(string title, string category)
     {
-        var text = title + " " + categoryName;
-        if (text.Contains("Camera", StringComparison.OrdinalIgnoreCase)) return 76;
-        if (text.Contains("ISST", StringComparison.OrdinalIgnoreCase)) return 65;
-        if (text.Contains("IntelME", StringComparison.OrdinalIgnoreCase)) return 2;
-        if (text.Contains("Monitor", StringComparison.OrdinalIgnoreCase)) return 41;
-        if (text.Contains("MEP", StringComparison.OrdinalIgnoreCase)) return 78;
-        if (text.Contains("SerialIO", StringComparison.OrdinalIgnoreCase)) return 4;
-        if (text.Contains("VHID", StringComparison.OrdinalIgnoreCase)) return 88;
-        if (text.Contains("DPTF", StringComparison.OrdinalIgnoreCase)) return 6;
-        if (text.Contains("PPM", StringComparison.OrdinalIgnoreCase)) return 55;
-        if (text.Contains("TXT", StringComparison.OrdinalIgnoreCase)) return 56;
-        if (text.Contains("NPU", StringComparison.OrdinalIgnoreCase)) return 74;
-        if (text.Contains("NFC", StringComparison.OrdinalIgnoreCase)) return 52;
-        if (text.Contains("iPMT", StringComparison.OrdinalIgnoreCase)) return 73;
-        if (text.Contains("VDisplay", StringComparison.OrdinalIgnoreCase)) return 87;
-        if (text.Contains("WDT", StringComparison.OrdinalIgnoreCase)) return 12;
+        if (title.Contains("Camera", StringComparison.OrdinalIgnoreCase)) return 76;
+        if (title.Contains("ISST", StringComparison.OrdinalIgnoreCase)) return 65;
+        if (title.Contains("IntelME", StringComparison.OrdinalIgnoreCase)) return 2;
+        if (title.Contains("Monitor", StringComparison.OrdinalIgnoreCase)) return 41;
+        if (title.Contains("MEP", StringComparison.OrdinalIgnoreCase)) return 78;
+        if (title.Contains("SerialIO", StringComparison.OrdinalIgnoreCase)) return 4;
+        if (title.Contains("VHID", StringComparison.OrdinalIgnoreCase)) return 88;
+        if (title.Contains("DPTF", StringComparison.OrdinalIgnoreCase)) return 6;
+        if (title.Contains("PPM", StringComparison.OrdinalIgnoreCase)) return 55;
+        if (title.Contains("TXT", StringComparison.OrdinalIgnoreCase)) return 56;
+        if (title.Contains("NPU", StringComparison.OrdinalIgnoreCase)) return 74;
+        if (title.Contains("NFC", StringComparison.OrdinalIgnoreCase)) return 52;
+        if (title.Contains("iPMT", StringComparison.OrdinalIgnoreCase)) return 73;
+        if (title.Contains("VDisplay", StringComparison.OrdinalIgnoreCase)) return 87;
+        if (title.Contains("WDT", StringComparison.OrdinalIgnoreCase)) return 12;
         if (category == "631") return 1;
         if (category == "633") return 3;
         if (category == "634") return 15;
@@ -1727,16 +1720,34 @@ internal sealed partial class DriverUpdateService
         string CategoryName);
     private sealed record CatalogItem(int Id, string Name, string DisplayName, string? AppName = null);
 
-    private static readonly SupportEndpoint[] SupportEndpoints =
-    [
-        new("https://selfservice-ap.honor.com/ccpcmd/services/dispatch/secured/CCPC/EN", "UZ", "ru", "ru_UZ_X"),
-        new("https://selfservice-eu.honor.com/ccpcmd/services/dispatch/secured/CCPC/EN", "GB", "en", "en_GB_X"),
-        new("https://selfservice-cn.honor.com/ccpcmd/services/dispatch/secured/CCPC/EN", "CN", "zh_cn", "zh_CN_X")
-    ];
+    // One endpoint per regional support site. The interface language decides which one is
+    // asked first and which sites serve as spares; nothing else differs between them.
+    // The Chinese site maps no underscore form of the language code: "zh_cn" answers
+    // "mapping langCode is null" and the catalog silently falls back to another region,
+    // while the hyphenated "zh-cn" returns the translated category names.
+    private static readonly SupportEndpoint CnEndpoint = new(
+        "https://selfservice-cn.honor.com/ccpcmd/services/dispatch/secured/CCPC/EN", "CN", "zh-cn", "zh_CN_X");
 
-    private static readonly SupportEndpoint ChinesePackageEndpoint = new(
-        "https://selfservice-cn.honor.com/ccpcmd/services/dispatch/secured/CCPC/EN",
-        "CN", "zh-cn", string.Empty, MinimalParameters: true);
+    private static readonly SupportEndpoint GbEndpoint = new(
+        "https://selfservice-eu.honor.com/ccpcmd/services/dispatch/secured/CCPC/EN", "GB", "en", "en_GB_X");
+
+    private static readonly SupportEndpoint UzEndpoint = new(
+        "https://selfservice-ap.honor.com/ccpcmd/services/dispatch/secured/CCPC/EN", "UZ", "ru", "ru_UZ_X");
+
+    // Chinese and English readers get a spare site in a language they can read; a Russian
+    // interface keeps the English site as its spare, the order this had before the catalog
+    // started following the interface language.
+    private static SupportEndpoint[] PreferredSupportEndpoints() => L.Language switch
+    {
+        AppLanguage.Russian => [UzEndpoint, GbEndpoint, CnEndpoint],
+        AppLanguage.Chinese => [CnEndpoint, GbEndpoint, UzEndpoint],
+        _ => [GbEndpoint, CnEndpoint, UzEndpoint]
+    };
+
+    // Only the Chinese site lists the packages, and it answers a smaller parameter set.
+    // Derived from CnEndpoint so the host cannot drift from the catalog endpoint above.
+    private static readonly SupportEndpoint ChinesePackageEndpoint =
+        CnEndpoint with { Language = "zh-cn", SiteCode = string.Empty, MinimalParameters = true };
 
     private static readonly CatalogItem[] ComponentCatalog =
     [

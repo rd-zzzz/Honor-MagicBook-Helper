@@ -2836,5 +2836,30 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `DisplayPage.CreateRateRow` 移除刷新率选项按钮内的 `SpeedSlow` / `SpeedFast` 图标，所有刷新率挡位统一为纯文字（与触控板振感/按压挡位一致，并消除 `SpeedSlow` 与 `Chevron` 的撞车及 4+ 档位切换不一致问题）。
   - 消除 5 处卡片标题与内部首行开关的图标重复：`BatteryPage`「启用高性能模式」（`Bolt` → `Power`）、`DisplayPage`「随电源自动切换」（`RefreshRate` → `Plug`）、`EyeCarePage`「启用护眼模式」（`Sun` → `Power`）、`SettingsPage`「开启保持亮屏」（`Awake` → `Power`）与「开机自启动」（`Power` → `WinKey`）。
 - **孤儿枚举清理**：从 `PanelIcon`、`PanelIcons.Build` 及私有绘制方法中移除 9 个全仓未引用成员（`Clock`、`HapticsLow`、`HapticsMedium`、`HapticsHigh`、`Edge`、`SpeedSlow`、`SpeedFast`、`Settings`、`Language`），枚举总数由 78 精简至 69。
-- **验证状态**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 15 个套件全部通过；`PanelIcon` 枚举由 78 个精简至 69 个，已删成员在全仓已无引用（编译通过即证明）。新图标（`Palette` / `Haptics` / `Copy` / `Microphone` / 三档背光）只做了 16×16 坐标推演，真机深浅色与 150%/225% 缩放下的实际形态、以及开关行换图标后的观感留待用户目视确认。§29 里「导航最后一项是 `PanelIcon.Settings`」记的是 2.13.7 当时的事实，该成员本轮已删除，引用设置页图标时以本节为准。
 
+## 70. 驱动支持站目录端点跟随界面语言（2.23.5）
+
+- **为什么改**：`ReadSupportPackagesAsync` 的目录请求写死 `SupportEndpoints[0]`，而表里第一项是 AP 站（`areaCode=UZ`、`langCode=ru`），于是**所有语言**的驱动窗口拿到的分类名都是俄语（`Горячая кнопка`、`Прочие`）。界面语言本来只影响 `GetSupportJsonAsync` 拼进去的参数，端点选错就等于永远按俄语取目录。
+- **端点与顺序**：三个端点拆成具名字段 `CnEndpoint` / `GbEndpoint` / `UzEndpoint`，`PreferredSupportEndpoints()` 用 `L.Language` 直接返回完整数组——`Russian → [Uz, Gb, Cn]`、`Chinese → [Cn, Gb, Uz]`、其余 `[Gb, Cn, Uz]`。删掉了原来的 `OrderByDescending(endpoint => endpoint.CountryCode == L.T("UZ","GB","CN"))`：国家码在两处各写一遍，改了表里任一处匹配不上就静默退回声明顺序，没有任何日志。俄语界面保留「备用站是英文站」这个改动前的行为，中英界面从中文回退到英文。
+- **目录跟随语言、包清单固定 CN**：`ReadSupportPackagesAsync` 的目录请求改用调用方传入的 `endpoint`（`catalogEndpoint`），包清单仍是 `ChinesePackageEndpoint`——只有中文站列包，而且它只认精简参数。该字段现在由 `CnEndpoint with { Language = "zh-cn", SiteCode = string.Empty, MinimalParameters = true }` 派生，主机名不再写第二遍。目录只用 `knowTypeId` 与包服务关联，跨区域配对能成立的前提是三个区域的分类 ID 一致（见下方验证）。
+- **坑：CN 站的 `langCode` 只认连字符。** 用 `zh_cn` 请求 `getKnowCatalog` 得到 `{"responseCode":"0","responseDesc":"mapping langCode is null"}`，`TryGetProperty("responseData")` 随之失败，目录为空，检查静默回退到 GB 站——中文界面看到的是英文分类名，而且白跑一次请求。实测 `zh-cn` 返回全部 10 个分类（软件下载 / 主板芯片组 / 显示卡 / 网络 / 蓝牙 / 指纹 / 热键 / 声卡 / BIOS / 其他）；`queryNewCommodityList`（产品树）也接受 `zh-cn`，`zh` 与 `zh_CN` 都不行。现在 CN 端点的 `Language` 就是 `zh-cn`，目录、产品树、包三处统一。
+- **`SupportComponentId` 去掉 `categoryName`**：分类名会随界面语言变（GB 返回 `Hot key`、CN 返回 `热键`、UZ 返回 `Горячая кнопка`），用它参与英文关键字匹配会让同一台机器在换界面语言后分组不一致，中文站还会因为关键字不命中而落成哈希 ID。现在只匹配 `title`（始终来自 CN 包服务，语言稳定）与数字 `knowTypeId`，分类结果与界面语言无关。副作用是 GB 目录的英文分类名不再参与匹配——这与 2.23.4 之前的行为一致，那时分类名是俄语，关键字路径本来就只靠 title。
+- **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 15 个套件全部通过。仓库外一次性 `pwsh` 探针（按代码同样的参数组合，跑完即删）对三个区域各取一次目录，再用 CN 包服务逐分类取包：三区都是 10 个分类、**59 个包 / 59 个不同标题**，与 2.23.4 日志里 `Official HONOR support matched OFFE00413107; 59 package(s)` 完全一致，说明跨区域配对没有丢行；目录耗时 CN 1.6 s、GB 1.4 s、UZ 0.8 s。中文界面分类名为中文、英文界面为英文、俄语界面为俄语。真机（2.23.5，系统语言中文、未存 `InterfaceLanguage`）：打开驱动窗口后日志是 `matched OFFE00413107; 59 package(s)`、`0 update(s), 29 package(s)`，且没有任何 `timed out` / `failed` / `no catalog match` 行——CN 站一次命中，没有走 GB 备选；列表里 `其他` / `热键` / `软件下载` 三组（`6314` / `638` / `630`，`Category()` 未映射、直接显示目录名）已是中文，2.23.4 时这里是 `Прочие` / `Горячая кнопка` / `PC Manager`。
+- **已知边界**：区域目录的覆盖度只在本机（ZhuqueC/C233 → offering `OFFE00413107`）上验证过。`CheckSupportSiteAsync` 一旦拿到非空 `Updates` 就提前返回，所以某个区域若对同一 offering 少列几个分类，那一轮就以这个子集为准、不会再问别的区域；`IsComplete` 仍为 `true`。以后若出现「某个语言下行数偏少」，先看日志 `Official HONOR support matched …, N package(s)` 的 N（本机基线 59）。
+
+## 72. 程序自更新改走系统代理并自动回退（2.23.5）
+
+- **背景**：`ApplicationUpdateService` 的 `HttpClient` 一直写死 `UseProxy = false`，理由和驱动站点那次相同——代理进程异常退出后会在 Windows 设置里留下 `127.0.0.1:xxxx` 死端口，直连请求会被它一起卡死。代价是只开「系统代理」模式（不开 TUN）的梯子对自更新完全无效：检查和下载都直连 GitHub，必然失败。2.23.2 实测日志是 `Application update check got no answer: 403 (rate limit exceeded)`，属于限流而不是网络，但页面把所有非 2xx 都显示成「GitHub 没有响应，请检查网络后重试」，方向被带偏了。
+- **`Features/Updates/SystemProxyRoute.cs`**（只做判断，不建连接）：`Read(target)` 读 `HKCU\...\Internet Settings` 的 `ProxyEnable` / `ProxyServer` / `ProxyOverride`，有 `AutoConfigURL`（PAC 脚本）时记一行日志并走直连——脚本要下载求值，猜它的答案比不用更糟；`ParseProxyServer` 支持 `host:port`、带 scheme、`http=…;https=…` 列表（HTTPS 走 HTTP CONNECT，优先 https 项，缺失时用 http 项），SOCKS 无法由 `WebProxy` 承载，记日志后放弃；`IsBypassed` 支持 `*`、`<local>`、`host`、`*.host`、`.host`；`IsListeningAsync` 只对回环地址做 300 ms TCP 探测，远端代理不探测（否则每个请求白搭一次连接）；`IsConnectionFailure` 只认 `HttpRequestException` / `OperationCanceledException`，且要求调用方未取消。
+- **路由**：`ApplicationUpdateService.GetAsync` 成为唯一出口，`CheckAsync` 与下载的 `ConnectAsync` 都走它。系统配了代理且回环端口在监听 → 经代理，单次尝试上限 10 秒（低于检查的 30 秒与下载的 120 秒，必须给回退留时间）；超时或连接失败 → 记一行日志后立刻改直连重试一次。HTTP 状态码（403 / 429 / 502）不触发回退：那已经是一个答复，重试只会把配额和流量花两遍。代理地址变化时才重建代理客户端，旧实例留给 GC 而不 `Dispose`——正在读响应体的下载会被连带打断。
+- **没动的**：`DriverUpdateService` 仍是 `UseProxy = false`。荣耀站点国内直连即可，这些请求也没有穿隧道的需要，保持原判。
+- **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 16 个套件全部通过（新增 `ApplicationUpdateService.ProxyRoute`：ProxyServer 三种写法与 HTTPS 优先级、IPv6 与缺省端口、SOCKS 拒绝、绕过列表、回退判定）。仓库外探针（跑完即删）在本机实跑：`Read` 识别出 `http://127.0.0.1:11888/`；回环探测 11888 → `true`、9 → `false`、远端主机 → 不探测直接 `true`；`CheckAsync` 757 ms 返回 2.23.4（49736878 字节、`sha256:d4d7374…`），日志 `Update request to api.github.com goes through the system proxy http://127.0.0.1:11888/`。
+- **未验证**：代理端口在监听但黑洞或需要认证时的回退（本机没有这样的代理），以及 SOCKS-only 场景；这两条路径只有解析/判定层的用例覆盖。
+
+## 73. GitHub 限流单独提示（2.23.5）
+
+- **问题**：`CheckAsync` 把任何非 2xx 都返回 `null`，页面再统一显示成「GitHub 没有响应，请检查网络后重试」。而最常见的 403 其实是未登录限流（60 次/小时/IP），网络完全正常——按那句提示去查网络会查错方向，本次排查就绕了一圈（日志 `403 (rate limit exceeded)`，出口 IP 的配额被共享节点用光）。
+- **判定**：`ApplicationUpdateService.IsRateLimited(statusCode, remaining)`。429 一律算限流；403 只在 `x-ratelimit-remaining: 0` 时才算（被拦 UA 的 403 不带这个头）；502 之类仍是普通失败。命中后 `CheckAsync` 抛 `ApplicationUpdateRateLimitException`，与「没答上来」彻底分开。
+- **文案**（`SettingsPage.OnCheckForUpdates` 单独一条 catch，Danger 色）：中文「同 IP 对 GitHub 请求次数已达上限，请稍后重试或切换网络节点。」／英文「GitHub rate limit reached for this IP. Try again later or switch network/proxy.」／俄文「Превышен лимит запросов к GitHub с этого IP. Повторите позже или смените сеть/прокси。」
+- **另外两个调用点**：`ApplicationUpdateWatcher`（每 6 小时）与 `DriverManagerForm` 的程序更新行各加一条 catch，只记 INFO、不再误报 ERROR；托盘红点与窗口里的版本状态保持不变——限流说明不了有没有新版本。
+- **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 17 个套件全部通过（新增 `ApplicationUpdateService.RateLimit`：403 且配额为 0、403 仍有配额、403 无该响应头、429、502、200 六种组合）。没有在真机上复现 403 文案——要把本机配额打光才能看到，代价是这台机器一小时内查不了更新；判定与抛出点由用例覆盖。

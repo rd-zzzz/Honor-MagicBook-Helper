@@ -829,6 +829,11 @@ internal sealed class DriverManagerForm : Form
         ApplicationUpdateCheck? application = null;
         try { application = await applicationTask; }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (ApplicationUpdateRateLimitException)
+        {
+            // The window's own label reports the driver side; the program row keeps its state.
+            AppLog.Info("Application update check hit the GitHub rate limit");
+        }
         catch (Exception exception) { AppLog.Error("Application update check failed", exception); }
         // A check that failed says nothing about the presence of an update, so
         // only a successful one turns the dot on the tray icon off or on.

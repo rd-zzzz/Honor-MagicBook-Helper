@@ -188,12 +188,13 @@ internal static class Metrics
     // ---- Overview sensor strip ------------------------------------------------
     /// <summary>
     /// Column widths of the sensor strip, in percent. The first column carries the three
-    /// processor readings and the other two at most two: at the centered panel width three
-    /// equal columns leave 126 points of text, and the processor cell needs 131 under full
-    /// load ("92 °C · 100% · 38.0 瓦").
+    /// processor readings ("99 °C · 100% · 65.0 瓦", 137 pt), the second carries four-digit
+    /// Russian fan speeds ("2294 / 1946 об/мин", 125 pt, clipped at 32%), and the third drops
+    /// the trailing column gap so battery and network keep almost the same room as before.
     /// </summary>
     internal const float SensorColumnFirst = 36F;
-    internal const float SensorColumnRest = 32F;
+    internal const float SensorColumnSecond = 34F;
+    internal const float SensorColumnThird = 30F;
 
     // ---- Overview tiles -------------------------------------------------------
     internal const int TilePaddingTop = 12;

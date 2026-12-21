@@ -239,7 +239,12 @@ internal sealed class OverviewPage : ControlPanelPage
         for (var column = 0; column < columns; column++)
             strip.ColumnStyles.Add(new ColumnStyle(
                 SizeType.Percent,
-                column == 0 ? Metrics.SensorColumnFirst : Metrics.SensorColumnRest));
+                column switch
+                {
+                    0 => Metrics.SensorColumnFirst,
+                    1 => Metrics.SensorColumnSecond,
+                    _ => Metrics.SensorColumnThird
+                }));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
         strip.RowStyles.Add(new RowStyle(SizeType.Absolute, 1));
         strip.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
@@ -318,10 +323,11 @@ internal sealed class OverviewPage : ControlPanelPage
         cell.Controls.Add(iconView);
         cell.Controls.Add(captionLabel);
         cell.Controls.Add(valueLabel);
+        var rightPad = column < strip.ColumnCount - 1 ? Owner.Scale(Metrics.Space8) : 0;
         cell.Resize += (_, _) =>
         {
             iconView.Location = new Point(0, Math.Max(0, (cell.ClientSize.Height - iconSize) / 2));
-            var width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), cell.ClientSize.Width - left - Owner.Scale(Metrics.Space8));
+            var width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), cell.ClientSize.Width - left - rightPad);
             captionLabel.Width = width;
             valueLabel.Width = width;
         };

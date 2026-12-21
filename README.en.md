@@ -326,9 +326,9 @@ This repository is licensed under the [MIT License](LICENSE). It is based on [Wi
 
 ## Acknowledgements
 
-This project is based on Wintego's [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper). The initial hardware interface, privileged scheduled task, tray app, function keys, driver updates and self-updater come from upstream; the control panel, eye care and color modes, audio profiles, customizable function-key actions and other additions were built here. The two projects have since evolved independently.
+Thanks to Wintego for open-sourcing [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper). This project's hardware interface and tray foundation come from upstream, and it continues to iterate from there with a control panel as well as additional display, audio and hotkey features.
 
-This repository does not accept donations. If this tool let you uninstall HONOR PC Manager, please support the original author:
+This repository does not accept donations. If this tool let you uninstall HONOR PC Manager, please consider donating to support the original author:
 
 [![Support the original author on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/wintego)
 

@@ -171,10 +171,21 @@ internal abstract class ControlPanelPage : Panel
     /// not depend on an icon font being installed.
     /// </summary>
     protected Card CreateSection(string title, string? description, out Label status, PanelIcon? icon = null)
+        => CreateSection(title, description, out status, out _, icon);
+
+    /// <summary>
+    /// The same card with a link in its title row. A status line reports what a control
+    /// cannot show; a link is for the one case where the status is also something to do -
+    /// the overview card offers to bind the background task when that is the reason its
+    /// readings are missing. The link and the status share one place, so a caller shows one
+    /// of them at a time.
+    /// </summary>
+    protected Card CreateSection(
+        string title, string? description, out Label status, out FlatActionButton link, PanelIcon? icon = null)
     {
         var section = CreateCardContainer();
         AddToStack(section);
-        AddSectionHeader(section, title, description, out status, icon);
+        AddSectionHeader(section, title, description, out status, out link, icon);
         // The section width is known only after AddToStack: until then
         // the description's MaximumSize stays at its design-time value, and long text overflowed
         // past the right edge on a single line.
@@ -193,6 +204,10 @@ internal abstract class ControlPanelPage : Panel
     /// </summary>
     protected void AddSectionHeader(
         Card card, string title, string? description, out Label status, PanelIcon? icon = null)
+        => AddSectionHeader(card, title, description, out status, out _, icon);
+
+    private void AddSectionHeader(
+        Card card, string title, string? description, out Label status, out FlatActionButton link, PanelIcon? icon)
     {
         // The title and the value stand on one line: the caption on the left, the value
         // at the right edge. The layout is manual, not table-based: the AutoSize column
@@ -249,6 +264,26 @@ internal abstract class ControlPanelPage : Panel
         header.Controls.Add(statusLabel);
         status = statusLabel;
 
+        // Created for every header and hidden until asked for: an invisible child gets no
+        // window handle, so a card that never shows it costs one object and nothing else.
+        var linkButton = new FlatActionButton
+        {
+            Text = string.Empty,
+            Font = AppTheme.LegendFont,
+            Variant = ActionButtonVariant.Link,
+            AutoSize = false,
+            Height = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2),
+            BackColor = AppTheme.Card,
+            // Left, not right: the width is the measured text, and a clipped one has to
+            // lose its end to the ellipsis rather than both ends.
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = Padding.Empty,
+            Visible = false,
+            Margin = Padding.Empty
+        };
+        header.Controls.Add(linkButton);
+        link = linkButton;
+
         void LayoutHeader()
         {
             var gap = Owner.Scale(Metrics.Space12);
@@ -261,17 +296,24 @@ internal abstract class ControlPanelPage : Panel
 
             titleLabel.Location = new Point(left, Math.Max(0, (header.Height - titleLabel.Height) / 2));
             var available = Math.Max(Owner.Scale(Metrics.MinLabelWidth), header.Width - titleLabel.Right - gap);
-            var preferred = TextRenderer.MeasureText(statusLabel.Text, statusLabel.Font).Width;
+            LayoutRight(statusLabel, available);
+            LayoutRight(linkButton, available);
+        }
+
+        void LayoutRight(Control control, int available)
+        {
+            var preferred = TextRenderer.MeasureText(control.Text, control.Font).Width;
             var width = Math.Min(preferred, available);
-            statusLabel.SetBounds(
+            control.SetBounds(
                 header.Width - width,
-                Math.Max(0, (header.Height - statusLabel.Height) / 2),
+                Math.Max(0, (header.Height - control.Height) / 2),
                 width,
-                statusLabel.Height);
+                control.Height);
         }
 
         header.Resize += (_, _) => LayoutHeader();
         statusLabel.TextChanged += (_, _) => LayoutHeader();
+        linkButton.TextChanged += (_, _) => LayoutHeader();
         LayoutHeader();
 
         card.Controls.Add(header);
@@ -896,6 +938,16 @@ internal abstract class ControlPanelPage : Panel
         "датчики не обновлялись",
         "sensors not refreshed",
         "传感器未刷新");
+
+    /// <summary>
+    /// The same place when the read has no rights to run in: without the background task
+    /// every sensor read is refused, so the dashes are a missing binding rather than a
+    /// broken sensor - the two look identical otherwise.
+    /// </summary>
+    protected static string SensorsNotAuthorized => L.T(
+        "Нет прав, нажмите для привязки",
+        "Not authorized, click to bind",
+        "未授权，点击绑定");
 
     /// <summary>
     /// The same place while the read is under way. Without it the strip would say that

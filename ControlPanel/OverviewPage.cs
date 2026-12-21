@@ -3,6 +3,24 @@ namespace HonorMagicBookHelper;
 using System.Globalization;
 
 /// <summary>
+/// What the title row of the state card has to say about a strip of dashes. Three
+/// different situations end in the same empty cells and need three different sentences:
+/// a read that is under way, a machine whose background task was never bound - the dashes
+/// are missing rights, not a fault - and a read that failed with the task in place.
+/// </summary>
+internal enum SensorHint
+{
+    /// <summary>The firmware snapshot is fresh; the cells carry values.</summary>
+    Values,
+    /// <summary>The privileged read the tray was asked for has not answered yet.</summary>
+    Reading,
+    /// <summary>No snapshot and no background task to read one: the fix is the settings page.</summary>
+    NotAuthorized,
+    /// <summary>No snapshot, and the task is bound: the read itself failed or timed out.</summary>
+    Stale
+}
+
+/// <summary>
 /// Overview: a strip of live sensor values and four tiles, each leading to its own page.
 /// The values come from the same <see cref="DeviceState"/> as the tray tooltip, so
 /// there can be no discrepancy between the window and the icon. The operating-system
@@ -47,6 +65,7 @@ internal sealed class OverviewPage : ControlPanelPage
     private Label _diskValue = null!;
     private Label _networkValue = null!;
     private Label _sensorStale = null!;
+    private FlatActionButton _sensorBindLink = null!;
     // Machines without the Intel RAPL domains have no package power to show: the processor
     // cell then carries temperature and load only, instead of a third reading that is
     // always a dash.
@@ -60,6 +79,15 @@ internal sealed class OverviewPage : ControlPanelPage
     // that it is reading instead of saying that nothing was refreshed.
     private bool _sensorRefreshPending;
     private long _lastSensorRefreshRequest = -SensorRefreshRequestIntervalMilliseconds;
+
+    // Whether the privileged task is bound to this file: null while the question has not
+    // been answered. The answer only decides which sentence the title row carries, so it is
+    // asked for while there is no snapshot and never on the interface thread.
+    private bool? _taskBound;
+    private bool _taskCheckRunning;
+    // The link and the status share the title row, so which one is up has to be remembered:
+    // Control.Visible answers false for a control whose page is hidden.
+    private bool _bindHintShown;
 
     private readonly int _iconSize;
     private readonly int _captionTop;
@@ -185,7 +213,15 @@ internal sealed class OverviewPage : ControlPanelPage
             L.T("Состояние", "State", "系统状态"),
             null,
             out _sensorStale,
+            out _sensorBindLink,
             PanelIcon.Activity);
+        // The dashes in the cells have a second possible reason: without the background
+        // task every privileged read is refused, and "sensors not refreshed" then describes
+        // a fault that is not there. The link says where to fix it and stops being shown
+        // as soon as the task is bound.
+        _sensorBindLink.Text = SensorsNotAuthorized;
+        _sensorBindLink.AccessibleName = SensorsNotAuthorized;
+        _sensorBindLink.Click += (_, _) => Owner.OpenBackgroundAccess();
         var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
 
         _hasProcessorPower = PowerSensors.ProcessorAvailable();
@@ -538,6 +574,11 @@ internal sealed class OverviewPage : ControlPanelPage
         // Opening or switching to the page is also what starts the one-second sampling;
         // the first sample only establishes the CPU and network baselines.
         UpdateSystemSampling();
+        // Which sentence the title row carries depends on whether a background task exists
+        // to read the sensors at all, so the question is asked as soon as the answer can
+        // differ - with values on screen it changes nothing.
+        if (!state.HasHardwareState)
+            RequestTaskBindingCheck();
         UpdateSensorValues();
     }
 
@@ -627,6 +668,20 @@ internal sealed class OverviewPage : ControlPanelPage
     }
 
     /// <summary>
+    /// The background task has just been bound on the settings page. The dashes were caused
+    /// by missing rights, so the read is asked for now instead of waiting for the next page
+    /// switch, and the title row stops offering a binding that already exists.
+    /// </summary>
+    internal void OnBackgroundTaskBound()
+    {
+        _taskBound = true;
+        _sensorRefreshPending = true;
+        _lastSensorRefreshRequest = Environment.TickCount64;
+        UpdateSensorValues();
+        Owner.RequestSensorRefresh();
+    }
+
+    /// <summary>
     /// Paints the values from the two snapshots: the firmware one (CPU and battery
     /// temperature, fans) and the operating-system one (load, power, memory, free space,
     /// network). A stale firmware snapshot only blanks the firmware part of a cell - the
@@ -647,23 +702,29 @@ internal sealed class OverviewPage : ControlPanelPage
         // charge on AC, and the cell has no room for the sentence that would say so.
         _batterySensorValue.Text = FormatBattery(_state.BatteryTemperature, system.BatteryPowerWatts);
 
-        if (_state.HasHardwareState)
-        {
-            _sensorStale.Text = string.Empty;
+        var hint = ResolveSensorHint(_state.HasHardwareState, _sensorRefreshPending, _taskBound);
+        if (hint == SensorHint.Values)
             _sensorRefreshPending = false;
-        }
-        else
+
+        // The reason is written once, in the title row: cells full of dashes and no
+        // sentence read as if the machine had no sensors. "Not authorized" is the one
+        // reason a person can act on, so it takes the place with a link.
+        ShowBindHint(hint == SensorHint.NotAuthorized);
+        if (hint != SensorHint.NotAuthorized)
         {
-            // The reason is written once, in the title row: cells full of dashes and no
-            // sentence read as if the machine had no sensors.
-            var hint = _sensorRefreshPending ? SensorsRefreshing : SensorsStale;
-            if (_sensorStale.Text != hint)
+            var text = hint switch
+            {
+                SensorHint.Values => string.Empty,
+                SensorHint.Reading => SensorsRefreshing,
+                _ => SensorsStale
+            };
+            if (_sensorStale.Text != text)
             {
                 // Reading is not a fault, so it stays in the muted colour the warning would
                 // contradict. The colour goes in first: the title status fades in from the
                 // background, and the fade starts with whatever colour the label has.
-                _sensorStale.ForeColor = _sensorRefreshPending ? AppTheme.Muted : AppTheme.Danger;
-                _sensorStale.Text = hint;
+                _sensorStale.ForeColor = hint == SensorHint.Reading ? AppTheme.Muted : AppTheme.Danger;
+                _sensorStale.Text = text;
             }
         }
 
@@ -672,6 +733,67 @@ internal sealed class OverviewPage : ControlPanelPage
             : "—";
         _diskValue.Text = system.DiskFreeBytes is { } free ? $"{Gigabytes(free, "0")} " + ByteUnit : "—";
         _networkValue.Text = FormatNetwork(system.NetworkDownBytesPerSecond, system.NetworkUpBytesPerSecond);
+    }
+
+    /// <summary>
+    /// Picks the sentence for the title row. The order is the meaning: a snapshot with
+    /// values overrides everything, a read under way outranks the missing binding it would
+    /// hide, and "not authorized" is only said when the check actually answered no - an
+    /// unanswered or failed check must not accuse the installation of anything.
+    /// </summary>
+    internal static SensorHint ResolveSensorHint(bool hasSnapshot, bool reading, bool? taskBound)
+        => hasSnapshot ? SensorHint.Values
+            : reading ? SensorHint.Reading
+            : taskBound == false ? SensorHint.NotAuthorized
+            : SensorHint.Stale;
+
+    private void ShowBindHint(bool show)
+    {
+        if (_bindHintShown == show)
+            return;
+
+        _bindHintShown = show;
+        _sensorBindLink.Visible = show;
+        _sensorStale.Visible = !show;
+    }
+
+    /// <summary>
+    /// Asks, off the interface thread, whether the privileged task is bound to this file.
+    /// The inspection opens the task scheduler and compares paths, which is far too slow to
+    /// run between two repaints of a page that samples once a second.
+    /// </summary>
+    private void RequestTaskBindingCheck()
+    {
+        if (_taskCheckRunning || IsDisposed)
+            return;
+
+        _taskCheckRunning = true;
+        _ = CheckTaskBindingAsync();
+    }
+
+    private async Task CheckTaskBindingAsync()
+    {
+        var bound = true;
+        try
+        {
+            bound = await Task.Run(PrivilegedHardware.AreTasksAvailable);
+        }
+        catch (Exception exception)
+        {
+            // A failed inspection is not a missing task: claiming "not authorized" there
+            // would send people to a binding they may already have.
+            AppLog.Error("Checking the privileged background task failed", exception);
+        }
+        finally
+        {
+            _taskCheckRunning = false;
+        }
+
+        if (IsDisposed)
+            return;
+
+        _taskBound = bound;
+        UpdateSensorValues();
     }
 
     /// <summary>

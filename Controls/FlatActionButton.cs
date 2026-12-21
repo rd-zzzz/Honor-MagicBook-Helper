@@ -80,9 +80,27 @@ internal sealed class FlatActionButton : Button
         Cursor = Cursors.Hand;
     }
 
-    /// <summary>The look of the button; <see cref="ActionButtonVariant.Secondary"/> by default.</summary>
+    private ActionButtonVariant _variant = ActionButtonVariant.Secondary;
+
+    /// <summary>
+    /// The look of the button; <see cref="ActionButtonVariant.Secondary"/> by default. The
+    /// setter repaints, like <see cref="Active"/> and <see cref="LinkColor"/>: the variant
+    /// is read while painting, and a caller that swaps it has no other reason to invalidate
+    /// - a row lit for a second after it was scrolled into view kept the old border and
+    /// colour until the pointer happened to pass over it.
+    /// </summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    internal ActionButtonVariant Variant { get; set; } = ActionButtonVariant.Secondary;
+    internal ActionButtonVariant Variant
+    {
+        get => _variant;
+        set
+        {
+            if (_variant == value)
+                return;
+            _variant = value;
+            Invalidate();
+        }
+    }
 
     private Color? _linkColor;
     private LinkUnderline _underline = LinkUnderline.Hover;

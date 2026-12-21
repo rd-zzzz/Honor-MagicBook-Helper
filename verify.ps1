@@ -66,6 +66,7 @@ internal static class VerifyMain
         Run("WindowsPowerModeService.Binding", VerifyWindowsPowerModeBinding);
         Run("HonorServices.ParsingAndFormatting", VerifyHonorServices);
         Run("AuditFixes.PureHelpers", VerifyAuditFixes);
+        Run("OverviewPage.SensorHint", VerifySensorHint);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -679,6 +680,27 @@ internal static class VerifyMain
         Assert(
             !TouchpadBrightnessService.IsSupportedDevicePath(@"\\?\HID#TOPS0100&COL07#5&9999&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
             "Prefix match is exact and does not accept unrelated device ID");
+    }
+
+    private static void VerifySensorHint()
+    {
+        // A fresh snapshot outranks everything: the title row carries no sentence at all.
+        AssertEqual(OverviewPage.ResolveSensorHint(true, false, false), SensorHint.Values,
+            "Values without a bound task still show the readings");
+        AssertEqual(OverviewPage.ResolveSensorHint(true, true, null), SensorHint.Values,
+            "A snapshot wins over a read that is still running");
+
+        // A read under way outranks the missing binding it would otherwise hide.
+        AssertEqual(OverviewPage.ResolveSensorHint(false, true, false), SensorHint.Reading,
+            "Reading outranks a known missing binding");
+
+        // The actionable reason is only named when the inspection actually answered no.
+        AssertEqual(OverviewPage.ResolveSensorHint(false, false, false), SensorHint.NotAuthorized,
+            "An unbound task offers the binding link");
+        AssertEqual(OverviewPage.ResolveSensorHint(false, false, true), SensorHint.Stale,
+            "A bound task with no readings stays a stale reading");
+        AssertEqual(OverviewPage.ResolveSensorHint(false, false, null), SensorHint.Stale,
+            "An unanswered inspection is not an accusation");
     }
 }
 '@

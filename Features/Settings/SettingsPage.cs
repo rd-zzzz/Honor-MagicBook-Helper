@@ -64,10 +64,15 @@ internal sealed class SettingsPage : ControlPanelPage
     private Label _keepAwakeStatus = null!;
     private CheckBox _startup = null!;
     private CheckBox _notifications = null!;
-    private Button _rebindTask = null!;
+    // The card that holds the binding row: the overview's hint scrolls to where it starts.
+    private Card _startupSection = null!;
+    private FlatActionButton _rebindTask = null!;
     private Label _taskStatus = null!;
     private bool _checkingTask;
     private bool _rebindingTask;
+    // Whether the row is to be marked as soon as the background inspection says it can be
+    // pressed: the overview can be clicked before that answer arrives.
+    private bool _pendingTaskHighlight;
     private Button _resetPosition = null!;
     private Label _updateResult = null!;
     private FlatProgressBar _updateProgress = null!;
@@ -122,6 +127,18 @@ internal sealed class SettingsPage : ControlPanelPage
             ApplicationUpdateService.ActiveStateChanged -= OnApplicationUpdateStateChanged;
         }
         base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// The mark belongs to the visit it was put on for. Leaving the page or the panel takes
+    /// it off, so coming back does not find a red row that is no longer the reason for being
+    /// here.
+    /// </summary>
+    protected override void OnVisibleChanged(EventArgs eventArgs)
+    {
+        base.OnVisibleChanged(eventArgs);
+        if (!Visible)
+            ClearTaskBindingHighlight();
     }
 
     private void OnApplicationUpdateStateChanged()
@@ -487,6 +504,7 @@ internal sealed class SettingsPage : ControlPanelPage
             L.T("Запуск и уведомления", "Startup and notifications", "启动与通知"),
             null,
             PanelIcon.Power);
+        _startupSection = section;
 
         _startup = CreateSwitch(L.T("Запускать вместе с Windows", "Start with Windows", "开机自启动"),
             PanelIcon.WinKey);
@@ -1207,6 +1225,31 @@ internal sealed class SettingsPage : ControlPanelPage
                     "免确认权限状态异常，详情见日志。"), AppTheme.Danger);
                 break;
         }
+
+        FinishPendingTaskHighlight();
+    }
+
+    /// <summary>
+    /// The mark the overview asked for could not be put on while this page was still
+    /// inspecting the task, because the button was disabled then. The inspection's answer
+    /// decides what happens next - an actionable row gets marked now, a bound one has
+    /// nothing to point at.
+    /// </summary>
+    private void FinishPendingTaskHighlight()
+    {
+        if (!_pendingTaskHighlight)
+            return;
+
+        if (_rebindTask.Enabled)
+        {
+            // Keep the row keyboard-reachable while it is marked: Enter binds.
+            _rebindTask.Focus();
+            HighlightTaskBinding();
+        }
+        else
+        {
+            ClearTaskBindingHighlight();
+        }
     }
 
     private async Task RebindTaskAsync()
@@ -1215,6 +1258,9 @@ internal sealed class SettingsPage : ControlPanelPage
             return;
 
         _rebindingTask = true;
+        // The row is about to say what is happening; a mark left over from the arrival would
+        // compete with its own status line.
+        ClearTaskBindingHighlight();
         _rebindTask.Enabled = false;
         SetBusy(_taskStatus, L.T("Привязываю…", "Binding…", "正在绑定…"));
 
@@ -1232,6 +1278,10 @@ internal sealed class SettingsPage : ControlPanelPage
                         "Привязка обновлена.",
                         "Binding updated.",
                         "已绑定当前路径。"), AppTheme.Accent);
+                    // The overview card says "not authorized" because of this binding: it has
+                    // to hear that the reason is gone and ask for a read now, or the strip
+                    // would keep its dashes until the next page switch.
+                    Owner.AnnounceBackgroundAccessBound();
                     break;
                 case PrivilegedTaskRebindOutcome.Declined:
                     _rebindTask.Enabled = true;
@@ -1250,6 +1300,96 @@ internal sealed class SettingsPage : ControlPanelPage
         {
             _rebindingTask = false;
         }
+    }
+
+    /// <summary>
+    /// Brings the binding row into view. The overview's state card sends people here when
+    /// its readings are missing because no background task exists; the button sits at the
+    /// bottom of the startup card, below the fold of a short window.
+    /// </summary>
+    internal void RevealTaskBinding()
+    {
+        if (IsDisposed)
+            return;
+
+        // Postponed to the next message: showing this page takes the focus off the link that
+        // was clicked, and a focus change scrolls the newly active control - the top of this
+        // page - into view, which would undo the reveal. The delay is also what lets a page
+        // built by this very click finish laying out before the row's position is measured.
+        try
+        {
+            BeginInvoke(ScrollToTaskBinding);
+        }
+        catch (InvalidOperationException)
+        {
+            // No handle to post to yet; nothing can have scrolled it away either.
+            ScrollToTaskBinding();
+        }
+    }
+
+    private void ScrollToTaskBinding()
+    {
+        // The person may have moved on to another page while the message was queued.
+        if (IsDisposed || !Visible)
+            return;
+
+        PerformLayout();
+        if (_rebindTask.Enabled)
+            _rebindTask.Focus();
+
+        // The row shares its card with the autostart switches, so where the card starts is
+        // what makes it findable: scrolling just far enough to show the button put it against
+        // the lower edge of the view, which reads as the end of the page rather than as the
+        // place to act on. The card's title goes to the top of the view instead - the row
+        // then sits right under it, with the rest of the page continuing below.
+        // A window shorter than the card cannot have both: there the button wins, because it
+        // is the reason the page was opened.
+        var current = -AutoScrollPosition.Y;
+        var inset = Owner.Scale(Metrics.Space8);
+        var cardTop = PointToClient(_startupSection.PointToScreen(Point.Empty)).Y;
+        var buttonBottom = PointToClient(_rebindTask.PointToScreen(new Point(0, _rebindTask.Height))).Y;
+        var offset = current + Math.Max(cardTop - inset, buttonBottom - (ClientSize.Height - inset));
+        if (offset < 0)
+            offset = 0;
+        if (offset != current)
+            AutoScrollPosition = new Point(0, offset);
+
+        HighlightTaskBinding();
+    }
+
+    /// <summary>
+    /// Marks the binding row as the action to take after the overview's hint brought the
+    /// person here. A one-second accent flash was tried first and was too easy to miss: it
+    /// was on screen while the eye was still following the page switch. The mark is the
+    /// Danger variant - red border, icon and label - and it stays until the page is left or
+    /// the row is used, so there is nothing to time out.
+    /// </summary>
+    private void HighlightTaskBinding()
+    {
+        if (IsDisposed || !Visible)
+            return;
+
+        // A binding in flight owns the row: its status line is the message to read.
+        if (_rebindingTask)
+            return;
+
+        if (!_rebindTask.Enabled)
+        {
+            // The inspection that decides whether there is anything to bind has not answered
+            // yet; a mark on a disabled row points at something that cannot be pressed.
+            _pendingTaskHighlight = _checkingTask;
+            return;
+        }
+
+        _pendingTaskHighlight = false;
+        _rebindTask.Variant = ActionButtonVariant.Danger;
+    }
+
+    private void ClearTaskBindingHighlight()
+    {
+        _pendingTaskHighlight = false;
+        if (!IsDisposed && _rebindTask.Variant != ActionButtonVariant.Secondary)
+            _rebindTask.Variant = ActionButtonVariant.Secondary;
     }
 
     /// <summary>

@@ -92,7 +92,7 @@
 | 刷新率 | `120 Hz` | `3120×2080 · 接通电源` | 2 段 = 自动切换的两档，命中当前生效的一档 | `RefreshRateController.Query()` | 显示 |
 | 性能模式 | `智能` / `高性能` / `HUNTER` | `HUNTER 时：由电脑管家控制` | 2 段，命中当前模式 | `PerformanceModeActive` / `HunterModeActive` | 性能模式 |
 
-传感器条里的三项固件读数直接取 `DeviceState` 的 `CpuTemperature` / `Fan1Rpm`+`Fan2Rpm` / `BatteryTemperature`；快照过期（`HasHardwareState` 为假）时三项各自显示 `—`（处理器格是 `— · 24% · 5,4 瓦`），同格里的系统读数照常刷新，原因写在卡片标题行右侧（§52.2），不显示过期数值。这个提示有两个状态：读取进行中是「传感器读取中…」（`Muted`），没读到是「传感器未刷新」（`Danger`），见 §40。
+传感器条里的三项固件读数直接取 `DeviceState` 的 `CpuTemperature` / `Fan1Rpm`+`Fan2Rpm` / `BatteryTemperature`；快照过期（`HasHardwareState` 为假）时三项各自显示 `—`（处理器格是 `— · 24% · 5,4 瓦`），同格里的系统读数照常刷新，原因写在卡片标题行右侧（§52.2），不显示过期数值。这个提示有三个状态：读取进行中是「传感器读取中…」（`Muted`），免 UAC 后台任务未绑定时是可点击的「未授权，点击绑定」（`Accent` 链接，§75），已绑定却没读到是「传感器未刷新」（`Danger`），见 §40。
 
 2.13.6 起传感器卡是两行三列：第一行是固件读数，第二行是操作系统读数。2.18.5 起为两行四列，加入电池功率与 CPU 功耗（§50）。2.19.0 起回到两行三列，一格一个主题，功耗并进处理器格和电池格（§52.5）。
 
@@ -2876,3 +2876,41 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **同卡文案删减**：自检卡片下方「报告位于 %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt。」整句删除——路径在「打开报告」按钮里已经可达，重复一遍只是占高度。「关于」卡片下方的「日志位于 …」保留。
 - **辅助类型**：`CreateActionButton` 的返回类型由 `Button` 收窄为 `FlatActionButton`，状态按钮要改 `Variant`/`Icon`，用基类就得强转。
 - **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 17 个套件全部通过。
+
+## 75. 「系统状态」卡：未绑定与读取失败的区分，以及一键绑定（2.23.5）
+
+- **为什么**：`DeviceState.HasHardwareState` 为假有两个完全不同的原因，原先都写成「传感器未刷新」。一种是任务已绑定、这一轮读取失败或超时；另一种是**这台机器根本没注册免 UAC 后台任务**——每次读取都被 `AreTasksAvailable()` 拦下，一格固件读数都读不到。新用户装完程序第一次打开面板看到的正是后者，而「未刷新」读起来像传感器或程序坏了，正确的下一步是去设置页绑定，界面上却没有一个字提到它。
+- **三态判定**（`OverviewPage.ResolveSensorHint(hasSnapshot, reading, taskBound)`）：有快照 → `Values`；读进行中 → `Reading`；检查明确回答「没有任务」→ `NotAuthorized`；其余（已绑定、或检查还没回答/抛异常）→ `Stale`。顺序即语义：快照压过一切；读取中压过「没授权」，因为刚绑定时正处在读取中，先显示「读取传感器」比先扣一顶「未授权」的帽子准确；而 `bool?` 的问号不算「没有」，检查失败不能诬告一个可能已经绑定的安装。
+- **判定复用**：`PrivilegedHardware.AreTasksAvailable()`——托盘、设置页、硬件写入用的同一个检查（`InspectTaskCore` 比对计划任务 action 的完整路径与参数），没有另写一份注册表/计划任务查询。它在 `Task.Run` 里跑（任务计划器 COM 查询加文件存在性检查，几十毫秒），只在 `RefreshState` 里**没有快照**时问一次，答完写进 `_taskBound`，不在一秒一次的 tick 里重复。
+- **控件**：卡片标题行原先只有 `FadingLabel` 一个状态控件。现在可以再带一个 `FlatActionButton`（`Link` 变体）：`CreateSection(title, description, out Label status, out FlatActionButton link, icon)`，两者右对齐、共用同一个可用宽度，同一时刻只显示一个（用 `_bindHintShown` 记住，不读 `Control.Visible`——页面隐藏时它恒为假）。链接有手型光标、悬停加下划线、颜色 `Accent`，与顶栏更新链接同一种控件，不用 `LinkLabel`。链接对每张卡都创建但默认隐藏：不可见子控件不建窗口句柄，代价只是一个对象。
+- **点击**：`ControlPanelForm.OpenBackgroundAccess()` 复用 `InstallApplicationUpdate` 的写法——`SelectPage(PanelPageKind.Settings)` 后取 `_pages[index]`，再 `SettingsPage.RevealTaskBinding()`。定位不在这条调用链里同步做，而是 `BeginInvoke(ScrollToTaskBinding)` 推到下一条消息：切页会把焦点从刚被点的链接上挪走，而焦点变化会让 WinForms 把新的活动控件（这一页的顶部）滚进视野，同步滚完会被它顶回去；延后一条消息同时保证「这一下点出来的页面」已经排完版，量到的位置才是最终位置。回调里先 `PerformLayout()`、能点时 `_rebindTask.Focus()`（键盘用户按回车就能绑），再滚。
+- **落点：卡片顶部，不是按钮底部**。`ScrollControlIntoView` 只做最小滚动，落点取决于点击时滚到哪儿——实测按钮被顶到视口下沿（用户看到的「出现在底部」），读起来像页面到头了，而不是「该点这里」。现在直接算偏移：`offset = 当前滚动 + 卡片顶 − Space8`，即把这张卡片的标题行滚到视口顶部、上方只留 8 pt。「免 UAC 后台任务」和按钮紧跟其后，下面的「保持亮屏」等卡片继续往下排，点击的人一眼看到自己为什么要来。
+- **矮窗口的降级**：窗口比卡片还矮时（浮动窗口被拉得比 440 pt 还低）两者无法同时满足，改为保证按钮可见——取 `max(卡片顶 − Space8, 按钮下沿 − (视口高 − Space8))`。正常尺寸下第一项总是更大，走的还是卡片对齐。
+- **实测（居中面板，225%）**：滚动条 0 → 1238；视口 483–1972，卡片标题文字在 520、卡片顶边约 501，「免 UAC 后台任务」在 725，「绑定当前路径」在 779–860（即视口内第一屏），下方紧接「保持亮屏」。与用户给的参考图一致。
+- **没有加高亮动画**：第一版认为卡片落在顶部就够了；用户在真机上要求再来一个「落地」信号，于是补了 §76 的标记（常亮红色边框）。这里保留当时的判断依据（为什么没有直接加），实现见 §76。
+- **绑定后立即刷新**：`SettingsPage.RebindTaskAsync` 的 `Bound` 分支调 `ControlPanelForm.AnnounceBackgroundAccessBound()` → `OverviewPage.OnBackgroundTaskBound()`：把 `_taskBound` 置真、进入「读取中」并立刻 `Owner.RequestSensorRefresh()`（托盘侧 `RefreshSensorsAsync(force: true)`，绕过 5 秒节流）。此前用户绑完要等下一次切页或重开面板，格子才不再全是破折号。
+- **宽度**（225%，居中面板 620 pt，卡片内容宽 1095 px，标题行高 44 px）：可用宽度 = 卡片内容右沿 2156 − 标题右沿 − 12 pt 间隔；链接高 40 px、垂直居中，右沿与卡片内容右沿齐平。
+
+  | 语言 | 文案 | 标题 | 链接实测宽 | 可用宽 | 余量 |
+  |---|---|---|---|---|---|
+  | 中文 | 未授权，点击绑定 | 系统状态 | 241 px（107 pt） | 864 px | 623 px |
+  | 英文 | Not authorized, click to bind | State | 353 px（157 pt） | 924 px | 571 px |
+  | 俄文 | Нет прав, нажмите для привязки | Состояние | 425 px（189 pt） | 843 px | 418 px |
+
+  俄文最长，它的标题也最长（`Состояние` 比 `State` 宽 36 pt），仍只用掉可用宽度的 50%，三种语言都没有省略号，标题也没有被挤走。
+- **降级**：读取中、已绑定未读到、有快照三条路径的渲染与改动前逐字逐色一致（同一个 `_sensorStale`、同样的 `Muted`/`Danger`、同一个 `LayoutRight` 计算）。检查抛异常按「已绑定」处理并记 ERROR：「未授权」是一个会让人去点按钮的结论，不能在没答上来时说。
+- **已知边界**：非荣耀机器上任务同样不存在，会看到这条提示，绑定后仍然读不到传感器、退回「传感器未刷新」。程序只面向荣耀笔记本，这里不再加一层硬件检测；真出现「绑定了还是没有读数」，卡片会把两件事分开说，方向至少是对的。
+- **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 18 个套件全部通过（新增 `OverviewPage.SensorHint`：六种组合，含「有快照 + 未绑定」「读取中 + 未绑定」「检查未回答」）。真机（2.23.5，225%，中文界面）——注意本机**当前没有注册免 UAC 后台任务**（`Get-ScheduledTask 'Honor MagicBook Helper Privileged Hardware'` 查不到，日志自 19:31 起每次启动都是 `Privileged hardware task is unavailable`），所以看到的就是未绑定态：系统状态卡标题行右侧是 `Button "未授权，点击绑定"`，点击后落到设置页、卡片对齐到视口顶部，状态行「尚未配置免确认权限…」在按钮下方。定位在**居中面板与浮动窗口各测一遍，且都用真实鼠标坐标点击**（无障碍 `Invoke` 不移动焦点，测不出焦点回滚那条路径）；两种放置都确认过一次按钮贴底的旧落点，再换成现在的卡片对齐。三语宽度是同一台机器上改 `InterfaceLanguage` 重启后逐个量的（量完删掉该值，语言回到跟随系统）。
+- **未验证**：已绑定态的「传感器未刷新」（本机没有任务，绑一次要 UAC 同意，也属于系统改动，留给用户自己点）、绑定成功后那一次立即刷新（同一条 UAC 前置条件）。绑定失败（`Failed`）不触发刷新，只有 `Bound` 才调 `AnnounceBackgroundAccessBound`。
+
+## 76. 跳转后把「绑定当前路径」标红并一直亮着（2.23.5）
+
+- **为什么**：§75 把卡片滚到了视口顶部，但滚动只解决「看得见」，不解决「知道该点哪个」——卡片里还有两个开关，按钮本身是 Secondary，和周围同一副面孔。
+- **第一版是绿色点亮 1 秒，被真机否掉**：临时切到 `ActionButtonVariant.Primary`（Accent 描边），1000 ms 后自己回去。用户反馈「亮灭不够明显」——切页那一瞬间眼睛还在跟页面移动，1 秒的框亮起又灭掉，等于没看见。现在改成**常亮红色边框**，不再计时。
+- **用已有的外观，不新增**：`ActionButtonVariant.Danger`——红描边、红图标、红文字，1 秒也好、常亮也好都是这个变体，不动枚举、不加控件类型、不写自己的颜色。
+- **代价说清楚**：§51 里 `Danger` 的意思是「失败、需要确认的动作、有可用更新」。这里借用它当「就是这里」的定位标记，等于一个颜色担两个意思。之所以接受：面板里最显眼的现成变体只有它，另加一种「高亮」颜色会被 §51 的规则挡住（一个角色一个颜色）。按钮的动作本来就带确认（绑定会弹 UAC），所以红色和「需要确认」也不是完全无关。真机上如果觉得像报错，改回 Primary 常亮只需改一个枚举值。
+- **什么时候亮**：从概览的链接进来时（`RevealTaskBinding` → 滚到位 → `HighlightTaskBinding`）。首次进来 `RefreshTaskStatusAsync` 可能还在后台跑、按钮是禁用态，这时记 `_pendingTaskHighlight`，等 `ApplyTaskInspection` 说可以绑了再亮（并补一次 `Focus()`，回车就能绑）；检查结果是 `Ready`（已经绑好）就不亮。
+- **什么时候撤**：点击按钮（`RebindTaskAsync` 第一件事）、离开设置页或关闭面板（`OnVisibleChanged`）、检查结果变成 `Ready`。**没有定时器**，所以 §76 初版里那套 `_taskHighlightTimer` 与 `Motion.AnimationsEnabled` 判断一并删掉了：它管的是动效，这里只是一个静态状态，系统关掉动画也应该照样标出来。
+- **顺手修掉的绘制缺陷**：`FlatActionButton.Variant` 原来是自动属性，读发生在 `OnPaint` 里，运行时从 Secondary 换到 Danger 不会重绘——要么等指针经过、要么等别的原因触发重画。现在它和 `Active`、`LinkColor`、`Underline` 一样带 `Invalidate()`。`_rebindTask` 的字段类型也从 `Button` 收窄成 `FlatActionButton`（`CreateActionButton` 本来就返回它）。
+- **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 18 个套件全部通过。真机（2.23.5，225%，居中面板，中文）：从概览点「未授权，点击绑定」→ 卡片对齐到视口顶部（§75）、按钮 779–860，跳过去后按钮是红框红字，3 秒后仍在；切到概览再切回设置页，按钮回到 Secondary。截图留在 `.screenshots/`。
+- **未验证**：「首次跳转时按钮仍禁用」那条 pending 路径是否真的被走到（缓存的检查通常赶在下一帧之前返回；两条路径都汇到同一次标记，肉眼一致）。

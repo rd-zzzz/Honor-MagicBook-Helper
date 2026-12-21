@@ -741,6 +741,36 @@ internal sealed class ControlPanelForm : Form
             settings.StartUpdate(update);
     }
 
+    /// <summary>
+    /// Switches to the settings page and brings the row that binds the privileged task into
+    /// view. The overview's state card sends people here when its readings are missing
+    /// because no task exists to read them: a click has to land on the action, not on the
+    /// page the action happens to be on.
+    /// </summary>
+    internal void OpenBackgroundAccess()
+    {
+        var index = PageIndex(PanelPageKind.Settings);
+        if (IsDisposed || index < 0)
+            return;
+
+        SelectPage(index);
+        if (_pages[index] is SettingsPage settings)
+            settings.RevealTaskBinding();
+    }
+
+    /// <summary>
+    /// The privileged task was just bound from the settings page. The overview's dashes were
+    /// missing rights, so it asks the tray for a read at once and stops offering a binding
+    /// that now exists - otherwise the strip would keep its dashes until the next page switch.
+    /// </summary>
+    internal void AnnounceBackgroundAccessBound()
+    {
+        if (_pages.Count > 0 && _pages[0] is OverviewPage overview)
+            overview.OnBackgroundTaskBound();
+        else
+            _requestSensorRefresh();
+    }
+
     internal Task<RefreshRateApplyOutcome> ApplyRefreshRateSetting(bool allowMultiDisplay = false)
         => _applyRefreshRate(allowMultiDisplay);
 

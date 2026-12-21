@@ -2803,6 +2803,14 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **验证**：本机 Windows 11 Build 26300（225% DPI 深色壳层）通过仓库外临时工程实机截图验证了麦克风静音、键盘背光弱、刷新率 120 Hz，以及完整自动消失（`Hide` + 销毁）后二次弹出仍保持完整亚克力无黑底；`verify.ps1` 补充 `ResolveAccentColor` / `StepProgress` / `RateProgress` 与文字缩放上下限断言；`dotnet build` 0 警告 0 错误。渲染器改为共享后，同一进程内重建窗口的卡片同步开销由约 50 ms 降到约 15 ms（仓库外探针实测，首张仍要加载 Direct2D 与 DirectWrite）。2.23.3 的动效用同一探针实测：卡片升起与退场的逐帧位置与原生浮层重合，三张卡片连续弹出、自动消失与中途替换后填充色一致（亚克力未丢）。浅色壳层实机热切换、100%/150% DPI 与 Windows 10 降级路径未经真机实拍确认。
 - **2.23.3 未实测的一项**：音量 → 亮度的原生切换本身没有录到。亮度键走 HID 消费者页的专用用法，扫描码注入、`WM_APPCOMMAND` 与 WMI 改亮度都不弹原生浮层，所以「先完全退场再升起」是按原生的退场与入场动画各自的实测结果推出来的，不是对切换过程的直接观测。
 
+## 67. 控制面板图标改版与概览/触控板页精修（2.23.4）
+
+- **侧边栏导航图标**：`Controls/PanelIcons.cs` 新增 `PanelIcon.Touch`（食指轻点 + 触控弧线）、`PanelIcon.Honor`（盾牌外框 + 几何 `H`）与 `PanelIcon.Activity`（脉冲折线）。`ControlPanelForm.AddNavigation` 中「触控板与触摸屏」改为 `PanelIcon.Touch`，「荣耀服务」改为 `PanelIcon.Honor`，原齿轮 `PanelIcon.Gear` 归还给「设置」，「屏幕与护眼」保持 `PanelIcon.Sun`。
+- **页内与窗口小图标**：`OverviewPage`「系统状态」卡片标题改用 `PanelIcon.Activity`（不再与下方「处理器」重复温度计）；`PanelIcons` 重绘 `Touchpad`（简洁分区矩形、去掉旧圆点）、`Backlight`（顶部三道放射短光线替代半圆弧）、`Pressure`（向下按压箭头 + 底线）、`Touchscreen`（显示器 + 触点圆与上方触控弧线）以及 `PinTop`（斜向图钉替代 `↑` + 顶线）。
+- **概览页 2×2 状态磁贴间距**：`Metrics.cs` 新增 `TileColumnInset = 12`；`OverviewPage.AddTile` 对左列右侧与右列左侧施加对称内边距（左列保持贴齐卡片左边线，右列图标、文字与进度条同步右移 `TileColumnInset`），消除中线两侧分段进度条直接相接粘连的问题。
+- **触控板与触摸屏页精修**：`TouchpadPage` 第一张卡片标题由「触控板手感」改为「触控板」与下方「触摸屏」对称；去掉「振动强度」三档选项按钮内的小波纹图标，与上一行纯文字的「按压灵敏度」按钮统一节奏（保留原有强弱色阶 `TintForPressure` / `TintForHaptics`）；「触摸屏」唯一开关行改用 `PanelIcon.Power` 避免与卡片标题图标重复，三语说明文案微调为「关闭后相当于在设备管理器中禁用触摸屏。」。
+- **验证状态**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 15 个套件全部通过。图标线条本身没有自动化断言，真机深浅色、100%/150%/225% 缩放下的实际形状与中线处进度条的视觉分隔由用户在本机面板中目视确认；本轮的截图证据还没有，下一轮若发现问题先以实拍为准。
+
 
 
 

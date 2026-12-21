@@ -14,12 +14,15 @@ internal enum PanelIcon
     Battery,
     BatteryFull,
     Keyboard,
+    Touch,
     Touchpad,
     TouchpadOff,
     Display,
     Bolt,
     BoltOff,
     Gear,
+    Honor,
+    Activity,
     Chip,
     Range,
     Backlight,
@@ -145,12 +148,15 @@ internal static class PanelIcons
             case PanelIcon.Battery: Battery(stroke, fill); break;
             case PanelIcon.BatteryFull: BatteryFull(stroke, fill); break;
             case PanelIcon.Keyboard: Keyboard(stroke, fill); break;
+            case PanelIcon.Touch: Touch(stroke, fill); break;
             case PanelIcon.Touchpad: Touchpad(stroke, fill); break;
             case PanelIcon.TouchpadOff: TouchpadOff(stroke, fill); break;
             case PanelIcon.Display: Monitor(stroke, fill); break;
             case PanelIcon.Bolt: Bolt(stroke, fill); break;
             case PanelIcon.BoltOff: BoltOff(stroke, fill); break;
             case PanelIcon.Gear: Gear(stroke, fill); break;
+            case PanelIcon.Honor: Honor(stroke, fill); break;
+            case PanelIcon.Activity: Activity(stroke, fill); break;
             case PanelIcon.Chip: Chip(stroke, fill); break;
             case PanelIcon.Range: Range(stroke, fill); break;
             case PanelIcon.Backlight: Backlight(stroke, fill); break;
@@ -318,11 +324,28 @@ internal static class PanelIcons
         Line(stroke, 5.4F, 9.6F, 10.6F, 9.6F);
     }
 
+    /// <summary>Index finger tapping under a touch arc: covers both touchpad and touchscreen.</summary>
+    private static void Touch(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Arc(stroke, 8.0F, 5.6F, 3.2F, 210F, 120F);
+        stroke.StartFigure();
+        stroke.AddLine(6.8F, 10.6F, 6.8F, 5.6F);
+        stroke.AddArc(6.8F, 4.4F, 2.4F, 2.4F, 180F, 180F);
+        stroke.AddLine(9.2F, 5.6F, 9.2F, 8.4F);
+        stroke.AddBezier(9.2F, 8.4F, 11.0F, 8.4F, 11.6F, 9.2F, 11.4F, 11.0F);
+        stroke.AddBezier(11.4F, 11.0F, 11.2F, 12.8F, 10.3F, 13.8F, 8.6F, 13.8F);
+        stroke.AddLine(8.6F, 13.8F, 6.8F, 13.8F);
+        stroke.AddBezier(6.8F, 13.8F, 5.7F, 13.8F, 5.1F, 13.1F, 4.6F, 12.1F);
+        stroke.AddLine(4.6F, 12.1F, 3.9F, 10.6F);
+        stroke.AddArc(3.9F, 9.0F, 2.0F, 2.0F, 155F, 150F);
+        stroke.AddLine(5.6F, 9.4F, 6.8F, 10.6F);
+    }
+
     private static void Touchpad(GraphicsPath stroke, GraphicsPath fill)
     {
-        RoundedRect(stroke, 2, 3.6F, 12, 8.8F, 1.5F);
-        Line(stroke, 2, 9.4F, 14, 9.4F);
-        Dot(fill, 8, 6.5F, 1.2F);
+        RoundedRect(stroke, 2.0F, 3.2F, 12.0F, 9.6F, 1.5F);
+        Line(stroke, 2.2F, 9.8F, 13.8F, 9.8F);
+        Line(stroke, 8.0F, 9.8F, 8.0F, 12.8F);
     }
 
     private static void TouchpadOff(GraphicsPath stroke, GraphicsPath fill)
@@ -410,7 +433,9 @@ internal static class PanelIcons
     private static void Backlight(GraphicsPath stroke, GraphicsPath fill)
     {
         KeyboardKeys(stroke, fill);
-        Arc(stroke, 8, 8.07F, 5, 224, 92);
+        Line(stroke, 8.0F, 2.1F, 8.0F, 3.6F);
+        Line(stroke, 4.8F, 3.1F, 5.6F, 4.2F);
+        Line(stroke, 11.2F, 3.1F, 10.4F, 4.2F);
     }
 
     private static void BacklightLow(GraphicsPath stroke, GraphicsPath fill)
@@ -484,11 +509,12 @@ internal static class PanelIcons
         Polyline(stroke, 10.1F, 6.7F, 11.3F, 5.4F, 12.5F, 6.7F);
     }
 
-    /// <summary>A fingertip pressing on a surface: the force needed to click the touchpad.</summary>
+    /// <summary>Downward press arrow onto a surface line: touchpad click force.</summary>
     private static void Pressure(GraphicsPath stroke, GraphicsPath fill)
     {
-        RoundedRect(stroke, 6.1F, 2.2F, 3.8F, 8.4F, 1.9F);
-        Line(stroke, 2.8F, 12.4F, 13.2F, 12.4F);
+        Line(stroke, 8.0F, 2.4F, 8.0F, 9.4F);
+        Polyline(stroke, 5.4F, 6.8F, 8.0F, 9.4F, 10.6F, 6.8F);
+        Line(stroke, 2.6F, 12.6F, 13.4F, 12.6F);
     }
 
     /// <summary>A panel with two sliders: the Control Center that the edge swipe opens.</summary>
@@ -513,9 +539,8 @@ internal static class PanelIcons
     private static void Touchscreen(GraphicsPath stroke, GraphicsPath fill)
     {
         Monitor(stroke, fill);
-        Dot(fill, 8, 6.8F, 1.3F);
-        Arc(stroke, 8.48F, 6.8F, 3.4F, 212, -64);
-        Arc(stroke, 7.52F, 6.8F, 3.4F, 328, 64);
+        Dot(fill, 8.0F, 7.2F, 1.2F);
+        Arc(stroke, 8.0F, 7.2F, 2.7F, 220F, 100F);
     }
 
     private static void TouchscreenOff(GraphicsPath stroke, GraphicsPath fill)
@@ -542,6 +567,21 @@ internal static class PanelIcons
         stroke.AddBezier(8, 14.2F, 5.2F, 13.1F, 3, 11, 3, 8.1F);
         stroke.AddLine(3, 8.1F, 3, 3.9F);
         stroke.CloseFigure();
+    }
+
+    /// <summary>Shield with a geometric H: HONOR background services and protection.</summary>
+    private static void Honor(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Shield(stroke, fill);
+        Line(stroke, 6.2F, 5.6F, 6.2F, 10.2F);
+        Line(stroke, 9.8F, 5.6F, 9.8F, 10.2F);
+        Line(stroke, 6.2F, 7.9F, 9.8F, 7.9F);
+    }
+
+    /// <summary>Pulse waveform: live system status without duplicating the CPU thermometer.</summary>
+    private static void Activity(GraphicsPath stroke, GraphicsPath fill)
+    {
+        Polyline(stroke, 1.8F, 8.4F, 4.3F, 8.4F, 5.9F, 4.2F, 8.3F, 11.8F, 10.1F, 7.0F, 11.3F, 8.4F, 14.2F, 8.4F);
     }
 
     /// <summary>
@@ -658,11 +698,14 @@ internal static class PanelIcons
         Polyline(stroke, 8.6F, 4.6F, 12.2F, 8, 8.6F, 11.4F);
     }
 
+    /// <summary>Diagonal pushpin: always-on-top window toggle.</summary>
     private static void PinTop(GraphicsPath stroke, GraphicsPath fill)
     {
-        Line(stroke, 3.4F, 2.4F, 12.6F, 2.4F);
-        Line(stroke, 8, 13.6F, 8, 5);
-        Polyline(stroke, 4.8F, 8, 8, 5, 11.2F, 8);
+        Line(stroke, 9.8F, 2.6F, 13.4F, 6.2F);
+        Line(stroke, 10.5F, 3.3F, 6.9F, 6.9F);
+        Line(stroke, 12.7F, 5.5F, 9.1F, 9.1F);
+        Line(stroke, 5.6F, 5.6F, 10.4F, 10.4F);
+        Line(stroke, 8.0F, 8.0F, 3.0F, 13.0F);
     }
 
     private static void Fullscreen(GraphicsPath stroke, GraphicsPath fill)

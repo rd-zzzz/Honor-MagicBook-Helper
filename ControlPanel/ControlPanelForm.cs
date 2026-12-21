@@ -809,7 +809,7 @@ internal sealed class ControlPanelForm : Form
         AddNav(PanelPageKind.Keyboard, "Клавиатура", "Keyboard", "键盘",
             PanelIcon.Keyboard, () => new KeyboardPage(this));
         AddNav(PanelPageKind.Touchpad, "Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板与触摸屏",
-            PanelIcon.Touchpad, () => new TouchpadPage(this));
+            PanelIcon.Touch, () => new TouchpadPage(this));
         AddNav(PanelPageKind.Display, "Дисплей и цвет", "Display & colour", "显示与色彩",
             PanelIcon.Display, () => new DisplayPage(this));
         AddNav(PanelPageKind.EyeCare, "Экран и зрение", "Eye comfort", "屏幕与护眼",
@@ -825,9 +825,9 @@ internal sealed class ControlPanelForm : Form
         }
         AddGroupSeparator();
         AddNav(PanelPageKind.HonorServices, "Службы HONOR", "HONOR services", "荣耀服务",
-            PanelIcon.Gear, () => new HonorServicesPage(this));
+            PanelIcon.Honor, () => new HonorServicesPage(this));
         AddNav(PanelPageKind.Settings, "Настройки", "Settings", "设置",
-            PanelIcon.Settings, () => new SettingsPage(this));
+            PanelIcon.Gear, () => new SettingsPage(this));
     }
 
     /// <summary>

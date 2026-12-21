@@ -82,10 +82,10 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     private void BuildFeelSection(Card card)
     {
-        // Press sensitivity and vibration are the two halves of the same feel; keeping
-        // them under one group saves a header and a status line in the short popup.
+        // The card holds both feel and gestures, so the section header names the device
+        // symmetrically with the Touchscreen card below.
         AddSectionHeader(card,
-            L.T("Ощущение тачпада", "Touchpad feel", "触控板手感"),
+            L.T("Тачпад", "Touchpad", "触控板"),
             null,
             out _, PanelIcon.Touchpad);
 
@@ -112,14 +112,16 @@ internal sealed class TouchpadPage : ControlPanelPage
             pressureChoices, icon: PanelIcon.Pressure));
 
         var hapticsChoices = new List<RadioButton>();
-        foreach (var (level, icon, ru, en, zh) in new[]
+        foreach (var (level, ru, en, zh) in new[]
                  {
-                     (TouchpadHapticsLevel.Low, PanelIcon.HapticsLow, "Низкая", "Low", "低"),
-                     (TouchpadHapticsLevel.Medium, PanelIcon.HapticsMedium, "Средняя", "Medium", "中"),
-                     (TouchpadHapticsLevel.High, PanelIcon.HapticsHigh, "Высокая", "High", "高")
+                     (TouchpadHapticsLevel.Low, "Низкая", "Low", "低"),
+                     (TouchpadHapticsLevel.Medium, "Средняя", "Medium", "中"),
+                     (TouchpadHapticsLevel.High, "Высокая", "High", "高")
                  })
         {
-            var button = CreateChoice(L.T(ru, en, zh), TintForHaptics(level), null, icon);
+            // Text-only choices match the pressure row directly above; the row caption already
+            // carries the haptics icon.
+            var button = CreateChoice(L.T(ru, en, zh), TintForHaptics(level));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)
@@ -208,13 +210,13 @@ internal sealed class TouchpadPage : ControlPanelPage
     {
         var card = CreateSection(
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
-            L.T("То же, что отключить сенсорный экран в диспетчере устройств.",
-                "The same as disabling the touchscreen in Device Manager.",
-                "相当于在设备管理器中禁用触摸屏。"),
+            L.T("При выключении действует так же, как отключение в диспетчере устройств.",
+                "Turning it off is the same as disabling the touchscreen in Device Manager.",
+                "关闭后相当于在设备管理器中禁用触摸屏。"),
             PanelIcon.Touchscreen);
 
         _touchscreen = CreateSwitch(
-            L.T("Включить сенсорный экран", "Enable touchscreen", "启用触摸屏"), PanelIcon.Touchscreen);
+            L.T("Включить сенсорный экран", "Enable touchscreen", "启用触摸屏"), PanelIcon.Power);
         _touchscreen.Enabled = false;
         _touchscreen.CheckedChanged += (_, _) =>
         {

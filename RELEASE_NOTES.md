@@ -1,3 +1,11 @@
+## Honor MagicBook Helper 2.23.4
+
+Changed:
+
+- Redrew the control panel icon set: the sidebar now gives **Touchpad & touchscreen** a tapping finger under a touch arc, **HONOR services** a shield carrying a geometric **H**, and **System state** a pulse waveform, while the gear goes back to **Settings**; `Touchpad`, `Backlight`, `Pressure`, `Touchscreen`, and the always-on-top pin were redrawn on the same 16-unit grid and 1.25 stroke as the rest.
+- Inset the overview's 2×2 state tiles by 12 dp on the side facing the centre hairline, so the segmented meters of the two columns no longer touch across it.
+- Renamed the touchpad card to **Touchpad** so it reads level with **Touchscreen** below, dropped the little haptics icons from the vibration choices so that row matches the text-only sensitivity row above it, gave the touchscreen switch the power icon instead of a second touchscreen icon, and reworded the touchscreen description in Chinese, English, and Russian.
+
 ## Honor MagicBook Helper 2.23.3
 
 Changed:

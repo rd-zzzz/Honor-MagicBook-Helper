@@ -185,7 +185,7 @@ internal sealed class OverviewPage : ControlPanelPage
             L.T("Состояние", "State", "系统状态"),
             null,
             out _sensorStale,
-            PanelIcon.Thermometer);
+            PanelIcon.Activity);
         var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
 
         _hasProcessorPower = PowerSensors.ProcessorAvailable();
@@ -312,13 +312,15 @@ internal sealed class OverviewPage : ControlPanelPage
         var parts = new List<Control> { cell };
 
         // The icon shares the caption line: the value below keeps the full width of the tile.
-        // The icon sits at the card's own left edge and the text at the card's text edge,
-        // where the section title and the sensor captions start as well.
-        var textLeft = Owner.Scale(Metrics.CardTextLeft);
+        // Column 0 stays flush with the card's left edge and stops before the centre hairline;
+        // column 1 starts after the same inset so adjacent tile meters never visually fuse.
+        var leftInset = column > 0 ? Owner.Scale(Metrics.TileColumnInset) : 0;
+        var rightInset = column == 0 ? Owner.Scale(Metrics.TileColumnInset) : 0;
+        var textLeft = leftInset + Owner.Scale(Metrics.CardTextLeft);
         var iconView = new PanelIconView(icon)
         {
             Size = new Size(_iconSize, _iconSize),
-            Location = new Point(0, _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2)),
+            Location = new Point(leftInset, _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2)),
             ForeColor = AppTheme.Muted,
             BackColor = AppTheme.Card,
             Margin = Padding.Empty
@@ -352,13 +354,11 @@ internal sealed class OverviewPage : ControlPanelPage
             Location = new Point(textLeft, _subTop),
             AutoEllipsis = true
         };
-        // Edge to edge, like the hairlines between the tiles and the one in the sensor card:
-        // a meter that starts further right than the icon above it reads as a second left
-        // edge of the card.
+        // Aligned with the tile's own icon edge while stopping clear of the centre divider.
         var meter = new TileMeter(kind)
         {
             Height = _meterHeight,
-            Location = new Point(0, _meterTop),
+            Location = new Point(leftInset, _meterTop),
             Margin = Padding.Empty
         };
 
@@ -386,10 +386,11 @@ internal sealed class OverviewPage : ControlPanelPage
 
         cell.Resize += (_, _) =>
         {
-            subLabel.Width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), cell.ClientSize.Width - textLeft);
-            meter.Width = cell.ClientSize.Width;
+            var contentRight = Math.Max(textLeft, cell.ClientSize.Width - rightInset);
+            subLabel.Width = Math.Max(Owner.Scale(Metrics.MinLabelWidth), contentRight - textLeft);
+            meter.Width = Math.Max(0, contentRight - leftInset);
             chevron.SetBounds(
-                Math.Max(textLeft, cell.ClientSize.Width - _iconSize),
+                Math.Max(textLeft, contentRight - _iconSize),
                 _captionTop + Math.Max(0, (_captionHeight - _iconSize) / 2),
                 _iconSize,
                 _iconSize);

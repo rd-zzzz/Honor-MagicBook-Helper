@@ -92,7 +92,7 @@ The first time you change a hardware setting, Windows shows a UAC prompt once. T
 | **Fn+P** | Turns high performance mode on or off (requires AC power and ≥ 20% battery) |
 | **Ctrl+Win** | Toggles Windows key lock on release (disarms if a third key is pressed, e.g. virtual desktop shortcuts; toggleable on Keyboard page) |
 
-Pressing these keys shows a small notification card at the bottom of the screen (can be turned off in Settings; note that the mic and camera keys have no LED of their own, so disabling cards removes visual feedback). **F7, F8, F10, F12, Fn+R, and the YOYO key** can be remapped on the Keyboard page to any of 23 actions or set to "None"; brightness, volume, backlight, and touchpad keys are handled by firmware and cannot be rebound, though their actions can be assigned to the remappable keys. After wake from sleep, the app restores backlight, touchpad, charge limit, and refresh rate settings.
+Pressing these keys shows a small notification card at the bottom of the screen (automatically switching to a lightweight translucent style in exclusive-fullscreen games; can be turned off in Settings, though the mic and camera keys have no LED of their own, so disabling cards removes visual feedback). **F7, F8, F10, F12, Fn+R, and the YOYO key** can be remapped on the Keyboard page to any of 23 actions or set to "None"; brightness, volume, backlight, and touchpad keys are handled by firmware and cannot be rebound, though their actions can be assigned to the remappable keys. After wake from sleep, the app restores backlight, touchpad, charge limit, and refresh rate settings.
 
 ## Drivers and BIOS
 

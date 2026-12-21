@@ -241,7 +241,7 @@
 
 | 改动了什么 | 同步更新 |
 | --- | --- |
-| 托盘菜单项、命令行参数、功能键行为 | `README.md`、`README.en.md`、`README.ru.md` 的对应表格，三份同步改 |
+| 功能一览、命令行参数、功能键行为 | `README.md`、`README.en.md`、`README.ru.md` 的对应表格，三份同步改 |
 | 新增网络请求 | 在三份 README 的「联网与隐私」里写明 |
 | 控制面板任何改动（信息架构、页面规则、视觉规则、数据来源） | 在 `docs/control-panel-design.md` 里新开一节追加这轮的记录，不要回头整体改写旧章节 |
 | 用户能感知到的变化 | 写进 `RELEASE_NOTES.md` 顶部一节（英文，归入 Added / Changed / Fixed）；顶部一节已经发布过才新开一节并更新 `<Version>`，见[推送与发布](#5-推送与发布必须先问) |

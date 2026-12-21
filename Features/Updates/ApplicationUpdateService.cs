@@ -136,6 +136,10 @@ internal sealed class ApplicationUpdateService
     private static readonly Uri LatestReleasePage =
         new($"https://github.com/{Repository}/releases/latest");
 
+    /// <summary>The release list, for the About card and for whoever wants to read the notes.</summary>
+    internal static readonly Uri ReleasesPage =
+        new($"https://github.com/{Repository}/releases");
+
     // Where GitHub itself sends a release asset: the api answer names github.com, and the
     // redirect that serves the bytes goes to one of the asset stores.
     private static readonly string[] ReleaseAssetHosts =

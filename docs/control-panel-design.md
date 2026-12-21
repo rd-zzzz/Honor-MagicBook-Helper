@@ -2863,3 +2863,16 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **文案**（`SettingsPage.OnCheckForUpdates` 单独一条 catch，Danger 色）：中文「同 IP 对 GitHub 请求次数已达上限，请稍后重试或切换网络节点。」／英文「GitHub rate limit reached for this IP. Try again later or switch network/proxy.」／俄文「Превышен лимит запросов к GitHub с этого IP. Повторите позже или смените сеть/прокси。」
 - **另外两个调用点**：`ApplicationUpdateWatcher`（每 6 小时）与 `DriverManagerForm` 的程序更新行各加一条 catch，只记 INFO、不再误报 ERROR；托盘红点与窗口里的版本状态保持不变——限流说明不了有没有新版本。
 - **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 17 个套件全部通过（新增 `ApplicationUpdateService.RateLimit`：403 且配额为 0、403 仍有配额、403 无该响应头、429、502、200 六种组合）。没有在真机上复现 403 文案——要把本机配额打光才能看到，代价是这台机器一小时内查不了更新；判定与抛出点由用例覆盖。
+
+## 74. 「关于」卡片：检查与安装合并为一个状态按钮（2.23.5）
+
+- **为什么**：卡片上一排三个按钮里，「立即更新」从建卡到第一次检查成功一直是禁用态，占着位置却说不出什么时候能用；而检查失败（限流、断网）时，用户真正需要的「自己去发布页看看」根本没有入口。
+- **状态按钮**：`_checkButton` + `_installButton` 合并成 `_updateAction`（`SettingsPage.SyncUpdateButton`），文案/样式/图标/可用性由同一条状态链决定：`检查更新`（Secondary + `UpdateCheck`，可用）→ `检查中…`（Secondary，禁用）→ `立即更新`（Primary + `Download`，可用）→ `正在下载…`（Primary，禁用）。点击时按 `_pendingUpdate` 分流：有值走 `StartUpdate`，否则走 `OnCheckForUpdates`。
+- **宽度不抖**：`ActionButtonWidth` 把四种状态的文案连同「版本列表」「打开日志」一起测量，`_updateAction` 的 `Size` 建卡后不再变（`AutoSize = false`），换状态只改 `Text`/`Variant`/`Icon`。三种语言下最长的那条仍是 `Проверить обновление` / `Check for updates`（中文四条都在 `ActionButtonMinWidth` 150 以下），所以行宽与改动前逐点一致，第三个按钮仍在 474 点这一行放下。
+- **打开页面就采纳缓存的更新**：`SyncApplicationUpdateState` 末尾调 `AdoptCachedUpdate()`，把 `ApplicationUpdateWatcher.Available` 直接变成 `_pendingUpdate` 并写「发现新版本 …，当前为 …」。省一次 GitHub 请求（也省一次配额），并且用户看到的是「现在就能装」。
+- **失败可重试**：下载抛异常或取消时 `_pendingUpdate` 保留，`RunUpdateAsync` 的 `finally` 与 `SyncApplicationUpdateState` 都回到 `立即更新`（可用），进度条隐藏、状态行写失败原因。
+- **中间按钮**：原「立即更新」的位置改为「版本列表」（`PanelIcon.Open`），打开 `ApplicationUpdateService.ReleasesPage`——由 `Repository` 常量派生的 `https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases`，不写第二份 owner/repo；打不开时状态行给出提示。
+- **与顶栏链接共享禁用态**：`ControlPanelForm` 订阅 `ApplicationUpdateService.ActiveStateChanged`（与 `ApplicationUpdateWatcher.Changed` 同一个 `RequestUpdateLinkRefresh`），`RefreshUpdateLink` 里 `_updateLink.Enabled = !ApplicationUpdateService.IsApplying`。下载从任何入口开始，顶栏链接立刻变灰，卡片按钮同步变「正在下载…」，两端都不会重复触发（`StartUpdate` 自身还有 `_applying` / `IsApplying` 双重守卫）。
+- **同卡文案删减**：自检卡片下方「报告位于 %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt。」整句删除——路径在「打开报告」按钮里已经可达，重复一遍只是占高度。「关于」卡片下方的「日志位于 …」保留。
+- **辅助类型**：`CreateActionButton` 的返回类型由 `Button` 收窄为 `FlatActionButton`，状态按钮要改 `Variant`/`Icon`，用基类就得强转。
+- **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 17 个套件全部通过。

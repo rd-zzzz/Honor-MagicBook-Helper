@@ -71,8 +71,11 @@ internal sealed class SettingsPage : ControlPanelPage
     private Button _resetPosition = null!;
     private Label _updateResult = null!;
     private FlatProgressBar _updateProgress = null!;
-    private Button _checkButton = null!;
-    private Button _installButton = null!;
+    private FlatActionButton _updateAction = null!;
+    private string _checkText = string.Empty;
+    private string _installText = string.Empty;
+    private string _checkingText = string.Empty;
+    private string _downloadingText = string.Empty;
     private Button _selfTestRun = null!;
     private Button _selfTestCopy = null!;
     private Button _selfTestOpen = null!;
@@ -574,10 +577,6 @@ internal sealed class SettingsPage : ControlPanelPage
         _selfTestStatus = CreateStatusLabel();
         section.Controls.Add(_selfTestStatus);
 
-        section.Controls.Add(CreateDescription(L.T(
-            "Отчёт сохраняется в %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt.",
-            "Report is saved in %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt.",
-            "报告位于 %LOCALAPPDATA%\\HonorMagicBookHelper\\hardware-self-test.txt。")));
     }
 
     private async Task RunSelfTestAsync()
@@ -695,31 +694,41 @@ internal sealed class SettingsPage : ControlPanelPage
 
         // One width for the three buttons of this card: rows of different widths read as a
         // pair that was sized by accident, and the longest caption is what should decide
-        // how wide they are.
-        var checkText = L.T("Проверить обновление", "Check for updates", "检查更新");
-        var installText = L.T("Обновить сейчас", "Update now", "立即更新");
+        // how wide they are. The first button changes its caption with the update state, so
+        // every state's caption is measured too: a button that re-measured itself would push
+        // its neighbours sideways the moment a check finished under the pointer.
+        _checkText = L.T("Проверить обновление", "Check for updates", "检查更新");
+        _installText = L.T("Обновить сейчас", "Update now", "立即更新");
+        _checkingText = L.T("Проверка…", "Checking…", "正在检查…");
+        _downloadingText = L.T("Загрузка…", "Downloading…", "正在下载…");
+        var releasesText = L.T("Список версий", "All releases", "版本列表");
         var logText = L.T("Открыть журнал", "Open the log", "打开日志");
-        var actionWidth = ActionButtonWidth(checkText, installText, logText);
+        var actionWidth = ActionButtonWidth(
+            _checkText, _installText, _checkingText, _downloadingText, releasesText, logText);
 
         var row = CreateRow();
-        _checkButton = CreateActionButton(checkText, actionWidth, icon: PanelIcon.UpdateCheck);
-        _checkButton.Click += OnCheckForUpdates;
-        row.Controls.Add(_checkButton);
-
-        // The install button stays in the row, disabled until a check finds something.
-        // It used to appear out of nowhere, which moved the tool button below it and left
-        // a gap the height of an empty row; a disabled button says the same thing - there
-        // is nothing to install yet - without the layout moving. It is the one primary
-        // action of this card: once there is something to install, it is what to press.
-        _installButton = CreateActionButton(installText, actionWidth,
-            variant: ActionButtonVariant.Primary, icon: PanelIcon.Download);
-        _installButton.Enabled = false;
-        _installButton.Click += (_, _) =>
+        // One button for both halves of the update: it checks while there is nothing to
+        // install and installs as soon as there is. Two buttons meant the install action sat
+        // greyed out doing nothing until a check found something, and the row had no room
+        // left for the one action it was actually missing.
+        _updateAction = CreateActionButton(_checkText, actionWidth, icon: PanelIcon.UpdateCheck);
+        _updateAction.Click += (_, _) =>
         {
             if (_pendingUpdate is { } update)
+            {
                 StartUpdate(update);
+                return;
+            }
+
+            OnCheckForUpdates(_updateAction, EventArgs.Empty);
         };
-        row.Controls.Add(_installButton);
+        row.Controls.Add(_updateAction);
+
+        // The release list, for when the check cannot answer: a browser shows what versions
+        // exist even while GitHub rate-limits this address or the update client is blocked.
+        var releases = CreateActionButton(releasesText, actionWidth, icon: PanelIcon.Open);
+        releases.Click += (_, _) => OpenReleasesPage();
+        row.Controls.Add(releases);
 
         // The log is the remaining one-off action of the application and belongs next to
         // the version: this is where a person looks when something is wrong. It shares the
@@ -1255,9 +1264,8 @@ internal sealed class SettingsPage : ControlPanelPage
             return;
 
         _checking = true;
-        _checkButton.Enabled = false;
-        _installButton.Enabled = false;
         _pendingUpdate = null;
+        SyncUpdateButton();
         _updateResult.ForeColor = AppTheme.Muted;
         _updateResult.Text = L.T("Проверка…", "Checking…", "正在检查…");
 
@@ -1286,14 +1294,7 @@ internal sealed class SettingsPage : ControlPanelPage
             if (check.Update is { } update)
             {
                 _pendingUpdate = update;
-                _updateResult.ForeColor = AppTheme.Accent;
-                _updateResult.Text = string.Format(
-                    L.T("Доступно обновление {0}, установлена {1}.",
-                        "{0} is available, {1} is installed.",
-                        "发现新版本 {0}，当前为 {1}。"),
-                    update.Version.ToString(3),
-                    Application.ProductVersion.Split('+')[0]);
-                _installButton.Enabled = true;
+                ShowUpdateAvailable(update);
                 return;
             }
 
@@ -1333,8 +1334,7 @@ internal sealed class SettingsPage : ControlPanelPage
         finally
         {
             _checking = false;
-            if (!IsDisposed)
-                _checkButton.Enabled = true;
+            SyncUpdateButton();
         }
     }
 
@@ -1363,8 +1363,7 @@ internal sealed class SettingsPage : ControlPanelPage
 
         _applying = true;
         _pendingUpdate = update;
-        _checkButton.Enabled = false;
-        _installButton.Enabled = false;
+        SyncUpdateButton();
         _updateResult.ForeColor = AppTheme.Accent;
         _updateResult.Text = L.T("Подключение…", "Connecting…", "正在连接…");
         _updateProgress.Value = 0;
@@ -1406,10 +1405,7 @@ internal sealed class SettingsPage : ControlPanelPage
             // The window can be closed while the download runs: the update itself carries on,
             // there is simply nothing left to write the outcome into.
             if (!IsDisposed)
-            {
-                _checkButton.Enabled = true;
-                _installButton.Enabled = _pendingUpdate is not null;
-            }
+                SyncUpdateButton();
         }
     }
 
@@ -1421,8 +1417,6 @@ internal sealed class SettingsPage : ControlPanelPage
         if (ApplicationUpdateService.IsApplying)
         {
             _pendingUpdate ??= ApplicationUpdateService.ActiveUpdate;
-            _checkButton.Enabled = false;
-            _installButton.Enabled = false;
             _updateProgress.Style = ProgressBarStyle.Continuous;
             _updateProgress.Visible = true;
             _updateResult.ForeColor = AppTheme.Accent;
@@ -1432,14 +1426,13 @@ internal sealed class SettingsPage : ControlPanelPage
                     _updateProgress.Value = Math.Clamp(latest.Percent, 0, 100);
                 _updateResult.Text = latest.Caption();
             }
+            SyncUpdateButton();
             return;
         }
 
         if (_updateProgress.Visible)
         {
             _updateProgress.Visible = false;
-            _checkButton.Enabled = true;
-            _installButton.Enabled = _pendingUpdate is not null;
             if (ApplicationUpdateService.LastFailure is { } failure)
             {
                 if (failure is OperationCanceledException and not TaskCanceledException)
@@ -1453,6 +1446,92 @@ internal sealed class SettingsPage : ControlPanelPage
                     _updateResult.Text = DescribeUpdateFailure(failure);
                 }
             }
+        }
+
+        // A failed download keeps _pendingUpdate, which is what puts "install now" back on
+        // the button for a retry; with nothing pending, the watcher's cached answer is what
+        // the card should be offering.
+        AdoptCachedUpdate();
+        SyncUpdateButton();
+    }
+
+    /// <summary>
+    /// The single update button, in the state the update is in. Every caption used here was
+    /// measured into the row width when the card was built, so the two buttons beside it do
+    /// not move when the caption changes.
+    /// </summary>
+    private void SyncUpdateButton()
+    {
+        if (IsDisposed)
+            return;
+
+        if (_checking)
+            SetUpdateAction(_checkingText, ActionButtonVariant.Secondary, PanelIcon.UpdateCheck, enabled: false);
+        else if (_applying || ApplicationUpdateService.IsApplying)
+            SetUpdateAction(_downloadingText, ActionButtonVariant.Primary, PanelIcon.Download, enabled: false);
+        else if (_pendingUpdate is not null)
+            SetUpdateAction(_installText, ActionButtonVariant.Primary, PanelIcon.Download, enabled: true);
+        else
+            SetUpdateAction(_checkText, ActionButtonVariant.Secondary, PanelIcon.UpdateCheck, enabled: true);
+    }
+
+    private void SetUpdateAction(string text, ActionButtonVariant variant, PanelIcon icon, bool enabled)
+    {
+        _updateAction.Text = text;
+        _updateAction.Variant = variant;
+        _updateAction.Icon = icon;
+        _updateAction.Enabled = enabled;
+    }
+
+    /// <summary>
+    /// The background watcher may already have an answer when the card opens. Taking it turns
+    /// the button into the install action instead of asking GitHub the same question again,
+    /// which is also one request less against the hourly limit.
+    /// </summary>
+    private void AdoptCachedUpdate()
+    {
+        if (_checking || _applying || _pendingUpdate is not null || ApplicationUpdateService.IsApplying)
+            return;
+
+        if (ApplicationUpdateWatcher.Available is not { } cached)
+            return;
+
+        _pendingUpdate = cached;
+        ShowUpdateAvailable(cached);
+    }
+
+    private void ShowUpdateAvailable(ApplicationUpdate update)
+    {
+        _updateResult.ForeColor = AppTheme.Accent;
+        _updateResult.Text = string.Format(
+            L.T("Доступно обновление {0}, установлена {1}.",
+                "{0} is available, {1} is installed.",
+                "发现新版本 {0}，当前为 {1}。"),
+            update.Version.ToString(3),
+            Application.ProductVersion.Split('+')[0]);
+    }
+
+    /// <summary>
+    /// Opens the release list in the default browser. It is the fallback the card was
+    /// missing: a browser shows which versions exist even when the check cannot answer.
+    /// </summary>
+    private void OpenReleasesPage()
+    {
+        try
+        {
+            using var _ = Process.Start(new ProcessStartInfo(ApplicationUpdateService.ReleasesPage.AbsoluteUri)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not open the releases page", exception);
+            _updateResult.ForeColor = AppTheme.Danger;
+            _updateResult.Text = L.T(
+                "Не удалось открыть список версий.",
+                "Could not open the release list.",
+                "无法打开版本列表。");
         }
     }
 

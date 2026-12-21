@@ -731,7 +731,7 @@ internal abstract class ControlPanelPage : Panel
         return Math.Max(Metrics.ActionButtonMinWidth, design);
     }
 
-    protected Button CreateActionButton(
+    protected FlatActionButton CreateActionButton(
         string text, int width = Metrics.ActionButtonDefaultWidth, int height = Metrics.ActionButtonHeight,
         ActionButtonVariant variant = ActionButtonVariant.Secondary, PanelIcon? icon = null)
     {

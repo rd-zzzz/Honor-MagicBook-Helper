@@ -254,12 +254,16 @@ internal sealed class ControlPanelForm : Form
         FormClosed += (_, _) =>
         {
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
-            ApplicationUpdateWatcher.Changed -= OnApplicationUpdateChanged;
+            ApplicationUpdateWatcher.Changed -= RequestUpdateLinkRefresh;
+            ApplicationUpdateService.ActiveStateChanged -= RequestUpdateLinkRefresh;
             _slideAnimator.Dispose();
             _navTooltip.Dispose();
         };
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
-        ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
+        ApplicationUpdateWatcher.Changed += RequestUpdateLinkRefresh;
+        // The link is one of the two places an update can be started from; a download that
+        // begins elsewhere has to grey it out here as well.
+        ApplicationUpdateService.ActiveStateChanged += RequestUpdateLinkRefresh;
 
         // The first page is selected right away: the overview does not touch the
         // hardware while building, so the window opens without delay.
@@ -1280,18 +1284,21 @@ internal sealed class ControlPanelForm : Form
                 + Scale(Metrics.Space8);
         }
         _updateLink.Visible = true;
+        // A running download makes the same link pointless - the settings card owns the
+        // progress now - and pressing it twice must not start the transfer twice.
+        _updateLink.Enabled = !ApplicationUpdateService.IsApplying;
         // A docked control that appears only now reflows the strip on the next layout pass.
         _updateLink.Parent?.PerformLayout();
     }
 
-    private void OnApplicationUpdateChanged()
+    private void RequestUpdateLinkRefresh()
     {
         if (IsDisposed || !IsHandleCreated)
             return;
 
         try
         {
-            // The check runs on a background thread.
+            // Both the check and the download report from a background thread.
             BeginInvoke(RefreshUpdateLink);
         }
         catch (InvalidOperationException)

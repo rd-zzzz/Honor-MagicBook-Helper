@@ -2811,6 +2811,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **触控板与触摸屏页精修**：`TouchpadPage` 第一张卡片标题由「触控板手感」改为「触控板」与下方「触摸屏」对称；去掉「振动强度」三档选项按钮内的小波纹图标，与上一行纯文字的「按压灵敏度」按钮统一节奏（保留原有强弱色阶 `TintForPressure` / `TintForHaptics`）；「触摸屏」唯一开关行改用 `PanelIcon.Power` 避免与卡片标题图标重复，三语说明文案微调为「关闭后相当于在设备管理器中禁用触摸屏。」。
 - **验证状态**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 15 个套件全部通过。图标线条本身没有自动化断言，真机深浅色、100%/150%/225% 缩放下的实际形状与中线处进度条的视觉分隔由用户在本机面板中目视确认；本轮的截图证据还没有，下一轮若发现问题先以实拍为准。
 
+## 68. 底栏移除与顶栏纳入窗口级操作（2.23.4）
+
+- **底栏整体删除**：`ControlPanelForm.BuildFooter` 连同 26 点高的 `DockStyle.Bottom` 状态栏、状态栏上方 1 点分割线一起删掉。底栏原本只放两件事——可用更新链接和置顶图钉——两者都是针对窗口本身而不是某个页面的操作，放进顶栏（`BuildTopBar` 的 `topRight`）才符合「窗口级控件留在标题栏」的原生习惯；删掉后居中面板（690 点）与浮动窗口（470 点）的页面都多出 27 点可读高度，底部分割线也不再和最后一张卡片的上间距叠成两段空白。
+- **顶栏右侧顺序**：`[更新链接] → 间距 → [置顶图钉] → 间距 → [关闭]`。三者都是 `DockStyle.Right`，WinForms 从最后添加的控件向前解析停靠，所以添加顺序是链接、间隔、图钉、间隔、关闭，关闭落在最右并保持 `TopBarPadding` 的 4 点内缩。两个间隔是 4 点宽的 `Panel`（`Metrics.TopBarItemGap`），不用 `Margin`：停靠控件上的 `Margin` 会被布局忽略。
+- **更新链接宽度按文字测量**：原先底栏给链接固定 200 点（`FooterUpdateWidth`），顶栏的宽度要和图钉、关闭共享，固定列在中俄两种文字下不是裁剪就是留出空档。现在 `RefreshUpdateLink` 设置文本后用 `TextRenderer.MeasureText(..., NoPrefix | NoPadding)` 量出像素宽、左右各加 4 点，并在 `Visible` 变化后对父面板 `PerformLayout()`——停靠控件刚变为可见时不会自己触发一次布局。链接仍是 `Link` 变体、`LegendFont`、默认只悬停下划线；没有更新时它不占宽度，顶栏从图钉往左整片是空白。
+- **拖动空白区保留**：浮动模式下 `AttachFloatingDrag` 原本只挂在 `topRight`，现在把两个间隔面板也挂上，三个控件之间的 4 点缝隙也算窗口表面；不挂的话从缝里按下没有任何反应。顶栏顶部 4 点仍是拉高窗口的 `HTTOP`，这段逻辑没动；居中贴底模式不挂拖动。
+- **常量清理**：`Metrics.cs` 删掉 `FooterHeight`、`FooterUpdateWidth`、`FooterPinWidth`，新增 `TopBarItemGap = 4` 与 `TopBarPinWidth = 32`（与 `CloseButtonWidth` 今天同值，但角色不同，按约定分成两个常量）。顶栏高度保持 28，图钉与关闭按 24 点高绘制（28 减去上方 4 点内缩）。
+- **入口与文案同步**：三份 README 的托盘菜单表把「右下角的图钉」改成「右上角」；`SetTopMost`、`InstallApplicationUpdate`、`SettingsPage.StartUpdate` 与 `FlatActionButton` 中描述底部状态栏的注释同步改为顶栏。
+- **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 全部通过。停靠顺序用仓库外一次性探针核对过（空项目按同样的 `topRight` + 五个 `DockStyle.Right` 子控件排版，实测 `link` 在最左、`close` 最右且距右边缘 `TopBarPadding`、四个控件高度都是 24 点），探针用完即删。真机目视（三语下更新链接的宽度、150%/225% 缩放时图钉与关闭的间距、浮动模式从空白区拖动窗口）留待用户在面板里确认；没有做面板截图。
 
 
 

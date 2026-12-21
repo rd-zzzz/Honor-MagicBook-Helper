@@ -173,13 +173,15 @@ internal static class Metrics
     internal const int PanelMinHeight = 430;
     internal const int PanelMargin = 12;
     internal const int WorkAreaMargin = 24;
-    internal const int FooterHeight = 26;
-    internal const int FooterUpdateWidth = 200;
-    internal const int FooterPinWidth = 34;
-    // Seamless top strip of the frameless panel: holds only the close button on the right,
-    // with no system caption bar or window title.
+    // Seamless top strip of the frameless panel: it carries everything that acts on the
+    // window itself - the available update, the always-on-top pin and the quiet close button -
+    // on one line, with no system caption bar or window title.
     internal const int TopBarHeight = 28;
     internal const int TopBarPadding = 4;
+    /// <summary>Blank run that keeps the three strip items apart; a Margin would be ignored on a docked control.</summary>
+    internal const int TopBarItemGap = 4;
+    /// <summary>Width of the always-on-top pin. Deliberately separate from <see cref="CloseButtonWidth"/>, which is the same size today.</summary>
+    internal const int TopBarPinWidth = 32;
     internal const int CloseButtonWidth = 32;
     internal const int FloatingResizeGrip = 4;
 

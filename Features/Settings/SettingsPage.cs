@@ -1330,7 +1330,7 @@ internal sealed class SettingsPage : ControlPanelPage
     /// Downloads and installs the update on this card. The service replaces the running exe
     /// and starts the new build, and that build removes the previous file at startup, so the
     /// whole update is one click and no window switch. Called by the button here, by the
-    /// tray menu and by the footer link through
+    /// tray menu and by the link in the control panel's top strip through
     /// <see cref="ControlPanelForm.InstallApplicationUpdate"/>.
     /// </summary>
     internal void StartUpdate(ApplicationUpdate update)

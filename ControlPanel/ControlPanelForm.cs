@@ -87,7 +87,7 @@ internal sealed class ControlPanelForm : Form
     private readonly List<NavItem> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Dictionary<PanelPageKind, int> _pageIndices = [];
-    private readonly FlatActionButton _footerUpdate = new();
+    private readonly FlatActionButton _updateLink = new();
     private readonly FlatActionButton _topMostToggle = new();
     // The rail shows icons only, so the name of a page has to come from somewhere:
     // a tooltip is the smallest place that still says it in all three languages.
@@ -190,7 +190,7 @@ internal sealed class ControlPanelForm : Form
         MinimizeBox = false;
         // A window that opens over the work in progress must not hide behind it at
         // once. The choice is remembered: it is switched from the tray menu or the
-        // status bar, and the next open should keep it.
+        // pin in the top strip, and the next open should keep it.
         _topMost = HardwareSettings.ControlPanelTopMost;
         // A docked panel is created below the working area, already inside the taskbar strip:
         // it starts as an ordinary window so that even its first frame cannot paint over the
@@ -722,9 +722,9 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>
     /// Starts an application update on the settings page, which owns its download bar.
-    /// Every entry point - the settings button, the status bar link and the tray menu -
-    /// ends here: the driver window is about BIOS and drivers, and opening it for the
-    /// application's own version was a window switch for something unrelated.
+    /// Every entry point - the settings button, the link in the top strip and the tray
+    /// menu - ends here: the driver window is about BIOS and drivers, and opening it for
+    /// the application's own version was a window switch for something unrelated.
     /// </summary>
     internal void InstallApplicationUpdate(ApplicationUpdate update)
     {
@@ -914,20 +914,20 @@ internal sealed class ControlPanelForm : Form
         };
 
         // The order of addition sets the docking: Fill is added first and takes
-        // the remainder after the side panels; the top strip and footer are added
-        // last so both span the full width of the window.
+        // the remainder after the side panels; the top strip is added last so it
+        // spans the full width of the window.
         Controls.Add(_host);
         Controls.Add(separator);
         Controls.Add(sidebarPanel);
         Controls.Add(BuildTopBar());
-        Controls.Add(BuildFooter());
     }
 
     /// <summary>
     /// Seamless top strip replacing the system caption bar: continues the sidebar surface
-    /// and divider to the top edge, omits the window title and icon, and places only a
-    /// quiet close button in the top-right corner. In floating mode the strip also acts
-    /// as the drag handle and top resize edge.
+    /// and divider to the top edge, omits the window title and icon, and carries everything
+    /// that acts on the window itself - the available update, the always-on-top pin and the
+    /// quiet close button - in its top-right corner. In floating mode the blank part of the
+    /// strip also acts as the drag handle and top resize edge.
     /// </summary>
     private Panel BuildTopBar()
     {
@@ -945,6 +945,27 @@ internal sealed class ControlPanelForm : Form
             Padding = new Padding(0, Scale(Metrics.TopBarPadding), Scale(Metrics.TopBarPadding), 0)
         };
 
+        // The strip belongs to the window rather than to a page, so the pin that decides
+        // whether the window stays above others lives here: it stays findable whatever page
+        // is open, and the popup it describes is one surface.
+        //
+        // It is an icon button rather than a labelled check box. The old row drew the pin
+        // twice - once as the icon in front of the caption and once as the box with the tick
+        // - and the caption took the width that the update link needs when the window is
+        // narrowed. The state is carried by the accent colour of the icon, and the name
+        // comes from the tooltip.
+        var topMostText = L.T("Поверх окон", "Always on top", "窗口置顶");
+        _topMostToggle.Icon = PanelIcon.PinTop;
+        _topMostToggle.Variant = ActionButtonVariant.Icon;
+        _topMostToggle.BackColor = AppTheme.Background;
+        _topMostToggle.Dock = DockStyle.Right;
+        _topMostToggle.Width = Scale(Metrics.TopBarPinWidth);
+        _topMostToggle.Margin = Padding.Empty;
+        _topMostToggle.Active = _topMost;
+        _topMostToggle.AccessibleName = topMostText;
+        _navTooltip.SetToolTip(_topMostToggle, topMostText);
+        _topMostToggle.Click += (_, _) => SetTopMost(!_topMost);
+
         var closeText = L.T("Закрыть", "Close", "关闭");
         var closeButton = new FlatActionButton
         {
@@ -958,6 +979,36 @@ internal sealed class ControlPanelForm : Form
         };
         _navTooltip.SetToolTip(closeButton, closeText);
         closeButton.Click += (_, _) => Close();
+
+        // The update prompt is a link, not a button: it points at something, so it underlines
+        // itself under the pointer. Its width is measured from the text when the text is set,
+        // because the three languages write it at different lengths and a fixed column would
+        // either clip the longest or push the pin away from the text in the shortest.
+        _updateLink.Variant = ActionButtonVariant.Link;
+        _updateLink.Dock = DockStyle.Right;
+        _updateLink.Font = AppTheme.LegendFont;
+        _updateLink.BackColor = AppTheme.Background;
+        _updateLink.Margin = Padding.Empty;
+        _updateLink.Visible = false;
+        _updateLink.Click += (_, _) =>
+        {
+            if (ApplicationUpdateWatcher.Available is { } update)
+                InstallApplicationUpdate(update);
+        };
+
+        // The spacers are controls rather than Margins: a Margin is ignored on a docked
+        // control, and the three items are docked so that the strip's blank part stays one
+        // slab the pointer can drag the window by.
+        var updateGap = TopBarSpacer();
+        var pinGap = TopBarSpacer();
+
+        // Docking is resolved from the last added control backwards, so the close button is
+        // added last and sits against the right padding, the pin to its left and the update
+        // link left of that.
+        topRight.Controls.Add(_updateLink);
+        topRight.Controls.Add(updateGap);
+        topRight.Controls.Add(_topMostToggle);
+        topRight.Controls.Add(pinGap);
         topRight.Controls.Add(closeButton);
 
         var topSeparator = new Panel
@@ -979,13 +1030,27 @@ internal sealed class ControlPanelForm : Form
             AttachFloatingDrag(topRight);
             AttachFloatingDrag(topSeparator);
             AttachFloatingDrag(topRail);
+            // The gaps between the three items are window surface too; without this a drag
+            // that starts on one of them would do nothing.
+            AttachFloatingDrag(updateGap);
+            AttachFloatingDrag(pinGap);
         }
 
         topBar.Controls.Add(topRight);
         topBar.Controls.Add(topSeparator);
         topBar.Controls.Add(topRail);
+        RefreshUpdateLink();
         return topBar;
     }
+
+    /// <summary>A blank run of the top strip that keeps two items apart.</summary>
+    private Panel TopBarSpacer()
+        => new()
+        {
+            Dock = DockStyle.Right,
+            Width = Scale(Metrics.TopBarItemGap),
+            BackColor = AppTheme.Background
+        };
 
     private void AttachFloatingDrag(Control surface)
     {
@@ -1056,83 +1121,8 @@ internal sealed class ControlPanelForm : Form
     }
 
     /// <summary>
-    /// A status bar with, when there is one, the available update, and the always-on-top
-    /// pin. The version used to sit on the left; it moved to the about card so the footer
-    /// holds only things that can be acted on.
-    /// </summary>
-    private Panel BuildFooter()
-    {
-        var footer = new Panel
-        {
-            Dock = DockStyle.Bottom,
-            Height = Scale(Metrics.FooterHeight),
-            BackColor = AppTheme.Background
-        };
-
-        // The update prompt is a link, not a button: it sits in the status bar and points at
-        // something, so it underlines itself under the pointer.
-        _footerUpdate.Variant = ActionButtonVariant.Link;
-        _footerUpdate.Dock = DockStyle.Right;
-        _footerUpdate.Width = Scale(Metrics.FooterUpdateWidth);
-        _footerUpdate.Font = AppTheme.LegendFont;
-        _footerUpdate.BackColor = AppTheme.Background;
-        _footerUpdate.Visible = false;
-        _footerUpdate.Click += (_, _) =>
-        {
-            if (ApplicationUpdateWatcher.Available is { } update)
-                InstallApplicationUpdate(update);
-        };
-
-        var separator = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = 1,
-            BackColor = AppTheme.Separator
-        };
-
-        // The sentence about sensor polling used to sit here. It explained the data
-        // rather than showing it, and at 760 points it took the width that the
-        // always-on-top switch needs; the README still says it.
-
-        // The panel is a popup, and whether it stays above other windows is a
-        // property of the popup: putting the toggle next to the version keeps it
-        // findable without a separate settings page.
-        //
-        // It is an icon button rather than a labelled check box. The old row drew the
-        // pin twice - once as the icon in front of the caption and once as the box with
-        // the tick - and the caption took the width that the update link needs when the
-        // window is narrowed. The state is carried by the accent colour of the icon, and
-        // the name comes from the tooltip.
-        var topMostText = L.T("Поверх окон", "Always on top", "窗口置顶");
-        _topMostToggle.Icon = PanelIcon.PinTop;
-        _topMostToggle.Variant = ActionButtonVariant.Icon;
-        _topMostToggle.BackColor = AppTheme.Background;
-        _topMostToggle.Dock = DockStyle.Right;
-        _topMostToggle.Width = Scale(Metrics.FooterPinWidth);
-        _topMostToggle.Margin = Padding.Empty;
-        _topMostToggle.Active = _topMost;
-        _topMostToggle.AccessibleName = topMostText;
-        _navTooltip.SetToolTip(_topMostToggle, topMostText);
-        _topMostToggle.Click += (_, _) => SetTopMost(!_topMost);
-
-        // The settings page has a rail entry of its own now: the gear that used to sit
-        // here was the only way in, and it competed with the update link for the narrow
-        // end of the status bar.
-
-        // Docking is resolved from the last added control backwards, so a right-docked
-        // control added later sits closer to the edge. The pin is added last and is
-        // rightmost, then the update link. The separator is top-docked and comes after
-        // them so that it spans the whole footer.
-        footer.Controls.Add(_footerUpdate);
-        footer.Controls.Add(_topMostToggle);
-        footer.Controls.Add(separator);
-        UpdateFooter();
-        return footer;
-    }
-
-    /// <summary>
     /// Switches the panel above other windows and remembers the choice. Called by
-    /// the status bar toggle and by the tray menu item, so the two cannot disagree.
+    /// the pin in the top strip and by the tray menu item, so the two cannot disagree.
     /// </summary>
     internal void SetTopMost(bool value)
     {
@@ -1257,22 +1247,37 @@ internal sealed class ControlPanelForm : Form
         }
     }
 
-    private void UpdateFooter()
+    /// <summary>
+    /// Shows or hides the update link in the top strip and sizes it to its own text: it
+    /// shares the strip with the pin and the close button, so a fixed column would clip the
+    /// longest of the three languages. Only an available update makes it visible; without
+    /// one, the strip stays blank from the pin leftwards and the window drags from there.
+    /// </summary>
+    private void RefreshUpdateLink()
     {
         if (IsDisposed)
             return;
 
-        if (ApplicationUpdateWatcher.Available is { } update)
+        if (ApplicationUpdateWatcher.Available is not { } update)
         {
-            _footerUpdate.Text = string.Format(
-                L.T("Обновить до {0}", "Update to {0}", "更新到 {0}"),
-                update.Version.ToString(3));
-            _footerUpdate.Visible = true;
+            _updateLink.Visible = false;
+            _updateLink.Parent?.PerformLayout();
+            return;
         }
-        else
-        {
-            _footerUpdate.Visible = false;
-        }
+
+        _updateLink.Text = string.Format(
+            L.T("Обновить до {0}", "Update to {0}", "更新到 {0}"),
+            update.Version.ToString(3));
+        _updateLink.Width =
+            TextRenderer.MeasureText(
+                _updateLink.Text,
+                _updateLink.Font,
+                new Size(int.MaxValue, 0),
+                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width
+            + Scale(Metrics.Space8);
+        _updateLink.Visible = true;
+        // A docked control that appears only now reflows the strip on the next layout pass.
+        _updateLink.Parent?.PerformLayout();
     }
 
     private void OnApplicationUpdateChanged()
@@ -1283,7 +1288,7 @@ internal sealed class ControlPanelForm : Form
         try
         {
             // The check runs on a background thread.
-            BeginInvoke(UpdateFooter);
+            BeginInvoke(RefreshUpdateLink);
         }
         catch (InvalidOperationException)
         {

@@ -98,7 +98,7 @@ The tray menu is for switching a single setting quickly.
 
 | Item | Description |
 | --- | --- |
-| **Open control panel** | See [Control panel](#control-panel). Always on top is switched with the pin button at the bottom right of the panel or on the Settings page |
+| **Open control panel** | See [Control panel](#control-panel). Always on top is switched with the pin button at the top right of the panel or on the Settings page |
 | **Charge limit** | Sets the charge limit, or lifts it to 100% once until unplugged or restarted. Stored in the power controller, so it survives a restart and works while the app is not running |
 | **Keyboard** | Backlight (off / low / high), auto-off timeout (never to 5 minutes, 1 minute by default), backlight on the hour by schedule, F1–F12 hotkey mode (press F1–F12 / press Fn + F1–F12), Windows key lock (Enabled / Keep combos / Block all) |
 | **Touchpad** | Press sensitivity (low / high), vibration strength (low / medium / high), gestures: swipe along the left edge for brightness, the right edge for volume, two fingers left from the right edge to open the panel, press the top-left corner to minimise and the top-right corner to close the current window |

@@ -237,7 +237,7 @@ internal sealed class FlatActionButton : Button
             };
         // The icon of an action is quiet unless the action needs attention: then it takes
         // the colour of the border, so the two cannot be read apart. A button that reports a
-        // state takes the accent instead, which is the only place the footer uses it.
+        // state takes the accent instead, which is the only place the top strip uses it.
         var iconColor = !Enabled
             ? AppTheme.Muted
             : Active ? AppTheme.Accent

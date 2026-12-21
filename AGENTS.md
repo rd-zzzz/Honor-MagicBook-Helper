@@ -44,7 +44,7 @@
 5. **传感器只由托盘读**：面板通过 `ControlPanelForm.RequestSensorRefresh` 请求，经 `NotifySensorsFinished` 拿结果。窗口自己读会和托盘抢同一个命令槽位。系统读数（CPU、内存、磁盘、网络）走用户态 API，不经过特权任务。
 6. **不支持的功能不显示**：菜单项和面板分区先用 `IsSupported()` 或同类检测决定要不要创建，不显示成禁用，也不等用户点了再报错。充电上限、键盘背光、高性能模式目前还没有探测，这是已知缺口，新功能不要照它们写。
 7. **「已应用」只来自真实结果**：服务返回 `Skipped` / `Busy` / `Failed` 时显示对应状态，不能因为命令发出去了就显示成功。
-8. **程序自更新只有一个入口**：托盘、状态栏、设置页的入口都汇到 `ControlPanelForm.InstallApplicationUpdate`；下载、大小与 SHA-256 校验、替换、重启都在 `ApplicationUpdateService` 里完成，页面只画进度。驱动窗口只管 BIOS 和驱动，不提供程序更新。
+8. **程序自更新只有一个入口**：托盘、顶栏（更新链接）、设置页的入口都汇到 `ControlPanelForm.InstallApplicationUpdate`；下载、大小与 SHA-256 校验、替换、重启都在 `ApplicationUpdateService` 里完成，页面只画进度。驱动窗口只管 BIOS 和驱动，不提供程序更新。
 
 ## 工作流程
 

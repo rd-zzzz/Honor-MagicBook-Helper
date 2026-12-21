@@ -1,7 +1,8 @@
-# Honor MagicBook Helper 控制面板 · 设计稿 v1
+# Honor MagicBook Helper 控制面板 · 迭代记录
 
-> 状态：已实现（v2.0.0，2026-12-06）。视觉在评审后按扁平化风格调整过一次，差异见 §2 与 §16，其余规则仍然有效。
-> 目标版本：2.0.0
+> 这不是预先写好、要求照做的设计规范，是 AI 编码代理每次改动控制面板后自己追加的实现记录：数据来源、显示规则、踩过的坑、为什么这么改，写给改下一版的自己（或接手的另一个代理）当外置记忆用。
+> §0–§1 是最初的规划，§2 起每一节对应一轮改动，按时间顺序追加；旧结论变了就在原节里补一句说明现状，不回头整体改写。章节号只会越来越多，不代表优先级，对不上时按标题文字定位（见 AGENTS.md）。
+> 当前记录到：v2.23.3
 > 适用范围：Windows 10/11，.NET 10 WinForms，便携 exe，无第三方 UI 库
 
 ---
@@ -2792,7 +2793,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 
 ---
 
-## 66. Windows 11 原生风格亚克力通知浮层（2.23.2）
+## 66. Windows 11 原生风格亚克力通知浮层（2.23.2–2.23.3）
 
 - **原生硬件指示条材质与版式**：`NotificationOverlay` 在 Windows 11（Build ≥ 22000）上改为无标题栏无外框 DWM 窗口（`WS_POPUP | WS_THICKFRAME | WS_CAPTION` + `WM_NCCALCSIZE` 返回 0 + `WM_NCHITTEST` 返回 `HTCLIENT`），启用 `DWMWA_USE_IMMERSIVE_DARK_MODE`、`DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND`、深色模式下 `DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`（消除外圈亮灰边）与 `DwmExtendFrameIntoClientArea(-1)`，并通过 `SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)` 在非激活窗口（`WS_EX_NOACTIVATE`）下保持实时亚克力磨砂。全程不启用 `WS_EX_LAYERED`（`Form.Opacity`），并在完全隐藏后销毁重建 HWND（配合 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE | SWP_SHOWWINDOW)`），防止 Windows 11 DWM 在 `Hide()` 后永久丢弃亚克力变为纯黑；系统关闭透明效果时回退 `ACCENT_ENABLE_GRADIENT`，Windows 10 保留圆角 `Region` 半透明卡片。深浅色跟随系统壳层 `SystemUsesLightTheme`，并在 `UserPreferenceChanged` 时失效重建。
 - **32bpp 预乘 DIB、DirectWrite 渲染与统一开关图标**：移除子控件 `Label` / `PanelIconView` 及带粗糙 GDI 网格微调的 `DrawThemeTextEx`，新增零依赖 `Controls/DirectWriteText.cs`（原生 `d2d1.dll` + `dwrite.dll` `ID2D1DCRenderTarget` + `IDWriteTextLayout`、`D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE`），以 `Segoe UI Variable Text`（14 dip，自动经 DirectWrite 链接 `Microsoft YaHei` 渲染中文，与 Windows 11 原生 XAML 浮层及 Chromium/Electron 引擎一致）直接绘制到 32bpp `PARGB` DIB（不可用时平滑退回 `TextRenderingHint.AntiAlias`，回退路径的中文用 13 dip、100% 缩放下不低于 14 px）；同时响应 Windows 辅助功能的文字大小设置 `TextScaleFactor`（1.0–2.25×，即该设置的全部范围），单行状态提示与进度条数值共用垂直居中路径，过渡帧按预乘 Alpha 原地缩放像素并同步调节 `AccentPolicy` 透明度。`PanelIcons` 补齐全套斜线关闭态矢量图标（`MicrophoneOff` / `CameraOff` / `BoltOff` / `TouchpadOff` / `TouchscreenOff` / `AwakeOff` / `WinKeyOff`）；新增 `NotificationMeter` 记录，为键盘背光（`BacklightOff` / `BacklightLow` / `BacklightHigh` + 0/1/2 档进度条 + 档位标签）与 `Fn+R` 刷新率切换提供系统强调色进度条（取 `AccentPalette` 暗色 `Light2` / 浅色 `Dark1`）。`DirectWriteText` 按字号在进程内共享（`NotificationOverlay.SharedRenderer`），不随卡片窗口销毁，`Shutdown` 时释放：Windows 11 上每条通知都是新窗口，而重建 Direct2D 工厂与文字格式在界面线程上约需 40 ms，是一张卡片同步开销的大头；创建失败也按字号记住，没有 DirectWrite 的机器直接留在 GDI+ 回退，不在每条通知上重试。

@@ -16,6 +16,7 @@
 | 测试 | 零依赖回归脚本 `.\verify.ps1`；CI（[`.github/workflows/build.yml`](.github/workflows/build.yml)）在构建前执行 `verify.ps1`，随后构建、校验 tag 与 `<Version>` 一致并发布 Release |
 | 命名空间 | 所有类型都在根命名空间 `HonorMagicBookHelper` |
 | 运行形态 | 不带参数 → 常驻托盘；带 `--set-*` / `--apply-*` → 一次性命令行调用（见 `Program.cs` 顶部注释、README「命令行参数」） |
+| 仓库里的隐藏目录 | `.verify/`、`.screenshots/`、`verification/` 是本地验证产物（截图、探针、证据），`.gitignore` 已排除，不提交、不是源码，不需要读 |
 | 产品定位 | 无安装程序、无常驻服务、无遥测 |
 | 上游 | [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)；版本号从 v1.0.0 重新计数；这个地址不随产品改名而改 |
 
@@ -49,6 +50,8 @@
 
 ### 1. 动手前先读
 
+`docs/control-panel-design.md` 不是人工写好的规范，是之前每一轮改动后由 AI 代理自己追加的实现记录（数据来源、显示规则、踩过的坑、为什么这么改），相当于给下一轮自己（或接手的另一个代理）用的外置记忆。改控制面板前先按下表定位该读的章节，改完之后把这轮的发现新开一节追加进去——这一步和改代码同等重要，不是可做可不做的收尾。
+
 | 要改的地方 | 先读 |
 | --- | --- |
 | 控制面板任意页面 | `docs/control-panel-design.md`（每页的降级状态、视觉规则 §51 在这里） |
@@ -56,6 +59,8 @@
 | 和协议有关的文字 | README [开源协议](README.md#开源协议) |
 
 另外读下方[按区域规则](#按区域规则)里对应的小节。
+
+`docs/control-panel-design.md` 里的 `§51`、`§48` 这类章节号会随文档继续增长而漂移（新发现追加在已有小节里，也会插入新编号的小节）。号码对不上时以标题文字去定位，不要假设数字永远准确。
 
 ### 2. 构建与验证
 
@@ -66,7 +71,7 @@
 - 不依赖 WinForms/WMI 的纯逻辑写成静态纯函数（例如 `BatteryProtectionController.Thresholds`），并纳入零依赖的 `.\verify.ps1`（临时目录构建后即删）校验回归。
 - 需要实际跑一段逻辑时，在仓库外建临时项目链接本仓库源码（做法见 `docs/control-panel-design.md` §29.8），跑完就删，永远不进仓库。
   - 离屏验证异步 UI 前先装上 `WindowsFormsSynchronizationContext`，否则 `await` 之后的代码跑在线程池上，读到的控件状态是竞态结果，看起来像产品 bug。
-- 离屏渲染测不出真实点击、键盘焦点和其他缩放比例。没在真机上看过的，在回复和设计稿的验证小节里写明。
+- 离屏渲染测不出真实点击、键盘焦点和其他缩放比例。没在真机上看过的，在回复和 `docs/control-panel-design.md` 对应小节的验证记录里写明。
 - 涉及异步化、并发取消、锁/事件订阅、`Dispose()`、键盘钩子或焦点重绘的改动，提交前必须对照 diff 做一次调用链对抗自审（核对调用线程、`await` 后 `_busy`/代数守卫、外层 `catch` 是否吞取消、提前 `return` 是否跳过收尾、`Dispose` 与工作协程谁先结束）——`dotnet build` 0 警告拦不住竞态与生命周期缺陷。
 
 ### 3. 替换本机正在运行的版本
@@ -147,7 +152,7 @@
 
 ### 控制面板 UI
 
-每页在硬件拒绝、UAC 被取消、命令槽位被占用时显示什么，以 `docs/control-panel-design.md` 为准，不要自己发明错误展示方式。视觉规则的完整说明在设计稿 §51，下面只列容易写错的。
+每页在硬件拒绝、UAC 被取消、命令槽位被占用时显示什么，以 `docs/control-panel-design.md` 为准，不要自己发明错误展示方式。视觉规则的完整说明在该文档 §51，下面只列容易写错的。
 
 **颜色与控件**
 
@@ -209,7 +214,7 @@
 
 ### 协议与第三方代码
 
-- 本仓库采用 MIT 协议（见根目录 [`LICENSE`](LICENSE)）。上游 Wintego/Honor-PC-Helper 已在 Issue #22 确认采用 MIT 协议；保留 `Wintego` 版权与许可声明即可。改相关文字前先读 README [开源协议](README.md#开源协议)。
+- 本仓库采用 MIT 协议（见根目录 [`LICENSE`](LICENSE)）。上游 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 已在仓库根目录提交正式的 [MIT `LICENSE`](https://github.com/Wintego/Honor-PC-Helper?tab=MIT-1-ov-file)；保留 `Wintego` 版权与许可声明即可。改相关文字前先读 README [开源协议](README.md#开源协议)。
 - 引入任何第三方代码前，先查来源仓库自己的协议。公开不等于能复制。
 
 ### 代码风格
@@ -238,7 +243,7 @@
 | --- | --- |
 | 托盘菜单项、命令行参数、功能键行为 | `README.md`、`README.en.md`、`README.ru.md` 的对应表格，三份同步改 |
 | 新增网络请求 | 在三份 README 的「联网与隐私」里写明 |
-| 控制面板信息架构、页面规则、视觉规则 | `docs/control-panel-design.md` |
+| 控制面板任何改动（信息架构、页面规则、视觉规则、数据来源） | 在 `docs/control-panel-design.md` 里新开一节追加这轮的记录，不要回头整体改写旧章节 |
 | 用户能感知到的变化 | 写进 `RELEASE_NOTES.md` 顶部一节（英文，归入 Added / Changed / Fixed）；顶部一节已经发布过才新开一节并更新 `<Version>`，见[推送与发布](#5-推送与发布必须先问) |
 | 会反复出现的约束、照常识会写错的坑 | 本文件对应小节，先按开头的收录标准判断 |
 

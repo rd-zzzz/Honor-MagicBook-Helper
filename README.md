@@ -7,7 +7,7 @@
 
 **简体中文** | [English](README.en.md) | [Русский](README.ru.md)
 
-**Honor MagicBook Helper** 用来管理荣耀 MagicBook 的硬件：充电上限、键盘背光、性能模式、屏幕刷新率、触控板，以及驱动更新。它直接调用笔记本 BIOS 的接口，**不需要安装荣耀电脑管家**。
+**Honor MagicBook Helper** 用来管理荣耀 MagicBook 的硬件：充电上限、键盘背光、性能模式、屏幕刷新率、触控板，以及驱动更新。它直接调用笔记本 BIOS 的接口，**不需要安装荣耀电脑管家**。本项目基于 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 开发，在其硬件接口与托盘框架基础上持续演进。
 
 - **免安装**：一个约 48 MB 的 `HonorMagicBookHelper.exe`，不依赖 .NET 运行时，下载即用。
 - **轻量**：只有一个托盘图标和一个按需打开的面板，没有常驻服务。
@@ -317,16 +317,16 @@ Windows 的电池报告需要**诊断策略服务**（Diagnostic Policy Service�
 产物是 `dist\HonorMagicBookHelper.exe`。
 
 - 代码约定、架构规则和提交流程见 [`AGENTS.md`](AGENTS.md)。
-- 控制面板的设计说明见 [`docs/control-panel-design.md`](docs/control-panel-design.md)。
+- 控制面板的实现记录（AI 编码代理每轮改动后自己追加，供后续迭代当外置记忆用，不是预先写好的规范）见 [`docs/control-panel-design.md`](docs/control-panel-design.md)。
 - 版本历史见 [`RELEASE_NOTES.md`](RELEASE_NOTES.md)。
 
 ## 开源协议
 
-本仓库基于 [MIT 协议](LICENSE)开源。硬件控制部分大多来自 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)（同样采用 MIT 协议），其版权和许可声明保留在 [LICENSE](LICENSE) 中。
+本仓库采用 [MIT 协议](LICENSE)开源。本项目基于同样采用 [MIT 协议](https://github.com/Wintego/Honor-PC-Helper?tab=MIT-1-ov-file)的 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 开发，上游的版权和许可声明保留在 [LICENSE](LICENSE) 中。
 
 ## 致谢
 
-硬件控制部分大多来自 Wintego 的 [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)，本项目在此基础上继续开发。
+本项目基于 Wintego 的 [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper) 开发。早期的硬件接口、特权计划任务、托盘、功能键、驱动更新和程序自更新来自上游；控制面板以及护眼与色彩、音频、功能键动作自定义等功能是本项目之后扩展的。两边此后各自发展。
 
 本仓库不接受捐赠。如果这个工具让你可以卸载荣耀电脑管家，欢迎支持原作者：
 

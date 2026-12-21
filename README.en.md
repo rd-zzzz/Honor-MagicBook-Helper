@@ -7,7 +7,7 @@
 
 [简体中文](README.md) | **English** | [Русский](README.ru.md)
 
-**Honor MagicBook Helper** manages the hardware of HONOR MagicBook laptops: the charge limit, keyboard backlight, performance mode, display refresh rate, touchpad and driver updates. It talks to the laptop's BIOS directly, so **HONOR PC Manager is not needed**.
+**Honor MagicBook Helper** manages the hardware of HONOR MagicBook laptops: the charge limit, keyboard backlight, performance mode, display refresh rate, touchpad and driver updates. It talks to the laptop's BIOS directly, so **HONOR PC Manager is not needed**. It is based on [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper), building on its hardware interface and tray foundation.
 
 - **Portable**: a single `HonorMagicBookHelper.exe` of about 48 MB. No installer, no .NET runtime to install.
 - **Lightweight**: a tray icon and a panel that opens when you need it. No background service.
@@ -317,16 +317,16 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). I
 The output is `dist\HonorMagicBookHelper.exe`.
 
 - Code conventions, architecture rules and the commit workflow: [`AGENTS.md`](AGENTS.md) (in Chinese).
-- Control panel design notes: [`docs/control-panel-design.md`](docs/control-panel-design.md) (in Chinese).
+- Control panel implementation log, appended by the AI coding agent after each change as its own working memory rather than a pre-written spec: [`docs/control-panel-design.md`](docs/control-panel-design.md) (in Chinese).
 - Version history: [`RELEASE_NOTES.md`](RELEASE_NOTES.md).
 
 ## License
 
-This repository is licensed under the [MIT License](LICENSE). Most of the hardware control code comes from [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper), which is also under the MIT License; its copyright and permission notice are preserved in [LICENSE](LICENSE).
+This repository is licensed under the [MIT License](LICENSE). It is based on [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper), which is also under the [MIT License](https://github.com/Wintego/Honor-PC-Helper?tab=MIT-1-ov-file); the upstream copyright and permission notice are preserved in [LICENSE](LICENSE).
 
 ## Acknowledgements
 
-Most of the hardware control code comes from Wintego's [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper); this project builds on it.
+This project is based on Wintego's [Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper). The initial hardware interface, privileged scheduled task, tray app, function keys, driver updates and self-updater come from upstream; the control panel, eye care and color modes, audio profiles, customizable function-key actions and other additions were built here. The two projects have since evolved independently.
 
 This repository does not accept donations. If this tool let you uninstall HONOR PC Manager, please support the original author:
 

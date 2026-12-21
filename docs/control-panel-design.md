@@ -2815,7 +2815,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 
 - **底栏整体删除**：`ControlPanelForm.BuildFooter` 连同 26 点高的 `DockStyle.Bottom` 状态栏、状态栏上方 1 点分割线一起删掉。底栏原本只放两件事——可用更新链接和置顶图钉——两者都是针对窗口本身而不是某个页面的操作，放进顶栏（`BuildTopBar` 的 `topRight`）才符合「窗口级控件留在标题栏」的原生习惯；删掉后居中面板（690 点）与浮动窗口（470 点）的页面都多出 27 点可读高度，底部分割线也不再和最后一张卡片的上间距叠成两段空白。
 - **顶栏右侧顺序**：`[更新链接] → 间距 → [置顶图钉] → 间距 → [关闭]`。三者都是 `DockStyle.Right`，WinForms 从最后添加的控件向前解析停靠，所以添加顺序是链接、间隔、图钉、间隔、关闭，关闭落在最右并保持 `TopBarPadding` 的 4 点内缩。两个间隔是 4 点宽的 `Panel`（`Metrics.TopBarItemGap`），不用 `Margin`：停靠控件上的 `Margin` 会被布局忽略。
-- **更新链接宽度按文字测量**：原先底栏给链接固定 200 点（`FooterUpdateWidth`），顶栏的宽度要和图钉、关闭共享，固定列在中俄两种文字下不是裁剪就是留出空档。现在 `RefreshUpdateLink` 设置文本后用 `TextRenderer.MeasureText(..., NoPrefix | NoPadding)` 量出像素宽、左右各加 4 点，并在 `Visible` 变化后对父面板 `PerformLayout()`——停靠控件刚变为可见时不会自己触发一次布局。链接仍是 `Link` 变体、`LegendFont`、默认只悬停下划线；没有更新时它不占宽度，顶栏从图钉往左整片是空白。
+- **更新链接宽度按文字测量**：原先底栏给链接固定 200 点（`FooterUpdateWidth`），顶栏的宽度要和图钉、关闭共享，固定列在中俄两种文字下不是裁剪就是留出空档。现在 `RefreshUpdateLink` 设置文本后通过 `_updateLink.CreateGraphics()` 在控件所在显示器的 DC 上用 `TextRenderer.MeasureText(..., NoPrefix)`（与 `FlatActionButton` 绘制保持一致、不带 `NoPadding`，避免仅剩 1 px 余量及混合 DPI 截断）量出像素宽、左右各加 4 点，并在 `Visible` 变化后对父面板 `PerformLayout()`——停靠控件刚变为可见时不会自己触发一次布局。链接仍是 `Link` 变体、`LegendFont`、默认只悬停下划线；没有更新时它不占宽度，顶栏从图钉往左整片是空白。
 - **拖动空白区保留**：浮动模式下 `AttachFloatingDrag` 原本只挂在 `topRight`，现在把两个间隔面板也挂上，三个控件之间的 4 点缝隙也算窗口表面；不挂的话从缝里按下没有任何反应。顶栏顶部 4 点仍是拉高窗口的 `HTTOP`，这段逻辑没动；居中贴底模式不挂拖动。
 - **常量清理**：`Metrics.cs` 删掉 `FooterHeight`、`FooterUpdateWidth`、`FooterPinWidth`，新增 `TopBarItemGap = 4` 与 `TopBarPinWidth = 32`（与 `CloseButtonWidth` 今天同值，但角色不同，按约定分成两个常量）。顶栏高度保持 28，图钉与关闭按 24 点高绘制（28 减去上方 4 点内缩）。
 - **入口与文案同步**：三份 README 的托盘菜单表把「右下角的图钉」改成「右上角」；`SetTopMost`、`InstallApplicationUpdate`、`SettingsPage.StartUpdate` 与 `FlatActionButton` 中描述底部状态栏的注释同步改为顶栏。
@@ -2826,7 +2826,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **P0 图标重绘（`Controls/PanelIcons.cs`）**：
   - `Palette`：改为经典调色板单轮廓 + 右下拇指缺口 + 3 个清晰色点（`r = 0.9`），消除原三圆重叠 + 实心点在 16 dp 下的糊团感。
   - `Haptics`：改为中心实心圆点（`r = 1.4`）+ 左右两层宽距弧线（`r = 3.6 / 6.1`），为 16 dp 腾出呼吸空间并与上一行 `Pressure` 视觉协调。
-  - `Copy`：前页收紧为 `7.8×8.8`、后页错位加大至 `2.8` 单位并改用圆角弧线，避免 16 dp 下左下边线粘连。
+  - `Copy`：前页收紧为 `7.8×8.8`、后页错位加大（水平 `3.4`、垂直 `2.6` 单位）并改用圆角弧线，避免 16 dp 下左下边线粘连。
   - `Microphone`（及复用的 `MicrophoneOff`）：整体上移收进 `y = 2.0..14.0` 安全区，消除原底座 `y = 15.4` 顶出 16 网格底边导致的裁切与基线偏沉。
 - **P1 图标区分与细节微调（`Controls/PanelIcons.cs`）**：
   - `KeyboardKeys` / `BacklightLow` / `BacklightHigh`：键盘底座微调至 `y = 6.8..13.6` 留出顶部余量；`BacklightLow` 改为 2 道内收短斜线，`BacklightHigh` 改为 3 道较长扇形放射线，在 16 dp 按钮与通知卡片下清晰区分关 / 弱 / 强三挡。

@@ -1268,13 +1268,17 @@ internal sealed class ControlPanelForm : Form
         _updateLink.Text = string.Format(
             L.T("Обновить до {0}", "Update to {0}", "更新到 {0}"),
             update.Version.ToString(3));
-        _updateLink.Width =
-            TextRenderer.MeasureText(
-                _updateLink.Text,
-                _updateLink.Font,
-                new Size(int.MaxValue, 0),
-                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width
-            + Scale(Metrics.Space8);
+        using (var graphics = _updateLink.CreateGraphics())
+        {
+            _updateLink.Width =
+                TextRenderer.MeasureText(
+                    graphics,
+                    _updateLink.Text,
+                    _updateLink.Font,
+                    new Size(int.MaxValue, 0),
+                    TextFormatFlags.NoPrefix).Width
+                + Scale(Metrics.Space8);
+        }
         _updateLink.Visible = true;
         // A docked control that appears only now reflows the strip on the next layout pass.
         _updateLink.Parent?.PerformLayout();

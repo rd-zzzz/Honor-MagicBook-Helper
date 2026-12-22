@@ -192,10 +192,10 @@ Check whether a firewall blocks `hihonorcloud.com`, `hihonorcdn.com`, `hihonor.c
 ## Uninstall
 
 1. If you want the battery to charge to 100% again, set **Charge limit** to **Off** first (the limit is stored in hardware and persists after deleting the app).
-2. Open **Settings → Uninstall** in the control panel and click **Clean up and exit**. After confirmation, the app removes its scheduled task, autostart entry, local settings/cache, stored touchscreen controller record, and current-user ACPI-WMI / camera key permissions, then exits.
+2. Open **Settings → Uninstall** in the control panel and click **Clean up and exit**. After confirmation, the app re-enables a disabled touchscreen if recorded, removes its scheduled task, autostart entry, local settings/cache, stored touchscreen controller record, and current-user ACPI-WMI / camera key permissions, then exits.
 3. Delete `HonorMagicBookHelper.exe`.
 
-Cleanup does not alter any hardware settings. For scripted removal, run `HonorMagicBookHelper.exe --uninstall-privileged-tasks` from an elevated prompt.
+Cleanup does not alter BIOS/EC hardware settings such as the charge limit. For scripted removal, run `HonorMagicBookHelper.exe --uninstall-privileged-tasks` from an elevated prompt.
 
 ## Known limitations
 

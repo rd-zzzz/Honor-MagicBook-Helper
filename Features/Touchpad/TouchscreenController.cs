@@ -84,6 +84,11 @@ internal static class TouchscreenController
         if (off)
             return;
 
+        ReenumerateSubDevices(deviceInstance);
+    }
+
+    private static void ReenumerateSubDevices(uint deviceInstance)
+    {
         // The parent came up, but we re-enumerate the child collections forcibly:
         // on some machines Windows creates them only via "Scan for hardware
         // changes", and without that touches do not come back. An error here
@@ -99,10 +104,12 @@ internal static class TouchscreenController
     }
 
     /// <summary>
-    /// Controller (parent of the collection) ID. It is remembered under HKLM (admin-only):
-    /// for a disabled controller the child collections disappear from enumeration, and it still
-    /// has to be enabled by the same name without trusting an HKCU value from user scope.
-    /// Live discovery takes priority when the touchscreen is enabled.
+    /// Controller (parent of the collection) ID. Resolution order:
+    /// 1. Live present HID touchscreen collection (when enabled).
+    /// 2. Stored HKLM record (admin-only, so user scope cannot redirect the privileged call).
+    /// 3. Phantom HID touchscreen collection whose parent controller is still present in the
+    ///    tree and disabled (CM_PROB_DISABLED), so the switch stays recoverable even if the
+    ///    HKLM record was removed while the touchscreen was off.
     /// </summary>
     private static string? FindControllerId(bool persistToMachine = false)
     {
@@ -118,7 +125,13 @@ internal static class TouchscreenController
         }
 
         var stored = ReadStoredControllerId();
-        return !string.IsNullOrEmpty(stored) && Locate(stored, out _) ? stored : null;
+        if (!string.IsNullOrEmpty(stored) && Locate(stored, out _))
+            return stored;
+
+        var disabledController = DiscoverDisabledControllerId();
+        if (disabledController is not null && persistToMachine)
+            WriteStoredControllerId(disabledController);
+        return disabledController;
     }
 
     private static string? ReadStoredControllerId()
@@ -147,11 +160,32 @@ internal static class TouchscreenController
         }
     }
 
-    /// <summary>Removes the HKLM touchscreen controller record during uninstall cleanup.</summary>
+    /// <summary>
+    /// Re-enables the recorded touchscreen controller if it is currently disabled, then removes
+    /// the HKLM record during uninstall cleanup. If re-enabling fails, the record is kept so
+    /// the device does not become stranded without an entry point to turn it back on.
+    /// </summary>
     internal static void CleanupMachineState()
     {
         try
         {
+            var stored = ReadStoredControllerId();
+            if (!string.IsNullOrEmpty(stored)
+                && Locate(stored, out var deviceInstance)
+                && IsDisabled(deviceInstance))
+            {
+                var enableResult = NativeMethods.CM_Enable_DevNode(deviceInstance, 0);
+                if (enableResult != 0)
+                {
+                    AppLog.Error(
+                        $"Could not re-enable touchscreen controller '{stored}' during cleanup (code {enableResult}); " +
+                        "keeping HKLM record so it can still be recovered");
+                    return;
+                }
+
+                ReenumerateSubDevices(deviceInstance);
+            }
+
             using var key = Registry.LocalMachine.OpenSubKey(MachineRegistryPath, writable: true);
             if (key is null)
                 return;
@@ -192,6 +226,53 @@ internal static class TouchscreenController
                     continue;
 
                 return ReadInstanceId(set, ref info);
+            }
+        }
+        finally
+        {
+            NativeMethods.SetupDiDestroyDeviceInfoList(set);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Fallback for when the touchscreen controller is disabled and its HKLM record is missing.
+    /// Enumerates all HID class nodes (including phantom children), resolves the parent directly
+    /// via <c>info.DevInst</c> (normal CM_Locate_DevNode fails on phantom nodes), and accepts
+    /// only a parent that is still present in the device tree with <c>CM_PROB_DISABLED</c> so
+    /// previously attached external USB touchscreens are not misidentified.
+    /// </summary>
+    private static string? DiscoverDisabledControllerId()
+    {
+        var classGuid = NativeMethods.GuidDevClassHid;
+        var set = NativeMethods.SetupDiGetClassDevsW(
+            ref classGuid, IntPtr.Zero, IntPtr.Zero, 0);
+        if (set == new IntPtr(-1))
+            return null;
+
+        try
+        {
+            for (uint index = 0; ; index++)
+            {
+                var info = new NativeMethods.SpDevInfoData
+                {
+                    Size = (uint)Marshal.SizeOf<NativeMethods.SpDevInfoData>()
+                };
+                if (!NativeMethods.SetupDiEnumDeviceInfo(set, index, ref info))
+                    break;
+
+                var hardwareIds = ReadHardwareIds(set, ref info);
+                if (!hardwareIds.Any(id => id.Contains(TouchscreenHardwareId, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var parentId = ParentIdOf(info.DevInst);
+                if (parentId is not null
+                    && Locate(parentId, out var parentInstance)
+                    && IsDisabled(parentInstance))
+                {
+                    return parentId;
+                }
             }
         }
         finally

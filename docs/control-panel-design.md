@@ -3078,3 +3078,16 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `KeyboardPage.BuildHotkeySection` 将「恢复默认」按钮从功能键列表底部移至「功能键」标题块右上角并排显示。
   - `SettingsPage` 将三处单按钮改为同行右置：「启动与通知 → 免 UAC 后台任务」的「绑定当前路径」（保留 `_rebindTask` 引用与 `RevealTaskBinding` / `ScrollToTaskBinding` 滚动定位）、「驱动与 BIOS」的「打开驱动与 BIOS 更新」、以及「卸载」的「清理并退出」。
 - **未验证**：需替换运行版本后在真机确认中/英/俄三语（尤其是俄文较长标题与说明折行）及不同 DPI 缩放下四处按钮与左侧文案的对齐间距，以及从「系统状态」点击「未授权，点击绑定」跳转到「绑定当前路径」时的滚屏位置与红框高亮。
+
+## 92. 修复触摸屏关闭状态下清理后开关消失并支持幻影兜底恢复（未发版）
+
+- **问题**：关闭触摸屏会禁用 I2C HID 父控制器（如 `ACPI\FTSC1000\2`，问题代码 `22 = CM_PROB_DISABLED`），其下 HID 集合变为幻影设备。此前 `CleanupMachineState()` 会直接删除 `HKLM\SOFTWARE\HonorMagicBookHelper\TouchscreenControllerId` 而不检查控制器是否仍被禁用；再次启动时 `FindControllerId()` 仅按 `DIGCF_PRESENT` 枚举在线设备并查 HKLM 记录，两步皆空，导致 `IsSupported()` 返回 `false`、开关消失且 `--set-touchscreen-off false` 也无法恢复。
+- **本机只读探针实测（2026-12-22，处于「父节点禁用 + 子设备幻影」状态）**：
+  - 保留 HID 类过滤并去掉 `DIGCF_PRESENT` 共枚举 43 个设备，命中幻影集合 `HID\FTSC1000&COL01`（`ReadHardwareIds` 完整读取 multi-sz 含 `UP:000D_U:0004`）。
+  - 幻影子设备通过 `CM_Get_Parent(info.DevInst)` 可直接拿到父节点 `ACPI\FTSC1000\2`（`CM_Locate_DevNode(NORMAL)` 返回 `0x0D` 失败，`DEVPKEY_Device_Parent` 亦不可用）。
+  - 父节点满足 `Locate(NORMAL)` 成功且 `IsDisabled`（问题代码 `0x16` / 22）。
+- **改动**：
+  - `TouchscreenController.CleanupMachineState()`：删除 HKLM 记录前，若已记录控制器在线且处于 `CM_PROB_DISABLED`，先调用 `CM_Enable_DevNode` 并 `CM_Reenumerate_DevNode` 恢复；启用失败则记录日志并保留 HKLM 记录，避免设备失联。
+  - `TouchscreenController.FindControllerId()`：改为三级顺序（在线 HID 枚举 → HKLM 记录 → `DiscoverDisabledControllerId()` 幻影兜底）。兜底仅枚举 HID 类节点，用 `ParentIdOf(info.DevInst)` 取父节点，并严格校验父节点 `Locate(NORMAL)` 且 `IsDisabled` 为真，避免历史外接 USB 触摸便携屏误报；切换时自动回写 HKLM 记录实现自愈。
+  - 同步更新 `SettingsPage.ConfirmCleanUp()` 三语确认文案、三份 `README` 卸载说明与 `RELEASE_NOTES.md`。
+- **未验证**：需替换运行版本后在当前「父节点禁用、无 HKLM 记录」的真机状态下直接启动验证：控制面板「触控」页应重新显示关闭状态的触摸屏开关，打开后触摸恢复且 HKLM 记录自动重建；再测一次「关闭触摸屏 → 清理并退出」确认触摸屏被自动重新启用。

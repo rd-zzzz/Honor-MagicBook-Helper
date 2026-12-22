@@ -40,11 +40,62 @@ internal static class WallpaperSync
 
     private static bool? _lastDark;
 
-    /// <summary>Remembers the mode at launch: the first change is a change, not the state.</summary>
+    /// <summary>
+    /// Remembers the mode at launch and reconciles the wallpaper in the background only if
+    /// the desktop still shows the opposite configured wallpaper (for example when the
+    /// Windows theme flipped while the helper was not running), leaving manual wallpapers,
+    /// slideshows and Windows Spotlight untouched.
+    /// </summary>
     internal static void Start()
     {
         lock (Gate)
             _lastDark = SystemTheme.IsDark;
+
+        if (HardwareSettings.WallpaperSyncEnabled)
+            _ = Task.Run(ReconcileAtStartup);
+    }
+
+    internal static bool ShouldReconcileAtStartup(
+        bool syncEnabled,
+        bool isDark,
+        bool isSlideshow,
+        string? currentWallpaper,
+        string? lightPath,
+        string? darkPath)
+    {
+        if (!syncEnabled || isSlideshow || string.IsNullOrWhiteSpace(currentWallpaper))
+            return false;
+
+        var target = isDark ? darkPath : lightPath;
+        var opposite = isDark ? lightPath : darkPath;
+        if (string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(opposite))
+            return false;
+
+        return string.Equals(currentWallpaper, opposite, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(currentWallpaper, target, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void ReconcileAtStartup()
+    {
+        try
+        {
+            if (!ShouldReconcileAtStartup(
+                    HardwareSettings.WallpaperSyncEnabled,
+                    SystemTheme.IsDark,
+                    DesktopWallpaper.IsSlideshow,
+                    DesktopWallpaper.Current(),
+                    HardwareSettings.WallpaperLightPath,
+                    HardwareSettings.WallpaperDarkPath))
+            {
+                return;
+            }
+
+            SwitchToCurrentMode();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Startup wallpaper reconciliation failed", exception);
+        }
     }
 
     /// <summary>Called from the system preference event, which fires for any such change.</summary>

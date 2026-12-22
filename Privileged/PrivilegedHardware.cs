@@ -464,11 +464,13 @@ internal static class PrivilegedHardware
         KeyboardBacklightLevel level, Elevation elevation = Elevation.Interactive)
         => Task.Run(() => TryRunTask(elevation, "--apply-keyboard-backlight", level.ToString()));
 
-    internal static Task<bool> TryRunBacklightTimeoutTaskAsync(ushort seconds)
-        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-keyboard-backlight-timeout", seconds.ToString()));
+    internal static Task<bool> TryRunBacklightTimeoutTaskAsync(
+        ushort seconds, Elevation elevation = Elevation.Interactive)
+        => Task.Run(() => TryRunTask(elevation, "--apply-keyboard-backlight-timeout", seconds.ToString()));
 
-    internal static Task<bool> TryRunFnLockTaskAsync(FnLockMode mode)
-        => Task.Run(() => TryRunTask(Elevation.Interactive, FnLockArgument, mode.ToString()));
+    internal static Task<bool> TryRunFnLockTaskAsync(
+        FnLockMode mode, Elevation elevation = Elevation.Interactive)
+        => Task.Run(() => TryRunTask(elevation, FnLockArgument, mode.ToString()));
 
     internal static Task<bool> TryRunBatteryTaskAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-battery-mode", mode.ToString()));
@@ -543,15 +545,20 @@ internal static class PrivilegedHardware
         => Task.Run(() => TryRunTask(Elevation.Never, BacklightStateArgument, $"{level},{seconds}"));
 
     /// <summary>
-    /// Combines backlight state and charge-limit verification/restoration into one privileged launch
-    /// for post-wake recovery so two timers do not contend on the single command slot.
+    /// Combines backlight state, charge-limit and optional Fn Lock verification/restoration into
+    /// one privileged launch for startup/post-wake recovery without contending on the command slot.
     /// </summary>
     internal static Task<bool> TryRunResumeStateTaskSilentlyAsync(
-        KeyboardBacklightLevel? level, ushort seconds, BatteryProtectionMode? batteryMode)
-        => Task.Run(() => TryRunTask(
-            Elevation.Never,
-            ResumeStateArgument,
-            $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")}"));
+        KeyboardBacklightLevel? level,
+        ushort seconds,
+        BatteryProtectionMode? batteryMode,
+        FnLockMode? fnLockMode = null)
+    {
+        var payload = fnLockMode is { } fnLock
+            ? $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")},{fnLock}"
+            : $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")}";
+        return Task.Run(() => TryRunTask(Elevation.Never, ResumeStateArgument, payload));
+    }
 
     internal static Task<bool> TryReadSensorsSilentlyAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.Never));
@@ -736,7 +743,7 @@ internal static class PrivilegedHardware
                     ? s => s with { KeyboardBacklightMode = stateMode }
                     : null;
 
-            case ResumeStateArgument when TryParseResumeState(value, out var resumeLevel, out _, out var resumeBattery):
+            case ResumeStateArgument when TryParseResumeState(value, out var resumeLevel, out _, out var resumeBattery, out var resumeFnLock):
                 return s =>
                 {
                     if (resumeLevel is { } targetLevel && ToBacklightMode(targetLevel) is { } resumeMode)
@@ -746,6 +753,8 @@ internal static class PrivilegedHardware
                         var (rStart, rEnd) = BatteryProtectionController.Thresholds(targetBattery);
                         s = s with { ChargeStart = rStart, ChargeEnd = rEnd };
                     }
+                    if (resumeFnLock is { } targetFnLock)
+                        s = s with { FnLockMode = FnLockController.ToRaw(targetFnLock) };
                     return s;
                 };
 
@@ -778,7 +787,7 @@ internal static class PrivilegedHardware
             case BacklightStateArgument when TryParseBacklightState(value, out var stateLevel, out var stateSeconds):
                 new KeyboardBacklightController().SetState(stateLevel, stateSeconds);
                 return true;
-            case ResumeStateArgument when TryParseResumeState(value, out var resumeLevel, out var resumeSeconds, out var resumeBattery):
+            case ResumeStateArgument when TryParseResumeState(value, out var resumeLevel, out var resumeSeconds, out var resumeBattery, out var resumeFnLock):
                 if (resumeLevel is { } targetLevel)
                     new KeyboardBacklightController().SetState(targetLevel, resumeSeconds);
                 if (resumeBattery is { } targetBattery)
@@ -787,6 +796,8 @@ internal static class PrivilegedHardware
                     if (HardwareSensorController.ReadBatteryThresholds() != expected)
                         new BatteryProtectionController().SetMode(targetBattery);
                 }
+                if (resumeFnLock is { } targetFnLock && HardwareSensorController.ReadFnLockMode() != targetFnLock)
+                    new FnLockController().SetMode(targetFnLock);
                 return true;
             case FnLockArgument when Enum.TryParse<FnLockMode>(value, true, out var fnLockMode) && Enum.IsDefined(fnLockMode):
                 new FnLockController().SetMode(fnLockMode);
@@ -871,13 +882,22 @@ internal static class PrivilegedHardware
         out KeyboardBacklightLevel? level,
         out ushort seconds,
         out BatteryProtectionMode? batteryMode)
+        => TryParseResumeState(value, out level, out seconds, out batteryMode, out _);
+
+    internal static bool TryParseResumeState(
+        string value,
+        out KeyboardBacklightLevel? level,
+        out ushort seconds,
+        out BatteryProtectionMode? batteryMode,
+        out FnLockMode? fnLockMode)
     {
         level = null;
         seconds = 0;
         batteryMode = null;
+        fnLockMode = null;
 
         var parts = value.Split(',');
-        if (parts.Length != 3 || !ushort.TryParse(parts[1], out seconds))
+        if (parts.Length is not (3 or 4) || !ushort.TryParse(parts[1], out seconds))
             return false;
 
         if (!string.Equals(parts[0], "none", StringComparison.OrdinalIgnoreCase))
@@ -894,7 +914,14 @@ internal static class PrivilegedHardware
             batteryMode = parsedBattery;
         }
 
-        return level.HasValue || batteryMode.HasValue;
+        if (parts.Length == 4 && !string.Equals(parts[3], "none", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<FnLockMode>(parts[3], true, out var parsedFnLock) || !Enum.IsDefined(parsedFnLock))
+                return false;
+            fnLockMode = parsedFnLock;
+        }
+
+        return level.HasValue || batteryMode.HasValue || fnLockMode.HasValue;
     }
 
     /// <summary>

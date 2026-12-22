@@ -7,6 +7,8 @@ Changed:
 Fixed:
 
 - The battery percentage no longer shows a dash on a machine that reports a normal charge state. `BatteryChargeStatus.Unknown` is `0xFF` (every bit set), so the old bitwise test rejected any real flag combination and treated the reading as unknown: the overview's battery tile, the battery page title and its range marker, the low-battery reminders and the performance-mode charge check all inherited it.
+- Keyboard backlight level and auto-off timeout (including **Always on**), F1–F12 hotkey mode (`FnLock`), and performance mode now survive cold boots and wake-ups instead of being overwritten by the first startup sensor poll. User choices are stored in dedicated preferred keys (`PreferredKeyboardBacklightLevel`, `PreferredFnLockMode`, `PreferredPerformanceModeActive`) that sensor polling does not overwrite; startup now reads the real EC state first and then restores drifted keyboard backlight/timeout, Fn Lock, automatic AC **Best performance**, and manual performance mode (when on AC with at least 20% charge and not in HUNTER mode).
+- Theme-synced desktop wallpaper now reconciles in the background at startup when **Switch wallpaper with theme** is enabled and the desktop is still showing the opposite configured picture (for example, after a Windows light/dark theme change while the helper was not running), leaving manual wallpapers, slideshows, and Windows Spotlight untouched.
 
 ## Honor MagicBook Helper 2.23.5
 

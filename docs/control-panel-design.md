@@ -2583,6 +2583,8 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 | 幻灯片与聚焦 | 直接覆盖，卡内说明只在当前是幻灯片时出现一句 | 系统行为，不终止幻灯片就换不了图；限制成立时才提示 |
 | 启动时 | 只把当时的深浅色记作基线，不纠正壁纸 | 否则每次开机都会覆盖用户手动设的背景 |
 
+> 2.23.6 起这一行作废：开关开启时，启动会在后台纠正一次壁纸，见 §83。
+
 ### 54.3 实现与降级
 
 | 项 | 位置 |
@@ -2966,3 +2968,30 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `ControlPanelPage.PowerWord` 在真正 `Unknown (0xFF)` 时会被 `HasFlag(Charging)` 误判为「充电中」。
 - **修复**：在 `State/DeviceStateReader.cs` 新增唯一判定入口 `DeviceState.BatteryPercent(status, lifePercent)`——用 `status != BatteryChargeStatus.Unknown` 等值判断 `0xFF`，用 `(status & BatteryChargeStatus.NoSystemBattery) == 0` 按位排除无电池，再校验 `lifePercent is >= 0 and <= 1f`（WinForms 会把 Win32 的 `255` 夹紧成 `1.0f`，所以必须先判 `status`）。上述四处全部改为调用它，`PowerWord` 先排除 `Unknown`。
 - **验证**：`verify.ps1` 新增 `DeviceState.BatteryPercent` 套件（覆盖 `High | Charging`、`Charging`、`High`、`Low`、`Critical`、`0`、`Unknown`、`NoSystemBattery` 与越界值）。
+
+## 82. 键盘背光、Fn Lock 与高性能模式的「偏好值」及启动/唤醒恢复（未发版）
+
+- **问题**：启动后的首轮传感器读取（`HardwareSensorController.ReadAndStore`）把 EC 当前值写回 `KeyboardBacklight`、`FnLock`、`PerformanceModeActive`。冷启动或睡眠后固件已把这些值复位，于是「要恢复成什么」在读到真实状态之前就被冲掉：开机后第一次轮询把上次选的背光等级改成 Off，之后唤醒恢复用的就是这个 Off；熄灭时间（含 0 常亮）开机后丢失。高性能模式在 `Suspend` 时被主动关闭、`Resume` 时 `PerformanceModeActive` 直接置 false，之后没有任何路径再打开，手动开启的模式每次唤醒都停在关闭。Fn Lock 根本不在 `--apply-resume-state` 的载荷里，README 写的「唤醒后恢复」实际没有发生。
+- **偏好值**（`State/HardwareSettings.cs`）：新增 `PreferredKeyboardBacklight`、`PreferredFnLock`、`PreferredPerformanceMode`，只在用户主动选择时写——托盘菜单、键盘页、电池页、Fn+空格的 `0x2B1–0x2B3` 事件、Fn+P 的 `0x2A0 / 0x2A1 / 0x2A6` 事件。传感器轮询、随电源自动切换、睡眠前关闭、HUNTER 事件（`0x2A8`）都不碰它们。构造托盘时用 `SeedPreferred*` 从旧值迁移一次（与 `SeedPreferredBatteryProtection` 同一做法）。
+- **启动顺序**（`VerifyStartupBatteryAndSensorsAsync`）：一次性充满检查 → 读传感器 → `RestoreStartupHardwareStateAsync` → 校验充电上限 → 随电源自动切换 → `RestoreManualPerformanceModeAsync`。先读再恢复：用快照里的真实 EC 值与偏好比较，只在漂移时写。
+  - 背光（`ShouldRestoreBacklightAtStartup`）：等级与快照不一致就重写等级+时间；用户显式设过熄灭时间（含 0）时每次启动都重写一次——EC 没有时间读取接口，冷启动可能复位计时器。两者都没存过就不动固件。
+  - Fn Lock（`ShouldRestoreAtStartup`）：`FnLockSupported` 且偏好与快照不一致才写。
+- **`--apply-resume-state`**：载荷扩成 4 段 `level,seconds,battery,fnLock`，第 4 段可省略、`none` 表示不处理，旧的 3 段仍能解析（`AreTasksAvailable()` 比对完整路径，任务指向的就是当前进程这份 exe）。特权实例里 Fn Lock 先 `GFRS` 读、不同才 `SFRS` 写；`SnapshotPatchFor` 同步把 `FnLockMode` 写回快照，否则唤醒后回填的那次读取会把旧值盖回去。
+- **唤醒**（`RestoreHardwareAfterResumeAsync`）：首轮恢复带上 Fn Lock（成功一次后不再带）；循环结束后追加 `ApplyAutoWindowsPowerModeAsync("resume")` 与 `RestoreManualPerformanceModeAsync("resume")`，都走 `Elevation.Never`。
+- **手动高性能模式**（`ShouldRestoreManualAtStartup`）：「随电源自动切换」关闭、偏好为开、当前未开、非 HUNTER、接通电源且电量 ≥ 20%（电量未知时放行）才恢复；写入后复查电源与 HUNTER，不满足立即关回去。
+- **对抗自审与收窄加固**：
+  - 背光（`_backlightUserChangeGeneration`）、Fn Lock（`HardwareSettings.FnLockPreferenceGeneration`）与高性能模式（`HardwareSettings.PerformancePreferenceGeneration`）均已加上代数守卫：写入前后各比对一次，若用户在恢复写入在途期间手动修改了设置，则不覆写用户的新选择，并在需要时把用户的新选择回写一次。
+  - `SeedPreferredPerformanceMode` 仅在 `WindowsPowerModeAutoSwitch` 未开启时从 `PerformanceModeActive` 迁移，避免开着随电源自动切换的用户被动获得虚假的手动偏好。
+  - 开机电池充电上限漂移校验（`BatteryProtectionService.StartupDriftedMode`）在拿到新鲜快照后立刻判定，并与背光、`FnLock` 合并进同一次 `--apply-resume-state` 特权调用，消除“启动恢复耗时接近 30 秒导致快照过期跳过电池校验”的降级路径。
+  - 唤醒后若交流电/电量短暂未就绪（`PowerLineStatus != Offline` 且 `CanEnable` 为假），通过 `_pendingManualPerformanceOnWake` 在下一次 `PowerModes.StatusChange` 事件时单次重试手动高性能模式恢复。
+  - 锁顺序 `_resumeRestoreLock` → `_autoPowerModeLock`，没有反向嵌套；新方法里每个 `await` 之后检查 `_disposed`，特权调用包在 `try/catch` 里；所有写入均经 `PrivilegedHardware.TryRun*`。
+- **验证**：`verify.ps1` 新增 4 段载荷解析、`SnapshotPatchFor`、三个 `ShouldRestore*` 纯函数以及 `WallpaperSync.ShouldReconcileAtStartup` 的断言（并入 `PrivilegedHardware.ResumeAndPatch`）。冷启动与睡眠唤醒没有在真机上复测。
+- **剩余待真机确认**：
+  - `PreferredFnLock` 目前只在程序界面里更新。如果机型上有固件热键能切换 INVR（例如 Fn+Esc），用户的热键选择会在下次唤醒/开机时被改回；本机日志里尚未出现对应的未处理 `OemWMIEvent`，需真机按一次该热键看日志确认事件码后再挂接。
+  - `0x2B1` 在唤醒稳定窗口（2 秒）之外仍会把 `PreferredKeyboardBacklight` 写成 Off（例如熄灭时间到点时固件发事件）。这与旧行为一致，但「等级在冷启动后保留」在这类机型上可能不成立。
+
+## 83. 随主题切壁纸：启动时有条件纠正（未发版）
+
+- **改动**：`WallpaperSync.Start()` 在「随主题切换壁纸」开启时于后台线程调用 `ReconcileAtStartup()`，经纯函数 `ShouldReconcileAtStartup` 判断：仅当非幻灯片且当前壁纸**仍是另一主题所选的那张图片**（说明程序未运行期间系统深浅色发生了翻转）时才调用 `SwitchToCurrentMode()`。
+- **与 §54.2 保持一致**：用户手动更换的其他壁纸、幻灯片和 Windows 聚焦在开机或自更新重启后均不会被覆盖。
+- **未验证**：没有在真机上看过程序未运行时切主题后的启动效果。

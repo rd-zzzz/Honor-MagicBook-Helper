@@ -36,6 +36,9 @@ internal sealed class FnLockController
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
+    internal static bool ShouldRestoreAtStartup(bool supported, FnLockMode? preferred, int? snapshotRaw)
+        => supported && preferred is { } target && FromRaw(snapshotRaw) != target;
+
     internal void SetMode(FnLockMode mode)
     {
         HonorWmi.Call(SetCommand | ((ulong)ToRaw(mode) << 16));

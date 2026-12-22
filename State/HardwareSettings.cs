@@ -15,14 +15,17 @@ internal static class HardwareSettings
 {
     private const string RegistryPath = @"Software\HonorMagicBookHelper";
     private const string KeyboardBacklightValue = "KeyboardBacklightLevel";
+    private const string PreferredKeyboardBacklightValue = "PreferredKeyboardBacklightLevel";
     private const string KeyboardBacklightTimeoutValue = "KeyboardBacklightTimeout";
     private const string FnLockValue = "FnLockMode";
+    private const string PreferredFnLockValue = "PreferredFnLockMode";
     private const string FnLockSupportedValue = "FnLockSupported";
     private const string WinKeyLockModeValue = "WinKeyLockMode";
     private const string WinKeyLastDisabledModeValue = "WinKeyLastDisabledMode";
     private const string WinKeyToggleShortcutEnabledValue = "WinKeyToggleShortcutEnabled";
     private const ushort DefaultBacklightTimeout = 60;
     private const string PerformanceModeValue = "PerformanceModeActive";
+    private const string PreferredPerformanceModeValue = "PreferredPerformanceModeActive";
     private const string HunterModeValue = "HunterModeActive";
     private const string BatteryProtectionValue = "BatteryProtectionMode";
     private const string PreferredBatteryProtectionValue = "PreferredBatteryProtectionMode";
@@ -80,6 +83,11 @@ internal static class HardwareSettings
     // so access to the shared key is serialized.
     private static readonly Lock Gate = new();
     private static RegistryKey? _key;
+    private static int _fnLockPreferenceGeneration;
+    private static int _performancePreferenceGeneration;
+
+    internal static int FnLockPreferenceGeneration => Volatile.Read(ref _fnLockPreferenceGeneration);
+    internal static int PerformancePreferenceGeneration => Volatile.Read(ref _performancePreferenceGeneration);
 
     // Called only under Gate.
     private static RegistryKey Key() => _key ??= Registry.CurrentUser.CreateSubKey(RegistryPath, true);
@@ -398,11 +406,46 @@ internal static class HardwareSettings
         }
     }
 
+    /// <summary>
+    /// Level currently in the EC. Re-read on every sensor poll, so firmware that resets
+    /// the backlight on cold boot will overwrite it.
+    /// </summary>
     internal static KeyboardBacklightLevel? KeyboardBacklight
     {
         get => ReadEnum<KeyboardBacklightLevel>(KeyboardBacklightValue);
         set => WriteEnum(KeyboardBacklightValue, value);
     }
+
+    /// <summary>
+    /// Level the person selected in the UI or via Fn+Space. Sensor polls leave it alone,
+    /// so startup and post-wake restoration return the backlight to the user's choice.
+    /// </summary>
+    internal static KeyboardBacklightLevel? PreferredKeyboardBacklight
+    {
+        get => ReadEnum<KeyboardBacklightLevel>(PreferredKeyboardBacklightValue);
+        set => WriteEnum(PreferredKeyboardBacklightValue, value);
+    }
+
+    /// <summary>
+    /// Carries over the backlight choice made before the separate value existed so the
+    /// first startup sensor poll cannot erase it.
+    /// </summary>
+    internal static void SeedPreferredKeyboardBacklight()
+    {
+        lock (Gate)
+        {
+            Retry(key =>
+            {
+                if (key.GetValue(PreferredKeyboardBacklightValue) is not null)
+                    return;
+                if (key.GetValue(KeyboardBacklightValue) is string current)
+                    key.SetValue(PreferredKeyboardBacklightValue, current, RegistryValueKind.String);
+            });
+        }
+    }
+
+    internal static bool HasStoredKeyboardBacklightTimeout
+        => ReadInt(KeyboardBacklightTimeoutValue) is >= 0 and <= ushort.MaxValue;
 
     /// <summary>
     /// Backlight auto-off timeout in seconds; 0 - do not turn off.
@@ -561,10 +604,39 @@ internal static class HardwareSettings
         set => WriteEnum<EyeCareColorSpace>(EyeCareColorSpaceValue, value);
     }
 
+    /// <summary>Fn Lock mode currently reported by the EC.</summary>
     internal static FnLockMode? FnLock
     {
         get => ReadEnum<FnLockMode>(FnLockValue) is { } value && Enum.IsDefined(value) ? value : null;
         set => WriteEnum(FnLockValue, value);
+    }
+
+    /// <summary>
+    /// Fn Lock mode chosen by the user. Sensor polls leave it alone so models whose EC
+    /// resets the INVR flag on reboot or sleep can restore it.
+    /// </summary>
+    internal static FnLockMode? PreferredFnLock
+    {
+        get => ReadEnum<FnLockMode>(PreferredFnLockValue) is { } value && Enum.IsDefined(value) ? value : null;
+        set
+        {
+            Interlocked.Increment(ref _fnLockPreferenceGeneration);
+            WriteEnum(PreferredFnLockValue, value);
+        }
+    }
+
+    internal static void SeedPreferredFnLock()
+    {
+        lock (Gate)
+        {
+            Retry(key =>
+            {
+                if (key.GetValue(PreferredFnLockValue) is not null)
+                    return;
+                if (key.GetValue(FnLockValue) is string current)
+                    key.SetValue(PreferredFnLockValue, current, RegistryValueKind.String);
+            });
+        }
     }
 
     /// <summary>
@@ -608,6 +680,38 @@ internal static class HardwareSettings
     {
         get => ReadInt(PerformanceModeValue) is { } value && value != 0;
         set => WriteInt(PerformanceModeValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// User's manual performance mode choice when automatic Windows power mode switching
+    /// is off. Sensor polls leave it alone so startup can restore it on AC power.
+    /// </summary>
+    internal static bool? PreferredPerformanceMode
+    {
+        get => ReadInt(PreferredPerformanceModeValue) is { } value ? value != 0 : null;
+        set
+        {
+            Interlocked.Increment(ref _performancePreferenceGeneration);
+            WriteInt(PreferredPerformanceModeValue, value is { } enabled ? (enabled ? 1 : 0) : null);
+        }
+    }
+
+    internal static void SeedPreferredPerformanceMode()
+    {
+        lock (Gate)
+        {
+            Retry(key =>
+            {
+                if (key.GetValue(PreferredPerformanceModeValue) is not null)
+                    return;
+                // Do not infer a manual preference from PerformanceModeActive while automatic
+                // Windows power mode switching owns performance mode.
+                if (key.GetValue(WindowsPowerModeAutoSwitchValue) is int autoSwitch && autoSwitch != 0)
+                    return;
+                if (key.GetValue(PerformanceModeValue) is int current)
+                    key.SetValue(PreferredPerformanceModeValue, current != 0 ? 1 : 0, RegistryValueKind.DWord);
+            });
+        }
     }
 
     /// <summary>

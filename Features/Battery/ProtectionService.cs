@@ -133,6 +133,26 @@ internal sealed class BatteryProtectionService : IDisposable
         => HardwareSettings.BatteryProtection = mode;
 
     /// <summary>
+    /// Returns the preferred charge mode when the startup sensor snapshot shows drifted thresholds,
+    /// so startup recovery can batch it with backlight and Fn Lock in a single privileged launch
+    /// before the snapshot can age out.
+    /// </summary>
+    internal BatteryProtectionMode? StartupDriftedMode(HardwareSensorSnapshot? snapshot)
+    {
+        if (_disposed || HardwareSettings.PreferredBatteryProtection is null || DesiredResumeMode() is not { } current)
+            return null;
+
+        if (snapshot is not { IsFresh: true } fresh)
+        {
+            AppLog.Info("Skipping startup charge limit check: no fresh sensor snapshot");
+            return null;
+        }
+
+        var expected = BatteryProtectionController.Thresholds(current);
+        return (fresh.ChargeStart, fresh.ChargeEnd) == expected ? null : current;
+    }
+
+    /// <summary>
     /// Verifies charge limits once against the startup sensor snapshot rather than running
     /// three extra polling passes after boot.
     /// </summary>

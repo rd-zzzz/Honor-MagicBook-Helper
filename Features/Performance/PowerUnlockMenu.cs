@@ -56,6 +56,7 @@ internal static class PowerUnlockMenu
             () =>
             {
                 HardwareSettings.PerformanceModeActive = target;
+                HardwareSettings.PreferredPerformanceMode = target;
                 WindowsPowerModeService.SyncForPerformanceMode(target, "menu");
                 modeChanged();
             });

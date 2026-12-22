@@ -30,4 +30,16 @@ internal static class PerformanceModePolicy
         reason = string.Empty;
         return true;
     }
+
+    internal static bool ShouldRestoreManualAtStartup(
+        bool autoSwitchEnabled,
+        bool? preferredPerformance,
+        bool currentPerformance,
+        bool hunterActive,
+        bool canEnable)
+        => !autoSwitchEnabled
+            && preferredPerformance == true
+            && !currentPerformance
+            && !hunterActive
+            && canEnable;
 }

@@ -788,6 +788,7 @@ internal sealed class BatteryPage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.PerformanceModeActive = enablePerformance;
+            HardwareSettings.PreferredPerformanceMode = enablePerformance;
 
             var winApplied = true;
             if (targetWindowsMode is { } explicitMode)

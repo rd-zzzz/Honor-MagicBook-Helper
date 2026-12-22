@@ -535,6 +535,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.KeyboardBacklight = level;
+            HardwareSettings.PreferredKeyboardBacklight = level;
             // Otherwise the schedule would overwrite the person's choice at the next boundary.
             _schedule.SetManualOverride();
         }
@@ -626,6 +627,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         if (outcome == HardwareApplyOutcome.Applied)
         {
             HardwareSettings.FnLock = mode;
+            HardwareSettings.PreferredFnLock = mode;
             Owner.Notify(FnLockController.NotificationText(mode), PanelIcon.FnLock);
         }
 

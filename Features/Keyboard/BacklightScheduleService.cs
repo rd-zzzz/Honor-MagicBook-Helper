@@ -36,6 +36,31 @@ internal sealed class BacklightScheduleService : IDisposable
     internal KeyboardBacklightLevel? DesiredResumeLevel()
         => _disposed || ManualOverrideActive ? null : DesiredLevel(DateTime.Now);
 
+    internal KeyboardBacklightLevel? DesiredStartupLevel()
+        => _disposed ? null : DesiredLevel(DateTime.Now);
+
+    internal static bool ShouldRestoreBacklightAtStartup(
+        KeyboardBacklightLevel? desiredLevel,
+        int? snapshotBacklightMode,
+        bool hasStoredTimeout)
+    {
+        if (desiredLevel is { } level)
+        {
+            var expectedRaw = level switch
+            {
+                KeyboardBacklightLevel.Off => 0x02,
+                KeyboardBacklightLevel.Low => 0x03,
+                KeyboardBacklightLevel.High => 0x04,
+                _ => (int?)null
+            };
+            // Always reapply when the user explicitly configured a timeout (such as 0 = always on),
+            // because the EC does not expose a timeout getter and cold boot can reset its timer.
+            return snapshotBacklightMode != expectedRaw || hasStoredTimeout;
+        }
+
+        return hasStoredTimeout;
+    }
+
     internal async Task FinishResumeRestoreAsync(KeyboardBacklightLevel? appliedLevel, bool restored)
     {
         int generation;
@@ -68,9 +93,10 @@ internal sealed class BacklightScheduleService : IDisposable
                 ? HardwareSettings.BacklightScheduleLevel
                 : KeyboardBacklightLevel.Off;
 
-        // When no level has ever been stored and scheduling is off, leave the firmware alone
-        // instead of forcing the backlight off on every display-on event.
-        return HardwareSettings.KeyboardBacklight;
+        // Prefer the user's explicit choice so a cold-boot sensor read of firmware Off
+        // never erases the level to restore. When neither has ever been stored, leave the
+        // firmware alone instead of forcing the backlight off.
+        return HardwareSettings.PreferredKeyboardBacklight ?? HardwareSettings.KeyboardBacklight;
     }
 
     /// <summary>The schedule settings were changed from the menu - a UAC prompt is appropriate here.</summary>

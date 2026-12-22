@@ -162,6 +162,7 @@ internal static class KeyboardBacklightMenu
             () =>
             {
                 HardwareSettings.KeyboardBacklight = level;
+                HardwareSettings.PreferredKeyboardBacklight = level;
                 scheduleService.SetManualOverride();
             });
 
@@ -186,6 +187,7 @@ internal static class KeyboardBacklightMenu
             () =>
             {
                 HardwareSettings.FnLock = mode;
+                HardwareSettings.PreferredFnLock = mode;
                 notify(FnLockController.NotificationText(mode), PanelIcon.FnLock);
             });
 }

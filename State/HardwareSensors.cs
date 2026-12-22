@@ -285,6 +285,12 @@ internal static class HardwareSensorController
         return ReadBatteryThresholds(session);
     }
 
+    internal static FnLockMode? ReadFnLockMode()
+    {
+        using var session = new HonorWmiSession();
+        return FnLockController.FromRaw(ReadFnLockMode(session, out _));
+    }
+
     // Both charge thresholds come back in a single response, so read them together.
     private static (int? Start, int? End) ReadBatteryThresholds(HonorWmiSession session)
     {

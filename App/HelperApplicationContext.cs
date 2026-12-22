@@ -82,6 +82,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private int _openWindowCount;
     private int _lastPowerLineStatus = (int)SystemInformation.PowerStatus.PowerLineStatus;
     private int _pendingAcPerformanceOnCharge;
+    private int _pendingManualPerformanceOnWake;
     private int _oneTimeRestoreFailureNotified;
 
     internal HelperApplicationContext()
@@ -121,10 +122,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _powerAlerts = new PowerAlertService(message => ShowNotification(message, PanelIcon.Battery));
         _applicationUpdates = new ApplicationUpdateWatcher();
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateChanged;
-        // A choice made before a separate registry value appeared
-        // is carried over before the first sensor poll - otherwise the thresholds lost
-        // by the firmware would have time to overwrite it.
+        // Choices made before separate preferred registry values existed are carried over
+        // before the first sensor poll so firmware-reset values cannot overwrite them.
         HardwareSettings.SeedPreferredBatteryProtection();
+        HardwareSettings.SeedPreferredKeyboardBacklight();
+        HardwareSettings.SeedPreferredFnLock();
+        HardwareSettings.SeedPreferredPerformanceMode();
         _trayIcon = TrayIconFactory.Create(
             HardwareSettings.PerformanceModeActive || HardwareSettings.HunterModeActive,
             ApplicationUpdateWatcher.Available is not null);
@@ -162,8 +165,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _hidNotification = NativeMethods.RegisterHidDeviceNotification(_window.Handle);
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-        // The mode this process starts in is the baseline, not a change: the first event that
-        // disagrees with it is what puts a wallpaper on screen.
+        // Records the current theme baseline and reconciles the wallpaper in the background if
+        // sync is enabled and the theme changed while this process was not running.
         WallpaperSync.Start();
         _displayNotification = NativeMethods.RegisterPowerSettingNotification(
             _window.Handle, NativeMethods.GuidConsoleDisplayState, NativeMethods.DeviceNotifyWindowHandle);
@@ -326,6 +329,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private async Task VerifyStartupBatteryAndSensorsAsync()
     {
+        var backlightUserGeneration = Volatile.Read(ref _backlightUserChangeGeneration);
+        var fnLockUserGeneration = HardwareSettings.FnLockPreferenceGeneration;
+
         // End a one-time full charge before reading sensors/verifying limits so the two tasks
         // do not race for RunLock and the startup snapshot already sees any restored limit.
         await _batteryProtection.CheckOneTimeFullChargeRestoreAsync(
@@ -333,12 +339,192 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed)
             return;
 
+        // Read the actual EC state first so startup restores compare against real hardware
+        // instead of stale pre-shutdown registry values (e.g. PerformanceModeActive left true
+        // from before shutdown would otherwise skip re-enabling BestPerformance on AC).
+        var startupSensors = RefreshSensorsAsync();
+        await startupSensors;
+        if (_disposed)
+            return;
+
+        await RestoreStartupHardwareStateAsync(backlightUserGeneration, fnLockUserGeneration);
+        if (_disposed)
+            return;
+
         await ApplyAutoWindowsPowerModeAsync("startup", Elevation.Never);
         if (_disposed)
             return;
 
-        var startupSensors = RefreshSensorsAsync();
-        await _batteryProtection.VerifyStartupThresholdsAsync(startupSensors);
+        await RestoreManualPerformanceModeAsync("startup");
+    }
+
+    private async Task RestoreStartupHardwareStateAsync(int backlightUserGeneration, int fnLockUserGeneration)
+    {
+        if (_disposed || !PrivilegedHardware.AreTasksAvailable())
+            return;
+
+        HardwareSensorSnapshot? freshSnapshot = HardwareSensorSnapshot.TryParse(HardwareSettings.SensorSnapshot, out var parsed)
+            && parsed.IsFresh
+            ? parsed
+            : null;
+        var snapshotBacklight = freshSnapshot?.KeyboardBacklightMode;
+        var snapshotFnLock = freshSnapshot?.FnLockMode;
+
+        var userChangedBacklight = Volatile.Read(ref _backlightUserChangeGeneration) != backlightUserGeneration;
+        var desiredBacklight = userChangedBacklight ? null : _backlightSchedule.DesiredStartupLevel();
+        var hasStoredTimeout = HardwareSettings.HasStoredKeyboardBacklightTimeout;
+        var restoreBacklight = !userChangedBacklight
+            && BacklightScheduleService.ShouldRestoreBacklightAtStartup(
+                desiredBacklight, snapshotBacklight, hasStoredTimeout);
+
+        // Evaluate battery threshold drift immediately while the startup snapshot is fresh
+        // and batch it into the same privileged launch so a slow restore cannot age out the snapshot.
+        var targetBattery = _batteryProtection.StartupDriftedMode(freshSnapshot);
+
+        var userChangedFnLock = HardwareSettings.FnLockPreferenceGeneration != fnLockUserGeneration;
+        var preferredFnLock = userChangedFnLock ? null : HardwareSettings.PreferredFnLock;
+        var targetFnLock = !userChangedFnLock && FnLockController.ShouldRestoreAtStartup(
+            FnLockController.IsSupported(), preferredFnLock, snapshotFnLock)
+            ? preferredFnLock
+            : null;
+
+        if (!restoreBacklight && !targetBattery.HasValue && !targetFnLock.HasValue)
+            return;
+
+        try
+        {
+            var targetBacklight = restoreBacklight ? desiredBacklight : null;
+            if (targetBacklight.HasValue || targetBattery.HasValue || targetFnLock.HasValue)
+            {
+                var timeout = HardwareSettings.KeyboardBacklightTimeout;
+                if (targetBacklight is { } level)
+                    AppLog.Info($"Restoring keyboard backlight at startup: {level}, timeout {timeout}s");
+                if (targetBattery is { } battery)
+                    AppLog.Info($"Charge thresholds drifted at startup, restoring {battery}");
+                if (targetFnLock is { } fn)
+                    AppLog.Info($"Restoring Fn Lock at startup: {fn}");
+
+                if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
+                        targetBacklight, timeout, targetBattery, targetFnLock))
+                {
+                    if (targetBacklight is { } appliedBacklight)
+                    {
+                        if (Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
+                        {
+                            HardwareSettings.KeyboardBacklight = appliedBacklight;
+                        }
+                        else if (!_disposed
+                            && HardwareSettings.PreferredKeyboardBacklight is { } userLevel
+                            && userLevel != appliedBacklight)
+                        {
+                            _ = await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Never);
+                        }
+                    }
+
+                    if (targetBattery is { } appliedBattery)
+                    {
+                        HardwareSettings.BatteryProtection = appliedBattery;
+                        _batteryProtection.NoteRestoredMode(appliedBattery);
+                    }
+
+                    if (targetFnLock is { } appliedFnLock)
+                    {
+                        if (HardwareSettings.FnLockPreferenceGeneration == fnLockUserGeneration)
+                        {
+                            HardwareSettings.FnLock = appliedFnLock;
+                        }
+                        else if (!_disposed
+                            && HardwareSettings.PreferredFnLock is { } userFnLock
+                            && userFnLock != appliedFnLock)
+                        {
+                            _ = await PrivilegedHardware.TryRunFnLockTaskAsync(userFnLock, Elevation.Never);
+                        }
+                    }
+                }
+                else if (targetBattery is { } failedBattery)
+                {
+                    var expected = BatteryProtectionController.Thresholds(failedBattery);
+                    AppLog.Error($"Charge thresholds {expected.Start}–{expected.End} were not restored at startup; the next power event will retry");
+                }
+            }
+
+            if (!_disposed && restoreBacklight && !targetBacklight.HasValue && hasStoredTimeout)
+            {
+                var timeout = HardwareSettings.KeyboardBacklightTimeout;
+                AppLog.Info($"Restoring keyboard backlight timeout at startup: {timeout}s");
+                _ = await PrivilegedHardware.TryRunBacklightTimeoutTaskAsync(timeout, Elevation.Never);
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Hardware state restore at startup failed", exception);
+        }
+    }
+
+    private async Task RestoreManualPerformanceModeAsync(string trigger)
+    {
+        if (_disposed || !PrivilegedHardware.AreTasksAvailable())
+            return;
+
+        var canEnable = PerformanceModePolicy.CanEnable(out _);
+        if (!PerformanceModePolicy.ShouldRestoreManualAtStartup(
+                HardwareSettings.WindowsPowerModeAutoSwitch,
+                HardwareSettings.PreferredPerformanceMode,
+                HardwareSettings.PerformanceModeActive,
+                HardwareSettings.HunterModeActive,
+                canEnable))
+        {
+            // Right after wake, AC/battery telemetry can briefly report Unknown or < 20% while
+            // settling; arm a one-shot retry on the next power status event.
+            if (string.Equals(trigger, "resume", StringComparison.Ordinal)
+                && !canEnable
+                && !HardwareSettings.WindowsPowerModeAutoSwitch
+                && HardwareSettings.PreferredPerformanceMode == true
+                && !HardwareSettings.PerformanceModeActive
+                && !HardwareSettings.HunterModeActive
+                && SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Offline)
+            {
+                Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 1);
+            }
+            return;
+        }
+
+        Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
+        var performanceGeneration = HardwareSettings.PerformancePreferenceGeneration;
+
+        try
+        {
+            WindowsPowerModeService.RememberCurrentBeforePerformance();
+            if (!await PrivilegedHardware.TryRunPowerUnlockTaskAsync(true, Elevation.Never))
+                return;
+
+            if (_disposed)
+                return;
+
+            if (HardwareSettings.PerformancePreferenceGeneration != performanceGeneration)
+            {
+                if (HardwareSettings.PreferredPerformanceMode == false)
+                    _ = await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, Elevation.Never);
+                return;
+            }
+
+            if (SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online
+                || !PerformanceModePolicy.CanEnable(out _)
+                || HardwareSettings.HunterModeActive)
+            {
+                await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, Elevation.Never);
+                return;
+            }
+
+            HardwareSettings.PerformanceModeActive = true;
+            WindowsPowerModeService.SyncForPerformanceMode(true, trigger);
+            RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+            AppLog.Info($"Restored manual performance mode ({trigger})");
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Manual performance mode restore ({trigger}) failed", exception);
+        }
     }
 
     /// <summary>
@@ -953,9 +1139,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
         {
             _backlightSchedule.PrepareResumeRestore();
             var backlightUserGeneration = Volatile.Read(ref _backlightUserChangeGeneration);
+            var fnLockUserGeneration = HardwareSettings.FnLockPreferenceGeneration;
             var backlightRestored = false;
             KeyboardBacklightLevel? lastBacklightLevel = null;
 
+            var fnLockChecked = false;
             for (var attempt = 0; attempt < ResumeRestoreCheckCount && !_disposed; attempt++)
             {
                 await Task.Delay(ResumeRestoreIntervalMilliseconds);
@@ -967,13 +1155,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 var userChangedBacklight = Volatile.Read(ref _backlightUserChangeGeneration) != backlightUserGeneration;
                 var backlightLevel = userChangedBacklight ? null : _backlightSchedule.DesiredResumeLevel();
                 var batteryMode = _batteryProtection.DesiredResumeMode();
-                if (!backlightLevel.HasValue && !batteryMode.HasValue)
+                var userChangedFnLock = HardwareSettings.FnLockPreferenceGeneration != fnLockUserGeneration;
+                var fnLockMode = !fnLockChecked && !userChangedFnLock && FnLockController.IsSupported()
+                    ? HardwareSettings.PreferredFnLock
+                    : null;
+                if (!backlightLevel.HasValue && !batteryMode.HasValue && !fnLockMode.HasValue)
                     break;
 
                 try
                 {
                     if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
-                            backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode))
+                            backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode, fnLockMode))
                     {
                         if (backlightLevel is { } appliedBacklight)
                         {
@@ -983,7 +1175,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                                 lastBacklightLevel = appliedBacklight;
                             }
                             else if (!_disposed
-                                && HardwareSettings.KeyboardBacklight is { } userLevel
+                                && HardwareSettings.PreferredKeyboardBacklight is { } userLevel
                                 && userLevel != appliedBacklight)
                             {
                                 // The user pressed Fn+Space while this resume write was already in
@@ -994,6 +1186,21 @@ internal sealed class HelperApplicationContext : ApplicationContext
                         }
                         if (batteryMode is { } appliedBattery)
                             _batteryProtection.NoteRestoredMode(appliedBattery);
+                        if (fnLockMode is { } appliedFnLock)
+                        {
+                            if (HardwareSettings.FnLockPreferenceGeneration == fnLockUserGeneration)
+                            {
+                                HardwareSettings.FnLock = appliedFnLock;
+                                fnLockChecked = true;
+                            }
+                            else if (!_disposed
+                                && HardwareSettings.PreferredFnLock is { } userFnLock
+                                && userFnLock != appliedFnLock)
+                            {
+                                _ = await PrivilegedHardware.TryRunFnLockTaskAsync(userFnLock, Elevation.Never);
+                                fnLockChecked = true;
+                            }
+                        }
                     }
                 }
                 catch (Exception exception)
@@ -1004,6 +1211,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
             if (Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
                 await _backlightSchedule.FinishResumeRestoreAsync(lastBacklightLevel, backlightRestored);
+
+            if (!_disposed)
+            {
+                await ApplyAutoWindowsPowerModeAsync("resume", Elevation.Never);
+                if (!_disposed)
+                    await RestoreManualPerformanceModeAsync("resume");
+            }
         }
         finally
         {
@@ -1022,6 +1236,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _uiDispatcher.BeginInvoke(() =>
             {
                 HardwareSettings.KeyboardBacklight = level;
+                HardwareSettings.PreferredKeyboardBacklight = level;
                 _backlightSchedule.SetManualOverride();
                 ShowBacklightNotification(level);
             });
@@ -1253,6 +1468,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 () =>
                 {
                     HardwareSettings.KeyboardBacklight = next;
+                    HardwareSettings.PreferredKeyboardBacklight = next;
                     _backlightSchedule.SetManualOverride();
                     ShowBacklightNotification(next);
                 });
@@ -1897,6 +2113,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+            Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
             await DisablePerformanceModeAsync(Elevation.Never);
             return;
         }
@@ -1930,6 +2147,18 @@ internal sealed class HelperApplicationContext : ApplicationContext
             {
                 await ApplyAutoWindowsPowerModeAsync("power", Elevation.Never, previousPowerLine);
             }
+            if (Interlocked.CompareExchange(ref _pendingManualPerformanceOnWake, 0, 0) == 1)
+            {
+                if (currentPowerLine == PowerLineStatus.Offline || HardwareSettings.WindowsPowerModeAutoSwitch)
+                {
+                    Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
+                }
+                else if (PerformanceModePolicy.CanEnable(out _))
+                {
+                    Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
+                    await RestoreManualPerformanceModeAsync("power");
+                }
+            }
             _powerAlerts.Observe();
             return;
         }
@@ -1937,6 +2166,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.Resume)
         {
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+            Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
             Interlocked.Exchange(ref _lastPowerLineStatus, (int)SystemInformation.PowerStatus.PowerLineStatus);
             HardwareSettings.PerformanceModeActive = false;
             HandlePowerModeChanged(false);

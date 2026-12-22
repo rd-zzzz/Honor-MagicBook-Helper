@@ -29,7 +29,7 @@ internal sealed class TouchpadPage : ControlPanelPage
     internal TouchpadPage(ControlPanelForm owner) : base(owner)
     {
         BuildHeader(
-            L.T("Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板与触摸屏"));
+            L.T("Сенсорный ввод", "Touch", "触控"));
 
         var hasTouchpad = TouchpadHapticsController.IsSupported();
         var hasTouchscreen = TouchscreenController.IsSupported();

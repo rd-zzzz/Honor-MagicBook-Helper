@@ -118,13 +118,6 @@ internal sealed class BatteryPage : ControlPanelPage
         _status = CreateStatusLabel();
         section.Controls.Add(_status);
 
-        // Where the thresholds live is a note about the card, not a card of its own: a
-        // single sentence alone in a bordered box was reading as a third status line.
-        section.Controls.Add(CreateDescription(L.T(
-            "Действует и после перезагрузки, и когда приложение закрыто.",
-            "Stays in effect after a restart and while the app is closed.",
-            "关闭程序或重启后仍然有效。")));
-
         BuildPowerAlertsCard();
         BuildPerformanceCard();
         if (WindowsPowerModeController.IsOverlaySupported)

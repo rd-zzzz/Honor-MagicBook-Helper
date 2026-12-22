@@ -3053,3 +3053,13 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **对抗自审**：`_lidOpenBusy` 阻断重入并防止刷新回调覆盖进行中的切换；`await` 返回后校验 `IsDisposed`；仅在 `HardwareApplyOutcome.Applied` 时写入 `HardwareSettings.LidOpenPowerOn`，失败/拒绝/繁忙如实回滚勾选状态。
 - **实测（2026-12-22，本机 `ZhuqueC` / BIOS `1.12`）**：部署 `2.23.6.0` 启动后，特权任务 `--read-sensors` 成功读取 `0x1E06` 并写入 `LidOpenPowerOnSupported = 1`、`LidOpenPowerOn = 0`，14 字段快照 `SensorSnapshot` 末尾为 `|2|0`。
 - **未验证**：尚未在本机实际点击开关验证 `0x1D06` 写入与真实关机开盖开机效果，也未在真机查看「电池与性能」页新卡片的滚动高度、视觉间距和其他缩放比例；其他荣耀机型的支持情况未测。
+
+## 89. 屏幕与护眼改用眼睛图标，触控页中文标题精简为「触控」（未发版）
+
+- **动机**：`PanelIcon.Sun` 此前在「屏幕与护眼」页同时出现在侧边栏、「护眼模式」卡片标题与定时「开启时间」三处，并与亮度、浅色主题共用同一符号；同时侧边栏与页头「触控板与触摸屏」在中文下偏长。
+- **改动**：
+  - `Controls/PanelIcons.cs` 新增 `PanelIcon.Eye`（16 单位网格、1.25 描边、圆头线帽：偏下置杏仁眼眶 + 实心瞳孔圆点 + 上方柔光保护弧，呼应侧边栏 `PanelIcon.Touch` 顶部弧线并区分于常规“查看”眼睛图标）。
+  - `ControlPanelForm.AddNavigation` 与 `EyeCarePage` 的「护眼模式」卡片标题改用 `PanelIcon.Eye`；定时「开启时间」、外接屏/触控板亮度及浅色主题保留 `PanelIcon.Sun`。
+  - `ControlPanelForm.AddNavigation` 与 `TouchpadPage` 页头的三语标题统一精简为「触控」/ `Touch` / `Сенсорный ввод`。
+  - `BatteryPage` 充电范围卡片移除「临时充满一次」按钮下方的「关闭程序或重启后仍然有效。」说明文字。
+- **未验证**：需替换运行版本后在真机确认 `PanelIcon.Eye` 在 20 px 侧边栏与 16 px 卡片标题、深浅色主题及高 DPI 缩放下的实际观感。

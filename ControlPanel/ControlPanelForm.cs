@@ -842,12 +842,12 @@ internal sealed class ControlPanelForm : Form
             PanelIcon.Battery, () => new BatteryPage(this));
         AddNav(PanelPageKind.Keyboard, "Клавиатура", "Keyboard", "键盘",
             PanelIcon.Keyboard, () => new KeyboardPage(this));
-        AddNav(PanelPageKind.Touchpad, "Тачпад и сенсорный экран", "Touchpad & touchscreen", "触控板与触摸屏",
+        AddNav(PanelPageKind.Touchpad, "Сенсорный ввод", "Touch", "触控",
             PanelIcon.Touch, () => new TouchpadPage(this));
         AddNav(PanelPageKind.Display, "Дисплей и цвет", "Display & colour", "显示与色彩",
             PanelIcon.Display, () => new DisplayPage(this));
         AddNav(PanelPageKind.EyeCare, "Экран и зрение", "Eye comfort", "屏幕与护眼",
-            PanelIcon.Sun, () => new EyeCarePage(this));
+            PanelIcon.Eye, () => new EyeCarePage(this));
         // The speaker presets are Nahimic profiles: without that settings key there is
         // nothing to switch, so the page is not built rather than shown empty. It sits
         // after the hardware pages and before the system group, so hiding it only moves

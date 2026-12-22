@@ -38,6 +38,7 @@ internal enum PanelIcon
     TouchscreenOff,
     RefreshRate,
     Shield,
+    Eye,
     Sun,
     Moon,
     Speaker,
@@ -163,6 +164,7 @@ internal static class PanelIcons
             case PanelIcon.TouchscreenOff: TouchscreenOff(stroke, fill); break;
             case PanelIcon.RefreshRate: RefreshRate(stroke, fill); break;
             case PanelIcon.Shield: Shield(stroke, fill); break;
+            case PanelIcon.Eye: Eye(stroke, fill); break;
             case PanelIcon.Sun: Sun(stroke, fill); break;
             case PanelIcon.Moon: Moon(stroke, fill); break;
             case PanelIcon.Palette: Palette(stroke, fill); break;
@@ -545,6 +547,23 @@ internal static class PanelIcons
         Dot(fill, 5.7F, 6.4F, 0.9F);
         Dot(fill, 8.2F, 5.0F, 0.9F);
         Dot(fill, 5.6F, 9.5F, 0.9F);
+    }
+
+    /// <summary>Eye with a comfort arc above it: eye comfort without reusing the brightness sun.</summary>
+    private static void Eye(GraphicsPath stroke, GraphicsPath fill)
+    {
+        stroke.StartFigure();
+        stroke.AddBezier(4.1F, 4.1F, 5.3F, 2.8F, 6.6F, 2.3F, 8.0F, 2.3F);
+        stroke.AddBezier(8.0F, 2.3F, 9.4F, 2.3F, 10.7F, 2.8F, 11.9F, 4.1F);
+
+        stroke.StartFigure();
+        stroke.AddBezier(1.8F, 9.2F, 3.7F, 5.8F, 5.8F, 5.3F, 8.0F, 5.3F);
+        stroke.AddBezier(8.0F, 5.3F, 10.2F, 5.3F, 12.3F, 5.8F, 14.2F, 9.2F);
+        stroke.AddBezier(14.2F, 9.2F, 12.3F, 12.6F, 10.2F, 13.1F, 8.0F, 13.1F);
+        stroke.AddBezier(8.0F, 13.1F, 5.8F, 13.1F, 3.7F, 12.6F, 1.8F, 9.2F);
+        stroke.CloseFigure();
+
+        Dot(fill, 8.0F, 9.2F, 1.7F);
     }
 
     private static void Sun(GraphicsPath stroke, GraphicsPath fill)

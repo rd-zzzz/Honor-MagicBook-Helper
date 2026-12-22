@@ -42,7 +42,7 @@ internal sealed class EyeCarePage : ControlPanelPage
             L.T("Убирает часть синего, экран становится теплее.",
                 "Cuts some of the blue for a warmer screen.",
                 "降低蓝光，让屏幕偏暖。"),
-            PanelIcon.Sun);
+            PanelIcon.Eye);
 
         // Read once per refresh: the same warning PC Manager shows. It is a line rather
         // than a disabled control because the curve can still be written, it is just not

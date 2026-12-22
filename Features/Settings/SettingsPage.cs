@@ -433,16 +433,14 @@ internal sealed class SettingsPage : ControlPanelPage
         section.Controls.Add(_startupStatus);
 
         section.Controls.Add(CreateRule());
-        section.Controls.Add(CreateGroupCaption(L.T(
-            "Задача без запросов UAC",
-            "UAC-free hardware task",
-            "免 UAC 后台任务")));
 
         var rebindText = L.T("Привязать к этому файлу", "Bind current path", "绑定当前路径");
         _rebindTask = CreateActionButton(rebindText, ActionButtonWidth(rebindText), icon: PanelIcon.Shield);
         _rebindTask.Enabled = false;
         _rebindTask.Click += async (_, _) => await RebindTaskAsync();
-        section.Controls.Add(_rebindTask);
+        section.Controls.Add(CreateGroupCaptionWithAction(
+            L.T("Задача без запросов UAC", "UAC-free hardware task", "免 UAC 后台任务"),
+            _rebindTask));
 
         _taskStatus = CreateStatusLabel();
         section.Controls.Add(_taskStatus);
@@ -450,15 +448,15 @@ internal sealed class SettingsPage : ControlPanelPage
 
     private void BuildDriversCard()
     {
-        var section = CreateSection(
-            L.T("Драйверы и BIOS", "Drivers and BIOS", "驱动与 BIOS"),
-            null,
-            PanelIcon.Chip);
-
         var openText = L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新");
         var open = CreateActionButton(openText, ActionButtonWidth(openText), icon: PanelIcon.Open);
         open.Click += (_, _) => Owner.OpenDriverManager();
-        section.Controls.Add(open);
+
+        CreateSectionWithAction(
+            L.T("Драйверы и BIOS", "Drivers and BIOS", "驱动与 BIOS"),
+            null,
+            open,
+            PanelIcon.Chip);
     }
 
     private void BuildSelfTestCard()
@@ -707,18 +705,18 @@ internal sealed class SettingsPage : ControlPanelPage
     /// </summary>
     private void BuildUninstallCard()
     {
-        var section = CreateSection(
-            L.T("Удаление", "Uninstall", "卸载"),
-            L.T("Удаляет задачу планировщика, автозапуск и сохранённые параметры.",
-                "Removes the scheduled task, the autostart entry and the saved settings.",
-                "删除计划任务、开机自启动和保存的设置。"),
-            PanelIcon.Trash);
-
         var text = L.T("Очистить и выйти", "Clean up and exit", "清理并退出");
         _uninstall = CreateActionButton(text, ActionButtonWidth(text),
             variant: ActionButtonVariant.Danger, icon: PanelIcon.Trash);
         _uninstall.Click += async (_, _) => await CleanUpAsync();
-        section.Controls.Add(_uninstall);
+
+        var section = CreateSectionWithAction(
+            L.T("Удаление", "Uninstall", "卸载"),
+            L.T("Удаляет задачу планировщика, автозапуск и сохранённые параметры.",
+                "Removes the scheduled task, the autostart entry and the saved settings.",
+                "删除计划任务、开机自启动和保存的设置。"),
+            _uninstall,
+            PanelIcon.Trash);
 
         _uninstallStatus = CreateStatusLabel();
         section.Controls.Add(_uninstallStatus);

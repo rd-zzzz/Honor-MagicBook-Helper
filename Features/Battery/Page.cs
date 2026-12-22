@@ -36,6 +36,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly InfoRow _conclusion;
     private readonly Button _oneTimeButton;
     private readonly Label _status;
+    private Card? _batteryConditionSection;
     private Label _healthValue = null!;
     private Label _healthNote = null!;
     private Label _reportStatus = null!;
@@ -122,13 +123,15 @@ internal sealed class BatteryPage : ControlPanelPage
         BuildPerformanceCard();
         if (WindowsPowerModeController.IsOverlaySupported)
             BuildWindowsPowerModeCard();
-        BuildBatteryConditionCard();
         if (LidOpenPowerOnController.IsSupported())
             BuildLidOpenPowerOnCard();
+        BuildBatteryConditionCard();
     }
 
     /// <summary>
-    /// Battery condition sits at the bottom after the active charge, alert, and performance controls.
+    /// Battery condition sits at the very bottom after all active charge, alert, performance,
+    /// and power-on controls. The export button shares the reading row on the right so the
+    /// card stays compact.
     /// </summary>
     private void BuildBatteryConditionCard()
     {
@@ -136,6 +139,14 @@ internal sealed class BatteryPage : ControlPanelPage
             L.T("Состояние батареи", "Battery condition", "电池健康"),
             null,
             PanelIcon.Battery);
+        _batteryConditionSection = condition;
+
+        var body = new Panel
+        {
+            AutoSize = false,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        };
 
         _healthValue = new Label
         {
@@ -145,28 +156,56 @@ internal sealed class BatteryPage : ControlPanelPage
             BackColor = AppTheme.Card,
             AutoSize = false,
             Height = AppTheme.ValueFont.Height,
-            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space2))
+            Margin = Padding.Empty
         };
-        condition.Controls.Add(_healthValue);
+        body.Controls.Add(_healthValue);
 
         _healthNote = CreateDescription(string.Empty);
-        condition.Controls.Add(_healthNote);
+        _healthNote.Margin = Padding.Empty;
+        body.Controls.Add(_healthNote);
 
         // The report is an export of this card: same numbers, plus the ones the card has
-        // no room for (cycles, voltage, model). It sits here rather than next to the log
-        // button on the settings page because this is where a person looks when they care
-        // about the battery.
+        // no room for (cycles, voltage, model). It sits on the right side of the reading row
+        // rather than taking a separate line underneath.
         var reportText = L.T("Выгрузить отчёт", "Export report", "导出报告");
         var enableText = L.T("Включить DPS и повторить", "Enable DPS and retry", "启用诊断策略服务并重试");
-        // The repair button only appears after a failed export, but it is created with the
-        // same width as the export button: two widths in one card read as an accident.
-        var actionWidth = ActionButtonWidth(reportText, enableText);
 
-        var reportRow = CreateRow();
-        _reportButton = CreateActionButton(reportText, actionWidth, icon: PanelIcon.Download);
+        _reportButton = CreateActionButton(reportText, ActionButtonWidth(reportText), icon: PanelIcon.Download);
+        _reportButton.Margin = Padding.Empty;
         _reportButton.Click += async (_, _) => await ExportReportAsync();
-        reportRow.Controls.Add(_reportButton);
-        condition.Controls.Add(reportRow);
+        body.Controls.Add(_reportButton);
+
+        void AlignBody()
+        {
+            var gap = Owner.Scale(Metrics.Space12);
+            var space2 = Owner.Scale(Metrics.Space2);
+            var leftWidth = Math.Max(
+                Owner.Scale(Metrics.MinDescriptionWidth),
+                body.ClientSize.Width - _reportButton.Width - gap);
+            var noteMeasured = string.IsNullOrEmpty(_healthNote.Text)
+                ? Size.Empty
+                : TextRenderer.MeasureText(
+                    _healthNote.Text, _healthNote.Font, new Size(leftWidth, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.Left);
+            var noteHeight = noteMeasured.Height > 0 ? noteMeasured.Height + space2 : 0;
+
+            _healthValue.SetBounds(0, 0, leftWidth, AppTheme.ValueFont.Height);
+            _healthNote.SetBounds(0, _healthValue.Bottom + space2, leftWidth, noteHeight);
+
+            var leftBottom = noteHeight > 0 ? _healthNote.Bottom : _healthValue.Bottom;
+            var targetHeight = Math.Max(leftBottom, _reportButton.Height);
+            _reportButton.Location = new Point(
+                Math.Max(0, body.ClientSize.Width - _reportButton.Width),
+                Math.Max(0, (targetHeight - _reportButton.Height) / 2));
+            if (body.Height != targetHeight)
+                body.Height = targetHeight;
+        }
+
+        body.Resize += (_, _) => AlignBody();
+        body.HandleCreated += (_, _) => AlignBody();
+        _healthNote.TextChanged += (_, _) => AlignBody();
+        AlignBody();
+        condition.Controls.Add(body);
 
         _reportStatus = CreateStatusLabel();
         condition.Controls.Add(_reportStatus);
@@ -176,7 +215,7 @@ internal sealed class BatteryPage : ControlPanelPage
         // fails with 0x422. The button is hidden until that state is read, and the change it
         // makes is spelled out in its confirmation - the application does not touch system
         // services on its own.
-        _enableDiagnosticsButton = CreateActionButton(enableText, actionWidth, icon: PanelIcon.Restore);
+        _enableDiagnosticsButton = CreateActionButton(enableText, ActionButtonWidth(enableText), icon: PanelIcon.Restore);
         _enableDiagnosticsButton.Margin = new Padding(
             0, Owner.Scale(Metrics.Space4), Owner.Scale(Metrics.ActionButtonGap), 0);
         _enableDiagnosticsButton.Visible = false;
@@ -209,6 +248,11 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _lidOpenStatus = CreateStatusLabel();
         section.Controls.Add(_lidOpenStatus);
+
+        // When BIOS support is discovered lazily on the first sensor refresh, keep
+        // Battery condition anchored at the very bottom of the page.
+        if (_batteryConditionSection is not null)
+            PlaceBefore(section, _batteryConditionSection);
     }
 
     private void RefreshLidOpenPowerOn(DeviceState state)
@@ -972,7 +1016,7 @@ internal sealed class BatteryPage : ControlPanelPage
                     "满充 {0} Wh · 设计容量 {1} Wh"),
                 WattHours(data.FullChargeMilliwattHours),
                 WattHours(data.DesignMilliwattHours));
-            (_healthNote.Parent as VerticalStack)?.Arrange();
+            _batteryConditionSection?.Arrange();
             return;
         }
 
@@ -981,7 +1025,7 @@ internal sealed class BatteryPage : ControlPanelPage
             "Ёмкость батареи не прочитана: прошивка её не сообщает.",
             "The battery capacity could not be read: the firmware does not report it.",
             "未读取到电池容量，固件未提供这项数据。");
-        (_healthNote.Parent as VerticalStack)?.Arrange();
+        _batteryConditionSection?.Arrange();
     }
 
     private static string WattHours(long milliwattHours)

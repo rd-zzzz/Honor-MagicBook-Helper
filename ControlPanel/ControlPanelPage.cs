@@ -323,6 +323,162 @@ internal abstract class ControlPanelPage : Panel
     }
 
     /// <summary>
+    /// A section card whose primary action sits on the right side of the header (alongside
+    /// the title and optional description) instead of taking a separate row below the card.
+    /// </summary>
+    protected Card CreateSectionWithAction(
+        string title, string? description, Button action, PanelIcon? icon = null, int bottomMargin = 0)
+    {
+        var section = CreateCardContainer();
+        AddToStack(section);
+
+        action.Margin = Padding.Empty;
+        var titleLineHeight = Math.Max(AppTheme.SectionFont.Height, AppTheme.LegendFont.Height) + Owner.Scale(Metrics.Space2);
+        var header = new Panel
+        {
+            AutoSize = false,
+            Height = Math.Max(titleLineHeight, action.Height),
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, bottomMargin)
+        };
+
+        PanelIconView? iconView = null;
+        if (icon is { } headerIcon)
+        {
+            iconView = new PanelIconView(headerIcon)
+            {
+                AutoSize = false,
+                Size = new Size(Owner.Scale(Metrics.IconInline), Owner.Scale(Metrics.IconInline)),
+                ForeColor = AppTheme.Muted,
+                BackColor = AppTheme.Card,
+                Margin = Padding.Empty
+            };
+            header.Controls.Add(iconView);
+        }
+
+        var titleLabel = new Label
+        {
+            Text = title,
+            Font = AppTheme.SectionFont,
+            AutoSize = false,
+            Height = titleLineHeight,
+            TextAlign = ContentAlignment.MiddleLeft,
+            AutoEllipsis = true,
+            ForeColor = AppTheme.Foreground,
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty
+        };
+        header.Controls.Add(titleLabel);
+
+        Label? descLabel = null;
+        if (description is not null)
+        {
+            descLabel = new Label
+            {
+                Text = description,
+                Font = AppTheme.LegendFont,
+                AutoSize = false,
+                Height = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space4),
+                ForeColor = AppTheme.Muted,
+                BackColor = AppTheme.Card,
+                Margin = Padding.Empty
+            };
+            header.Controls.Add(descLabel);
+        }
+
+        header.Controls.Add(action);
+
+        void LayoutHeader()
+        {
+            var gap = Owner.Scale(Metrics.Space12);
+            var leftWidth = Math.Max(Owner.Scale(Metrics.MinDescriptionWidth), header.ClientSize.Width - action.Width - gap);
+            var titleLeft = iconView is not null ? Owner.Scale(Metrics.CardTextLeft) : 0;
+            var titleWidth = Math.Max(Owner.Scale(Metrics.MinLabelWidth), leftWidth - titleLeft);
+
+            int targetHeight;
+            if (descLabel is null)
+            {
+                targetHeight = Math.Max(titleLineHeight, action.Height);
+                if (iconView is not null)
+                    iconView.SetBounds(0, Math.Max(0, (targetHeight - iconView.Height) / 2), iconView.Width, iconView.Height);
+                titleLabel.SetBounds(titleLeft, Math.Max(0, (targetHeight - titleLabel.Height) / 2), titleWidth, titleLabel.Height);
+            }
+            else
+            {
+                if (iconView is not null)
+                    iconView.SetBounds(0, Math.Max(0, (titleLineHeight - iconView.Height) / 2), iconView.Width, iconView.Height);
+                titleLabel.SetBounds(titleLeft, 0, titleWidth, titleLineHeight);
+
+                var descSize = TextRenderer.MeasureText(
+                    descLabel.Text,
+                    descLabel.Font,
+                    new Size(leftWidth, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl | TextFormatFlags.Left);
+                var descHeight = Math.Max(descLabel.Font.Height, descSize.Height) + Owner.Scale(Metrics.Space4);
+                descLabel.SetBounds(0, titleLineHeight + Owner.Scale(Metrics.Space4), leftWidth, descHeight);
+                targetHeight = Math.Max(descLabel.Bottom, action.Height);
+            }
+
+            action.SetBounds(
+                Math.Max(0, header.ClientSize.Width - action.Width),
+                Math.Max(0, (targetHeight - action.Height) / 2),
+                action.Width,
+                action.Height);
+
+            if (header.Height != targetHeight)
+                header.Height = targetHeight;
+        }
+
+        header.Resize += (_, _) => LayoutHeader();
+        header.HandleCreated += (_, _) => LayoutHeader();
+
+        section.Controls.Add(header);
+        FitChildren(section);
+        LayoutHeader();
+        return section;
+    }
+
+    /// <summary>
+    /// A group caption with an action button aligned to its right edge on the same line,
+    /// avoiding a separate button row when a sub-group has a single action.
+    /// </summary>
+    protected Panel CreateGroupCaptionWithAction(string text, Button action)
+    {
+        var caption = CreateGroupCaption(text);
+        caption.Margin = Padding.Empty;
+        caption.AutoEllipsis = true;
+        action.Margin = Padding.Empty;
+
+        var rowHeight = Math.Max(caption.Height, action.Height);
+        var row = new Panel
+        {
+            AutoSize = false,
+            Height = rowHeight,
+            BackColor = AppTheme.Card,
+            Margin = new Padding(0, 0, 0, Owner.Scale(Metrics.Space4))
+        };
+        row.Controls.Add(caption);
+        row.Controls.Add(action);
+
+        void LayoutRow()
+        {
+            var gap = Owner.Scale(Metrics.Space12);
+            var leftWidth = Math.Max(Owner.Scale(Metrics.MinLabelWidth), row.ClientSize.Width - action.Width - gap);
+            caption.SetBounds(0, Math.Max(0, (row.Height - caption.Height) / 2), leftWidth, caption.Height);
+            action.SetBounds(
+                Math.Max(0, row.ClientSize.Width - action.Width),
+                Math.Max(0, (row.Height - action.Height) / 2),
+                action.Width,
+                action.Height);
+        }
+
+        row.Resize += (_, _) => LayoutRow();
+        row.HandleCreated += (_, _) => LayoutRow();
+        LayoutRow();
+        return row;
+    }
+
+    /// <summary>
     /// The caption of a group inside a card: smaller and quieter than the card title, and
     /// without an icon. A card title says what the card is; a caption only tells the rows
     /// below it apart, and drawn as a title with an icon it read as a second card. The

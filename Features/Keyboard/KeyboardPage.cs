@@ -278,12 +278,24 @@ internal sealed class KeyboardPage : ControlPanelPage
     /// </summary>
     private void BuildHotkeySection()
     {
-        var section = CreateSection(
+        _hotkeyStatus = CreateStatusLabel();
+        var resetText = L.T("Сбросить", "Reset to defaults", "恢复默认");
+        var reset = CreateActionButton(resetText, ActionButtonWidth(resetText));
+        reset.Click += (_, _) =>
+        {
+            HotkeyBindings.ResetAll();
+            RefreshHotkeyButtons();
+            SetApplied(_hotkeyStatus);
+        };
+
+        var section = CreateSectionWithAction(
             L.T("Функциональные клавиши", "Function keys", "功能键"),
             L.T("Выберите действие для каждой клавиши.",
                 "Choose what each key does.",
                 "为每个键选择动作。"),
-            PanelIcon.Keyboard);
+            reset,
+            PanelIcon.Keyboard,
+            bottomMargin: Owner.Scale(Metrics.Space6));
         _hotkeySection = section;
 
         // The key name keeps a column of its own and the picker fills the rest. The action
@@ -349,18 +361,6 @@ internal sealed class KeyboardPage : ControlPanelPage
         section.Controls.Add(_panelKeyNote);
         UpdatePanelKeyNote();
 
-        var resetText = L.T("Сбросить", "Reset to defaults", "恢复默认");
-        var reset = CreateActionButton(resetText, ActionButtonWidth(resetText));
-        reset.Margin = new Padding(0, Owner.Scale(Metrics.Space6), 0, 0);
-        reset.Click += (_, _) =>
-        {
-            HotkeyBindings.ResetAll();
-            RefreshHotkeyButtons();
-            SetApplied(_hotkeyStatus);
-        };
-        section.Controls.Add(reset);
-
-        _hotkeyStatus = CreateStatusLabel();
         section.Controls.Add(_hotkeyStatus);
     }
 

@@ -35,11 +35,12 @@ internal sealed class EyeCareService : IDisposable
     private EyeCareTemperature _oneDLutTemperature;
     private bool _oneDLutComfort;
 
-    // What the 3D LUT block currently holds. Only colour spaces and e-book use the 3D LUT;
-    // eye comfort and comfort display share Intel's 3-channel 1D LUT B so they compose cleanly.
+    // What the 3D LUT block currently holds: colour space plus the cross-channel mode matrix
+    // (e-book paper matrix or comfort display's 0.88 desaturation). Eye comfort and comfort
+    // display's gamma/gains share Intel's 3-channel 1D LUT B.
     private bool _lutActive;
     private EyeCareColorSpace _lutSpace;
-    private bool _lutEbook;
+    private EyeCareColorMode _lutMode;
     private int _lutHourBlock = -1;
     private bool _profileCaptured;
     private string? _previousProfile;
@@ -228,8 +229,9 @@ internal sealed class EyeCareService : IDisposable
     }
 
     /// <summary>
-    /// E-book uses the 3D LUT (cross-channel paper matrix); comfort display uses Intel's 1D LUT B
-    /// alongside eye comfort so it composes cleanly with any calibrated colour space.
+    /// E-book applies the time-of-day paper matrix via the 3D LUT; comfort display combines its
+    /// Rec.709 0.88 desaturation matrix (3D LUT, matching PC Manager's HwSetCSC) with its
+    /// x^(2.02/2.2) RGB curve (1D LUT B).
     /// </summary>
     internal Task<EyeCareOutcome?> SetColorModeAsync(EyeCareColorMode mode)
     {
@@ -253,7 +255,13 @@ internal sealed class EyeCareService : IDisposable
                 return mode switch
                 {
                     EyeCareColorMode.Ebook => lutCurrent ? lutOutcome : null,
-                    EyeCareColorMode.Comfort => toneCurrent ? toneOutcome : null,
+                    EyeCareColorMode.Comfort => lutCurrent && lutOutcome.Error is not null
+                        ? lutOutcome
+                        : toneCurrent
+                            ? toneOutcome
+                            : lutCurrent
+                                ? lutOutcome
+                                : null,
                     _ => lutOutcome.Error is not null
                         ? lutOutcome
                         : toneOutcome.Error is not null
@@ -585,13 +593,14 @@ internal sealed class EyeCareService : IDisposable
 
     private static bool WantsLut =>
         HardwareSettings.EyeCareColorSpace != EyeCareColorSpace.Native
-        || HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook;
+        || HardwareSettings.EyeCareColorMode != EyeCareColorMode.Off;
 
     /// <summary>
     /// Brings the 3D LUT block in line with the settings: writes the table for the requested gamut
-    /// and e-book mode, restores native when neither is wanted, and does nothing when the block
-    /// already holds exactly that. <paramref name="force"/> skips the last step for a resume or
-    /// a display change, where the driver has dropped the block without any setting changing.
+    /// and display mode (e-book or comfort desaturation), restores native when neither is wanted,
+    /// and does nothing when the block already holds exactly that. <paramref name="force"/> skips
+    /// the last step for a resume or a display change, where the driver has dropped the block
+    /// without any setting changing.
     /// </summary>
     private EyeCareOutcome SyncLutLocked(string reason, bool force = false)
     {
@@ -601,11 +610,11 @@ internal sealed class EyeCareService : IDisposable
         if (!WantsLut)
             return _lutActive ? RestoreLutLocked() : new EyeCareOutcome(false, _lutError);
 
-        var wantEbook = HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook;
+        var wantMode = HardwareSettings.EyeCareColorMode;
         if (!force
             && _lutActive
             && _lutSpace == HardwareSettings.EyeCareColorSpace
-            && _lutEbook == wantEbook)
+            && _lutMode == wantMode)
             return new EyeCareOutcome(true, _lutError);
 
         return ApplyLutLocked(reason);
@@ -614,9 +623,7 @@ internal sealed class EyeCareService : IDisposable
     private EyeCareOutcome ApplyLutLocked(string reason)
     {
         var space = HardwareSettings.EyeCareColorSpace;
-        var mode = HardwareSettings.EyeCareColorMode == EyeCareColorMode.Ebook
-            ? EyeCareColorMode.Ebook
-            : EyeCareColorMode.Off;
+        var mode = HardwareSettings.EyeCareColorMode;
         var hour = DateTime.Now.Hour;
 
         ColorPipelineBackup.Capture();
@@ -640,7 +647,7 @@ internal sealed class EyeCareService : IDisposable
 
         _lutActive = true;
         _lutSpace = space;
-        _lutEbook = mode == EyeCareColorMode.Ebook;
+        _lutMode = mode;
         _lutHourBlock = hour / 6;
         _lutError = null;
         ApplyProfileLocked(space);

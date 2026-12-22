@@ -62,13 +62,21 @@ internal static class ColorModeController
         [0.310, 0.531, 0.099, 0.285, 0.462, 0.086, 0.244, 0.382, 0.071]
     ];
 
-    // ComfortDisplay measured directly from PC Manager's IGCL 1D LUT B output:
-    // pure per-channel 1D curve x^(2.02/2.2) with gains (1.0, 0.97990, 0.96993), no 3D
-    // desaturation so colour spaces (3D LUT) and comfort display (1D LUT B) compose cleanly.
+    // ComfortDisplay measured directly from HONOR PC Manager 20.0.0.60 on ZQC-P:
+    // - 1D LUT B: x^(2.02/2.2) with gains (1.0, 0.97990, 0.96993) (exact match to HwConfig.ini 1,0.99,0.985,2.02)
+    // - HwSetCSC: Rec.709 desaturation matrix (saturation 0.88), applied here via the 3D LUT so it
+    //   composes cleanly on top of any calibrated colour space without touching the 1D LUT B curve.
     private const double ComfortGamma = 2.02;
     private const double PanelGamma = 2.2;
 
     private static readonly double[] ComfortGains = [1.0, 0.97990, 0.96993];
+
+    private static readonly double[] ComfortMatrix =
+    [
+        0.905512, 0.0857587, 0.00872926,
+        0.0255248, 0.965821, 0.0086543,
+        0.0254665, 0.0858695, 0.888664
+    ];
 
     // The thirteen calibrated modes PC Manager ships, in its own order. Native is the
     // panel's own gamut and is not in the table: it maps to the identity.
@@ -183,9 +191,12 @@ internal static class ColorModeController
     internal static double[] Build(EyeCareColorSpace space, EyeCareColorMode mode, int localHour)
     {
         var baseline = Baseline(space);
-        var matrix = mode == EyeCareColorMode.Ebook
-            ? EbookMatrices[Math.Clamp(localHour, 0, 23) / 6]
-            : null;
+        var matrix = mode switch
+        {
+            EyeCareColorMode.Ebook => EbookMatrices[Math.Clamp(localHour, 0, 23) / 6],
+            EyeCareColorMode.Comfort => ComfortMatrix,
+            _ => null
+        };
 
         if (matrix is null)
             return baseline;

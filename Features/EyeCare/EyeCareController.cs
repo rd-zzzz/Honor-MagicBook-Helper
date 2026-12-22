@@ -2,9 +2,9 @@ namespace HonorMagicBookHelper;
 
 /// <summary>
 /// The colour temperature presets of the eye-care mode. Gains are calibrated directly against
-/// HONOR PC Manager's measured IGCL 1D LUT B outputs on ZQC-P: default cuts blue to 0.92598,
-/// warm cuts blue to 0.8645 while keeping red and green at unity, and cool trims all three
-/// channels slightly with blue relatively highest.
+/// HONOR PC Manager 20.0.0.60's live IGCL 1D LUT B outputs on ZQC-P (ZhuqueC / EDO4179): all
+/// three positions keep red and green at unity and only attenuate blue (cool 0.96850, default
+/// 0.91024, warm 0.81900), matching <c>CurrentBlueProtect</c> (968 / 910 / 819).
 /// </summary>
 internal enum EyeCareTemperature
 {
@@ -17,9 +17,9 @@ internal static class EyeCareController
 {
     internal static (double Red, double Green, double Blue) Gains(EyeCareTemperature temperature) => temperature switch
     {
-        EyeCareTemperature.Cool => (0.92019, 0.92026, 0.92598),
-        EyeCareTemperature.Warm => (1.00, 1.00, 0.8645),
-        _ => (1.00, 1.00, 0.92598)
+        EyeCareTemperature.Cool => (1.00, 1.00, 0.96850),
+        EyeCareTemperature.Warm => (1.00, 1.00, 0.81900),
+        _ => (1.00, 1.00, 0.91024)
     };
 
     internal static GammaRampResult Apply(EyeCareTemperature temperature)

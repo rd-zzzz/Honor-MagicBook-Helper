@@ -2995,3 +2995,29 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **改动**：`WallpaperSync.Start()` 在「随主题切换壁纸」开启时于后台线程调用 `ReconcileAtStartup()`，经纯函数 `ShouldReconcileAtStartup` 判断：仅当非幻灯片且当前壁纸**仍是另一主题所选的那张图片**（说明程序未运行期间系统深浅色发生了翻转）时才调用 `SwitchToCurrentMode()`。
 - **与 §54.2 保持一致**：用户手动更换的其他壁纸、幻灯片和 Windows 聚焦在开机或自更新重启后均不会被覆盖。
 - **未验证**：没有在真机上看过程序未运行时切主题后的启动效果。
+
+## 84. 护眼模式三档色温重新实测校准（未发版）
+
+- **问题**：用户反馈切到护眼模式「冷」档时屏幕只是整体变暗、像蒙了一层灰滤镜。检查 `ef43233` 写入的 `Cool = (0.92019, 0.92026, 0.92598)` 发现 R、G 被同时拉低到 `0.920`，在 gamma 编码域下相当于把线性亮度压到约 `83.4%`（降 ~16.6%），且 `B/R = 1.0063` 几乎无色温偏移；而本机 `C:\Program Files\Honor\HnLcdEnhancement\config\Temp\ZhuqueC\BasicDisplay.xml` 的 `RGBValueColdMax` 为 `1 1 0.95`，全目录 26 份机型配置中有 25 份均保持 `R = G = 1`。
+- **实测（2026-12-22，本机 ZQC-P / `ZhuqueC` / `EDO4179` / 荣耀电脑管家 20.0.0.60）**：逐档只读读取驱动 IGCL `1D LUT B`（`2049` 点）、`HKLM\SOFTWARE\HONOR\PCManager\LCDEnhancement` 与 `C:\ProgramData\Comms\HnLcdEnhancement\HwConfig.ini`：
+
+  | 档位 | `CurrentBlueProtectSlider` | `CurrentBlueProtect` | `HwConfig.ini` (`pGammaMap=1:…`) | `1D LUT B` 终点 (`x=1.0`) | 旧值（`ef43233`） | 估算线性亮度（$\gamma=2.2$） |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 冷（Cool） | `0` | `968` | `1, 1, 0.986024, 2.2` | `1.00000 / 1.00000 / 0.96850` | `0.92019 / 0.92026 / 0.92598` | `99.5%`（旧 `83.4%`） |
+  | 标准（Standard） | `248` | `910` | `1, 1, 0.959456, 2.2` | `1.00000 / 1.00000 / 0.91024` | `1.00000 / 1.00000 / 0.92598` | `98.7%` |
+  | 暖（Warm） | `496` | `819` | `1, 1, 0.91578, 2.2` | `1.00000 / 1.00000 / 0.81900` | `1.00000 / 1.00000 / 0.86450` | `97.4%` |
+
+  三档 `GDI GammaRamp` 均保持 `(1, 1, 1)`，实测曲线与纯线性缩放 `x * gain` 的最大偏差分别仅 `+0.00034` / `+0.00094` / `+0.00184`。
+- **改动**：`EyeCareController.Gains` 更新为 `(1.00, 1.00, 0.96850)` / `(1.00, 1.00, 0.91024)` / `(1.00, 1.00, 0.81900)`。
+- **未验证**：其他机型及非 Intel 显卡 GDI `GammaRamp` 兜底路径未在真机复测；本机需替换 exe 后由用户在护眼模式「冷」档确认观感。
+
+## 85. 舒视显示补回 0.88 降饱和度矩阵，电子书模式实测一致（未发版）
+
+- **实测（2026-12-22，本机 ZQC-P / `ZhuqueC` / 荣耀电脑管家 20.0.0.60）**：
+  - **舒视显示**：`1D LUT B` 实测终点 `1.000000 / 0.979903 / 0.969932`、`@x=0.5` 反推幂指数 `0.91818`（精确匹配 `2.02 / 2.2` 与代码 `ComfortGains`）；`3D LUT` 未动（`0x4800000F`），但 `HwConfig.ini` 与 `BasicDisplayAdapter.log0` 确认电脑管家同时调用 `HwSetCSC` 写入 Rec.709 `s = 0.88` 降饱和度矩阵（`0.905512, 0.0857587, 0.00872926 / 0.0255248, 0.965821, 0.0086543 / 0.0254665, 0.0858695, 0.888664`）。只读查询 IGCL `Block[2] (type=4)` 与 `Block[4] (type=3)` 均返回 `0x4800000B`。
+  - **电子书模式**（`11:03` 时段 `06–12`）：`3D LUT` 读回 `Red=(0.33301, 0.33301, 0.33301)`、`Green=(0.33301, 0.33301, 0.33301)`、`Blue=(0.18945, 0.18262, 0.16113)`，与 `ImplementTime` 及 `ColorModeController.EbookMatrices[1]` 逐位一致；`1D LUT B`、`GDI GammaRamp` 与 `HwConfig.ini` 均保持原生。
+- **改动**：
+  - `ColorModeController` 补回 `ComfortMatrix`（直接使用实测 `HwSetCSC` 矩阵），并在 `Build` 中对 `EyeCareColorMode.Comfort` 乘以该矩阵（仍可与 13 档校准色域在 3D LUT 中叠加，且不重复叠加 `1D LUT B` 的 gamma 与增益）。
+  - `EyeCareService` 将 `_lutEbook` 改为 `_lutMode`，使 `WantsLut`、`SyncLutLocked` 与 `ApplyLutLocked` 同步跟踪 `Comfort` 的 3D LUT 状态；`SetColorModeAsync` 在 `Comfort` 模式下若 3D LUT 写入失败则如实返回错误，不假报已应用。
+- **对抗自审**：`SetColorModeAsync` 在 `_gate` 内按 `lutTicket` / `toneTicket` 分别判断时效；若并发操作使 `toneTicket` 失效但 `lutTicket` 仍有效，不会吞掉 LUT 错误；`RestoreLutLocked` 在退出或切回 `Off`（且为 `Native`）时正常还原 3D LUT 备份。
+- **未验证**：需替换 exe 后在真机对比本程序与电脑管家的「舒视显示」观感；`BrightnessRhythm` 的双峰曲线差异暂未改动。

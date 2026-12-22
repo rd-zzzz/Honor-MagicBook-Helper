@@ -3031,3 +3031,9 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - **键盘页**（`KeyboardPage`）：将「功能键」卡片移至「F1–F12 快捷键模式」下方，「Windows 键」移至页底；异步延迟发现 `FnLock` 时改为 `PlaceBefore(section, _hotkeySection)`。
 - **对抗自审**：`DisplayPage` 在 `Dispose` 中配对解绑 `Owner.KeepAwake.Changed`，`OnKeepAwakeChanged` 通过 `IsDisposed` / `IsHandleCreated` 守卫并经 `BeginInvoke` 回到 UI 线程；`SettingsPage` 移除了全部 `_keepAwake*` 字段与订阅，不影响 `RevealTaskBinding` 跳转定位。
 - **未验证**：需在真机确认各页滚动高度、外接屏动态插入位置、225% 与其它缩放比例下的视觉间距以及真实点击/焦点切换。
+
+## 87. 恢复荣耀服务时跳过已卸载的孤儿服务项（未发版）
+
+- **问题**：本机 `HunterCamp` 已于 `2026-12-11` 卸载，`C:\Program Files\Honor\HunterCamp\HunterCampService.exe` 不存在，但 SCM 仍残留 `HunterCampService`（`Start = 2`）。点击「重新启用」时，其余 4 个核心服务（`MBAMainService`、`OSDServer`、`HnUpdateService`、`GuardService`）均已恢复，`HunterCampService` 因 Event ID `7000`（`The system cannot find the file specified.`）启动失败，导致整次操作被判为「部分已恢复 4 个荣耀服务」。
+- **改动**：`HonorServicesController.EnableAll` 在恢复启动类型与启动之前检查 `IsServiceBinaryMissing(name)`（仅当 `ServiceImagePath(name, requireFileExists: false)` 解析出合法本地/UNC 路径且文件确实不存在时跳过），避免把已卸载的孤儿服务改回自启动并在每次重启产生 Event `7000`；`TryStartService` 兜底忽略 `ERROR_FILE_NOT_FOUND`（`2`）/ `ERROR_PATH_NOT_FOUND`（`3`）以防检查与启动之间的竞态。不自动删除用户的 SCM 服务项。
+- **未验证**：需替换 exe 后在本机点一次「禁用 → 重新启用」确认不再报「部分已恢复」且能正常执行 `WaitForComponentProcesses`。

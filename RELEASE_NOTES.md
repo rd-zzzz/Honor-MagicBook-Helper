@@ -12,6 +12,7 @@ Fixed:
 - Theme-synced desktop wallpaper now reconciles in the background at startup when **Switch wallpaper with theme** is enabled and the desktop is still showing the opposite configured picture (for example, after a Windows light/dark theme change while the helper was not running), leaving manual wallpapers, slideshows, and Windows Spotlight untouched.
 - Eye comfort's **Cool** preset no longer dims the whole screen like a grey filter, and all three presets now match HONOR PC Manager 20.0.0.60's live 1D LUT B outputs on ZQC-P: `(1.00, 1.00, 0.96850)` for Cool, `(1.00, 1.00, 0.91024)` for Neutral, and `(1.00, 1.00, 0.81900)` for Warm (previously Cool dropped red and green to `0.920`, cutting linear brightness by about 16.6%).
 - **Comfort display** restores HONOR PC Manager's 0.88 Rec.709 desaturation matrix alongside its `x^(2.02/2.2)` 1D LUT B curve (composing it into the 3D LUT so it still layers cleanly over any calibrated colour mode). Previously `ef43233` dropped desaturation because it was applied through PC Manager's separate `HwSetCSC` path rather than `1D LUT B`.
+- Re-enabling HONOR services no longer reports a partial failure when an uninstalled component leaves an orphaned service record behind (such as `HunterCampService` after removing HunterCamp): services whose executable file no longer exists are skipped without restoring auto-start or tripping a start error.
 
 ## Honor MagicBook Helper 2.23.5
 

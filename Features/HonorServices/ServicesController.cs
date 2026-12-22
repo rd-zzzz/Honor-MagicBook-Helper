@@ -923,6 +923,14 @@ internal static partial class HonorServicesController
 
             // Autostart is restored before starting: GuardService exits immediately and
             // Manual (demand-start) services such as HunterCampService are restored without forcing boot start.
+            // Uninstalled leftovers (SCM record present, ImagePath binary deleted) are
+            // skipped instead of re-enabling Auto start or failing the whole restore.
+            if (IsServiceBinaryMissing(name))
+            {
+                AppLog.Info($"HONOR service {name} binary is missing; skipping restore");
+                continue;
+            }
+
             var restored = TryRestoreAutostart(name, out var restoredStartType);
             var started = restoredStartType == ServiceAutoStart
                 ? TryStartService(name)
@@ -1078,9 +1086,9 @@ internal static partial class HonorServicesController
             AppLog.Error($"HONOR service {name} did not reach Running in time");
             return false;
         }
-        catch (Exception exception) when (IsServiceMissing(exception))
+        catch (Exception exception) when (IsServiceMissing(exception) || IsServiceBinaryMissingError(exception))
         {
-            AppLog.Info($"HONOR service {name} is not installed; nothing to start");
+            AppLog.Info($"HONOR service {name} is not installed or its binary is missing; nothing to start");
             return true;
         }
         catch (Exception exception)
@@ -1090,10 +1098,21 @@ internal static partial class HonorServicesController
         }
     }
 
+    private static bool IsServiceBinaryMissing(string name)
+    {
+        var path = ServiceImagePath(name, requireFileExists: false);
+        return path is not null && !System.IO.File.Exists(path);
+    }
+
     /// <summary>ERROR_SERVICE_DOES_NOT_EXIST (1060): the service is not present on this machine.</summary>
     private static bool IsServiceMissing(Exception exception)
         => exception is System.ComponentModel.Win32Exception { NativeErrorCode: 1060 }
             || exception.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 1060 };
+
+    /// <summary>ERROR_FILE_NOT_FOUND (2) / ERROR_PATH_NOT_FOUND (3): orphaned SCM entry whose executable was removed.</summary>
+    private static bool IsServiceBinaryMissingError(Exception exception)
+        => exception is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 3 }
+            || exception.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 3 };
 
     private static bool TryDisableAutostart(string name)
     {

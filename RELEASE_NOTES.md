@@ -3,6 +3,7 @@
 Changed:
 
 - The **System state** strip gives its fan column more room, so a pair of four-digit fan speeds fits in Russian: `2294 / 1946 об/мин` used to be shortened to `об/м…` at the end of the row. The battery and network columns keep their width by dropping only the last column's trailing gap.
+- Reordered control panel cards so related controls sit together: **Eye comfort**'s schedule now lives inside the **Eye comfort** card instead of below **Screen modes** (matching the keyboard backlight schedule); **Keep awake** moved from **Settings** to **Display & colour** directly under **Automatic switching**; **Battery & performance** swaps **Battery & power alerts** and **Battery condition** (leaving performance cards in place); and **Keyboard** puts **Function keys** directly under **F1–F12 hotkey mode** with **Windows key** at the bottom.
 
 Fixed:
 

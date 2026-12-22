@@ -3021,3 +3021,13 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `EyeCareService` 将 `_lutEbook` 改为 `_lutMode`，使 `WantsLut`、`SyncLutLocked` 与 `ApplyLutLocked` 同步跟踪 `Comfort` 的 3D LUT 状态；`SetColorModeAsync` 在 `Comfort` 模式下若 3D LUT 写入失败则如实返回错误，不假报已应用。
 - **对抗自审**：`SetColorModeAsync` 在 `_gate` 内按 `lutTicket` / `toneTicket` 分别判断时效；若并发操作使 `toneTicket` 失效但 `lutTicket` 仍有效，不会吞掉 LUT 错误；`RestoreLutLocked` 在退出或切回 `Off`（且为 `Native`）时正常还原 3D LUT 备份。
 - **未验证**：需替换 exe 后在真机对比本程序与电脑管家的「舒视显示」观感；`BrightnessRhythm` 的双峰曲线差异暂未改动。
+
+## 86. 控制面板卡片重排与护眼定时并入（未发版）
+
+- **改动**：
+  - **屏幕与护眼页**（`EyeCarePage`）：将原独立卡片「定时」并入「护眼模式」卡片底部（`CreateRule()` + `CreateGroupCaption("定时")`），与键盘页背光定时结构一致；页面改为「护眼模式（含定时）→ 显示模式」。
+  - **显示与色彩页 / 设置页**（`DisplayPage` / `SettingsPage`）：将「保持亮屏」卡片与 `Owner.KeepAwake.Changed` 订阅移至 `DisplayPage` 的「自动切换刷新率」下方（「外接显示器亮度」与「色彩模式」之前）；回调改走独立的 `RefreshKeepAwake()`，避免状态变化时重复查询刷新率与 DDC/CI。`SettingsPage` 顺序变为「外观 → 窗口 → 启动与通知 → 驱动与 BIOS → 硬件兼容性自检 → 关于 → 卸载」。
+  - **电池与性能页**（`BatteryPage`）：互换「电池健康」与「电量与供电提醒」，性能两张卡片位置不变，新顺序为「充电范围 → 电量与供电提醒 → 高性能模式 → Windows 电源模式 → 电池健康」。
+  - **键盘页**（`KeyboardPage`）：将「功能键」卡片移至「F1–F12 快捷键模式」下方，「Windows 键」移至页底；异步延迟发现 `FnLock` 时改为 `PlaceBefore(section, _hotkeySection)`。
+- **对抗自审**：`DisplayPage` 在 `Dispose` 中配对解绑 `Owner.KeepAwake.Changed`，`OnKeepAwakeChanged` 通过 `IsDisposed` / `IsHandleCreated` 守卫并经 `BeginInvoke` 回到 UI 线程；`SettingsPage` 移除了全部 `_keepAwake*` 字段与订阅，不影响 `RevealTaskBinding` 跳转定位。
+- **未验证**：需在真机确认各页滚动高度、外接屏动态插入位置、225% 与其它缩放比例下的视觉间距以及真实点击/焦点切换。

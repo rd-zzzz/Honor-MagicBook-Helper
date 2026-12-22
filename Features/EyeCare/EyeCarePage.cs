@@ -137,6 +137,61 @@ internal sealed class EyeCarePage : ControlPanelPage
         _status = CreateStatusLabel();
         section.Controls.Add(_status);
 
+        // Schedule controls eye comfort directly, so it sits inside the same card just like
+        // the keyboard backlight schedule sits inside the backlight card.
+        section.Controls.Add(CreateRule());
+        section.Controls.Add(CreateGroupCaption(L.T("Расписание", "Schedule", "定时")));
+        section.Controls.Add(CreateDescription(L.T(
+            "Включает защиту зрения по часам. Одинаковые часы означают весь день.",
+            "Turns eye comfort on and off on the hour. Equal hours mean all day.",
+            "到整点自动开关护眼。起止相同即全天。")));
+
+        _scheduleEnabled = CreateSwitch(
+            L.T("Включить расписание", "Enable schedule", "启用定时"));
+        _scheduleEnabled.CheckedChanged += async (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            HardwareSettings.EyeCareScheduleEnabled = _scheduleEnabled.Checked;
+            SetScheduleEditingEnabled(_scheduleEnabled.Checked);
+            var generation = ++_scheduleGeneration;
+            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
+                && !IsDisposed && generation == _scheduleGeneration)
+                ShowOutcome(_scheduleStatus, outcome, false);
+        };
+        section.Controls.Add(_scheduleEnabled);
+        section.Controls.Add(CreateSwitchRule());
+
+        _scheduleTimes = CreateScheduleTimeRow(out _onHour, out _offHour);
+        section.Controls.Add(_scheduleTimes);
+
+        _onHour.ValueChanged += async (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            HardwareSettings.EyeCareOnHour = _onHour.Value;
+            var generation = ++_scheduleGeneration;
+            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
+                && !IsDisposed && generation == _scheduleGeneration)
+                ShowOutcome(_scheduleStatus, outcome, false);
+        };
+        _offHour.ValueChanged += async (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            HardwareSettings.EyeCareOffHour = _offHour.Value;
+            var generation = ++_scheduleGeneration;
+            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
+                && !IsDisposed && generation == _scheduleGeneration)
+                ShowOutcome(_scheduleStatus, outcome, false);
+        };
+
+        _scheduleStatus = CreateStatusLabel();
+        section.Controls.Add(_scheduleStatus);
+
         if (PixelTransformation.IsAvailable())
         {
             var modes = CreateSection(
@@ -179,59 +234,6 @@ internal sealed class EyeCarePage : ControlPanelPage
             modes.Controls.Add(CreateChoiceGroup(modeChoices));
             modes.Controls.Add(_modeStatus);
         }
-
-        var schedule = CreateSection(
-            L.T("Расписание", "Schedule", "定时"),
-            L.T("Включает защиту зрения по часам. Одинаковые часы означают весь день.",
-                "Turns eye comfort on and off on the hour. Equal hours mean all day.",
-                "到整点自动开关护眼。起止相同即全天。"),
-            PanelIcon.Calendar);
-
-        _scheduleEnabled = CreateSwitch(
-            L.T("Включить расписание", "Enable schedule", "启用定时"));
-        _scheduleEnabled.CheckedChanged += async (_, _) =>
-        {
-            if (_updating)
-                return;
-
-            HardwareSettings.EyeCareScheduleEnabled = _scheduleEnabled.Checked;
-            SetScheduleEditingEnabled(_scheduleEnabled.Checked);
-            var generation = ++_scheduleGeneration;
-            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
-                && !IsDisposed && generation == _scheduleGeneration)
-                ShowOutcome(_scheduleStatus, outcome, false);
-        };
-        schedule.Controls.Add(_scheduleEnabled);
-        schedule.Controls.Add(CreateSwitchRule());
-
-        _scheduleTimes = CreateScheduleTimeRow(out _onHour, out _offHour);
-        schedule.Controls.Add(_scheduleTimes);
-
-        _onHour.ValueChanged += async (_, _) =>
-        {
-            if (_updating)
-                return;
-
-            HardwareSettings.EyeCareOnHour = _onHour.Value;
-            var generation = ++_scheduleGeneration;
-            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
-                && !IsDisposed && generation == _scheduleGeneration)
-                ShowOutcome(_scheduleStatus, outcome, false);
-        };
-        _offHour.ValueChanged += async (_, _) =>
-        {
-            if (_updating)
-                return;
-
-            HardwareSettings.EyeCareOffHour = _offHour.Value;
-            var generation = ++_scheduleGeneration;
-            if (await _eyeCare.RefreshScheduleAsync() is { } outcome
-                && !IsDisposed && generation == _scheduleGeneration)
-                ShowOutcome(_scheduleStatus, outcome, false);
-        };
-
-        _scheduleStatus = CreateStatusLabel();
-        schedule.Controls.Add(_scheduleStatus);
 
         RefreshState();
     }

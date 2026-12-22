@@ -61,16 +61,15 @@ internal sealed class KeyboardPage : ControlPanelPage
         BuildScheduleSection(card);
 
         if (FnLockController.IsSupported())
-            BuildFnLockSection(insertBeforeWinKey: false);
+            BuildFnLockSection(insertBeforeHotkeys: false);
 
-        BuildWinKeySection();
-
-        // A card of its own: the function keys have nothing to do with the backlight, and
-        // six more rows inside the first card would push its three groups apart.
+        // Function key mappings sit directly below F1–F12 mode so all top-row key settings
+        // stay together; Windows key lock sits at the bottom.
         BuildHotkeySection();
+        BuildWinKeySection();
     }
 
-    private void BuildFnLockSection(bool insertBeforeWinKey)
+    private void BuildFnLockSection(bool insertBeforeHotkeys)
     {
         var section = CreateSection(
             L.T("Режим клавиш F1–F12", "F1–F12 hotkey mode", "F1–F12 快捷键模式"),
@@ -105,8 +104,8 @@ internal sealed class KeyboardPage : ControlPanelPage
         _fnLockStatus = CreateStatusLabel();
         section.Controls.Add(_fnLockStatus);
 
-        if (insertBeforeWinKey)
-            PlaceBefore(section, _winKeySection);
+        if (insertBeforeHotkeys)
+            PlaceBefore(section, _hotkeySection);
     }
 
     private void BuildWinKeySection()
@@ -495,7 +494,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         SetScheduleEditingEnabled(scheduleEnabled);
 
         if (_fnLockSection is null && FnLockController.IsSupported())
-            BuildFnLockSection(insertBeforeWinKey: true);
+            BuildFnLockSection(insertBeforeHotkeys: true);
 
         foreach (var (mode, button) in _fnLockButtons)
             button.Checked = state.FnLock == mode;

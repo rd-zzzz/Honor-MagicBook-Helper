@@ -57,11 +57,6 @@ internal sealed class SettingsPage : ControlPanelPage
     private Control _wallpaperRows = null!;
     private Label _wallpaperSlideshowNote = null!;
     private Label _wallpaperStatus = null!;
-    private readonly List<(KeepAwakeDuration Duration, RadioButton Button)> _keepAwakeDurations = [];
-    private Label _keepAwakeTitleStatus = null!;
-    private CheckBox _keepAwakeSwitch = null!;
-    private CheckBox _keepAwakeStopOnUnplug = null!;
-    private Label _keepAwakeStatus = null!;
     private CheckBox _startup = null!;
     private CheckBox _notifications = null!;
     // The card that holds the binding row: the overview's hint scrolls to where it starts.
@@ -108,13 +103,11 @@ internal sealed class SettingsPage : ControlPanelPage
         BuildAppearanceCard();
         BuildWindowCard();
         BuildStartupCard();
-        BuildKeepAwakeCard();
         BuildDriversCard();
         BuildSelfTestCard();
         BuildAboutCard();
         BuildUninstallCard();
 
-        Owner.KeepAwake.Changed += OnKeepAwakeChanged;
         ApplicationUpdateService.ActiveStateChanged += OnApplicationUpdateStateChanged;
         RefreshState();
     }
@@ -122,10 +115,7 @@ internal sealed class SettingsPage : ControlPanelPage
     protected override void Dispose(bool disposing)
     {
         if (disposing)
-        {
-            Owner.KeepAwake.Changed -= OnKeepAwakeChanged;
             ApplicationUpdateService.ActiveStateChanged -= OnApplicationUpdateStateChanged;
-        }
         base.Dispose(disposing);
     }
 
@@ -157,93 +147,6 @@ internal sealed class SettingsPage : ControlPanelPage
         catch (InvalidOperationException)
         {
         }
-    }
-
-    private void OnKeepAwakeChanged()
-    {
-        if (IsDisposed || !IsHandleCreated)
-            return;
-        try
-        {
-            BeginInvoke(RefreshState);
-        }
-        catch (InvalidOperationException)
-        {
-        }
-    }
-
-    private void BuildKeepAwakeCard()
-    {
-        var section = CreateSection(
-            L.T("Не усыплять", "Keep awake", "保持亮屏"),
-            L.T("Не даёт экрану погаснуть и компьютеру уснуть без изменения настроек Windows.",
-                "Keeps the screen on and prevents sleep without changing Windows settings.",
-                "阻止屏幕熄灭和系统休眠，不改动 Windows 电源设置。"),
-            out _keepAwakeTitleStatus,
-            PanelIcon.Awake);
-
-        _keepAwakeSwitch = CreateSwitch(
-            L.T("Не давать компьютеру уснуть", "Keep display on and prevent sleep", "开启保持亮屏"),
-            PanelIcon.Power);
-        _keepAwakeSwitch.CheckedChanged += (_, _) =>
-        {
-            if (_updating)
-                return;
-
-            if (_keepAwakeSwitch.Checked)
-                Owner.KeepAwake.Start(HardwareSettings.KeepAwakeDuration);
-            else
-                Owner.KeepAwake.Stop("panel");
-            SetApplied(_keepAwakeStatus);
-        };
-        section.Controls.Add(_keepAwakeSwitch);
-
-        section.Controls.Add(CreateRule());
-
-        var durationChoices = new List<RadioButton>();
-        foreach (var (duration, ru, en, zh) in new[]
-                 {
-                     (KeepAwakeDuration.Indefinite, "Без ограничения", "Indefinitely", "不限时"),
-                     (KeepAwakeDuration.Minutes30, "30 мин", "30 min", "30 分钟"),
-                     (KeepAwakeDuration.Minutes60, "1 час", "1 hour", "1 小时"),
-                     (KeepAwakeDuration.Minutes120, "2 часа", "2 hours", "2 小时")
-                 })
-        {
-            var value = duration;
-            var button = CreateChoice(L.T(ru, en, zh));
-            button.CheckedChanged += (_, _) =>
-            {
-                if (_updating || !button.Checked)
-                    return;
-
-                HardwareSettings.KeepAwakeDuration = value;
-                if (Owner.KeepAwake.IsActive)
-                    Owner.KeepAwake.Start(value);
-                SetApplied(_keepAwakeStatus);
-            };
-            _keepAwakeDurations.Add((value, button));
-            durationChoices.Add(button);
-        }
-        section.Controls.Add(CreateLabeledChoiceGroup(
-            L.T("Длительность", "Duration", "持续时间"), durationChoices));
-
-        section.Controls.Add(CreateRule());
-
-        _keepAwakeStopOnUnplug = CreateSwitch(
-            L.T("Выключать при отключении питания", "Stop when unplugged", "拔掉电源时自动关闭"),
-            PanelIcon.Plug);
-        _keepAwakeStopOnUnplug.CheckedChanged += (_, _) =>
-        {
-            if (_updating)
-                return;
-
-            HardwareSettings.KeepAwakeStopOnUnplug = _keepAwakeStopOnUnplug.Checked;
-            SetApplied(_keepAwakeStatus);
-        };
-        section.Controls.Add(_keepAwakeStopOnUnplug);
-
-        _keepAwakeStatus = CreateStatusLabel();
-        section.Controls.Add(_keepAwakeStatus);
     }
 
     private void BuildAppearanceCard()
@@ -909,15 +812,6 @@ internal sealed class SettingsPage : ControlPanelPage
         // wallpaper sync on will stop an active Windows slideshow.
         _wallpaperSlideshowNote.Visible = DesktopWallpaper.IsSlideshow;
         UpdateWallpaperTexts();
-
-        _keepAwakeSwitch.Checked = Owner.KeepAwake.IsActive;
-        _keepAwakeTitleStatus.Text = Owner.KeepAwake.FormatStatus();
-        var selectedDuration = Owner.KeepAwake.IsActive
-            ? Owner.KeepAwake.ActiveDuration
-            : HardwareSettings.KeepAwakeDuration;
-        foreach (var (duration, button) in _keepAwakeDurations)
-            button.Checked = duration == selectedDuration;
-        _keepAwakeStopOnUnplug.Checked = HardwareSettings.KeepAwakeStopOnUnplug;
         _updating = false;
         _ = RefreshTaskStatusAsync();
     }

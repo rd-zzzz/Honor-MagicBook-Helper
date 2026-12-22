@@ -49,6 +49,12 @@ internal sealed class DisplayPage : ControlPanelPage
     private readonly List<(uint Rate, RadioButton Button)> _acRates = [];
     private Label _savedUnavailable = null!;
 
+    private readonly List<(KeepAwakeDuration Duration, RadioButton Button)> _keepAwakeDurations = [];
+    private Label _keepAwakeTitleStatus = null!;
+    private CheckBox _keepAwakeSwitch = null!;
+    private CheckBox _keepAwakeStopOnUnplug = null!;
+    private Label _keepAwakeStatus = null!;
+
     private Card? _externalSection;
     private string _externalSignature = string.Empty;
     private readonly Dictionary<string, (FlatSlider Slider, Label ValueLabel)> _externalControls = [];
@@ -75,15 +81,132 @@ internal sealed class DisplayPage : ControlPanelPage
             L.T("Дисплей и цвет", "Display & colour", "显示与色彩"));
 
         BuildRefreshRateSection();
+        BuildKeepAwakeCard();
         BuildColorSection();
         _externalBrightness.Changed += OnExternalBrightnessChanged;
+        Owner.KeepAwake.Changed += OnKeepAwakeChanged;
     }
 
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
             _externalBrightness.Changed -= OnExternalBrightnessChanged;
+            Owner.KeepAwake.Changed -= OnKeepAwakeChanged;
+        }
         base.Dispose(disposing);
+    }
+
+    private void OnKeepAwakeChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                    RefreshKeepAwake();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private void BuildKeepAwakeCard()
+    {
+        var section = CreateSection(
+            L.T("Не усыплять", "Keep awake", "保持亮屏"),
+            L.T("Не даёт экрану погаснуть и компьютеру уснуть без изменения настроек Windows.",
+                "Keeps the screen on and prevents sleep without changing Windows settings.",
+                "阻止屏幕熄灭和系统休眠，不改动 Windows 电源设置。"),
+            out _keepAwakeTitleStatus,
+            PanelIcon.Awake);
+
+        _keepAwakeSwitch = CreateSwitch(
+            L.T("Не давать компьютеру уснуть", "Keep display on and prevent sleep", "开启保持亮屏"),
+            PanelIcon.Power);
+        _keepAwakeSwitch.CheckedChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            if (_keepAwakeSwitch.Checked)
+                Owner.KeepAwake.Start(HardwareSettings.KeepAwakeDuration);
+            else
+                Owner.KeepAwake.Stop("panel");
+            SetApplied(_keepAwakeStatus);
+        };
+        section.Controls.Add(_keepAwakeSwitch);
+
+        section.Controls.Add(CreateRule());
+
+        var durationChoices = new List<RadioButton>();
+        foreach (var (duration, ru, en, zh) in new[]
+                 {
+                     (KeepAwakeDuration.Indefinite, "Без ограничения", "Indefinitely", "不限时"),
+                     (KeepAwakeDuration.Minutes30, "30 мин", "30 min", "30 分钟"),
+                     (KeepAwakeDuration.Minutes60, "1 час", "1 hour", "1 小时"),
+                     (KeepAwakeDuration.Minutes120, "2 часа", "2 hours", "2 小时")
+                 })
+        {
+            var value = duration;
+            var button = CreateChoice(L.T(ru, en, zh));
+            button.CheckedChanged += (_, _) =>
+            {
+                if (_updating || !button.Checked)
+                    return;
+
+                HardwareSettings.KeepAwakeDuration = value;
+                if (Owner.KeepAwake.IsActive)
+                    Owner.KeepAwake.Start(value);
+                SetApplied(_keepAwakeStatus);
+            };
+            _keepAwakeDurations.Add((value, button));
+            durationChoices.Add(button);
+        }
+        section.Controls.Add(CreateLabeledChoiceGroup(
+            L.T("Длительность", "Duration", "持续时间"), durationChoices));
+
+        section.Controls.Add(CreateRule());
+
+        _keepAwakeStopOnUnplug = CreateSwitch(
+            L.T("Выключать при отключении питания", "Stop when unplugged", "拔掉电源时自动关闭"),
+            PanelIcon.Plug);
+        _keepAwakeStopOnUnplug.CheckedChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+
+            HardwareSettings.KeepAwakeStopOnUnplug = _keepAwakeStopOnUnplug.Checked;
+            SetApplied(_keepAwakeStatus);
+        };
+        section.Controls.Add(_keepAwakeStopOnUnplug);
+
+        _keepAwakeStatus = CreateStatusLabel();
+        section.Controls.Add(_keepAwakeStatus);
+    }
+
+    private void RefreshKeepAwake()
+    {
+        var wasUpdating = _updating;
+        _updating = true;
+        try
+        {
+            _keepAwakeSwitch.Checked = Owner.KeepAwake.IsActive;
+            _keepAwakeTitleStatus.Text = Owner.KeepAwake.FormatStatus();
+            var selectedDuration = Owner.KeepAwake.IsActive
+                ? Owner.KeepAwake.ActiveDuration
+                : HardwareSettings.KeepAwakeDuration;
+            foreach (var (duration, button) in _keepAwakeDurations)
+                button.Checked = duration == selectedDuration;
+            _keepAwakeStopOnUnplug.Checked = HardwareSettings.KeepAwakeStopOnUnplug;
+        }
+        finally
+        {
+            _updating = wasUpdating;
+        }
     }
 
     private void BuildRefreshRateSection()
@@ -793,6 +916,7 @@ internal sealed class DisplayPage : ControlPanelPage
         // keeps a gap of about forty points between the rate rows and the switch below.
         _savedUnavailable.Visible = _savedUnavailable.Text.Length > 0;
 
+        RefreshKeepAwake();
         SyncExternalBrightnessSection();
         _ = _externalBrightness.RefreshAsync();
     }

@@ -36,11 +36,11 @@ internal sealed class BatteryPage : ControlPanelPage
     private readonly InfoRow _conclusion;
     private readonly Button _oneTimeButton;
     private readonly Label _status;
-    private readonly Label _healthValue;
-    private readonly Label _healthNote;
-    private readonly Label _reportStatus;
-    private readonly Button _reportButton;
-    private readonly Button _enableDiagnosticsButton;
+    private Label _healthValue = null!;
+    private Label _healthNote = null!;
+    private Label _reportStatus = null!;
+    private Button _reportButton = null!;
+    private Button _enableDiagnosticsButton = null!;
     private Label _performanceHint = null!;
     private Label _performanceStatus = null!;
     private Label _performanceTitleStatus = null!;
@@ -122,8 +122,18 @@ internal sealed class BatteryPage : ControlPanelPage
             "Stays in effect after a restart and while the app is closed.",
             "关闭程序或重启后仍然有效。")));
 
-        // The condition of the battery is not a setting and not a live value: it is the other
-        // fact about the battery, the one that changes over months, so it follows the range.
+        BuildPowerAlertsCard();
+        BuildPerformanceCard();
+        if (WindowsPowerModeController.IsOverlaySupported)
+            BuildWindowsPowerModeCard();
+        BuildBatteryConditionCard();
+    }
+
+    /// <summary>
+    /// Battery condition sits at the bottom after the active charge, alert, and performance controls.
+    /// </summary>
+    private void BuildBatteryConditionCard()
+    {
         var condition = CreateSection(
             L.T("Состояние батареи", "Battery condition", "电池健康"),
             null,
@@ -174,11 +184,6 @@ internal sealed class BatteryPage : ControlPanelPage
         _enableDiagnosticsButton.Visible = false;
         _enableDiagnosticsButton.Click += async (_, _) => await EnableDiagnosticsAndRetryAsync();
         condition.Controls.Add(_enableDiagnosticsButton);
-
-        BuildPerformanceCard();
-        if (WindowsPowerModeController.IsOverlaySupported)
-            BuildWindowsPowerModeCard();
-        BuildPowerAlertsCard();
     }
 
     /// <summary>

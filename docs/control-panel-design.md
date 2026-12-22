@@ -3037,3 +3037,19 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **问题**：本机 `HunterCamp` 已于 `2026-12-11` 卸载，`C:\Program Files\Honor\HunterCamp\HunterCampService.exe` 不存在，但 SCM 仍残留 `HunterCampService`（`Start = 2`）。点击「重新启用」时，其余 4 个核心服务（`MBAMainService`、`OSDServer`、`HnUpdateService`、`GuardService`）均已恢复，`HunterCampService` 因 Event ID `7000`（`The system cannot find the file specified.`）启动失败，导致整次操作被判为「部分已恢复 4 个荣耀服务」。
 - **改动**：`HonorServicesController.EnableAll` 在恢复启动类型与启动之前检查 `IsServiceBinaryMissing(name)`（仅当 `ServiceImagePath(name, requireFileExists: false)` 解析出合法本地/UNC 路径且文件确实不存在时跳过），避免把已卸载的孤儿服务改回自启动并在每次重启产生 Event `7000`；`TryStartService` 兜底忽略 `ERROR_FILE_NOT_FOUND`（`2`）/ `ERROR_PATH_NOT_FOUND`（`3`）以防检查与启动之间的竞态。不自动删除用户的 SCM 服务项。
 - **未验证**：需替换 exe 后在本机点一次「禁用 → 重新启用」确认不再报「部分已恢复」且能正常执行 `WaitForComponentProcesses`。
+
+## 88. 复刻荣耀「开盖开机」开关（`0x1E06` / `0x1D06`，未发版）
+
+- **逆向依据（2026-12-22，本机荣耀电脑管家 20.0.0.60，只读静态分析）**：
+  - `NotifControlUI\config\IntentLink2.0.json` 与 `ControlCenterAux.dll` 通过 IPC（`modelId = 38862848`、`messageId = 38862864`/`38862865`）转发至 `PCManager\plugins\MonPowerPlugin.dll`。
+  - `MonPowerEvent::GetLidOpenPowerOnStatus` 调用 `Util.dll` 的 `WMI::GetOutPutUIntEx`（`ROOT\WMI` → `OemWMIMethod` / `ACPI\PNP0C14\HWMI_0` → `OemWMIfun`），输入 `0x00001E06`（`06 1E 00 00`）；`u8Output[0] != 0` 为失败/不支持，`u8Output[1] == 1` 为开启（内部枚举 `1`），`0` 为关闭（内部枚举 `2`）。`StabilityDetectPlugin.dll` 的 `CheckPowerOnLidOpenStatus` 独立交叉确认了同一个 `0x1E06`（非 0 上报 `"Not Supported"`，`1` 映射 `"enable"`）。
+  - `MonPowerEvent::SetLidOpenPowerOnStatus` 使用 `0x00001D06`（关：`06 1D 00 00`）与 `0x00011D06`（开：`06 1D 01 00`）；`u8Output[0] == 0` 表示成功。开关持久化在 BIOS/EC，关机开盖由固件触发上电，无需常驻服务。
+- **改动**：
+  - 新增 `Features/Battery/LidOpenPowerOnController.cs`（`GetCommand = 0x00001E06`、`SetCommand = 0x00001D06`、纯函数 `FromRaw` / `ToRaw` / `BuildSetCommand`），写入经 `HardwareCommand.ApplyInlineAsync` 走特权任务。
+  - `HardwareSensorSnapshot` 扩展为 14 字段（向下兼容 9/12/13 字段），特权传感器刷新时以 `logFailure: false` 只读探测 `0x1E06` 并写入 `HardwareSettings.LidOpenPowerOnSupported` 与 `LidOpenPowerOn`；`keep` 缓存与 `SnapshotPatchFor` 同步保留刚写入值；`DeviceState.LidOpenPowerOn` 统一读数来源。
+  - 新增 CLI 参数 `--set-lid-open-power-on` / `--apply-lid-open-power-on` 与 `HardwareSelfTestService` 只读 `0x1E06` 自检项。
+  - `BatteryPage` 最底部（「电池健康」下方）新增「开盖开机」小卡片，仅在 `LidOpenPowerOnController.IsSupported()` 为 `true` 时创建（支持首次传感器刷新后的延迟建卡）。
+  - `verify.ps1` 增加 `LidOpenPowerOnController` 纯函数、14 字段快照往返、13 字段兼容与 `SnapshotPatchFor` 回归断言。
+- **对抗自审**：`_lidOpenBusy` 阻断重入并防止刷新回调覆盖进行中的切换；`await` 返回后校验 `IsDisposed`；仅在 `HardwareApplyOutcome.Applied` 时写入 `HardwareSettings.LidOpenPowerOn`，失败/拒绝/繁忙如实回滚勾选状态。
+- **实测（2026-12-22，本机 `ZhuqueC` / BIOS `1.12`）**：部署 `2.23.6.0` 启动后，特权任务 `--read-sensors` 成功读取 `0x1E06` 并写入 `LidOpenPowerOnSupported = 1`、`LidOpenPowerOn = 0`，14 字段快照 `SensorSnapshot` 末尾为 `|2|0`。
+- **未验证**：尚未在本机实际点击开关验证 `0x1D06` 写入与真实关机开盖开机效果，也未在真机查看「电池与性能」页新卡片的滚动高度、视觉间距和其他缩放比例；其他荣耀机型的支持情况未测。

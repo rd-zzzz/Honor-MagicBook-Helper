@@ -57,6 +57,7 @@ internal static class VerifyMain
         Run("RefreshRateController", VerifyRefreshRates);
         Run("DisplayColorProfile", VerifyColorProfile);
         Run("HardwareSensorSnapshot", VerifySensorSnapshot);
+        Run("LidOpenPowerOnController", VerifyLidOpenPowerOn);
         Run("PrivilegedHardware.ResumeAndPatch", VerifyPrivilegedResumeAndPatch);
         Run("DriverUpdateService.HostAndVersions", VerifyDriverHostAndVersions);
         Run("ApplicationUpdateService.ProxyRoute", VerifyProxyRoute);
@@ -240,16 +241,44 @@ internal static class VerifyMain
     private static void VerifySensorSnapshot()
     {
         var now = new DateTime(DateTime.UtcNow.Ticks, DateTimeKind.Utc);
-        var snap = new HardwareSensorSnapshot(now, 2100, 2200, 48, 32, 1, 70, 90, 2000, 2000, 0, 1);
+        var snap = new HardwareSensorSnapshot(now, 2100, 2200, 48, 32, 1, 70, 90, 2000, 2000, 0, 1, 1);
         var line = snap.Serialize("req-1");
-        Assert(HardwareSensorSnapshot.TryParse(line, out var parsed), "13-field parse");
+        Assert(HardwareSensorSnapshot.TryParse(line, out var parsed), "14-field parse");
         AssertEqual(parsed, snap, "Snapshot roundtrip");
+
+        var legacy13 = $"req-legacy|{now.Ticks}|2100|2200|48|32|1|70|90|2000|2000|0|1";
+        Assert(HardwareSensorSnapshot.TryParse(legacy13, out var parsed13) && parsed13.LidOpenPowerOn is null,
+            "13-field legacy snapshot parses with null LidOpenPowerOn");
 
         var future = snap with { SampledAt = DateTime.UtcNow.AddMinutes(5) };
         Assert(!future.IsFresh, "Future snapshot is not fresh");
         var stale = snap with { SampledAt = DateTime.UtcNow.AddSeconds(-35) };
         Assert(!stale.IsFresh, "35s old snapshot is not fresh");
-        Assert(!HardwareSensorSnapshot.TryParse($"req|{long.MaxValue}|1|2|3|4|5|6|7|8|9|10|11", out _), "Out-of-range DateTime ticks fail safely");
+        Assert(!HardwareSensorSnapshot.TryParse($"req|{long.MaxValue}|1|2|3|4|5|6|7|8|9|10|11|12", out _), "Out-of-range DateTime ticks fail safely");
+    }
+
+    private static void VerifyLidOpenPowerOn()
+    {
+        AssertEqual(LidOpenPowerOnController.FromRaw(1), true, "Raw 1 means enabled");
+        AssertEqual(LidOpenPowerOnController.FromRaw(0), false, "Raw 0 means disabled");
+        Assert(LidOpenPowerOnController.FromRaw(2) is null, "Unknown raw value returns null");
+        Assert(LidOpenPowerOnController.FromRaw(null) is null, "Null raw value returns null");
+        AssertEqual(LidOpenPowerOnController.ToRaw(true), (byte)1, "ToRaw(true)");
+        AssertEqual(LidOpenPowerOnController.ToRaw(false), (byte)0, "ToRaw(false)");
+        AssertEqual(LidOpenPowerOnController.BuildSetCommand(true), 0x00011D06UL, "Enable command code");
+        AssertEqual(LidOpenPowerOnController.BuildSetCommand(false), 0x00001D06UL, "Disable command code");
+
+        var patchOn = PrivilegedHardware.SnapshotPatchFor("--apply-lid-open-power-on", "True");
+        Assert(patchOn is not null, "SnapshotPatchFor lid-open true");
+        var patchedOn = patchOn!(new HardwareSensorSnapshot(DateTime.UtcNow, null, null, null, null, null, null, null, null, null, null));
+        AssertEqual(patchedOn.LidOpenPowerOn, 1, "Patched lid-open enabled = 1");
+
+        var patchOff = PrivilegedHardware.SnapshotPatchFor("--apply-lid-open-power-on", "False");
+        Assert(patchOff is not null, "SnapshotPatchFor lid-open false");
+        var patchedOff = patchOff!(new HardwareSensorSnapshot(DateTime.UtcNow, null, null, null, null, null, null, null, null, null, null));
+        AssertEqual(patchedOff.LidOpenPowerOn, 0, "Patched lid-open disabled = 0");
+
+        Assert(PrivilegedHardware.SnapshotPatchFor("--apply-lid-open-power-on", "invalid") is null, "Invalid bool rejected");
     }
 
     private static void VerifyPrivilegedResumeAndPatch()

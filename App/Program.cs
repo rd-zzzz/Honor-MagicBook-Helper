@@ -55,6 +55,7 @@ internal static class Program
             "--set-keyboard-backlight" => Interactive(AlsoRegister(SetKeyboardBacklight), value),
             "--set-keyboard-backlight-timeout" => Interactive(AlsoRegister(SetKeyboardBacklightTimeout), value),
             "--set-fn-lock" => Interactive(AlsoRegister(SetFnLock), value),
+            "--set-lid-open-power-on" => Interactive(AlsoRegister(SetLidOpenPowerOn), value),
             "--set-camera-off" => Interactive(AlsoRegister(SetCameraOff), value),
             "--set-touchscreen-off" => Interactive(AlsoRegister(SetTouchscreenOff), value),
             "--set-honor-services" => Interactive(AlsoRegister(SetHonorServices), value),
@@ -77,6 +78,7 @@ internal static class Program
             "--apply-keyboard-backlight" => Silent(SetKeyboardBacklight, value),
             "--apply-keyboard-backlight-timeout" => Silent(SetKeyboardBacklightTimeout, value),
             "--apply-fn-lock" => Silent(SetFnLock, value),
+            "--apply-lid-open-power-on" => Silent(SetLidOpenPowerOn, value),
             "--apply-honor-services" => Silent(SetHonorServices, value),
             "--apply-camera-off" => Silent(SetCameraOff, value),
             "--apply-touchscreen-off" => Silent(SetTouchscreenOff, value),
@@ -473,6 +475,15 @@ internal static class Program
             return false;
 
         new FnLockController().SetMode(mode);
+        return true;
+    }
+
+    private static bool SetLidOpenPowerOn(string? value)
+    {
+        if (!bool.TryParse(value, out var enabled))
+            return false;
+
+        new LidOpenPowerOnController().SetEnabled(enabled);
         return true;
     }
 

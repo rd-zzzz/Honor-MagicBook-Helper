@@ -20,6 +20,8 @@ internal static class HardwareSettings
     private const string FnLockValue = "FnLockMode";
     private const string PreferredFnLockValue = "PreferredFnLockMode";
     private const string FnLockSupportedValue = "FnLockSupported";
+    private const string LidOpenPowerOnValue = "LidOpenPowerOn";
+    private const string LidOpenPowerOnSupportedValue = "LidOpenPowerOnSupported";
     private const string WinKeyLockModeValue = "WinKeyLockMode";
     private const string WinKeyLastDisabledModeValue = "WinKeyLastDisabledMode";
     private const string WinKeyToggleShortcutEnabledValue = "WinKeyToggleShortcutEnabled";
@@ -647,6 +649,23 @@ internal static class HardwareSettings
     {
         get => ReadInt(FnLockSupportedValue) is { } value ? value != 0 : null;
         set => WriteInt(FnLockSupportedValue, value is { } supported ? (supported ? 1 : 0) : null);
+    }
+
+    /// <summary>Whether BIOS "Power on when lid opens" is currently enabled.</summary>
+    internal static bool? LidOpenPowerOn
+    {
+        get => ReadInt(LidOpenPowerOnValue) is { } value ? value != 0 : null;
+        set => WriteInt(LidOpenPowerOnValue, value is { } enabled ? (enabled ? 1 : 0) : null);
+    }
+
+    /// <summary>
+    /// Cached result of probing BIOS WMI 0x1E06 (lid-open power-on) in the privileged sensor read:
+    /// null until probed, true when supported, false when BIOS rejects the command.
+    /// </summary>
+    internal static bool? LidOpenPowerOnSupported
+    {
+        get => ReadInt(LidOpenPowerOnSupportedValue) is { } value ? value != 0 : null;
+        set => WriteInt(LidOpenPowerOnSupportedValue, value is { } supported ? (supported ? 1 : 0) : null);
     }
 
     internal static TouchpadHapticsLevel? TouchpadHaptics

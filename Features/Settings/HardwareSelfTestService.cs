@@ -256,12 +256,42 @@ internal static class HardwareSelfTestService
             addAttention("BIOS WMI (OemWMIMethod)", $"call error ({exception.Message})");
         }
 
+        if (directAccessible)
+        {
+            // Read-only BIOS command probe: 0x1E06 (lid-open power-on query). Never write registers.
+            try
+            {
+                using var session = new HonorWmiSession();
+                var output = session.Call(LidOpenPowerOnController.GetCommand, logFailure: false);
+                var parsed = output.Length > 1 ? LidOpenPowerOnController.FromRaw(output[1]) : null;
+                addOk("Lid-open power-on (0x1E06)", parsed is { } enabled
+                    ? $"supported ({(enabled ? "enabled" : "disabled")})"
+                    : $"unexpected response (raw={(output.Length > 1 ? output[1] : 0)})");
+            }
+            catch (HonorWmiCommandException exception)
+            {
+                addUnsupported("Lid-open power-on (0x1E06)", $"unsupported on this model (code {exception.ErrorCode})");
+            }
+            catch (Exception exception)
+            {
+                addAttention("Lid-open power-on (0x1E06)", $"call error ({exception.Message})");
+            }
+        }
+
         if (HardwareSettings.FnLockSupported is { } fnLockKnown)
         {
             if (fnLockKnown)
                 addOk("FnLock feature flag", $"supported (mode={HardwareSettings.FnLock})");
             else
                 addUnsupported("FnLock feature flag", "unsupported on this BIOS");
+        }
+
+        if (HardwareSettings.LidOpenPowerOnSupported is { } lidOpenKnown)
+        {
+            if (lidOpenKnown)
+                addOk("Lid-open power-on flag", $"supported (enabled={HardwareSettings.LidOpenPowerOn})");
+            else
+                addUnsupported("Lid-open power-on flag", "unsupported on this BIOS");
         }
 
         return directAccessible;

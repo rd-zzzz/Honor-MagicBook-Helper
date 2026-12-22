@@ -122,6 +122,7 @@ internal static class PrivilegedHardware
     private const string BacklightStateArgument = "--apply-keyboard-backlight-state";
     private const string ResumeStateArgument = "--apply-resume-state";
     private const string FnLockArgument = "--apply-fn-lock";
+    private const string LidOpenPowerOnArgument = "--apply-lid-open-power-on";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
     // The task is started by the scheduler, not immediately: on this machine the first
     // start after the exe was replaced and a start right after waking from sleep took
@@ -472,6 +473,10 @@ internal static class PrivilegedHardware
         FnLockMode mode, Elevation elevation = Elevation.Interactive)
         => Task.Run(() => TryRunTask(elevation, FnLockArgument, mode.ToString()));
 
+    internal static Task<bool> TryRunLidOpenPowerOnTaskAsync(
+        bool enabled, Elevation elevation = Elevation.Interactive)
+        => Task.Run(() => TryRunTask(elevation, LidOpenPowerOnArgument, enabled.ToString()));
+
     internal static Task<bool> TryRunBatteryTaskAsync(BatteryProtectionMode mode)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-battery-mode", mode.ToString()));
 
@@ -768,6 +773,9 @@ internal static class PrivilegedHardware
             case FnLockArgument when Enum.TryParse<FnLockMode>(value, true, out var fnLockMode) && Enum.IsDefined(fnLockMode):
                 return s => s with { FnLockMode = FnLockController.ToRaw(fnLockMode) };
 
+            case LidOpenPowerOnArgument when bool.TryParse(value, out var lidOpenEnabled):
+                return s => s with { LidOpenPowerOn = LidOpenPowerOnController.ToRaw(lidOpenEnabled) };
+
             default:
                 return null;
         }
@@ -801,6 +809,9 @@ internal static class PrivilegedHardware
                 return true;
             case FnLockArgument when Enum.TryParse<FnLockMode>(value, true, out var fnLockMode) && Enum.IsDefined(fnLockMode):
                 new FnLockController().SetMode(fnLockMode);
+                return true;
+            case LidOpenPowerOnArgument when bool.TryParse(value, out var lidOpenEnabled):
+                new LidOpenPowerOnController().SetEnabled(lidOpenEnabled);
                 return true;
             case "--apply-battery-mode" when Enum.TryParse<BatteryProtectionMode>(value, true, out var mode):
                 new BatteryProtectionController().SetMode(mode);

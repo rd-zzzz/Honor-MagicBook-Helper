@@ -58,6 +58,9 @@ internal sealed class BatteryPage : ControlPanelPage
     private CheckBox _lowBatteryAlertSwitch = null!;
     private CheckBox _lowChargerAlertSwitch = null!;
     private Label _alertsStatus = null!;
+    private CheckBox? _lidOpenSwitch;
+    private Label? _lidOpenStatus;
+    private bool _lidOpenBusy;
     private bool _reportBusy;
     private bool _performanceBusy;
     private bool _updating;
@@ -127,6 +130,8 @@ internal sealed class BatteryPage : ControlPanelPage
         if (WindowsPowerModeController.IsOverlaySupported)
             BuildWindowsPowerModeCard();
         BuildBatteryConditionCard();
+        if (LidOpenPowerOnController.IsSupported())
+            BuildLidOpenPowerOnCard();
     }
 
     /// <summary>
@@ -184,6 +189,91 @@ internal sealed class BatteryPage : ControlPanelPage
         _enableDiagnosticsButton.Visible = false;
         _enableDiagnosticsButton.Click += async (_, _) => await EnableDiagnosticsAndRetryAsync();
         condition.Controls.Add(_enableDiagnosticsButton);
+    }
+
+    /// <summary>
+    /// Firmware lid-open power-on switch. Only shown once the privileged sensor read confirms
+    /// BIOS supports 0x1E06, so unsupported models never display a dead card.
+    /// </summary>
+    private void BuildLidOpenPowerOnCard()
+    {
+        var section = CreateSection(
+            L.T("Включение при открытии крышки", "Power on when lid opens", "开盖开机"),
+            L.T("Автоматически включает ноутбук при открытии экрана.",
+                "Powers on the laptop automatically when the lid is opened.",
+                "打开屏幕盖子时自动开机。"),
+            PanelIcon.Power);
+
+        _lidOpenSwitch = CreateSwitch(
+            L.T("Включать при открытии крышки", "Enable power on when lid opens", "启用开盖开机"),
+            PanelIcon.Power);
+        _lidOpenSwitch.CheckedChanged += (_, _) =>
+        {
+            if (!_updating && _lidOpenSwitch is not null)
+                _ = ApplyLidOpenPowerOnAsync(_lidOpenSwitch.Checked);
+        };
+        section.Controls.Add(_lidOpenSwitch);
+
+        _lidOpenStatus = CreateStatusLabel();
+        section.Controls.Add(_lidOpenStatus);
+    }
+
+    private void RefreshLidOpenPowerOn(DeviceState state)
+    {
+        if (!LidOpenPowerOnController.IsSupported())
+            return;
+
+        if (_lidOpenSwitch is null)
+            BuildLidOpenPowerOnCard();
+
+        if (_lidOpenSwitch is null)
+            return;
+
+        _updating = true;
+        _lidOpenSwitch.Enabled = !_lidOpenBusy;
+        if (!_lidOpenBusy && state.LidOpenPowerOn is { } enabled)
+            _lidOpenSwitch.Checked = enabled;
+        _updating = false;
+    }
+
+    private async Task ApplyLidOpenPowerOnAsync(bool enabled)
+    {
+        if (_lidOpenBusy || _lidOpenSwitch is null || _lidOpenStatus is null)
+            return;
+
+        var previous = HardwareSettings.LidOpenPowerOn;
+        _lidOpenBusy = true;
+        _lidOpenSwitch.Enabled = false;
+        SetBusy(_lidOpenStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+
+        var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+            () => PrivilegedHardware.TryRunLidOpenPowerOnTaskAsync(enabled),
+            "--set-lid-open-power-on",
+            enabled.ToString());
+        _lidOpenBusy = false;
+
+        if (outcome == HardwareApplyOutcome.Applied)
+            HardwareSettings.LidOpenPowerOn = enabled;
+
+        if (IsDisposed)
+            return;
+
+        _lidOpenSwitch.Enabled = true;
+        if (outcome == HardwareApplyOutcome.Applied)
+        {
+            SetApplied(_lidOpenStatus);
+            RefreshLidOpenPowerOn(DeviceState.Read());
+            return;
+        }
+
+        SetStatus(_lidOpenStatus, DescribeOutcome(outcome, error),
+            outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+        if (previous is { } rollback)
+        {
+            _updating = true;
+            _lidOpenSwitch.Checked = rollback;
+            _updating = false;
+        }
     }
 
     /// <summary>
@@ -533,6 +623,7 @@ internal sealed class BatteryPage : ControlPanelPage
         RefreshPerformance(state);
         RefreshWindowsPowerMode();
         RefreshPowerAlerts();
+        RefreshLidOpenPowerOn(state);
 
         var power = SystemInformation.PowerStatus;
         var percentValue = DeviceState.BatteryPercent(power);

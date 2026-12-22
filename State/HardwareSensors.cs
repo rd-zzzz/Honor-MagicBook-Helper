@@ -12,7 +12,8 @@ internal readonly record struct HardwareSensorSnapshot(
     int? Fan1TargetRpm,
     int? Fan2TargetRpm,
     int? PerformanceMode,
-    int? FnLockMode = null)
+    int? FnLockMode = null,
+    int? LidOpenPowerOn = null)
 {
     internal bool IsFresh
     {
@@ -26,14 +27,14 @@ internal readonly record struct HardwareSensorSnapshot(
     internal string Serialize(string requestId)
         => string.Join('|', requestId, SampledAt.Ticks, Fan1Rpm, Fan2Rpm, CpuTemperature,
             BatteryTemperature, KeyboardBacklightMode, ChargeStart, ChargeEnd,
-            Fan1TargetRpm, Fan2TargetRpm, PerformanceMode, FnLockMode);
+            Fan1TargetRpm, Fan2TargetRpm, PerformanceMode, FnLockMode, LidOpenPowerOn);
 
     internal static bool TryParse(string? value, out HardwareSensorSnapshot snapshot)
     {
         snapshot = default;
         var parts = value?.Split('|');
-        // Previous versions write nine or twelve fields: the background task may still point at an old file.
-        if (parts is not { Length: 9 or 12 or 13 }
+        // Previous versions write nine, twelve or thirteen fields: the background task may still point at an old file.
+        if (parts is not { Length: 9 or 12 or 13 or 14 }
             || !long.TryParse(parts[1], out var ticks)
             // long.TryParse accepts values a DateTime cannot hold: without this range
             // check the constructor below throws out of a method whose contract is to
@@ -52,7 +53,8 @@ internal readonly record struct HardwareSensorSnapshot(
             extended ? ParseNullable(parts[9]) : null,
             extended ? ParseNullable(parts[10]) : null,
             extended ? ParseNullable(parts[11]) : null,
-            parts.Length >= 13 ? ParseNullable(parts[12]) : null);
+            parts.Length >= 13 ? ParseNullable(parts[12]) : null,
+            parts.Length >= 14 ? ParseNullable(parts[13]) : null);
         return true;
     }
 
@@ -103,12 +105,15 @@ internal static class HardwareSensorController
         var fnLockMode = ReadFnLockMode(session, out var fnLockKnown);
         if (fnLockKnown)
             HardwareSettings.FnLockSupported = fnLockMode.HasValue;
+        var lidOpenPowerOn = ReadLidOpenPowerOn(session, out var lidOpenKnown);
+        if (lidOpenKnown)
+            HardwareSettings.LidOpenPowerOnSupported = lidOpenPowerOn.HasValue;
 
         var snapshot = new HardwareSensorSnapshot(
             DateTime.UtcNow, fan1, fan2,
             ReadTemperature(session, 0x00), ReadTemperature(session, 0x0E),
             backlightMode, chargeStart, chargeEnd,
-            fan1Target, fan2Target, performanceMode, fnLockMode);
+            fan1Target, fan2Target, performanceMode, fnLockMode, lidOpenPowerOn);
 
         if (keep is { } cached)
         {
@@ -118,7 +123,8 @@ internal static class HardwareSensorController
                 ChargeStart = cached.ChargeStart,
                 ChargeEnd = cached.ChargeEnd,
                 PerformanceMode = cached.PerformanceMode,
-                FnLockMode = cached.FnLockMode
+                FnLockMode = cached.FnLockMode,
+                LidOpenPowerOn = cached.LidOpenPowerOn
             };
         }
 
@@ -150,6 +156,8 @@ internal static class HardwareSensorController
             ?? HardwareSettings.BatteryProtection;
         if (FnLockController.FromRaw(fnLockMode) is { } fnLock)
             HardwareSettings.FnLock = fnLock;
+        if (LidOpenPowerOnController.FromRaw(lidOpenPowerOn) is { } lidOpen)
+            HardwareSettings.LidOpenPowerOn = lidOpen;
     }
 
     /// <summary>
@@ -182,6 +190,10 @@ internal static class HardwareSensorController
     /// <summary>Rewrites the Fn Lock mode of the cached snapshot; see the thresholds overload.</summary>
     internal static void NoteWrittenFnLock(FnLockMode mode)
         => RewriteSnapshot(snapshot => snapshot with { FnLockMode = FnLockController.ToRaw(mode) });
+
+    /// <summary>Rewrites the lid-open power-on flag of the cached snapshot; see the thresholds overload.</summary>
+    internal static void NoteWrittenLidOpenPowerOn(bool enabled)
+        => RewriteSnapshot(snapshot => snapshot with { LidOpenPowerOn = LidOpenPowerOnController.ToRaw(enabled) });
 
     private static void RewriteSnapshot(Func<HardwareSensorSnapshot, HardwareSensorSnapshot> change)
     {
@@ -256,6 +268,28 @@ internal static class HardwareSensorController
         catch (Exception exception)
         {
             AppLog.Error("Could not read Fn Lock state", exception);
+            known = false;
+            return null;
+        }
+    }
+
+    private static int? ReadLidOpenPowerOn(HonorWmiSession session, out bool known)
+    {
+        try
+        {
+            var output = session.Call(LidOpenPowerOnController.GetCommand, logFailure: false);
+            var parsed = output.Length > 1 ? LidOpenPowerOnController.FromRaw(output[1]) : null;
+            known = parsed.HasValue;
+            return parsed is { } enabled ? LidOpenPowerOnController.ToRaw(enabled) : null;
+        }
+        catch (HonorWmiCommandException)
+        {
+            known = true;
+            return null;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not read lid-open power-on state", exception);
             known = false;
             return null;
         }

@@ -37,16 +37,16 @@
 
 | Area | What it does | Where |
 | --- | --- | --- |
-| Battery & performance | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%), one-time 100% charge, battery condition & Windows report export; performance mode, Windows power mode with AC/battery auto-switching; low-battery & low-power charger alerts | Panel, tray, Fn+P |
+| Battery & performance | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%), one-time 100% charge, battery condition & Windows report export, power on when lid opens; performance mode, Windows power mode with AC/battery auto-switching; low-battery & low-power charger alerts | Panel, tray, Fn+P |
 | Keyboard | Three backlight levels, auto-off timeout & schedule; F1–F12 hotkey mode; Windows key lock (Enabled / Keep combos / Block all); remap F7 / F8 / F10 / F12 / Fn+R / YOYO (HONOR's assistant key) to any of 23 actions | Panel, tray, Fn+Space, Ctrl+Win |
-| Display & colour | Discovers all supported refresh rates (AC/battery auto-switch, skip fullscreen, or manual); DDC/CI brightness sliders & sync for external monitors; 13 calibrated colour modes synced with Windows colour profiles | Panel, tray, Fn+R |
+| Display & colour | Discovers all supported refresh rates (AC/battery auto-switch, skip fullscreen, or manual); Keep awake (prevent sleep with timer); DDC/CI brightness sliders & sync for external monitors; 13 calibrated colour modes synced with Windows colour profiles | Panel, tray, Fn+R |
 | Eye comfort | Eye comfort with 3 colour temperatures, e-book / comfort display, natural light, hourly schedule; detects HDR & auto colour management | Panel, tray |
-| Touchpad & touchscreen | Press sensitivity, vibration strength, edge swipes for brightness/volume, two-finger panel gesture, corner press to minimise/close windows; dedicated touchscreen toggle | Panel, tray, F3 |
+| Touch | Press sensitivity, vibration strength, edge swipes for brightness/volume, two-finger panel gesture, corner press to minimise/close windows; dedicated touchscreen toggle | Panel, tray, F3 |
 | Audio & privacy keys | Five speaker profiles (Dynamic / Movie / Music / Game / Call), three microphone modes (Single / Group / Surroundings); one-key mic & camera toggles | Panel, tray, F7 / F8 |
 | System status | CPU temp/load/power, fan speed, battery temp & charge/discharge power, memory, drive C free space, network speed, plus 4 quick-jump status tiles | Overview page, tray hover |
 | HONOR services | Stop or restore HONOR PC Manager background services and QiAnXin protection (risky actions ask for confirmation) | Panel, tray |
 | Drivers & BIOS | Look up BIOS and driver updates in HONOR's official catalogue, download with verification; export/import third-party driver backups | Drivers and BIOS window |
-| Utilities & settings | Keep awake (prevent sleep with timer), hardware compatibility self-test, Windows dark/light mode & per-theme wallpaper, 3-language UI, notification cards, always-on-top, Updates & About, Uninstall cleanup | Settings page, tray |
+| Utilities & settings | Hardware compatibility self-test, Windows dark/light mode & per-theme wallpaper, 3-language UI, notification cards, always-on-top, Updates & About, Uninstall cleanup | Settings page, tray |
 
 A feature only appears when your model supports it (for example, a model without a pressure-sensitive touchpad hides vibration settings). **Charge limit, keyboard backlight, and high performance mode** are the exception: they are always shown, and on unsupported models the BIOS rejects the change with the reason logged.
 
@@ -247,6 +247,7 @@ Not needed for everyday use.
 | `--set-keyboard-backlight-timeout <seconds>` | Sets the backlight timeout (0 = always on) |
 | `--set-fn-lock <Multimedia\|FunctionKeys>` | Switches F1–F12 hotkey mode |
 | `--set-power-unlock <true\|false>` | Turns performance mode on or off |
+| `--set-lid-open-power-on <true\|false>` | Turns power on when lid opens on or off |
 | `--set-camera-off <true\|false>` | Turns the camera off or on |
 | `--set-touchscreen-off <true\|false>` | Turns the touchscreen off or on |
 | `--install-privileged-tasks` | Creates the scheduled task only |

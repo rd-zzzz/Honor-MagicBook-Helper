@@ -1,9 +1,26 @@
 # Honor MagicBook Helper 控制面板 · 迭代记录
 
 > 这不是预先写好、要求照做的设计规范，是 AI 编码代理每次改动控制面板后自己追加的实现记录：数据来源、显示规则、踩过的坑、为什么这么改，写给改下一版的自己（或接手的另一个代理）当外置记忆用。
-> §0–§1 是最初的规划，§2 起每一节对应一轮改动，按时间顺序追加；旧结论变了就在原节里补一句说明现状，不回头整体改写。章节号只会越来越多，不代表优先级，对不上时按标题文字定位（见 AGENTS.md）。
-> 当前记录到：v2.23.5
+> `§0–§15` 为早期初始规划，现行页面结构与规则以索引表及后续章节为准；`§16` 起按时间顺序追加，旧结论变了就在原节里补一句说明现状，不回头整体改写。章节号只增不重排，对不上时按标题文字定位（见 AGENTS.md）。
+> 当前记录到：v2.23.6
 > 适用范围：Windows 10/11，.NET 10 WinForms，便携 exe，无第三方 UI 库
+
+### 快速索引（按模块 / 主题）
+
+| 模块 / 主题 | 关键章节 |
+| --- | --- |
+| 窗口行为、DPI、滑出动效、亚克力通知与顶栏 | `§30–§32`、`§41`、`§44`、`§60`、`§62`、`§66`、`§68` |
+| 视觉规范、强调色、圆角重绘、图标与单按钮右置 | `§51`、`§56`、`§67`、`§69`、`§77–§79`、`§89`、`§91` |
+| 概览页与传感器读数 | `§40`、`§43`、`§50`、`§52`、`§75`、`§80` |
+| 电池与性能（含开盖开机、TurboX 复查） | `§33`、`§48`、`§63`、`§81`、`§82`、`§86`、`§88`、`§90` |
+| 键盘（背光、Fn Lock、Win 键、功能键） | `§37`、`§57`、`§59`、`§82`、`§86`、`§91` |
+| 触控（压感触控板、手势、触摸屏） | `§18`、`§26`、`§89`、`§92` |
+| 显示与色彩（刷新率、外接屏、防休眠） | `§47`、`§58`、`§86` |
+| 屏幕与护眼（色温、舒视/电子书、定时） | `§34`、`§84`、`§85`、`§86`、`§89` |
+| 音频与隐私键 | `§35`、`§36` |
+| 荣耀服务与奇安信防护 | `§64`、`§87` |
+| 设置页、驱动窗口、壁纸、自更新与卸载 | `§29`、`§38`、`§45`、`§49`、`§54`、`§70`、`§72–§74`、`§76`、`§91`、`§92` |
+| 导航重排、文案规范与后台/并发审计 | `§39`、`§42`、`§46`、`§53`、`§55`、`§61`、`§65` |
 
 ---
 
@@ -2945,7 +2962,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **验证**：`dotnet build` 0 警告 0 错误，`.\verify.ps1` 18 个套件全部通过。真机（2.23.5，225%，深色）触控板页：按压灵敏度「高」与振动强度「中」同为强调色（`.screenshots/79-touchpad-blue.png`）。
 - **未验证**：电池页的「出行」与「最佳性能」只改了同一行映射，没有逐页截图（要看到那圈描边得真的切到这两个档位，会改动用户设置）。
 
-## 80. 概览传感器条调宽第二列，修复俄文风扇转速截断（未发版）
+## 80. 概览传感器条调宽第二列，修复俄文风扇转速截断（2.23.6）
 
 - **问题**：居中面板默认宽 `620 pt`（卡片内容宽 `487 pt`）下，原列宽 `36 / 32 / 32` 只给第二列 `123 pt` 文字区；俄文界面实拍四位数风扇转速 `2294 / 1946 об/мин`（`Segoe UI 9.5 pt` 实测 `125 pt`）被截成 `2294 / 1946 об/м...`。
 - **改动**：
@@ -2957,7 +2974,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **放弃的方案**：不把单位挪到标题行（`LegendFont` 是 `9 pt`，`Вентиляторы, об/мин` 比数值行更宽，只会把截断挪到上面）；不把俄文 `об/мин` 改成 `RPM`（与同卡和托盘/诊断的俄文单位不一致）；这次保留 `/` 两侧空格以维持可读性。
 - **未验证**：俄文真机高 DPI 截图复核待替换运行版本后查看（本机当前 `v2.23.5` 已打 tag，本次不改动已发布的 `RELEASE_NOTES.md` 或 `.csproj` `<Version>`）。
 
-## 81. 修复 `BatteryChargeStatus.Unknown`（`0xFF`）按位与导致电池百分比恒显示 `—`（未发版）
+## 81. 修复 `BatteryChargeStatus.Unknown`（`0xFF`）按位与导致电池百分比恒显示 `—`（2.23.6）
 
 - **根因**：WinForms 的 `BatteryChargeStatus.Unknown` 值为 `0xFF`（8 位全 1），而非单个标志位。原先四处代码都写了 `(status & (NoSystemBattery | Unknown)) == 0`（或 `!= 0`），等价于只接受 `status == 0`；只要带有 `High`、`Low`、`Critical` 或 `Charging` 任意一位（例如本机 90% 充电时 `High | Charging = 0x09`），都被误判为未知电量。
 - **影响范围**：
@@ -2969,7 +2986,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **修复**：在 `State/DeviceStateReader.cs` 新增唯一判定入口 `DeviceState.BatteryPercent(status, lifePercent)`——用 `status != BatteryChargeStatus.Unknown` 等值判断 `0xFF`，用 `(status & BatteryChargeStatus.NoSystemBattery) == 0` 按位排除无电池，再校验 `lifePercent is >= 0 and <= 1f`（WinForms 会把 Win32 的 `255` 夹紧成 `1.0f`，所以必须先判 `status`）。上述四处全部改为调用它，`PowerWord` 先排除 `Unknown`。
 - **验证**：`verify.ps1` 新增 `DeviceState.BatteryPercent` 套件（覆盖 `High | Charging`、`Charging`、`High`、`Low`、`Critical`、`0`、`Unknown`、`NoSystemBattery` 与越界值）。
 
-## 82. 键盘背光、Fn Lock 与高性能模式的「偏好值」及启动/唤醒恢复（未发版）
+## 82. 键盘背光、Fn Lock 与高性能模式的「偏好值」及启动/唤醒恢复（2.23.6）
 
 - **问题**：启动后的首轮传感器读取（`HardwareSensorController.ReadAndStore`）把 EC 当前值写回 `KeyboardBacklight`、`FnLock`、`PerformanceModeActive`。冷启动或睡眠后固件已把这些值复位，于是「要恢复成什么」在读到真实状态之前就被冲掉：开机后第一次轮询把上次选的背光等级改成 Off，之后唤醒恢复用的就是这个 Off；熄灭时间（含 0 常亮）开机后丢失。高性能模式在 `Suspend` 时被主动关闭、`Resume` 时 `PerformanceModeActive` 直接置 false，之后没有任何路径再打开，手动开启的模式每次唤醒都停在关闭。Fn Lock 根本不在 `--apply-resume-state` 的载荷里，README 写的「唤醒后恢复」实际没有发生。
 - **偏好值**（`State/HardwareSettings.cs`）：新增 `PreferredKeyboardBacklight`、`PreferredFnLock`、`PreferredPerformanceMode`，只在用户主动选择时写——托盘菜单、键盘页、电池页、Fn+空格的 `0x2B1–0x2B3` 事件、Fn+P 的 `0x2A0 / 0x2A1 / 0x2A6` 事件。传感器轮询、随电源自动切换、睡眠前关闭、HUNTER 事件（`0x2A8`）都不碰它们。构造托盘时用 `SeedPreferred*` 从旧值迁移一次（与 `SeedPreferredBatteryProtection` 同一做法）。
@@ -2990,13 +3007,13 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `PreferredFnLock` 目前只在程序界面里更新。如果机型上有固件热键能切换 INVR（例如 Fn+Esc），用户的热键选择会在下次唤醒/开机时被改回；本机日志里尚未出现对应的未处理 `OemWMIEvent`，需真机按一次该热键看日志确认事件码后再挂接。
   - `0x2B1` 在唤醒稳定窗口（2 秒）之外仍会把 `PreferredKeyboardBacklight` 写成 Off（例如熄灭时间到点时固件发事件）。这与旧行为一致，但「等级在冷启动后保留」在这类机型上可能不成立。
 
-## 83. 随主题切壁纸：启动时有条件纠正（未发版）
+## 83. 随主题切壁纸：启动时有条件纠正（2.23.6）
 
 - **改动**：`WallpaperSync.Start()` 在「随主题切换壁纸」开启时于后台线程调用 `ReconcileAtStartup()`，经纯函数 `ShouldReconcileAtStartup` 判断：仅当非幻灯片且当前壁纸**仍是另一主题所选的那张图片**（说明程序未运行期间系统深浅色发生了翻转）时才调用 `SwitchToCurrentMode()`。
 - **与 §54.2 保持一致**：用户手动更换的其他壁纸、幻灯片和 Windows 聚焦在开机或自更新重启后均不会被覆盖。
 - **未验证**：没有在真机上看过程序未运行时切主题后的启动效果。
 
-## 84. 护眼模式三档色温重新实测校准（未发版）
+## 84. 护眼模式三档色温重新实测校准（2.23.6）
 
 - **问题**：用户反馈切到护眼模式「冷」档时屏幕只是整体变暗、像蒙了一层灰滤镜。检查 `ef43233` 写入的 `Cool = (0.92019, 0.92026, 0.92598)` 发现 R、G 被同时拉低到 `0.920`，在 gamma 编码域下相当于把线性亮度压到约 `83.4%`（降 ~16.6%），且 `B/R = 1.0063` 几乎无色温偏移；而本机 `C:\Program Files\Honor\HnLcdEnhancement\config\Temp\ZhuqueC\BasicDisplay.xml` 的 `RGBValueColdMax` 为 `1 1 0.95`，全目录 26 份机型配置中有 25 份均保持 `R = G = 1`。
 - **实测（2026-12-22，本机 ZQC-P / `ZhuqueC` / `EDO4179` / 荣耀电脑管家 20.0.0.60）**：逐档只读读取驱动 IGCL `1D LUT B`（`2049` 点）、`HKLM\SOFTWARE\HONOR\PCManager\LCDEnhancement` 与 `C:\ProgramData\Comms\HnLcdEnhancement\HwConfig.ini`：
@@ -3011,7 +3028,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **改动**：`EyeCareController.Gains` 更新为 `(1.00, 1.00, 0.96850)` / `(1.00, 1.00, 0.91024)` / `(1.00, 1.00, 0.81900)`。
 - **未验证**：其他机型及非 Intel 显卡 GDI `GammaRamp` 兜底路径未在真机复测；本机需替换 exe 后由用户在护眼模式「冷」档确认观感。
 
-## 85. 舒视显示补回 0.88 降饱和度矩阵，电子书模式实测一致（未发版）
+## 85. 舒视显示补回 0.88 降饱和度矩阵，电子书模式实测一致（2.23.6）
 
 - **实测（2026-12-22，本机 ZQC-P / `ZhuqueC` / 荣耀电脑管家 20.0.0.60）**：
   - **舒视显示**：`1D LUT B` 实测终点 `1.000000 / 0.979903 / 0.969932`、`@x=0.5` 反推幂指数 `0.91818`（精确匹配 `2.02 / 2.2` 与代码 `ComfortGains`）；`3D LUT` 未动（`0x4800000F`），但 `HwConfig.ini` 与 `BasicDisplayAdapter.log0` 确认电脑管家同时调用 `HwSetCSC` 写入 Rec.709 `s = 0.88` 降饱和度矩阵（`0.905512, 0.0857587, 0.00872926 / 0.0255248, 0.965821, 0.0086543 / 0.0254665, 0.0858695, 0.888664`）。只读查询 IGCL `Block[2] (type=4)` 与 `Block[4] (type=3)` 均返回 `0x4800000B`。
@@ -3022,7 +3039,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **对抗自审**：`SetColorModeAsync` 在 `_gate` 内按 `lutTicket` / `toneTicket` 分别判断时效；若并发操作使 `toneTicket` 失效但 `lutTicket` 仍有效，不会吞掉 LUT 错误；`RestoreLutLocked` 在退出或切回 `Off`（且为 `Native`）时正常还原 3D LUT 备份。
 - **未验证**：需替换 exe 后在真机对比本程序与电脑管家的「舒视显示」观感；`BrightnessRhythm` 的双峰曲线差异暂未改动。
 
-## 86. 控制面板卡片重排与护眼定时并入（未发版）
+## 86. 控制面板卡片重排与护眼定时并入（2.23.6）
 
 - **改动**：
   - **屏幕与护眼页**（`EyeCarePage`）：将原独立卡片「定时」并入「护眼模式」卡片底部（`CreateRule()` + `CreateGroupCaption("定时")`），与键盘页背光定时结构一致；页面改为「护眼模式（含定时）→ 显示模式」。
@@ -3032,13 +3049,13 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **对抗自审**：`DisplayPage` 在 `Dispose` 中配对解绑 `Owner.KeepAwake.Changed`，`OnKeepAwakeChanged` 通过 `IsDisposed` / `IsHandleCreated` 守卫并经 `BeginInvoke` 回到 UI 线程；`SettingsPage` 移除了全部 `_keepAwake*` 字段与订阅，不影响 `RevealTaskBinding` 跳转定位。
 - **未验证**：需在真机确认各页滚动高度、外接屏动态插入位置、225% 与其它缩放比例下的视觉间距以及真实点击/焦点切换。
 
-## 87. 恢复荣耀服务时跳过已卸载的孤儿服务项（未发版）
+## 87. 恢复荣耀服务时跳过已卸载的孤儿服务项（2.23.6）
 
 - **问题**：本机 `HunterCamp` 已于 `2026-12-11` 卸载，`C:\Program Files\Honor\HunterCamp\HunterCampService.exe` 不存在，但 SCM 仍残留 `HunterCampService`（`Start = 2`）。点击「重新启用」时，其余 4 个核心服务（`MBAMainService`、`OSDServer`、`HnUpdateService`、`GuardService`）均已恢复，`HunterCampService` 因 Event ID `7000`（`The system cannot find the file specified.`）启动失败，导致整次操作被判为「部分已恢复 4 个荣耀服务」。
 - **改动**：`HonorServicesController.EnableAll` 在恢复启动类型与启动之前检查 `IsServiceBinaryMissing(name)`（仅当 `ServiceImagePath(name, requireFileExists: false)` 解析出合法本地/UNC 路径且文件确实不存在时跳过），避免把已卸载的孤儿服务改回自启动并在每次重启产生 Event `7000`；`TryStartService` 兜底忽略 `ERROR_FILE_NOT_FOUND`（`2`）/ `ERROR_PATH_NOT_FOUND`（`3`）以防检查与启动之间的竞态。不自动删除用户的 SCM 服务项。
 - **未验证**：需替换 exe 后在本机点一次「禁用 → 重新启用」确认不再报「部分已恢复」且能正常执行 `WaitForComponentProcesses`。
 
-## 88. 复刻荣耀「开盖开机」开关（`0x1E06` / `0x1D06`，未发版）
+## 88. 复刻荣耀「开盖开机」开关（`0x1E06` / `0x1D06`，2.23.6）
 
 - **逆向依据（2026-12-22，本机荣耀电脑管家 20.0.0.60，只读静态分析）**：
   - `NotifControlUI\config\IntentLink2.0.json` 与 `ControlCenterAux.dll` 通过 IPC（`modelId = 38862848`、`messageId = 38862864`/`38862865`）转发至 `PCManager\plugins\MonPowerPlugin.dll`。
@@ -3054,7 +3071,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **实测（2026-12-22，本机 `ZhuqueC` / BIOS `1.12`）**：部署 `2.23.6.0` 启动后，特权任务 `--read-sensors` 成功读取 `0x1E06` 并写入 `LidOpenPowerOnSupported = 1`、`LidOpenPowerOn = 0`，14 字段快照 `SensorSnapshot` 末尾为 `|2|0`。
 - **未验证**：尚未在本机实际点击开关验证 `0x1D06` 写入与真实关机开盖开机效果，也未在真机查看「电池与性能」页新卡片的滚动高度、视觉间距和其他缩放比例；其他荣耀机型的支持情况未测。
 
-## 89. 屏幕与护眼改用眼睛图标，触控页中文标题精简为「触控」（未发版）
+## 89. 屏幕与护眼改用眼睛图标，触控页三语标题精简（2.23.6）
 
 - **动机**：`PanelIcon.Sun` 此前在「屏幕与护眼」页同时出现在侧边栏、「护眼模式」卡片标题与定时「开启时间」三处，并与亮度、浅色主题共用同一符号；同时侧边栏与页头「触控板与触摸屏」在中文下偏长。
 - **改动**：
@@ -3064,14 +3081,14 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `BatteryPage` 充电范围卡片移除「临时充满一次」按钮下方的「关闭程序或重启后仍然有效。」说明文字。
 - **未验证**：需替换运行版本后在真机确认 `PanelIcon.Eye` 在 20 px 侧边栏与 16 px 卡片标题、深浅色主题及高 DPI 缩放下的实际观感。
 
-## 90. 电池与性能页：开盖开机移至电池健康上方，导出报告按钮右置（未发版）
+## 90. 电池与性能页：开盖开机移至电池健康上方，导出报告按钮右置（2.23.6）
 
 - **改动**：
   - `BatteryPage` 将「开盖开机」移至「电池健康」上方，使「电池健康」固定位于页面最底部；若首次传感器刷新后延迟建卡，通过 `PlaceBefore(section, _batteryConditionSection)` 插入到「电池健康」之前。
   - 「电池健康」卡片主体改为左右排布面板：左侧显示百分比与满充/设计容量说明，右侧垂直居中放置「导出报告」按钮（宽度按自身文案 `ActionButtonWidth(reportText)` 计算，不再被隐藏的 DPS 修复按钮拉宽），`_reportStatus` 与隐藏的「启用诊断策略服务并重试」按钮保留在下方。
 - **未验证**：需替换运行版本后在真机确认中/英/俄三语及不同 DPI 缩放下左侧容量说明折行与右侧「导出报告」按钮的对齐间距。
 
-## 91. 键盘与设置页单动作按钮并排右置（未发版）
+## 91. 键盘与设置页单动作按钮并排右置（2.23.6）
 
 - **改动**：
   - `ControlPanelPage` 新增两个布局辅助方法：`CreateSectionWithAction`（在卡片标题/可选说明的右侧垂直居中放置单个动作按钮，左侧说明在剩余宽度内按 `WordBreak` 折行）与 `CreateGroupCaptionWithAction`（在卡片内分组小标题的同一行右侧放置单个动作按钮）。
@@ -3079,7 +3096,7 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `SettingsPage` 将三处单按钮改为同行右置：「启动与通知 → 免 UAC 后台任务」的「绑定当前路径」（保留 `_rebindTask` 引用与 `RevealTaskBinding` / `ScrollToTaskBinding` 滚动定位）、「驱动与 BIOS」的「打开驱动与 BIOS 更新」、以及「卸载」的「清理并退出」。
 - **未验证**：需替换运行版本后在真机确认中/英/俄三语（尤其是俄文较长标题与说明折行）及不同 DPI 缩放下四处按钮与左侧文案的对齐间距，以及从「系统状态」点击「未授权，点击绑定」跳转到「绑定当前路径」时的滚屏位置与红框高亮。
 
-## 92. 修复触摸屏关闭状态下清理后开关消失并支持幻影兜底恢复（未发版）
+## 92. 修复触摸屏关闭状态下清理后开关消失并支持幻影兜底恢复（2.23.6）
 
 - **问题**：关闭触摸屏会禁用 I2C HID 父控制器（如 `ACPI\FTSC1000\2`，问题代码 `22 = CM_PROB_DISABLED`），其下 HID 集合变为幻影设备。此前 `CleanupMachineState()` 会直接删除 `HKLM\SOFTWARE\HonorMagicBookHelper\TouchscreenControllerId` 而不检查控制器是否仍被禁用；再次启动时 `FindControllerId()` 仅按 `DIGCF_PRESENT` 枚举在线设备并查 HKLM 记录，两步皆空，导致 `IsSupported()` 返回 `false`、开关消失且 `--set-touchscreen-off false` 也无法恢复。
 - **本机只读探针实测（2026-12-22，处于「父节点禁用 + 子设备幻影」状态）**：

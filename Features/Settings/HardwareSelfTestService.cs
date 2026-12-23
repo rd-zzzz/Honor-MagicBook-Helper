@@ -218,6 +218,13 @@ internal static class HardwareSelfTestService
             addUnsupported("BIOS WMI (OemWMIMethod)", "class not found");
             return false;
         }
+        catch (Exception exception) when (HonorAcpiDirect.IsAccessDenied(exception))
+        {
+            var state = DeviceState.Read();
+            var snapshotInfo = state.HasHardwareState ? "cached telemetry fresh" : "no live direct access without elevation";
+            addAttention("BIOS WMI (OemWMIMethod)", $"present, direct user read denied ({snapshotInfo})");
+            return false;
+        }
         catch (Exception exception)
         {
             addAttention("BIOS WMI (OemWMIMethod)", $"query error ({exception.Message})");
@@ -245,7 +252,8 @@ internal static class HardwareSelfTestService
             addOk("BIOS WMI (OemWMIMethod)", $"accessible; 0x0604 unsupported on this model (code {exception.ErrorCode})");
             directAccessible = true;
         }
-        catch (InvalidOperationException exception) when (exception.InnerException is UnauthorizedAccessException)
+        catch (InvalidOperationException exception)
+            when (exception.InnerException is not null && HonorAcpiDirect.IsAccessDenied(exception.InnerException))
         {
             var state = DeviceState.Read();
             var snapshotInfo = state.HasHardwareState ? "cached telemetry fresh" : "no live direct access without elevation";

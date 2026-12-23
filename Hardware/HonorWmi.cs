@@ -107,7 +107,7 @@ internal sealed class HonorWmiSession : IDisposable
                     $"BIOS 拒绝了该命令（错误码 {errorCode}）。"));
                 break;
             }
-            catch (UnauthorizedAccessException exception)
+            catch (Exception exception) when (HonorAcpiDirect.IsAccessDenied(exception))
             {
                 throw new InvalidOperationException(L.T(
                     "Для обращения к HONOR BIOS нужны права администратора.",

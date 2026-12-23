@@ -3188,3 +3188,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `verify.ps1`：补充 `PowerModeEventService.ClassifyEvent` 用例。
 - **调用链与并发自审**：`FunctionHotkeysEnabled` 在 `PowerModeEventService` 事件线程与 UI 线程 `BeginInvoke` 回调内均有复核，切换开关瞬间已在队列中的旧事件不会漏出气泡或反写电源模式；`ServicesPage` 开关只写 `HKCU`，不受 `_busy` 阻塞且无 UAC。
 - **未验证**：需在真机重新启用荣耀服务（如 `MBAMainService` / `OSDServer`）后关闭该开关，实按 `F3`/`F7`/`F8`/`F10`/`F12`/`YOYO`/`Fn+R`/`Fn+P`/`Fn+Space` 确认无重复切换和双份气泡，并核对控制面板 DPI 缩放下两处新增文案排版。
+
+## 98. 修复触控板左侧滑动调节亮度不弹原生气泡（2.23.6）
+
+- **现象**：触控板左侧上下滑动能改变屏幕亮度，但不弹出 Windows 原生亮度气泡；右侧滑动调节音量及原生音量气泡正常。
+- **根因**：
+  - 右侧音量手势由触控板固件内部直接处理，不经过本程序。
+  - 左侧亮度手势经 `TouchpadBrightnessService` 先调 `HonorAcpiBrightness.TryStep`（`HonorAcpiDirect` 直写 `06 35` 触发 Windows 原生气泡），失败后回退 `BrightnessController.Change`（`WmiSetBrightness`，能改亮度但无原生气泡）。
+  - 本机实查 `HKLM\SYSTEM\CurrentControlSet\Control\WMI\Security` 下没有 `abbc0f5b-8ea1-11d1-a000-c90629100000` 授权项，直接查询 `OemWMIMethod` 抛出 `ManagementException`（`ErrorCode = ManagementStatus.AccessDenied`，`0x80041003`），**而非** `UnauthorizedAccessException`。
+  - `HonorAcpiDirect.TryCall()` 此前只捕获 `UnauthorizedAccessException`，导致 `AccessDenied` 落入通用 `catch (Exception)` 分支，仅记日志 `Honor ACPI direct command 06 35 unavailable` 并直接回退到无气泡的 `WmiSetBrightness`，**从未触发**一次性授权任务 `--grant-brightness-access`。日志里此前反复出现的 `04 0B unavailable | 拒绝访问`（麦克风灯）也是同一根因。
+- **改动**：`Hardware/HonorAcpiDirect.cs` 新增 `IsAccessDenied(Exception)`，同时匹配 `UnauthorizedAccessException` 与 `ManagementException { ErrorCode: ManagementStatus.AccessDenied }`，并在两处 `catch` 过滤中改用该方法；随后全仓库排查同类问题，同步修复 `Hardware/HonorWmi.cs`（`HonorWmiSession.Call` 原先只捕 `UnauthorizedAccessException`，未提权时会白白重试两次并报通用错误）和 `Features/Settings/HardwareSelfTestService.cs`（查询 `OemWMIMethod` 与调用探针处漏捕 `ManagementStatus.AccessDenied`，未授权时直接报 `query error` 走不到缓存状态提示），并移除 `Features/Keyboard/WinKeyLockService.cs` 中 `SetWinEventHook` 失败时不可靠的 `Marshal.GetLastWin32Error()`。
+- **调用链与并发自审**：`DenyAccess` 仍在 `Gate` 内置位 `_accessDenied` 并异步调用 `RequestAccessOnce`，特权任务 `--grant-brightness-access` 以当前登录用户 `Interactive` 身份运行并写入 `0x2001f` ACE；后台调用（如 `04 0B` 麦克风灯同步）仍传 `allowElevation: false`，仅在任务已绑定时免 UAC 自动授权。
+- **验证**：已替换运行版本并真机复查：启动后 `19:57:56.712` 记录 `Honor ACPI direct command 04 0B needs access`，`19:57:57.109` 自动免 UAC 记录 `Honor ACPI direct access granted`；普通权限执行 `SELECT * FROM OemWMIMethod` 成功返回 `ACPI\PNP0C14\HWMI_0` 与 `HWMI_1`（`WMI_OK`）。实际触控板左侧滑动弹原生亮度气泡仍待用户手感确认。

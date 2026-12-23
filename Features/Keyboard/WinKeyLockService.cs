@@ -200,8 +200,8 @@ internal sealed class WinKeyLockService : IDisposable
                 NativeMethods.WinEventOutOfContext);
             if (_desktopHookHandle == IntPtr.Zero)
             {
-                var code = Marshal.GetLastWin32Error();
-                AppLog.Error($"SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH) failed (Win32 error {code})");
+                // SetWinEventHook does not reliably set the Win32 last-error code.
+                AppLog.Error("SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH) failed");
             }
         }
         return true;

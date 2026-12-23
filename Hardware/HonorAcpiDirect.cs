@@ -62,11 +62,13 @@ internal static class HonorAcpiDirect
             {
                 return CallCore(group, command, value);
             }
-            catch (UnauthorizedAccessException exception)
+            catch (Exception exception) when (IsAccessDenied(exception))
             {
-                // Only a lack of rights means the path is closed until the permission
-                // is granted. Previously any failure landed here, and one WMI
-                // timeout disabled the direct path for the rest of the process lifetime.
+                // System.Management reports WMI access denials as ManagementException with
+                // ErrorCode = AccessDenied (0x80041003), not UnauthorizedAccessException.
+                // Previously only UnauthorizedAccessException landed here, so one-time
+                // permission granting was never triggered and brightness stayed on the
+                // silent WmiSetBrightness fallback forever.
                 DenyAccess(group, command, exception, allowElevation);
                 return false;
             }
@@ -78,7 +80,7 @@ internal static class HonorAcpiDirect
                 {
                     return CallCore(group, command, value);
                 }
-                catch (UnauthorizedAccessException exception)
+                catch (Exception exception) when (IsAccessDenied(exception))
                 {
                     DenyAccess(group, command, exception, allowElevation);
                     return false;
@@ -96,6 +98,10 @@ internal static class HonorAcpiDirect
             }
         }
     }
+
+    internal static bool IsAccessDenied(Exception exception)
+        => exception is UnauthorizedAccessException
+            or ManagementException { ErrorCode: ManagementStatus.AccessDenied };
 
     private static void DenyAccess(byte group, byte command, Exception exception, bool allowElevation)
     {

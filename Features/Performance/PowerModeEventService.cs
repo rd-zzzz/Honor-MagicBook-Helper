@@ -60,6 +60,7 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action _onControlPanelKey;
     private readonly Action? _onYoyoKey;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
+    private readonly Func<bool>? _areHotkeysEnabled;
     private readonly ResilientWmiWatcher _watcher;
     private volatile bool _disposed;
     private const int PowerModeDebounceMilliseconds = 500;
@@ -91,7 +92,8 @@ internal sealed class PowerModeEventService : IDisposable
         Action onControlPanelKey,
         Func<bool>? shouldIgnoreBacklightEvent = null,
         Action<bool>? onModeChangedSilent = null,
-        Action? onYoyoKey = null)
+        Action? onYoyoKey = null,
+        Func<bool>? areHotkeysEnabled = null)
     {
         _onModeChanged = onModeChanged;
         _onModeChangedSilent = onModeChangedSilent;
@@ -104,6 +106,7 @@ internal sealed class PowerModeEventService : IDisposable
         _onControlPanelKey = onControlPanelKey;
         _onYoyoKey = onYoyoKey;
         _shouldIgnoreBacklightEvent = shouldIgnoreBacklightEvent;
+        _areHotkeysEnabled = areHotkeysEnabled;
         _watcher = new ResilientWmiWatcher(
             @"\\.\root\wmi",
             "SELECT * FROM OemWMIEvent",
@@ -138,6 +141,24 @@ internal sealed class PowerModeEventService : IDisposable
         }
     }
 
+    internal enum HotkeyEventAction
+    {
+        Ignore,
+        SyncOnly,
+        Handle
+    }
+
+    internal static HotkeyEventAction ClassifyEvent(uint code, bool hotkeysEnabled)
+    {
+        if (code is 0x2A8)
+            return HotkeyEventAction.SyncOnly;
+
+        if (code is 0x2B1 or 0x2B2 or 0x2B3 or 0x2A0 or 0x2A1 or 0x2A6)
+            return hotkeysEnabled ? HotkeyEventAction.Handle : HotkeyEventAction.SyncOnly;
+
+        return hotkeysEnabled ? HotkeyEventAction.Handle : HotkeyEventAction.Ignore;
+    }
+
     private void ProcessEvent(EventArrivedEventArgs eventArgs)
     {
         using var newEvent = eventArgs.NewEvent;
@@ -146,6 +167,16 @@ internal sealed class PowerModeEventService : IDisposable
             return;
 
         var code = Convert.ToUInt32(value) & 0xFFFF;
+        var hotkeysEnabled = _areHotkeysEnabled?.Invoke() ?? true;
+        var eventAction = ClassifyEvent(code, hotkeysEnabled);
+        if (code is MicMuteKeyCode or CameraKeyCode or ScreenshotKeyCode
+            or TouchpadOffKeyCode or TouchpadOnKeyCode or RefreshRateKeyCode
+            or ControlPanelKeyCode or YoyoKeyCode
+            && eventAction == HotkeyEventAction.Ignore)
+        {
+            return;
+        }
+
         if (code == MicMuteKeyCode)
         {
             if (Accept(ref _lastMicMuteKeyTime))
@@ -269,7 +300,10 @@ internal sealed class PowerModeEventService : IDisposable
         HardwareSettings.HunterModeActive = false;
         HardwareSettings.PerformanceModeActive = newState;
         HardwareSettings.PreferredPerformanceMode = newState;
-        _onModeChanged(newState);
+        if (eventAction == HotkeyEventAction.Handle)
+            _onModeChanged(newState);
+        else
+            _onModeChangedSilent?.Invoke(newState);
     }
 
     /// <summary>

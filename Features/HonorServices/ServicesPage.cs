@@ -22,6 +22,9 @@ internal sealed class HonorServicesPage : ControlPanelPage
     private readonly Button _enableCore;
     private readonly Button _disableSecurity;
     private readonly Button _enableSecurity;
+    private readonly CheckBox _hotkeysEnabled;
+    private readonly Label _hotkeysNote;
+    private bool _updating;
     private bool _busy;
     private int _stateGeneration;
 
@@ -69,6 +72,32 @@ internal sealed class HonorServicesPage : ControlPanelPage
             "Защита QiAnXin, улучшение экрана и драйверы не затрагиваются.",
             "QiAnXin protection, screen enhancement and drivers are left alone.",
             "不影响奇安信防护、屏幕增强和驱动。")));
+
+        var hotkeysSection = CreateSection(
+            L.T("Горячие клавиши и подсказки", "Hotkeys and pop-ups", "快捷键与提示"),
+            L.T("Отключите, чтобы работать рядом с HONOR PC Manager без повторного срабатывания клавиш.",
+                "Turn off to coexist with HONOR PC Manager without triggering shortcuts twice.",
+                "关闭后可与荣耀电脑管家共存，不会重复触发快捷键。"),
+            PanelIcon.Keyboard);
+
+        _hotkeysEnabled = CreateSwitch(
+            L.T("Обрабатывать горячие клавиши", "Handle hardware shortcuts", "响应硬件快捷键"),
+            PanelIcon.Keyboard);
+        _hotkeysEnabled.CheckedChanged += (_, _) =>
+        {
+            if (_updating)
+                return;
+            HardwareSettings.FunctionHotkeysEnabled = _hotkeysEnabled.Checked;
+            UpdateHotkeysNote(_hotkeysEnabled.Checked);
+        };
+        hotkeysSection.Controls.Add(_hotkeysEnabled);
+
+        _hotkeysNote = CreateDescription(L.T(
+            "Клавиши и карточки переданы PC Manager. Состояние режима и подсветки обновляется тихо.",
+            "Shortcuts and pop-ups are left to PC Manager. Mode and backlight states still sync silently.",
+            "已让给电脑管家。性能模式与背光状态仍会静默同步。"));
+        hotkeysSection.Controls.Add(_hotkeysNote);
+        UpdateHotkeysNote(HardwareSettings.FunctionHotkeysEnabled);
 
         var securitySection = CreateSection(
             L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护"),
@@ -173,12 +202,24 @@ internal sealed class HonorServicesPage : ControlPanelPage
 
     internal override void RefreshState()
     {
-        if (IsDisposed || _busy)
+        if (IsDisposed)
+            return;
+
+        _updating = true;
+        var hotkeysEnabled = HardwareSettings.FunctionHotkeysEnabled;
+        _hotkeysEnabled.Checked = hotkeysEnabled;
+        UpdateHotkeysNote(hotkeysEnabled);
+        _updating = false;
+
+        if (_busy)
             return;
 
         var parsed = ShowResult();
         _ = RefreshServiceStatesAsync(parsed);
     }
+
+    private void UpdateHotkeysNote(bool enabled)
+        => _hotkeysNote.Visible = !enabled;
 
     private async Task RefreshServiceStatesAsync(HonorServicesController.HonorServiceActionResult? result)
     {

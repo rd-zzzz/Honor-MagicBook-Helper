@@ -35,6 +35,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     private Card _hotkeySection = null!;
     private Label _hotkeyStatus = null!;
     private Label _panelKeyNote = null!;
+    private Label _hotkeysDisabledNote = null!;
     private readonly List<(HotkeyKey Key, FlatPickerButton Button)> _hotkeyButtons = [];
     private bool _updating;
     private bool _busy;
@@ -361,6 +362,13 @@ internal sealed class KeyboardPage : ControlPanelPage
         section.Controls.Add(_panelKeyNote);
         UpdatePanelKeyNote();
 
+        _hotkeysDisabledNote = CreateDescription(L.T(
+            "Обработка горячих клавиш отключена на странице служб HONOR.",
+            "Hardware shortcut handling is turned off on the HONOR services page.",
+            "已在荣耀服务页关闭硬件快捷键响应。"));
+        section.Controls.Add(_hotkeysDisabledNote);
+        UpdateHotkeysDisabledNote();
+
         section.Controls.Add(_hotkeyStatus);
     }
 
@@ -422,6 +430,9 @@ internal sealed class KeyboardPage : ControlPanelPage
     private void UpdatePanelKeyNote()
         => _panelKeyNote.Visible = !HotkeyBindings.Keys.Any(
             key => HotkeyBindings.Resolve(key) == HotkeyAction.ControlPanel);
+
+    private void UpdateHotkeysDisabledNote()
+        => _hotkeysDisabledNote.Visible = !HardwareSettings.FunctionHotkeysEnabled;
 
     private static string HotkeyKeyName(HotkeyKey key) => key switch
     {
@@ -504,6 +515,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         _winKeyShortcut.Checked = _winKeyLock.ToggleShortcutEnabled;
 
         RefreshHotkeyButtons();
+        UpdateHotkeysDisabledNote();
 
         _updating = false;
     }

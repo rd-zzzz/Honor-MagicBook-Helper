@@ -655,6 +655,17 @@ internal static class VerifyMain
         AssertEqual(HotkeyBindings.Default(HotkeyKey.F10), HotkeyAction.ControlPanel, "F10 defaults to ControlPanel");
         AssertEqual(HotkeyBindings.Default(HotkeyKey.Yoyo), HotkeyAction.ControlPanel, "YOYO defaults to ControlPanel");
 
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x287, true), PowerModeEventService.HotkeyEventAction.Handle, "F7 handled when hotkeys enabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x287, false), PowerModeEventService.HotkeyEventAction.Ignore, "F7 ignored when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x28A, false), PowerModeEventService.HotkeyEventAction.Ignore, "F10 ignored when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x28B, false), PowerModeEventService.HotkeyEventAction.Ignore, "YOYO ignored when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A7, false), PowerModeEventService.HotkeyEventAction.Ignore, "Fn+R ignored when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A3, false), PowerModeEventService.HotkeyEventAction.Ignore, "F3 touchpad bubble ignored when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2B2, true), PowerModeEventService.HotkeyEventAction.Handle, "Fn+Space notifies when hotkeys enabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2B2, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Fn+Space syncs silently when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A6, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Fn+P syncs silently when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A8, true), PowerModeEventService.HotkeyEventAction.SyncOnly, "HUNTER always syncs silently");
+
         // #6: Short username sanitization must not corrupt technical words.
         var sanitizedShort = HardwareSelfTestService.SanitizeText(
             @"Profile: C:\Users\Al\AppData\Local; Intel Display Audio / SerialIO / PC Manager / DOMAIN\Al",

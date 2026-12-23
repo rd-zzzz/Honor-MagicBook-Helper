@@ -3172,3 +3172,19 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `PowerAlertService` 新增 `LowPowerChargerThresholdWatts = 60`（45/30/20 W 提醒，60/65/100 W 不误报）、纯函数 `IsLowPowerCharger` / `ShouldCheckChargerOnPowerChange` 与 `CheckChargerOnStartupAsync` / `SchedulePlugInChargerCheck`：仅在**接电开机**与**离线→接电（延迟 2 秒等 PD 协商完成）**时各免 UAC 静默检测一次，与既有掉电检测共用 `_lowChargerNotified` 去重，拔电/休眠时递增代数取消待执行的检查。
   - `Features/Battery/Page.cs` 同步更新「充电器功率不足时提醒」的一句话说明。
 - **调用链与并发自审**：`TryReadChargerWattsSilentlyAsync()` 由 `ChargerCheckLock.WaitAsync(0)` 防止并发重入，前后清空 `LastChargerWatts`；`CheckChargerContractCoreAsync` 在延迟前/后均复核 `isDisposed()`、代数、`LowPowerChargerAlertEnabled` 与 `PowerLineStatus == Online`，外层捕获异常避免 `async`/fire-and-forget 崩进程；拔电与休眠均取消待触发检查。
+
+## 97. 荣耀服务页新增「快捷键与提示」共存开关（2.23.6）
+
+- **背景**：用户希望保留荣耀电脑管家后台服务（例如使用多屏协同 / 荣耀互联）时，能单独关闭本程序对硬件快捷键的响应与对应提示气泡，避免两边重复切换或弹两份 OSD。参考 `gregsuper/H-Super` 的 `pc_manager_compat.rs` 思路，但改为更直接的手动开关而非 25 个进程名盲扫，也不禁用荣耀 `OSDServer` 本身。
+- **改动**：
+  - `State/HardwareSettings.cs`：新增 `FunctionHotkeysEnabled`（默认 `true`），存 `HKCU\Software\HonorMagicBookHelper\FunctionHotkeysEnabled`。
+  - `Features/Performance/PowerModeEventService.cs`：新增纯函数 `ClassifyEvent(uint code, bool hotkeysEnabled)` 与可选回调 `areHotkeysEnabled`。关闭后忽略 `F3`、`F7`、`F8`、`F10`、`F12`、`YOYO`、`Fn+R`；对固件已切换的 `Fn+Space`（`0x2B1–0x2B3`）与 `Fn+P`（`0x2A0/0x2A1/0x2A6`）仅静默同步状态，不弹提示。
+  - `App/HelperApplicationContext.cs`：
+    - `ApplyPowerModeChangeCoreAsync` 在 UI 线程复核 `FunctionHotkeysEnabled`，关闭时不弹提示、不调用 `DisablePerformanceModeAsync`、不覆写 Windows 电源模式，只调用 `RefreshPerformanceUi(clearPendingAutoAc: false)` 同步图标与面板。
+    - `HandleKeyboardBacklightChanged` 仅在 `FunctionHotkeysEnabled` 为真时调用 `ShowBacklightNotification`。
+    - 面板按钮、托盘菜单、Win 键锁定钩子、触控板手势及普通应用提醒（低电量、低功率充电器、保持亮屏）不受此开关影响。
+  - `Features/HonorServices/ServicesPage.cs`：在「后台服务」卡下方新增「快捷键与提示」卡与 `响应硬件快捷键` 开关，关闭时显示一行提示说明已让给电脑管家且状态仍会静默同步。
+  - `Features/Keyboard/KeyboardPage.cs`：「功能键」卡底部增加条件提示（仅在 `FunctionHotkeysEnabled == false` 时显示），提示已在荣耀服务页关闭响应，仍可预先编辑映射。
+  - `verify.ps1`：补充 `PowerModeEventService.ClassifyEvent` 用例。
+- **调用链与并发自审**：`FunctionHotkeysEnabled` 在 `PowerModeEventService` 事件线程与 UI 线程 `BeginInvoke` 回调内均有复核，切换开关瞬间已在队列中的旧事件不会漏出气泡或反写电源模式；`ServicesPage` 开关只写 `HKCU`，不受 `_busy` 阻塞且无 UAC。
+- **未验证**：需在真机重新启用荣耀服务（如 `MBAMainService` / `OSDServer`）后关闭该开关，实按 `F3`/`F7`/`F8`/`F10`/`F12`/`YOYO`/`Fn+R`/`Fn+P`/`Fn+Space` 确认无重复切换和双份气泡，并核对控制面板 DPI 缩放下两处新增文案排版。

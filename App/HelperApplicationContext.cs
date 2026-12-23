@@ -270,7 +270,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 () => RunHotkey(HotkeyKey.F10),
                 ShouldIgnoreBacklightEvent,
                 HandlePowerModeChanged,
-                () => RunHotkey(HotkeyKey.Yoyo));
+                () => RunHotkey(HotkeyKey.Yoyo),
+                () => HardwareSettings.FunctionHotkeysEnabled);
             events.Start();
             _powerModeEvents = events;
             // The application could have closed while the service was starting up.
@@ -991,9 +992,16 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
         }
 
-        var notify = Interlocked.Exchange(ref _modeKeyNotificationPending, 0) == 1;
+        var notify = Interlocked.Exchange(ref _modeKeyNotificationPending, 0) == 1
+            && HardwareSettings.FunctionHotkeysEnabled;
         if (notify)
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+
+        if (!notify && !HardwareSettings.FunctionHotkeysEnabled)
+        {
+            RefreshPerformanceUi(clearPendingAutoAc: false);
+            return;
+        }
 
         if (enabled && !PerformanceModePolicy.CanEnable(out var reason))
         {
@@ -1243,7 +1251,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 HardwareSettings.KeyboardBacklight = level;
                 HardwareSettings.PreferredKeyboardBacklight = level;
                 _backlightSchedule.SetManualOverride();
-                ShowBacklightNotification(level);
+                if (HardwareSettings.FunctionHotkeysEnabled)
+                    ShowBacklightNotification(level);
             });
         }
         catch (InvalidOperationException)

@@ -71,6 +71,7 @@ internal static class HardwareSettings
     private const string WallpaperLightValue = "WallpaperLight";
     private const string WallpaperDarkValue = "WallpaperDark";
     private const string NotificationsEnabledValue = "NotificationsEnabled";
+    private const string FunctionHotkeysEnabledValue = "FunctionHotkeysEnabled";
     private const string StartupDefaultAppliedValue = "StartupDefaultApplied";
     private const string PrivilegedTaskVersionValue = "PrivilegedTaskVersion";
     private const string LastChargerWattsValue = "LastChargerWatts";
@@ -305,6 +306,18 @@ internal static class HardwareSettings
     {
         get => ReadInt(NotificationsEnabledValue) is not { } value || value != 0;
         set => WriteInt(NotificationsEnabledValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Whether this app reacts to HONOR WMI function keys (F3, F7, F8, F10, F12, YOYO,
+    /// Fn+R) and shows pop-up cards for firmware-handled keys (Fn+P, Fn+Space). Turning
+    /// it off lets PC Manager handle those shortcuts without duplicate toggles or cards,
+    /// while still syncing performance-mode and backlight state silently.
+    /// </summary>
+    internal static bool FunctionHotkeysEnabled
+    {
+        get => ReadInt(FunctionHotkeysEnabledValue) is not { } value || value != 0;
+        set => WriteInt(FunctionHotkeysEnabledValue, value ? 1 : 0);
     }
 
     /// <summary>

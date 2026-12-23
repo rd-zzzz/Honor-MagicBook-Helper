@@ -11,6 +11,10 @@ internal sealed class PowerAlertService
     private const long SustainedDrainMilliseconds = 30_000;
     private const double MildDrainWatts = -1.0;
     private const double StrongDrainWatts = -2.0;
+    private const int PlugInNegotiationDelayMilliseconds = 2_000;
+    // Standard USB-PD tiers jump from 45 W to 60/65 W; warn below 60 W so 65 W travel
+    // adapters do not trigger false alarms while phone/tablet chargers are caught immediately.
+    internal const int LowPowerChargerThresholdWatts = 60;
 
     private readonly Action<string> _notify;
     private readonly Lock _gate = new();
@@ -19,6 +23,84 @@ internal sealed class PowerAlertService
     private int? _acBaselinePercent;
     private long _firstDrainTick;
     private bool _lowChargerNotified;
+    private int _chargerCheckGeneration;
+
+    internal static bool IsLowPowerCharger(int? chargerWatts)
+        => chargerWatts is > 0 and < LowPowerChargerThresholdWatts;
+
+    internal static bool ShouldCheckChargerOnPowerChange(PowerLineStatus previous, PowerLineStatus current)
+        => previous == PowerLineStatus.Offline && current == PowerLineStatus.Online;
+
+    internal void CancelPendingChargerCheck()
+        => Interlocked.Increment(ref _chargerCheckGeneration);
+
+    internal void SchedulePlugInChargerCheck(Func<bool> isDisposed)
+    {
+        if (!HardwareSettings.LowPowerChargerAlertEnabled)
+            return;
+
+        var generation = Interlocked.Increment(ref _chargerCheckGeneration);
+        _ = CheckChargerContractCoreAsync("plug-in", generation, PlugInNegotiationDelayMilliseconds, isDisposed);
+    }
+
+    internal Task CheckChargerOnStartupAsync(Func<bool> isDisposed)
+    {
+        if (!HardwareSettings.LowPowerChargerAlertEnabled
+            || SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online)
+            return Task.CompletedTask;
+
+        var generation = Interlocked.Increment(ref _chargerCheckGeneration);
+        return CheckChargerContractCoreAsync("startup", generation, delayMilliseconds: 0, isDisposed);
+    }
+
+    private async Task CheckChargerContractCoreAsync(
+        string trigger, int generation, int delayMilliseconds, Func<bool> isDisposed)
+    {
+        try
+        {
+            if (delayMilliseconds > 0)
+                await Task.Delay(delayMilliseconds);
+
+            if (isDisposed()
+                || generation != Volatile.Read(ref _chargerCheckGeneration)
+                || !HardwareSettings.LowPowerChargerAlertEnabled
+                || SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online)
+                return;
+
+            var watts = await PrivilegedHardware.TryReadChargerWattsSilentlyAsync();
+            if (isDisposed()
+                || generation != Volatile.Read(ref _chargerCheckGeneration)
+                || SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online)
+                return;
+
+            AppLog.Info($"One-shot charger check ({trigger}): {watts?.ToString() ?? "n/a"} W");
+            if (!IsLowPowerCharger(watts))
+                return;
+
+            var shouldNotify = false;
+            lock (_gate)
+            {
+                if (!_lowChargerNotified)
+                {
+                    _lowChargerNotified = true;
+                    shouldNotify = true;
+                }
+            }
+
+            if (shouldNotify)
+            {
+                _notify(string.Format(
+                    L.T("Мощность зарядного устройства всего {0} Вт.",
+                        "Charger is only {0} W, power is low.",
+                        "当前充电器仅 {0} 瓦，功率偏低。"),
+                    watts!.Value));
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"One-shot charger check ({trigger}) failed", exception);
+        }
+    }
 
     internal PowerAlertService(Action<string> notify) => _notify = notify;
 
@@ -158,6 +240,7 @@ internal sealed class PowerAlertService
 
     private void ResetChargerState()
     {
+        Interlocked.Increment(ref _chargerCheckGeneration);
         lock (_gate)
         {
             _wasOnline = false;

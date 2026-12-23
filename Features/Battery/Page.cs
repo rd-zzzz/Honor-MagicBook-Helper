@@ -515,9 +515,9 @@ internal sealed class BatteryPage : ControlPanelPage
         section.Controls.Add(_lowChargerAlertSwitch);
 
         section.Controls.Add(CreateDescription(L.T(
-            "Показывает карточку, если при подключённом питании батарея продолжает разряжаться.",
-            "Shows a card when the battery keeps discharging while plugged in.",
-            "接通电源但电池持续掉电时弹出通知。")));
+            "Проверяет мощность один раз при подключении или запуске от сети и предупреждает, если её не хватает.",
+            "Checks once when plugging in or booting on AC, and alerts if power is low or the battery still drains.",
+            "插入充电器或接电开机时检测一次，功率偏低或仍持续掉电时提醒。")));
 
         _alertsStatus = CreateStatusLabel();
         section.Controls.Add(_alertsStatus);

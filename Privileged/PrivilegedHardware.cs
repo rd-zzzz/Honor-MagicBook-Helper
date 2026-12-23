@@ -111,6 +111,12 @@ internal static class PrivilegedHardware
     /// </summary>
     private const int TaskInstancesQueue = 1;
 
+    /// <summary>
+    /// Bumped whenever the task definition settings change so an existing elevated task
+    /// re-registers itself with current settings without prompting for UAC.
+    /// </summary>
+    private const int TaskVersion = 2;
+
     /// <summary>TASK_STATE_RUNNING.</summary>
     private const int TaskStateRunning = 4;
 
@@ -123,7 +129,9 @@ internal static class PrivilegedHardware
     private const string ResumeStateArgument = "--apply-resume-state";
     private const string FnLockArgument = "--apply-fn-lock";
     private const string LidOpenPowerOnArgument = "--apply-lid-open-power-on";
+    private const string ReadChargerWattsArgument = "--read-charger-watts";
     private const string BatteryThresholdsArgument = "--apply-battery-thresholds";
+    private static readonly SemaphoreSlim ChargerCheckLock = new(1, 1);
     // The task is started by the scheduler, not immediately: on this machine the first
     // start after the exe was replaced and a start right after waking from sleep took
     // about ten seconds. A ten-second wait was not enough - the command was
@@ -203,6 +211,7 @@ internal static class PrivilegedHardware
             action.Arguments = "--run-pending-hardware-command";
             folder.RegisterTaskDefinition(TaskName, definition, 6, null, null, 3, null);
             _tasksVerified = true;
+            HardwareSettings.PrivilegedTaskVersion = TaskVersion;
             // The task is now ours: if another build takes it over again,
             // that is worth reporting once more.
             _taskMismatchReported = false;
@@ -461,6 +470,31 @@ internal static class PrivilegedHardware
     internal static bool TryRunGrantCameraAccessTask(Elevation elevation)
         => TryRunTask(elevation, "--grant-camera-access", "1");
 
+    internal static async Task<int?> TryReadChargerWattsSilentlyAsync()
+    {
+        if (!AreTasksAvailable() || !await ChargerCheckLock.WaitAsync(0))
+            return null;
+
+        try
+        {
+            HardwareSettings.LastChargerWatts = null;
+            var ok = await Task.Run(() => TryRunTask(Elevation.Never, ReadChargerWattsArgument, "1"));
+            var watts = ok ? HardwareSettings.LastChargerWatts : null;
+            HardwareSettings.LastChargerWatts = null;
+            return watts;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("One-shot charger wattage read failed", exception);
+            HardwareSettings.LastChargerWatts = null;
+            return null;
+        }
+        finally
+        {
+            ChargerCheckLock.Release();
+        }
+    }
+
     internal static Task<bool> TryRunBacklightTaskAsync(
         KeyboardBacklightLevel level, Elevation elevation = Elevation.Interactive)
         => Task.Run(() => TryRunTask(elevation, "--apply-keyboard-backlight", level.ToString()));
@@ -680,7 +714,7 @@ internal static class PrivilegedHardware
             HardwareSettings.HardwareCommandResult = string.Join(CommandSeparator, requestId, exitCode);
             // The result goes first so the caller's wait ends as early as it used to; the
             // readings follow, because they are the slower half and nobody is waiting on them.
-            if (exitCode == 0 && argument != "--read-sensors")
+            if (exitCode == 0 && argument != "--read-sensors" && argument != ReadChargerWattsArgument)
                 RefreshSensorsBestEffort(argument, value);
             return exitCode;
         }
@@ -689,6 +723,31 @@ internal static class PrivilegedHardware
             AppLog.Error($"Privileged hardware command failed: {argument} {value}", exception);
             HardwareSettings.HardwareCommandResult = string.Join(CommandSeparator, requestId, 1, exception.Message);
             return 1;
+        }
+        finally
+        {
+            // Runs after the command result is written so the caller never waits for it.
+            UpgradeRegistrationIfNeeded();
+        }
+    }
+
+    /// <summary>
+    /// Re-registers an outdated task definition from inside the already-elevated task process,
+    /// avoiding a UAC prompt on upgrades.
+    /// </summary>
+    private static void UpgradeRegistrationIfNeeded()
+    {
+        if (HardwareSettings.PrivilegedTaskVersion >= TaskVersion)
+            return;
+
+        try
+        {
+            EnsureRegistered();
+            AppLog.Info("Privileged hardware task re-registered with current settings");
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not re-register privileged hardware task", exception);
         }
     }
 
@@ -812,6 +871,9 @@ internal static class PrivilegedHardware
                 return true;
             case LidOpenPowerOnArgument when bool.TryParse(value, out var lidOpenEnabled):
                 new LidOpenPowerOnController().SetEnabled(lidOpenEnabled);
+                return true;
+            case ReadChargerWattsArgument:
+                HardwareSettings.LastChargerWatts = HardwareSensorController.ReadChargerWatts();
                 return true;
             case "--apply-battery-mode" when Enum.TryParse<BatteryProtectionMode>(value, true, out var mode):
                 new BatteryProtectionController().SetMode(mode);

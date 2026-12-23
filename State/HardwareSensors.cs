@@ -13,7 +13,8 @@ internal readonly record struct HardwareSensorSnapshot(
     int? Fan2TargetRpm,
     int? PerformanceMode,
     int? FnLockMode = null,
-    int? LidOpenPowerOn = null)
+    int? LidOpenPowerOn = null,
+    int? ChargerWatts = null)
 {
     internal bool IsFresh
     {
@@ -27,14 +28,14 @@ internal readonly record struct HardwareSensorSnapshot(
     internal string Serialize(string requestId)
         => string.Join('|', requestId, SampledAt.Ticks, Fan1Rpm, Fan2Rpm, CpuTemperature,
             BatteryTemperature, KeyboardBacklightMode, ChargeStart, ChargeEnd,
-            Fan1TargetRpm, Fan2TargetRpm, PerformanceMode, FnLockMode, LidOpenPowerOn);
+            Fan1TargetRpm, Fan2TargetRpm, PerformanceMode, FnLockMode, LidOpenPowerOn, ChargerWatts);
 
     internal static bool TryParse(string? value, out HardwareSensorSnapshot snapshot)
     {
         snapshot = default;
         var parts = value?.Split('|');
-        // Previous versions write nine, twelve or thirteen fields: the background task may still point at an old file.
-        if (parts is not { Length: 9 or 12 or 13 or 14 }
+        // Previous versions write 9, 12, 13 or 14 fields: the background task may still point at an old file.
+        if (parts is not { Length: 9 or 12 or 13 or 14 or 15 }
             || !long.TryParse(parts[1], out var ticks)
             // long.TryParse accepts values a DateTime cannot hold: without this range
             // check the constructor below throws out of a method whose contract is to
@@ -54,7 +55,8 @@ internal readonly record struct HardwareSensorSnapshot(
             extended ? ParseNullable(parts[10]) : null,
             extended ? ParseNullable(parts[11]) : null,
             parts.Length >= 13 ? ParseNullable(parts[12]) : null,
-            parts.Length >= 14 ? ParseNullable(parts[13]) : null);
+            parts.Length >= 14 ? ParseNullable(parts[13]) : null,
+            parts.Length >= 15 ? ParseNullable(parts[14]) : null);
         return true;
     }
 
@@ -66,6 +68,9 @@ internal static class HardwareSensorController
 {
     private const ulong FanSpeedGetCommand = 0x00000802;
     private const ulong TemperatureGetCommand = 0x00000202;
+    // GCVA (02 09): bytes 2-3 carry the negotiated charger contract (0x00/0x01 = mV,
+    // 0x10/0x11 = mA). Zero on battery; e.g. 20000 mV x 5000 mA on a 100 W charger on ZQC-P.
+    private const ulong ChargerContractGetCommand = 0x00000902;
     private const ulong KeyboardBacklightModeGetCommand = 0x00001306;
     private const ulong BatteryThresholdsGetCommand = 0x00001103;
     private const ulong PerformanceModeGetCommand = 0x00000E04;
@@ -111,7 +116,7 @@ internal static class HardwareSensorController
 
         var snapshot = new HardwareSensorSnapshot(
             DateTime.UtcNow, fan1, fan2,
-            ReadTemperature(session, 0x00), ReadTemperature(session, 0x0E),
+            ReadCpuTemperature(session), ReadTemperature(session, 0x0E),
             backlightMode, chargeStart, chargeEnd,
             fan1Target, fan2Target, performanceMode, fnLockMode, lidOpenPowerOn);
 
@@ -293,6 +298,58 @@ internal static class HardwareSensorController
             known = false;
             return null;
         }
+    }
+
+    // A running CPU never reports 0 °C genuinely, so treat 0 as unknown.
+    internal static int? NormalizeCpuTemperature(int? value) => value is > 0 ? value : null;
+
+    internal static int? ComputeChargerWatts(long microwatts)
+    {
+        var watts = (int)Math.Round(microwatts / 1_000_000.0);
+        return watts is > 0 and <= 400 ? watts : null;
+    }
+
+    private static int? ReadCpuTemperature(HonorWmiSession session)
+        => NormalizeCpuTemperature(ReadTemperature(session, 0x00));
+
+    /// <summary>
+    /// Reads the negotiated USB-PD charger contract once on demand (boot on AC or plug-in),
+    /// never on routine sensor polls.
+    /// </summary>
+    internal static int? ReadChargerWatts()
+    {
+        using var session = new HonorWmiSession();
+        return ReadChargerWatts(session);
+    }
+
+    private static int? ReadChargerWatts(HonorWmiSession session)
+    {
+        var best = 0L;
+        foreach (byte port in new byte[] { 0x00, 0x01 })
+        {
+            try
+            {
+                var millivolts = ReadWord(session, ChargerContractGetCommand | ((ulong)port << 16));
+                var milliamps = ReadWord(session, ChargerContractGetCommand | ((ulong)(port | 0x10) << 16));
+                best = Math.Max(best, (long)millivolts * milliamps);
+            }
+            catch (HonorWmiCommandException)
+            {
+                // Unsupported port/command on this model: probe silently.
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error($"Could not read charger contract for port {port}", exception);
+            }
+        }
+
+        return ComputeChargerWatts(best);
+    }
+
+    private static int ReadWord(HonorWmiSession session, ulong command)
+    {
+        var output = session.Call(command, logFailure: false);
+        return output.Length >= 4 ? output[2] | (output[3] << 8) : 0;
     }
 
     private static int? ReadTemperature(HonorWmiSession session, byte zone)

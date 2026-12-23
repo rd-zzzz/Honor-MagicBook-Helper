@@ -26,9 +26,30 @@ internal sealed class LidOpenPowerOnController
     internal static ulong BuildSetCommand(bool enabled)
         => enabled ? (SetCommand | 0x10000UL) : SetCommand;
 
+    internal static bool? Read(HonorWmiSession session, bool logFailure = true)
+    {
+        try
+        {
+            var output = session.Call(GetCommand, logFailure);
+            return output.Length > 1 ? FromRaw(output[1]) : null;
+        }
+        catch (HonorWmiCommandException)
+        {
+            return null;
+        }
+    }
+
     internal void SetEnabled(bool enabled)
     {
-        HonorWmi.Call(BuildSetCommand(enabled));
+        using var session = new HonorWmiSession();
+        session.Call(BuildSetCommand(enabled));
+        // Confirm by reading GPLO back: SPLO returning 0 does not guarantee BIOS kept the value.
+        if (Read(session) != enabled)
+            throw new InvalidOperationException(L.T(
+                "BIOS не сохранил настройку включения при открытии крышки.",
+                "BIOS did not keep the power-on-lid-open setting.",
+                "BIOS 未保存开盖开机设置。"));
+
         HardwareSettings.LidOpenPowerOnSupported = true;
         HardwareSettings.LidOpenPowerOn = enabled;
         HardwareSensorController.NoteWrittenLidOpenPowerOn(enabled);

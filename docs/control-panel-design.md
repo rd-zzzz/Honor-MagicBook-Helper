@@ -3152,3 +3152,23 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - 同步更新 `README.md` / `README.en.md` / `README.ru.md`、`RELEASE_NOTES.md` 与 `verify.ps1`。
 - **调用链自审**：`ApplyDefaultIfNeeded()` 在单实例互斥锁与托盘构造早期执行，仅操作 `HKCU` 注册表无 UI 阻塞；异常捕获后只记日志、不阻塞启动。若用户卸载清理（先 `SetEnabled(false)` 后 `DeleteAll()`），退出时不会重新触发自启。
 - **验证**：已纳入 `verify.ps1`；替换运行版本后本机首次启动将自动写入 `Run\HonorMagicBookHelper`，可通过设置页/任务管理器确认开关状态。
+
+## 96. 合入上游 v1.16.0 改进：开盖开机回读校验、CPU 0°C 过滤、任务免 UAC 自升级与充电器功率探测（2.23.6）
+
+- **来源**：对比 `Wintego/Honor-PC-Helper` `v1.16.0`（`d3b0982`、`60a1155`）。
+- **改动**：
+  - `Features/Battery/LidOpenPowerOnController.cs`：新增 `Read(HonorWmiSession, bool)`；`SetEnabled()` 在同一次 WMI 会话内写完 `0x1D06` 后立刻回读 `0x1E06`，若与目标不一致则抛出三语异常（`BIOS 未保存开盖开机设置。`）。
+  - `State/HardwareSensors.cs`：`HardwareSensorSnapshot` 扩展至 15 字段（向下兼容 9/12/13/14），新增纯函数 `NormalizeCpuTemperature`（将 `<= 0` 视为未知 `null`）和 `ComputeChargerWatts`（`1..400 W` 有效），并通过 `GCVA`（`0x00000902`，`logFailure: false`）读取双口电压（`0x00`/`0x01`）与电流（`0x10`/`0x11`）。
+  - `State/DeviceStateReader.cs` 与 `State/DiagnosticsService.cs`：`DeviceState` 新增 `ChargerWatts`；托盘悬停提示末尾追加可选行 `充电器：{watts} 瓦`（超出 127 字符上限时整行放弃，避免截断）。
+  - `State/HardwareSettings.cs` 与 `Privileged/PrivilegedHardware.cs`：新增 `PrivilegedTaskVersion`（`TaskVersion = 2`），在 `EnsureRegistered()` 末尾写入；`RunPendingCommand()` 的 `finally` 中调用 `UpgradeRegistrationIfNeeded()`，在已提权的任务实例内部免 UAC 自动重注册旧参数任务。
+  - `verify.ps1`：扩展 `VerifySensorSnapshot` 覆盖 15 字段往返、14/13 字段兼容、`NormalizeCpuTemperature` 与 `ComputeChargerWatts`。
+- **调用链与并发自审**：`UpgradeRegistrationIfNeeded()` 在结果写回注册表后运行，异常仅记日志不改变命令退出码；`ReadChargerWatts()` 仅在特权传感器读取内以 `logFailure: false` 执行，不影响命令槽位与不支持机型的日志整洁度。
+- **本机实测（2026-12-23，ZQC-P BIOS 1.12，接电 90%）**：
+  - `GCVA (02 09)` 返回 `100 W`（确认其为 USB-PD 协商功率上限而非实时输出功率）。
+  - 首次启动特权任务日志记录 `Privileged hardware task re-registered with current settings`，`PrivilegedTaskVersion = 2`（零 UAC）。
+- **按需求调整为一次性检测（不再持续监测）**：
+  - 移除托盘悬停提示中的 `充电器：{watts} 瓦` 行（`DiagnosticsService`、`DeviceState`），并从常规 `HardwareSensorController.ReadAndStore()` 移除 `ReadChargerWatts(session)`，日常传感器刷新不再读取 `02 09`。
+  - `PrivilegedHardware` 新增 `--read-charger-watts`（`TryReadChargerWattsSilentlyAsync()`），`RunPendingCommand()` 排除该命令以免额外触发全量传感器刷新；结果经瞬态键 `HardwareSettings.LastChargerWatts` 传递并在读取后立刻清空。
+  - `PowerAlertService` 新增 `LowPowerChargerThresholdWatts = 60`（45/30/20 W 提醒，60/65/100 W 不误报）、纯函数 `IsLowPowerCharger` / `ShouldCheckChargerOnPowerChange` 与 `CheckChargerOnStartupAsync` / `SchedulePlugInChargerCheck`：仅在**接电开机**与**离线→接电（延迟 2 秒等 PD 协商完成）**时各免 UAC 静默检测一次，与既有掉电检测共用 `_lowChargerNotified` 去重，拔电/休眠时递增代数取消待执行的检查。
+  - `Features/Battery/Page.cs` 同步更新「充电器功率不足时提醒」的一句话说明。
+- **调用链与并发自审**：`TryReadChargerWattsSilentlyAsync()` 由 `ChargerCheckLock.WaitAsync(0)` 防止并发重入，前后清空 `LastChargerWatts`；`CheckChargerContractCoreAsync` 在延迟前/后均复核 `isDisposed()`、代数、`LowPowerChargerAlertEnabled` 与 `PowerLineStatus == Online`，外层捕获异常避免 `async`/fire-and-forget 崩进程；拔电与休眠均取消待触发检查。

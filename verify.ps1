@@ -241,14 +241,36 @@ internal static class VerifyMain
     private static void VerifySensorSnapshot()
     {
         var now = new DateTime(DateTime.UtcNow.Ticks, DateTimeKind.Utc);
-        var snap = new HardwareSensorSnapshot(now, 2100, 2200, 48, 32, 1, 70, 90, 2000, 2000, 0, 1, 1);
+        var snap = new HardwareSensorSnapshot(now, 2100, 2200, 48, 32, 1, 70, 90, 2000, 2000, 0, 1, 1, 100);
         var line = snap.Serialize("req-1");
-        Assert(HardwareSensorSnapshot.TryParse(line, out var parsed), "14-field parse");
+        Assert(HardwareSensorSnapshot.TryParse(line, out var parsed), "15-field parse");
         AssertEqual(parsed, snap, "Snapshot roundtrip");
 
+        var legacy14 = $"req-legacy14|{now.Ticks}|2100|2200|48|32|1|70|90|2000|2000|0|1|1";
+        Assert(HardwareSensorSnapshot.TryParse(legacy14, out var parsed14) && parsed14.ChargerWatts is null,
+            "14-field legacy snapshot parses with null ChargerWatts");
+
         var legacy13 = $"req-legacy|{now.Ticks}|2100|2200|48|32|1|70|90|2000|2000|0|1";
-        Assert(HardwareSensorSnapshot.TryParse(legacy13, out var parsed13) && parsed13.LidOpenPowerOn is null,
-            "13-field legacy snapshot parses with null LidOpenPowerOn");
+        Assert(HardwareSensorSnapshot.TryParse(legacy13, out var parsed13) && parsed13.LidOpenPowerOn is null && parsed13.ChargerWatts is null,
+            "13-field legacy snapshot parses with null LidOpenPowerOn and ChargerWatts");
+
+        Assert(HardwareSensorController.NormalizeCpuTemperature(0) is null, "0 C CPU temperature treated as unknown");
+        Assert(HardwareSensorController.NormalizeCpuTemperature(-1) is null, "Negative CPU temperature treated as unknown");
+        AssertEqual(HardwareSensorController.NormalizeCpuTemperature(52), 52, "Positive CPU temperature kept");
+
+        AssertEqual(HardwareSensorController.ComputeChargerWatts(20000L * 5000L), 100, "20V x 5A = 100 W");
+        Assert(HardwareSensorController.ComputeChargerWatts(0) is null, "0 uW returns null");
+        Assert(HardwareSensorController.ComputeChargerWatts(500_000_000L) is null, ">400 W rejected");
+
+        Assert(PowerAlertService.IsLowPowerCharger(45), "45 W charger triggers low-power alert");
+        Assert(PowerAlertService.IsLowPowerCharger(20), "20 W charger triggers low-power alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(60), "60 W charger does not trigger alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(65), "65 W charger does not trigger alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(100), "100 W charger does not trigger alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(null), "Unknown wattage does not trigger alert");
+        Assert(PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Offline, PowerLineStatus.Online), "Offline->Online triggers one-shot charger check");
+        Assert(!PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Online, PowerLineStatus.Online), "Online->Online does not re-check charger");
+        Assert(!PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Online, PowerLineStatus.Offline), "Online->Offline does not check charger");
 
         var future = snap with { SampledAt = DateTime.UtcNow.AddMinutes(5) };
         Assert(!future.IsFresh, "Future snapshot is not fresh");

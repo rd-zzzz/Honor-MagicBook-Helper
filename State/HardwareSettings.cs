@@ -72,6 +72,8 @@ internal static class HardwareSettings
     private const string WallpaperDarkValue = "WallpaperDark";
     private const string NotificationsEnabledValue = "NotificationsEnabled";
     private const string StartupDefaultAppliedValue = "StartupDefaultApplied";
+    private const string PrivilegedTaskVersionValue = "PrivilegedTaskVersion";
+    private const string LastChargerWattsValue = "LastChargerWatts";
     private const string KeepAwakeDurationValue = "KeepAwakeDuration";
     private const string KeepAwakeStopOnUnplugValue = "KeepAwakeStopOnUnplug";
     private const string WindowsPowerModeAutoSwitchValue = "WindowsPowerModeAutoSwitch";
@@ -313,6 +315,26 @@ internal static class HardwareSettings
     {
         get => ReadInt(StartupDefaultAppliedValue) is { } value && value != 0;
         set => WriteInt(StartupDefaultAppliedValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Schema version of the registered privileged scheduled task settings, so an already
+    /// elevated task instance can self-upgrade outdated settings without raising a UAC prompt.
+    /// </summary>
+    internal static int PrivilegedTaskVersion
+    {
+        get => ReadInt(PrivilegedTaskVersionValue) ?? 0;
+        set => WriteInt(PrivilegedTaskVersionValue, value);
+    }
+
+    /// <summary>
+    /// Transient handoff slot for the one-shot --read-charger-watts privileged query;
+    /// cleared immediately after reading so no stale wattage lingers in the registry.
+    /// </summary>
+    internal static int? LastChargerWatts
+    {
+        get => ReadInt(LastChargerWattsValue);
+        set => WriteInt(LastChargerWattsValue, value);
     }
 
     internal static string? PendingHardwareCommand

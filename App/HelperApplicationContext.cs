@@ -357,6 +357,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
 
         await RestoreManualPerformanceModeAsync("startup");
+        if (_disposed)
+            return;
+
+        await _powerAlerts.CheckChargerOnStartupAsync(() => _disposed);
     }
 
     private async Task RestoreStartupHardwareStateAsync(int backlightUserGeneration, int fnLockUserGeneration)
@@ -2115,6 +2119,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         {
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
             Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
+            _powerAlerts.CancelPendingChargerCheck();
             await DisablePerformanceModeAsync(Elevation.Never);
             return;
         }
@@ -2161,6 +2166,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 }
             }
             _powerAlerts.Observe();
+            if (currentPowerLine == PowerLineStatus.Offline)
+                _powerAlerts.CancelPendingChargerCheck();
+            else if (PowerAlertService.ShouldCheckChargerOnPowerChange(previousPowerLine, currentPowerLine))
+                _powerAlerts.SchedulePlugInChargerCheck(() => _disposed);
             return;
         }
 

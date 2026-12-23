@@ -625,6 +625,14 @@ internal static class VerifyMain
         Assert(!StartupManager.IsStartupApprovedEnabled([0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "Odd 0x03 means disabled");
         Assert(!StartupManager.IsStartupApprovedEnabled([0x07, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), "Odd 0x07 means disabled");
 
+        Assert(StartupManager.ShouldEnableByDefault(defaultApplied: false, hasExistingRunEntry: false), "Fresh launch enables autostart");
+        Assert(!StartupManager.ShouldEnableByDefault(defaultApplied: true, hasExistingRunEntry: false), "Manual opt-out is preserved");
+        Assert(!StartupManager.ShouldEnableByDefault(defaultApplied: false, hasExistingRunEntry: true), "Existing Run entry is left alone");
+        Assert(!StartupManager.ShouldEnableByDefault(defaultApplied: true, hasExistingRunEntry: true), "Already initialized Run entry stays untouched");
+
+        AssertEqual(HotkeyBindings.Default(HotkeyKey.F10), HotkeyAction.ControlPanel, "F10 defaults to ControlPanel");
+        AssertEqual(HotkeyBindings.Default(HotkeyKey.Yoyo), HotkeyAction.ControlPanel, "YOYO defaults to ControlPanel");
+
         // #6: Short username sanitization must not corrupt technical words.
         var sanitizedShort = HardwareSelfTestService.SanitizeText(
             @"Profile: C:\Users\Al\AppData\Local; Intel Display Audio / SerialIO / PC Manager / DOMAIN\Al",

@@ -128,6 +128,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         HardwareSettings.SeedPreferredKeyboardBacklight();
         HardwareSettings.SeedPreferredFnLock();
         HardwareSettings.SeedPreferredPerformanceMode();
+        StartupManager.ApplyDefaultIfNeeded();
         _trayIcon = TrayIconFactory.Create(
             HardwareSettings.PerformanceModeActive || HardwareSettings.HunterModeActive,
             ApplicationUpdateWatcher.Available is not null);

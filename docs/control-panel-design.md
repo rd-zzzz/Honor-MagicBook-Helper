@@ -3141,3 +3141,14 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `Features/Settings/SettingsPage.cs`：`ConfirmCleanUp()` 三语补上「临时文件」与「开盖开机保存在硬件里」。
 - **调用链与并发自审**：`_deleted` 与 `_key` 均在 `Gate` 内访问；`ReadTooltipState()` 短路返回 `default`（各字段可空/布尔，无空引用）；`RevokePrivilegedGrantsBestEffort()` 无短路且各步幂等，重试安全；`RemoveUpdateLeftovers()` 与 `CleanupTempStaging()` 都在删除日志目录前执行，报错仍可写入日志。
 - **未验证**：未在真机执行「清理并退出」（避免清除用户当前配置与计划任务）；建议后续需要彻底卸载时复核上述路径均无残留。
+
+## 95. 默认开启开机自启动并将 YOYO 键默认指向控制面板（2.23.6）
+
+- **改动**：
+  - `Features/Keyboard/HotkeyBindings.cs`：`Default(HotkeyKey.Yoyo)` 由 `HotkeyAction.None` 改为 `HotkeyAction.ControlPanel`，与 `F10` 一致；点击「恢复默认」后两者仍保持打开/关闭控制面板。
+  - `State/HardwareSettings.cs`：新增 `StartupDefaultApplied`（`HKCU\Software\HonorMagicBookHelper\StartupDefaultApplied`），记录首次默认自启是否已经评估过。
+  - `Infrastructure/StartupManager.cs`：新增纯函数 `ShouldEnableByDefault(defaultApplied, hasExistingRunEntry)` 与 `ApplyDefaultIfNeeded()`。仅在从未评估过且 `HKCU\...\Run` 下尚无 `HonorMagicBookHelper` 项时自动写入开机自启，之后无论用户手动关闭还是在任务管理器里禁用，都不会在下次启动时被改回开启；`SetEnabled` 同时把 `StartupDefaultApplied` 设为 `true`（卸载清理 `DeleteAll()` 会一并删掉它）。
+  - `App/HelperApplicationContext.cs`：在启动路径 `SeedPreferred*()` 之后调用 `StartupManager.ApplyDefaultIfNeeded()`。
+  - 同步更新 `README.md` / `README.en.md` / `README.ru.md`、`RELEASE_NOTES.md` 与 `verify.ps1`。
+- **调用链自审**：`ApplyDefaultIfNeeded()` 在单实例互斥锁与托盘构造早期执行，仅操作 `HKCU` 注册表无 UI 阻塞；异常捕获后只记日志、不阻塞启动。若用户卸载清理（先 `SetEnabled(false)` 后 `DeleteAll()`），退出时不会重新触发自启。
+- **验证**：已纳入 `verify.ps1`；替换运行版本后本机首次启动将自动写入 `Run\HonorMagicBookHelper`，可通过设置页/任务管理器确认开关状态。

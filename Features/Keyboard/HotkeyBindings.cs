@@ -128,6 +128,7 @@ internal static class HotkeyBindings
         HotkeyKey.F10 => HotkeyAction.ControlPanel,
         HotkeyKey.F12 => HotkeyAction.Screenshot,
         HotkeyKey.FnR => HotkeyAction.RefreshRate,
+        HotkeyKey.Yoyo => HotkeyAction.ControlPanel,
         _ => HotkeyAction.None
     };
 

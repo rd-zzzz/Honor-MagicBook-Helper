@@ -64,7 +64,7 @@ A feature only appears when your model supports it (for example, a model without
 
 1. Download `HonorMagicBookHelper.exe` from the [latest release](https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/latest).
 2. Double-click it; an icon appears in the system tray.
-3. Left-click to open the control panel, right-click for the tray menu. To launch at sign-in, enable **Start with Windows** in the menu or Settings.
+3. Left-click to open the control panel, right-click for the tray menu. **Start with Windows** is enabled by default on first launch and can be turned off in the menu or Settings.
 
 ### SmartScreen and file verification
 
@@ -86,6 +86,7 @@ The first time you change a hardware setting, Windows shows a UAC prompt once. T
 | **F7** | Mutes or unmutes the microphone; key light follows |
 | **F8** | Turns the camera off or on (works mid-call; state survives reboot) |
 | **F10** | Opens or closes the control panel (taken over once HONOR PC Manager is uninstalled) |
+| **YOYO** | Opens or closes the control panel (HONOR's assistant key) |
 | **F12** | Region screenshot, same as Win+Shift+S |
 | **Fn+Space** | Cycles keyboard backlight (off / low / high) |
 | **Fn+R** | Switches display refresh rate |

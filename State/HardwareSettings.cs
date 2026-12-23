@@ -71,6 +71,7 @@ internal static class HardwareSettings
     private const string WallpaperLightValue = "WallpaperLight";
     private const string WallpaperDarkValue = "WallpaperDark";
     private const string NotificationsEnabledValue = "NotificationsEnabled";
+    private const string StartupDefaultAppliedValue = "StartupDefaultApplied";
     private const string KeepAwakeDurationValue = "KeepAwakeDuration";
     private const string KeepAwakeStopOnUnplugValue = "KeepAwakeStopOnUnplug";
     private const string WindowsPowerModeAutoSwitchValue = "WindowsPowerModeAutoSwitch";
@@ -302,6 +303,16 @@ internal static class HardwareSettings
     {
         get => ReadInt(NotificationsEnabledValue) is not { } value || value != 0;
         set => WriteInt(NotificationsEnabledValue, value ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Tracks whether the one-time default autostart registration has already been evaluated,
+    /// so turning autostart off later (or disabling it in Task Manager) is never overwritten.
+    /// </summary>
+    internal static bool StartupDefaultApplied
+    {
+        get => ReadInt(StartupDefaultAppliedValue) is { } value && value != 0;
+        set => WriteInt(StartupDefaultAppliedValue, value ? 1 : 0);
     }
 
     internal static string? PendingHardwareCommand

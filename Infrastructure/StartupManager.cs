@@ -30,6 +30,33 @@ internal static class StartupManager
     internal static bool IsStartupApprovedEnabled(byte[]? raw)
         => raw is null || raw.Length == 0 || (raw[0] & 1) == 0;
 
+    internal static bool ShouldEnableByDefault(bool defaultApplied, bool hasExistingRunEntry)
+        => !defaultApplied && !hasExistingRunEntry;
+
+    /// <summary>
+    /// Enables autostart once on a fresh launch when no Run entry exists yet. Existing entries
+    /// (including entries disabled in Task Manager) and later manual opt-outs are left alone.
+    /// </summary>
+    internal static void ApplyDefaultIfNeeded()
+    {
+        if (HardwareSettings.StartupDefaultApplied)
+            return;
+
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RegistryPath);
+            var hasExisting = key?.GetValue(ValueName) is string value && value.Trim().Length > 0;
+            if (ShouldEnableByDefault(defaultApplied: false, hasExisting))
+                SetEnabled(true);
+            else
+                HardwareSettings.StartupDefaultApplied = true;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not apply the default autostart setting", exception);
+        }
+    }
+
     private static bool IsApprovedInTaskManager()
     {
         using var approved = Registry.CurrentUser.OpenSubKey(StartupApprovedPath);
@@ -55,6 +82,8 @@ internal static class StartupManager
             key.DeleteValue(ValueName, false);
             ClearStartupApprovedOverride();
         }
+
+        HardwareSettings.StartupDefaultApplied = true;
     }
 
     private static void ClearStartupApprovedOverride()

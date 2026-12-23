@@ -7,6 +7,7 @@ Changed:
 - Replaced the **Eye comfort** sidebar and card-header sun icon with a dedicated eye icon carrying a comfort arc above it (`PanelIcon.Eye`), keeping the sun icon for schedule start time, brightness, and light theme; shortened the touchpad/touchscreen page title across all three languages (**触控** / **Touch** / **Сенсорный ввод**), and removed the redundant persistence note beneath **Charge to 100% once** on the battery card.
 - Added **Power on when lid opens** to **Battery & performance** (placed above **Battery condition**, which stays at the bottom with **Export report** aligned to the right of its health readout), using HONOR BIOS WMI `0x1E06` (read) and `0x1D06` (write) through the existing privileged task (`--set-lid-open-power-on` / `--apply-lid-open-power-on`). The card is probed read-only during sensor refreshes and stays hidden on BIOSes that reject `0x1E06`.
 - Compacted single-action card headers by placing their buttons on the right instead of on a separate row: **Reset to defaults** now sits at the top right of **Function keys** on the **Keyboard** page, and on **Settings** **Bind current path**, **Open drivers and BIOS**, and **Clean up and exit** sit to the right of their respective headings.
+- **Start with Windows** now turns on automatically once on a fresh launch when no `Run` entry exists yet (later opt-outs in the app or Task Manager are preserved), and the **YOYO** key now defaults to **Control panel** alongside **F10**.
 
 Fixed:
 

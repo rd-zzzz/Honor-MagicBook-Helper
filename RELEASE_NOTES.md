@@ -17,6 +17,7 @@ Fixed:
 - **Comfort display** restores HONOR PC Manager's 0.88 Rec.709 desaturation matrix alongside its `x^(2.02/2.2)` 1D LUT B curve (composing it into the 3D LUT so it still layers cleanly over any calibrated colour mode). Previously `ef43233` dropped desaturation because it was applied through PC Manager's separate `HwSetCSC` path rather than `1D LUT B`.
 - Re-enabling HONOR services no longer reports a partial failure when an uninstalled component leaves an orphaned service record behind (such as `HunterCampService` after removing HunterCamp): services whose executable file no longer exists are skipped without restoring auto-start or tripping a start error.
 - Running **Clean up and exit** while the touchscreen is disabled no longer strands the touchscreen in Device Manager or hides the touchscreen switch on next launch: cleanup now re-enables the recorded disabled controller before removing its `HKLM` entry (keeping the entry and logging if re-enable fails), and `TouchscreenController` also falls back to phantom HID touchscreen collections whose present parent controller is disabled (`CM_PROB_DISABLED`), allowing existing stranded setups to self-heal.
+- Disabling the touchscreen now passes `CM_DISABLE_PERSIST` (`0x00000008`) to `CM_Disable_DevNode` so Windows writes `CONFIGFLAG_DISABLED` to `ConfigFlags` and keeps the touchscreen disabled across reboots (previously `flags = 0` only disabled it for the current session).
 
 ## Honor MagicBook Helper 2.23.5
 

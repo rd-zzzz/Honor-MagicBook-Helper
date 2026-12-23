@@ -3108,3 +3108,18 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `TouchscreenController.FindControllerId()`：改为三级顺序（在线 HID 枚举 → HKLM 记录 → `DiscoverDisabledControllerId()` 幻影兜底）。兜底仅枚举 HID 类节点，用 `ParentIdOf(info.DevInst)` 取父节点，并严格校验父节点 `Locate(NORMAL)` 且 `IsDisabled` 为真，避免历史外接 USB 触摸便携屏误报；切换时自动回写 HKLM 记录实现自愈。
   - 同步更新 `SettingsPage.ConfirmCleanUp()` 三语确认文案、三份 `README` 卸载说明与 `RELEASE_NOTES.md`。
 - **未验证**：需替换运行版本后在当前「父节点禁用、无 HKLM 记录」的真机状态下直接启动验证：控制面板「触控」页应重新显示关闭状态的触摸屏开关，打开后触摸恢复且 HKLM 记录自动重建；再测一次「关闭触摸屏 → 清理并退出」确认触摸屏被自动重新启用。
+
+## 93. 修复触摸屏禁用重启后不记忆（2.23.6）
+
+- **问题**：用户在控制面板关闭触摸屏后重启系统，触摸屏重新变为开启状态。
+- **根因与本机实测（2026-12-23）**：
+  - `TouchscreenController.SetOff(true)` 此前调用 `CM_Disable_DevNode(deviceInstance, 0)`（仅 `CM_DISABLE_POLITE`），未传 Windows 10+ 必需的 `CM_DISABLE_PERSIST`（`0x00000008`）。
+  - 实时检查当时处于禁用状态的 `ACPI\FTSC1000\2`：`pnputil` 状态为 `Disabled`（问题代码 `0x16 / 22 = CM_PROB_DISABLED`），但 `DEVPKEY_Device_ConfigFlags` 与注册表 `HKLM\SYSTEM\CurrentControlSet\Enum\ACPI\FTSC1000\2\ConfigFlags` 均为 `0`（未写入 `CONFIGFLAG_DISABLED = 0x00000001`），属于仅本次会话有效的临时禁用。重启后 PnP 读到 `ConfigFlags = 0` 会自动重新启用设备。
+- **改动**：
+  - `Hardware/NativeMethods.cs` 新增 `CmDisablePersist = 0x00000008`（`cfgmgr32.h` 的 `CM_DISABLE_PERSIST`）。
+  - `Features/Touchpad/TouchscreenController.cs` 将 `CM_Disable_DevNode(deviceInstance, 0)` 改为 `CM_Disable_DevNode(deviceInstance, NativeMethods.CmDisablePersist)`，并修正文件头关于 `ConfigFlags` 的注释；启用路径 `CM_Enable_DevNode(deviceInstance, 0)` 会自动清除 `CONFIGFLAG_DISABLED`，保持不变。
+- **全量设置记忆检查结论**：核对了 `HardwareSettings.cs`、启动/唤醒恢复链路、各硬件与系统控制器：
+  - 固件/系统直存或启动/唤醒主动恢复的设置均具备持久化链路（电池上限、一次充满恢复、键盘背光档位与超时、背光定时、Fn 锁、性能模式自动/手动、开盖开机 BIOS `0x1D06`、Win 键锁定与快捷键、按键重映射、触控板按压/振动/4 项边缘手势、刷新率自动切换、护眼/色温/定时/舒视/电子书/色彩模式、类自然光、外接亮度同步、低电量/低功率提醒、壁纸跟随主题、语言/主题/通知/窗口置顶与位置、开机自启、摄像头开关、麦克风静音灯同步、Nahimic 音效与 Realtek 麦克风场景、荣耀/奇安信服务禁用）。
+  - 故意不跨重启记忆的会话态：`KeepAwakeService` 当前开启状态（`SetThreadExecutionState`，仅记住默认时长与拔电停止选项）；性能模式在电池/电量低于 20%/HUNTER 模式下按策略不恢复。
+  - 小隐患备忘：Windows 10/11 下 `CM_Disable_DevNode(CM_DISABLE_PERSIST)` 作用在已处于临时禁用状态的节点上时是否会补写 `ConfigFlags = 1` 需真机确认；`TouchpadPressureController.Reapply()` / `TouchpadHapticsController.Reapply()` 仅在失败时写日志，成功无日志，重启恢复需靠体感确认；`Touchscreen` 开关切换的「先开再关」与真机重启仍待用户验证。
+- **未验证**：需替换运行版本后在真机将触摸屏开关切至开启再关闭（或直接关闭），确认 `HKLM\SYSTEM\CurrentControlSet\Enum\ACPI\FTSC1000\2\ConfigFlags` 变为 `1`，再重启验证仍保持关闭。

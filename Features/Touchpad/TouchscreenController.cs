@@ -20,8 +20,9 @@ namespace HonorMagicBookHelper;
 /// removes all of its collections entirely (they become phantom), and enabling
 /// recreates them - touches come back immediately.
 ///
-/// The driver itself stores the state in ConfigFlags, so the choice survives
-/// a reboot and is reapplied not by the application but by the system.
+/// CM_Disable_DevNode with CM_DISABLE_PERSIST stores the disabled state in
+/// ConfigFlags (CONFIGFLAG_DISABLED), so the choice survives a reboot and is
+/// reapplied not by the application but by the system.
 ///
 /// Both operations change system state, so they are performed only
 /// in the privileged instance of the application - like the other hardware
@@ -73,7 +74,7 @@ internal static class TouchscreenController
                 "无法打开触摸屏设备。"));
 
         var result = off
-            ? NativeMethods.CM_Disable_DevNode(deviceInstance, 0)
+            ? NativeMethods.CM_Disable_DevNode(deviceInstance, NativeMethods.CmDisablePersist)
             : NativeMethods.CM_Enable_DevNode(deviceInstance, 0);
         if (result != 0)
             throw new InvalidOperationException(L.T(

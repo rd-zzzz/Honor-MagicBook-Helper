@@ -299,6 +299,11 @@ internal static partial class NativeMethods
     internal const uint CmProbDisabled = 22;
     internal const uint CmProbFailedInstall = 28;
     internal const uint CmLocateDevNodeNormal = 0;
+    /// <summary>
+    /// CM_DISABLE_PERSIST (Windows 10+): writes CONFIGFLAG_DISABLED to ConfigFlags so the
+    /// disabled state survives a reboot. Without it, flags = 0 disables only for the current session.
+    /// </summary>
+    internal const uint CmDisablePersist = 0x00000008;
     internal const uint DevPropTypeString = 18;
 
     [StructLayout(LayoutKind.Sequential)]

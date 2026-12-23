@@ -39,8 +39,7 @@ internal sealed class OverviewPage : ControlPanelPage
     // and it costs two system calls, one drive query and one enumeration of the adapters.
     private const int SystemSampleIntervalMilliseconds = 1_000;
 
-    // The tray drops a poll that comes sooner than five seconds after the previous one, so
-    // asking more often would only add requests that are refused.
+    // Rate-limits overview sensor refresh requests (the tray path passes force: true).
     private const int SensorRefreshRequestIntervalMilliseconds = 5_000;
 
     private readonly Label _batteryValue;

@@ -1140,8 +1140,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Reapplies keyboard backlight state and (if drifted) battery charge limits together inside
-    /// a single privileged launch per resume pass instead of racing two separate loops on the slot.
+    /// Reapplies keyboard backlight state and (if drifted) battery charge limits across up to
+    /// three spaced checks after wake, because the EC can reset them briefly after resume.
     /// </summary>
     private async Task RestoreHardwareAfterResumeAsync()
     {
@@ -1385,7 +1385,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _ = Task.Run(SystemKeys.TurnOffScreen);
                 break;
             case HotkeyAction.Calculator:
-                StartCalculator();
+                _ = Task.Run(StartCalculator);
                 break;
             case HotkeyAction.SystemTheme:
                 _ = Task.Run(ToggleSystemTheme);

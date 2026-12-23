@@ -119,10 +119,8 @@ internal static class AppTheme
     };
 
     /// <summary>
-    /// Two more semantic colours for the border of a selected choice, next to
-    /// <see cref="Accent"/> and <see cref="Muted"/>. A row of four options drawn
-    /// with one accent looks like a single long form; the border is the only place
-    /// they are used, so a group can be told apart without filling the buttons.
+    /// Two more semantic colours next to <see cref="Accent"/> and <see cref="Muted"/>, used
+    /// for selected choice borders as well as info/caution rows and conclusion strips.
     /// </summary>
     internal static Color Info => _palette.Info;
 

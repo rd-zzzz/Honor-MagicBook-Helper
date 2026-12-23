@@ -95,7 +95,8 @@ internal static class TouchscreenController
         // changes", and without that touches do not come back. An error here
         // does not cancel the enable - the node is already working.
         var reenumerate = NativeMethods.CM_Reenumerate_DevNode(
-            deviceInstance, NativeMethods.CmReenumerateSubDevices);
+            deviceInstance,
+            NativeMethods.CmReenumerateSynchronous | NativeMethods.CmReenumerateRetryInstallation);
         if (reenumerate != 0)
         {
             AppLog.Error(

@@ -203,7 +203,7 @@ internal sealed class SystemStateReader
     /// </summary>
     private static uint? ActiveInterfaceIndex()
     {
-        // 1.1.1.1 in host byte order: any public address needs the default route.
+        // 1.1.1.1 in network byte order (symmetric bytes): any public address needs the default route.
         return GetBestInterface(0x01010101, out var index) == 0 ? index : null;
     }
 

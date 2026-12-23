@@ -198,6 +198,8 @@ internal sealed class ExternalBrightnessService : IDisposable
 
             if (anyQueued)
             {
+                _syncWriteResult = null;
+                _lastWriteError = null;
                 _monitors = updated;
                 if (!_disposed)
                     SignalWriteWorkerLocked();

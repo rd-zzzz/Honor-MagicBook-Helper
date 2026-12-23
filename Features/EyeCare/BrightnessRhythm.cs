@@ -169,9 +169,8 @@ internal sealed class BrightnessRhythm : IDisposable
     }
 
     /// <summary>
-    /// Arms a one-shot timer for the earliest of the next 5 s manual-slider poll or the next
-    /// integer brightness step transition, so the 30 s plateau wakes every 5 s and paused runs
-    /// back off to 15 s instead of polling once per second.
+    /// Arms a one-shot timer for the earlier of the next 15 s manual-slider poll or the next
+    /// integer brightness step transition, and backs off to 60 s while paused.
     /// </summary>
     internal static int ComputeNextDelayMilliseconds(
         long now, long cycleStart, long lastRead, int baseline, bool paused)

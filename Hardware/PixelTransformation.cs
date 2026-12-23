@@ -115,15 +115,24 @@ internal static class PixelTransformation
         }
     }
 
+    internal enum LutReadStatus
+    {
+        Default,
+        Custom,
+        Failed
+    }
+
+    internal readonly record struct LutReadResult(LutReadStatus Status, double[]? Values);
+
     /// <summary>
-    /// The LUT currently in the block, or null when the block still holds the driver default.
-    /// The null case is not an error: it is the normal state of a panel that has never been
-    /// reprogrammed, and it is what "restore native" returns to.
+    /// Reads the LUT currently in the block, distinguishing the driver default
+    /// (<see cref="LutReadStatus.Default"/>) from an unavailable session or read failure
+    /// (<see cref="LutReadStatus.Failed"/>).
     /// </summary>
-    internal static double[]? Read()
+    internal static LutReadResult Read()
     {
         using var session = Session.Open(BlockTypeLut);
-        return session?.Read();
+        return session?.Read() ?? new LutReadResult(LutReadStatus.Failed, null);
     }
 
     internal static bool RestoreNative()
@@ -152,12 +161,12 @@ internal static class PixelTransformation
             return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
 
         var readback = session.Read();
-        if (readback is null)
+        if (readback.Status != LutReadStatus.Custom || readback.Values is null)
             return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
 
         var error = 0.0;
         for (var i = 0; i < lut.Length; i++)
-            error = Math.Max(error, Math.Abs(readback[i] - lut[i]));
+            error = Math.Max(error, Math.Abs(readback.Values[i] - lut[i]));
 
         return error <= QuantizationTolerance
             ? new PixelTransformationResult(PixelTransformationOutcome.Applied, error)
@@ -402,7 +411,7 @@ internal static class PixelTransformation
             }
         }
 
-        internal double[]? Read()
+        internal LutReadResult Read()
         {
             var data = Alloc(ValueCount * 8);
             var request = Alloc(ReadRequestSize);
@@ -415,13 +424,16 @@ internal static class PixelTransformation
                 PrepareBlock(data);
                 var result = ctlPixelTransformationGetConfig(_display, request);
                 if (result == InvalidData)
-                    return null;
+                    return new LutReadResult(LutReadStatus.Default, null);
                 if (result != 0)
-                    return null;
+                {
+                    AppLog.Error($"IGCL 3D LUT read failed (0x{result:X8})");
+                    return new LutReadResult(LutReadStatus.Failed, null);
+                }
 
                 var values = new double[ValueCount];
                 Marshal.Copy(data, values, 0, ValueCount);
-                return values;
+                return new LutReadResult(LutReadStatus.Custom, values);
             }
             finally
             {

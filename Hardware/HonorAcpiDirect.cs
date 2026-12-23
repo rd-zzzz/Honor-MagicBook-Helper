@@ -38,9 +38,8 @@ internal static class HonorAcpiDirect
     private static long _nextGrantAttempt;
 
     /// <summary>
-    /// Returns false if the direct path is unavailable - the caller decides
-    /// what to fall back to: brightness reverts to WmiSetBrightness,
-    /// the microphone indicator simply stays as it is.
+    /// Returns false when the direct path did not succeed (unavailable, access denied,
+    /// firmware rejection, empty response, or a failure after invoking the method).
     /// Background callers pass allowElevation: false so startup and mixer sync never trigger UAC.
     /// </summary>
     internal static bool TryCall(byte group, byte command, byte value, bool allowElevation = true)
@@ -58,9 +57,10 @@ internal static class HonorAcpiDirect
                 return false;
             }
 
+            var invoked = false;
             try
             {
-                return CallCore(group, command, value);
+                return CallCore(group, command, value, ref invoked);
             }
             catch (Exception exception) when (IsAccessDenied(exception))
             {
@@ -72,17 +72,26 @@ internal static class HonorAcpiDirect
                 DenyAccess(group, command, exception, allowElevation);
                 return false;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
-                // The cache may be stale (a WMI restart) - one retry from scratch.
+                // Only retry before InvokeMethod has been entered: retrying after a timeout
+                // or error inside InvokeMethod could execute the same firmware step twice.
                 Reset();
+                if (invoked)
+                {
+                    AppLog.Error(
+                        $"Honor ACPI direct command {group:X2} {command:X2} failed after invoke",
+                        exception);
+                    return false;
+                }
+
                 try
                 {
-                    return CallCore(group, command, value);
+                    return CallCore(group, command, value, ref invoked);
                 }
-                catch (Exception exception) when (IsAccessDenied(exception))
+                catch (Exception retryException) when (IsAccessDenied(retryException))
                 {
-                    DenyAccess(group, command, exception, allowElevation);
+                    DenyAccess(group, command, retryException, allowElevation);
                     return false;
                 }
                 catch (Exception retryException)
@@ -113,7 +122,7 @@ internal static class HonorAcpiDirect
         RequestAccessOnce(allowElevation);
     }
 
-    private static bool CallCore(byte group, byte command, byte value)
+    private static bool CallCore(byte group, byte command, byte value, ref bool invoked)
     {
         _method ??= FindInstance();
         if (_method is null)
@@ -128,6 +137,7 @@ internal static class HonorAcpiDirect
         // garbage collection, and a brightness gesture calls the method dozens of times in a row.
         using var parameters = _method.GetMethodParameters(MethodName);
         parameters["u8Input"] = input;
+        invoked = true;
         using var result = _method.InvokeMethod(MethodName, parameters, null);
         // The same failure sign as in HonorWmiSession: a non-zero first byte
         // of the response. Without the check, a command rejected by the firmware was considered
@@ -162,8 +172,8 @@ internal static class HonorAcpiDirect
         _method = null;
     }
 
-    // Once per session, asks the privileged task to grant the current user
-    // the right to call the data block. After success the path becomes available again.
+    // Asks the privileged task to grant the current user the right to call the ACPI-WMI data
+    // block, retrying at most once every five minutes after a failed attempt.
     private static void RequestAccessOnce(bool allowElevation)
     {
         if (_grantRequested)
@@ -297,7 +307,9 @@ internal static class HonorAcpiDirect
         {
             if (dacl[i] is CommonAce ace
                 && ace.AceType == AceType.AccessAllowed
-                && ace.SecurityIdentifier == sid)
+                && ace.SecurityIdentifier == sid
+                && ace.AceFlags == AceFlags.None
+                && ace.AccessMask == 0x2001f)
             {
                 dacl.RemoveAce(i);
                 removed = true;

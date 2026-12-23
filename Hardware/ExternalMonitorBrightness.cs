@@ -59,9 +59,9 @@ internal static class ExternalMonitorBrightness
                 for (var index = 0; index < physicals.Length; index++)
                 {
                     var physical = physicals[index];
-                    // Under mirror/clone mode both internal and external share one HMONITOR; skip the
-                    // entry matching the internal panel if its capabilities/description identify it, or
-                    // probe capabilities cleanly and only expose monitors that aren't solely internal.
+                    // In clone mode both internal and external monitors may share one HMONITOR;
+                    // the DDC/CI failure branch below skips index 0 when more physicals exist
+                    // than external paths.
                     var pathHint = externalPaths.Count == physicals.Length
                         ? externalPaths[index]
                         : externalPaths[Math.Min(index, externalPaths.Count - 1)];

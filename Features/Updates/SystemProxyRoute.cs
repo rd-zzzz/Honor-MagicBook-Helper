@@ -35,7 +35,10 @@ internal static class SystemProxyRoute
             // A PAC script is out of reach for a plain WebProxy: the file would have to be
             // fetched and evaluated, and guessing its answer would be worse than not using it.
             if (key.GetValue("AutoConfigURL") is string pac && !string.IsNullOrWhiteSpace(pac))
+            {
                 AppLog.Info($"The system proxy is a PAC script ({pac}); update requests connect directly");
+                return null;
+            }
 
             if (key.GetValue("ProxyEnable") is not { } enabled || !IsEnabledValue(enabled))
                 return null;

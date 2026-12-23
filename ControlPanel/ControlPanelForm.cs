@@ -189,7 +189,7 @@ internal sealed class ControlPanelForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         // A window that opens over the work in progress must not hide behind it at
-        // once. The choice is remembered: it is switched from the tray menu or the
+        // once. The choice is remembered: it is switched from the settings page or the
         // pin in the top strip, and the next open should keep it.
         _topMost = HardwareSettings.ControlPanelTopMost;
         // A docked panel is created below the working area, already inside the taskbar strip:
@@ -1156,7 +1156,7 @@ internal sealed class ControlPanelForm : Form
 
     /// <summary>
     /// Switches the panel above other windows and remembers the choice. Called by
-    /// the pin in the top strip and by the tray menu item, so the two cannot disagree.
+    /// the pin in the top strip and by the settings switch, so the two cannot disagree.
     /// </summary>
     internal void SetTopMost(bool value)
     {
@@ -1442,8 +1442,7 @@ internal sealed class ControlPanelForm : Form
         {
             BeginInvoke(async () =>
             {
-                // The driver does not apply the mode straight away: the same two seconds as
-                // in RefreshRateService, otherwise the previous refresh rate would be read.
+                // Wait briefly for the display driver to settle before re-reading the rate.
                 await Task.Delay(2000);
                 if (!IsDisposed && _selected >= 0 && _pages[_selected] is DisplayPage)
                     _pages[_selected]!.RefreshState();

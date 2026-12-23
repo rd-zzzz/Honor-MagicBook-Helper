@@ -17,8 +17,7 @@ internal enum Elevation
 
     /// <summary>
     /// The prompt is allowed until a human declines it in this session: otherwise
-    /// background actions - sensor polling when hovering over the icon - would
-    /// show the UAC window again and again.
+    /// repeated interactive-fallback actions would show the UAC window again and again.
     /// </summary>
     UnlessDeclined,
 
@@ -33,8 +32,8 @@ internal enum Elevation
 internal sealed class PrivilegedCommandException(string message) : InvalidOperationException(message);
 
 /// <summary>
-/// The fallback instance with UAC has already executed the command and shown the user
-/// the result itself; a second request for rights is not needed.
+/// The elevated fallback instance stopped without completing normally (timeout, exit code 1,
+/// or exit code 2). Throwing prevents a second UAC prompt for the same command.
 /// </summary>
 internal sealed class ElevationHandledException : Exception;
 
@@ -1098,35 +1097,61 @@ internal static class PrivilegedHardware
         }
     }
 
+    private static readonly Mutex SlotMutex = new(false, @"Local\HonorMagicBookHelper.CommandSlot");
+
+    private static T WithSlotLock<T>(Func<T> action, T timeoutResult)
+    {
+        var acquired = false;
+        try
+        {
+            try
+            {
+                acquired = SlotMutex.WaitOne(2_000);
+            }
+            catch (AbandonedMutexException)
+            {
+                acquired = true;
+            }
+
+            return acquired ? action() : timeoutResult;
+        }
+        finally
+        {
+            if (acquired)
+                SlotMutex.ReleaseMutex();
+        }
+    }
+
     /// <summary>
-    /// Occupies the slot only if it is empty. Someone else's command is left alone: it has either
-    /// not been picked up by the task yet or was written from outside. Immediately after writing,
-    /// the value is re-read - the window between the check and the write is small,
-    /// but not zero.
+    /// Occupies the slot only if it is empty, serialized across processes via
+    /// <see cref="SlotMutex"/>. Someone else's command is left alone.
     ///
-    /// The post-wake-up restore (Elevation.Never) retries the attempt:
-    /// a skipped step there means the setting stayed unverified until
-    /// the next power event, whereas fresh sensor data, on the contrary, will arrive
-    /// by itself, so sensors yield the slot immediately.
+    /// Post-wake restores (<see cref="Elevation.Never"/>, excluding sensor reads) retry
+    /// up to three times; sensor reads yield immediately because a fresh poll follows.
     /// </summary>
     private static bool TryReserveSlot(string command, Elevation elevation)
     {
         ClearStaleSlot();
-        var attempts = elevation == Elevation.Never ? 3 : 1;
+        var isSensorRead = command.Contains($"{CommandSeparator}--read-sensors{CommandSeparator}", StringComparison.Ordinal);
+        var attempts = elevation == Elevation.Never && !isSensorRead ? 3 : 1;
         for (var attempt = 1; ; attempt++)
         {
-            var occupant = HardwareSettings.PendingHardwareCommand;
-            if (string.IsNullOrEmpty(occupant))
+            var occupant = WithSlotLock(() =>
             {
-                HardwareSettings.PendingHardwareCommand = command;
-                // The stamp is what separates a command in flight from one whose owner
-                // died: without it a leftover would look busy forever.
-                HardwareSettings.PendingHardwareCommandStamp = Environment.TickCount64;
-                var written = HardwareSettings.PendingHardwareCommand;
-                if (string.Equals(written, command, StringComparison.Ordinal))
-                    return true;
-                occupant = written;
-            }
+                var current = HardwareSettings.PendingHardwareCommand;
+                if (string.IsNullOrEmpty(current))
+                {
+                    HardwareSettings.PendingHardwareCommand = command;
+                    // The stamp is what separates a command in flight from one whose owner
+                    // died: without it a leftover would look busy forever.
+                    HardwareSettings.PendingHardwareCommandStamp = Environment.TickCount64;
+                    return string.Empty;
+                }
+                return current;
+            }, "mutex-timeout");
+
+            if (occupant.Length == 0)
+                return true;
 
             if (attempt >= attempts)
             {
@@ -1180,20 +1205,22 @@ internal static class PrivilegedHardware
     }
 
     /// <summary>
-    /// Withdraws the command only if the slot still holds ours. An unconditional clear
-    /// would delete a command that someone else had already written.
+    /// Withdraws the command only if the slot still holds ours, serialized across processes
+    /// via <see cref="SlotMutex"/> so another writer's reservation is never erased.
     /// </summary>
     private static void ReleasePendingCommand(string requestId)
     {
-        var current = HardwareSettings.PendingHardwareCommand;
-        // An empty slot needs nothing done to it, and writing null into it would also erase a
-        // command that arrived between the read and the write.
-        if (current is null)
-            return;
-        if (!current.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
-            return;
-        HardwareSettings.PendingHardwareCommand = null;
-        HardwareSettings.PendingHardwareCommandStamp = null;
+        _ = WithSlotLock(() =>
+        {
+            var current = HardwareSettings.PendingHardwareCommand;
+            if (current is not null
+                && current.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
+            {
+                HardwareSettings.PendingHardwareCommand = null;
+                HardwareSettings.PendingHardwareCommandStamp = null;
+            }
+            return true;
+        }, false);
     }
 
     /// <summary>
@@ -1407,10 +1434,13 @@ internal static class PrivilegedHardware
                 // Requesting rights again on top of it and repeating the command is not allowed.
                 throw new ElevationHandledException();
             }
-            // 1 and 2 - the instance has already finished and shown the reason; a second UAC
-            // request here would only repeat the same window.
+            // Exit codes 1 and 2 stop here to avoid popping a second UAC prompt; log the code
+            // because exit code 2 can also come from a missing or unparseable pending command.
             if (process.ExitCode is 1 or 2)
+            {
+                AppLog.Error($"Elevated hardware command {argument} exited with code {process.ExitCode}");
                 throw new ElevationHandledException();
+            }
             return process.ExitCode == 0;
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)

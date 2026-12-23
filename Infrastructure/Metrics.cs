@@ -189,7 +189,7 @@ internal static class Metrics
     /// <summary>
     /// Column widths of the sensor strip, in percent. The first column carries the three
     /// processor readings ("99 °C · 100% · 65.0 瓦", 137 pt), the second carries four-digit
-    /// Russian fan speeds ("2294 / 1946 об/мин", 125 pt, clipped at 32%), and the third drops
+    /// Russian fan speeds ("2294 / 1946 об/мин", 125 pt; raised from 32% to 34%), and the third drops
     /// the trailing column gap so battery and network keep almost the same room as before.
     /// </summary>
     internal const float SensorColumnFirst = 36F;

@@ -11,7 +11,6 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class BatteryProtectionService : IDisposable
 {
-    private readonly SemaphoreSlim _restoreLock = new(1, 1);
     private readonly SemaphoreSlim _oneTimeLock = new(1, 1);
     private bool _disposed;
 
@@ -150,63 +149,6 @@ internal sealed class BatteryProtectionService : IDisposable
 
         var expected = BatteryProtectionController.Thresholds(current);
         return (fresh.ChargeStart, fresh.ChargeEnd) == expected ? null : current;
-    }
-
-    /// <summary>
-    /// Verifies charge limits once against the startup sensor snapshot rather than running
-    /// three extra polling passes after boot.
-    /// </summary>
-    internal async Task VerifyStartupThresholdsAsync(Task startupSensorRead)
-    {
-        if (_disposed || HardwareSettings.PreferredBatteryProtection is null)
-            return;
-
-        try
-        {
-            await startupSensorRead.ConfigureAwait(false);
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Startup sensor read failed before threshold check", exception);
-        }
-
-        if (_disposed || !PrivilegedHardware.AreTasksAvailable() || DesiredResumeMode() is not { } current)
-            return;
-
-        var expected = BatteryProtectionController.Thresholds(current);
-        if (!HardwareSensorSnapshot.TryParse(HardwareSettings.SensorSnapshot, out var snapshot)
-            || !snapshot.IsFresh)
-        {
-            AppLog.Info("Skipping startup charge limit check: no fresh sensor snapshot");
-            return;
-        }
-
-        if ((snapshot.ChargeStart, snapshot.ChargeEnd) == expected)
-            return;
-
-        if (!await _restoreLock.WaitAsync(0))
-            return;
-
-        try
-        {
-            if (_disposed || DesiredResumeMode() is not { } latest)
-                return;
-
-            var target = BatteryProtectionController.Thresholds(latest);
-            AppLog.Info($"Charge thresholds did not match {target.Start}–{target.End} at startup, restoring {latest}");
-            if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(latest))
-                HardwareSettings.BatteryProtection = latest;
-            else
-                AppLog.Error($"Charge thresholds {target.Start}–{target.End} were not restored at startup; the next power event will retry");
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Startup charge limit verification failed", exception);
-        }
-        finally
-        {
-            _restoreLock.Release();
-        }
     }
 
     public void Dispose()

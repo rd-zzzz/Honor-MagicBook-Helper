@@ -1,8 +1,8 @@
 namespace HonorMagicBookHelper;
 
 /// <summary>
-/// The «Keyboard» tray submenu: backlight level, auto-off timeout
-/// and the night schedule. The three groups are separated by header dividers.
+/// The «Keyboard» tray submenu: backlight level, auto-off timeout, night schedule,
+/// F1–F12 mode (when supported), and Windows key lock. Groups are separated by dividers.
 /// </summary>
 internal static class KeyboardBacklightMenu
 {

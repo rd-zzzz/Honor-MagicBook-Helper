@@ -169,8 +169,9 @@ internal sealed class ApplicationUpdateService
         Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0);
 
     /// <summary>
-    /// Checks the latest release. Null - GitHub answered non-2xx (a proxy 502,
-    /// a request-limit 403): the check said nothing about the presence of an update.
+    /// Checks the latest release. Null for other non-2xx replies (for example a proxy 502):
+    /// the check said nothing about the presence of an update. Rate-limited 403/429 throws
+    /// <see cref="ApplicationUpdateRateLimitException"/>.
     /// </summary>
     internal async Task<ApplicationUpdateCheck?> CheckAsync(CancellationToken cancellationToken = default)
     {
@@ -250,9 +251,8 @@ internal sealed class ApplicationUpdateService
 
     /// <summary>
     /// Downloads the release next to the running exe, verifies it, replaces the file and
-    /// starts the new build. Every step is reported through <paramref name="progress"/>,
-    /// including the moment the connection stalls: otherwise the bar would sit at the same
-    /// percentage until the HTTP client's own timeout runs out, with nothing to explain it.
+    /// starts the new build. Progress stages cover connecting, downloading, verifying, and
+    /// installing; a stalled connection throws a timeout error.
     /// </summary>
     internal async Task DownloadAndRestartAsync(
         ApplicationUpdate update,
@@ -556,11 +556,9 @@ internal sealed class ApplicationUpdateService
     }
 
     /// <summary>
-    /// Puts the new build in place of the current one. Windows allows renaming
-    /// a running exe, so the replacement happens directly from this process: no
-    /// helper script and no waiting for the application to exit is needed.
-    /// Administrator rights are requested only where the application directory
-    /// is closed for writing - for example, if the portable file lives in Program Files.
+    /// Puts the new build in place of the current one. Writable directories are replaced
+    /// directly in place (Windows allows renaming a running exe); protected directories fall
+    /// back to an elevated PowerShell helper script.
     /// </summary>
     private async Task ApplyUpdateAsync(string downloadedPath, string sha256, CancellationToken cancellationToken)
     {

@@ -716,6 +716,8 @@ internal sealed class EyeCareService : IDisposable
         _profileCaptured = false;
         if (!string.IsNullOrEmpty(previous))
             DisplayColorProfile.TryAssociate(previous);
+        else
+            AppLog.Info("Previous display colour profile was unassigned; automatic disassociation is not implemented");
         _previousProfile = null;
         ColorPipelineBackup.ForgetProfileBackup();
     }

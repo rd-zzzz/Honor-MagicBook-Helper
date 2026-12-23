@@ -83,8 +83,8 @@ internal static class DiagnosticsService
 
     /// <summary>
     /// Fan speeds together with the target speeds the firmware drives them to.
-    /// If the string with targets does not fit into the tooltip, only the actual ones
-    /// remain: truncating in the middle of a number would show wrong speeds.
+    /// If the string with targets does not fit into the tooltip, fall back to actual speeds
+    /// only, and drop the whole fan line if even that exceeds the limit.
     /// </summary>
     private static void AppendFans(System.Text.StringBuilder text, DeviceState state)
     {

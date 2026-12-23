@@ -636,10 +636,9 @@ internal sealed class BatteryPage : ControlPanelPage
     }
 
     /// <summary>
-    /// Tone of the selected mode: grey for "off", accent for the two everyday ranges and
-    /// caution for the travel range. Office used to be the one preset of the panel whose
-    /// selected colour differed from the options next to it, which made a single row read
-    /// as two kinds of choice. Only the border is tinted.
+    /// Tone of the selected mode: grey for "off" and accent for every active preset.
+    /// Office and Travel used to differ from Home, which made one row look like two kinds
+    /// of choice. Only the border is tinted.
     /// </summary>
     private static Tone TintFor(BatteryProtectionMode mode) => mode switch
     {

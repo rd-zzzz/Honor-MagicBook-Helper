@@ -8,7 +8,8 @@ namespace HonorMagicBookHelper;
 /// question of when to show "?" instead of a value).
 ///
 /// The rules are exactly the same as the tooltip had:
-/// 1. the sensor snapshot is fresh (no older than 30 seconds) - take what is in the hardware;
+/// 1. the sensor snapshot is fresh (no older than 30 seconds) - take hardware readings from
+///    the snapshot (performance and HUNTER flags always come from the registry);
 /// 2. the snapshot is missing or stale - fall back to the values from the registry;
 /// 3. neither is available - null, and the caller decides what to show.
 /// </summary>

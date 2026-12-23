@@ -1114,20 +1114,32 @@ internal static partial class HonorServicesController
         => exception is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 3 }
             || exception.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 2 or 3 };
 
+    private enum StartStateReadStatus
+    {
+        Missing,
+        ReadError,
+        Captured
+    }
+
+    private readonly record struct StartStateReadResult(StartStateReadStatus Status, ServiceStartState? State);
+
     private static bool TryDisableAutostart(string name)
     {
-        var state = CaptureStartState(name);
-        if (state is null)
+        var read = CaptureStartState(name);
+        if (read.Status == StartStateReadStatus.Missing)
         {
             // No service key means there is no autostart to turn off either.
             AppLog.Info($"HONOR service {name} is not installed; nothing to disable");
             return true;
         }
 
+        if (read.Status == StartStateReadStatus.ReadError || read.State is not { } state)
+            return false;
+
         // Save before the change: if the service was already disabled by an
         // older build and no record exists yet, CaptureStartState supplies the
         // automatic default so a later enable still has something to restore.
-        SaveStartState(name, state.Value);
+        SaveStartState(name, state);
         return TrySetServiceStartType(name, ServiceDisabled, false);
     }
 
@@ -1241,37 +1253,50 @@ internal static partial class HonorServicesController
     }
 
     /// <summary>
-    /// Start state before disabling. null - the service key does not exist.
+    /// Start state before disabling. Distinguishes a missing service key from a
+    /// malformed Start value or read failure so errors are never reported as disabled.
     /// If the service is already Disabled and a previous capture exists, that
     /// capture wins: it holds the installation's original value, not 4.
     /// </summary>
-    private static ServiceStartState? CaptureStartState(string name)
+    private static StartStateReadResult CaptureStartState(string name)
     {
         try
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                 @"SYSTEM\CurrentControlSet\Services\" + name);
-            if (key?.GetValue("Start") is not int start)
-                return null;
+            if (key is null)
+                return new StartStateReadResult(StartStateReadStatus.Missing, null);
+
+            var rawStart = key.GetValue("Start");
+            if (rawStart is null)
+                return new StartStateReadResult(StartStateReadStatus.Missing, null);
+
+            if (rawStart is not int start)
+            {
+                AppLog.Error($"HONOR service {name} has non-integer Start value ({rawStart.GetType().Name})");
+                return new StartStateReadResult(StartStateReadStatus.ReadError, null);
+            }
 
             if (start == (int)ServiceDisabled)
             {
                 var saved = ReadSavedStartStates();
-                return saved.TryGetValue(name, out var state)
-                    ? state
-                    : new ServiceStartState(ServiceAutoStart, false);
+                return new StartStateReadResult(
+                    StartStateReadStatus.Captured,
+                    saved.TryGetValue(name, out var state)
+                        ? state
+                        : new ServiceStartState(ServiceAutoStart, false));
             }
 
             if (start is < 0 or > 4)
-                return new ServiceStartState(ServiceAutoStart, false);
+                return new StartStateReadResult(StartStateReadStatus.Captured, new ServiceStartState(ServiceAutoStart, false));
 
             var delayed = (key.GetValue("DelayedAutostart") as int? ?? 0) != 0;
-            return new ServiceStartState((uint)start, delayed);
+            return new StartStateReadResult(StartStateReadStatus.Captured, new ServiceStartState((uint)start, delayed));
         }
         catch (Exception exception)
         {
             AppLog.Error($"Could not read the start state of HONOR service {name}", exception);
-            return null;
+            return new StartStateReadResult(StartStateReadStatus.ReadError, null);
         }
     }
 

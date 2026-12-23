@@ -328,9 +328,8 @@ internal sealed partial class DriverUpdateService
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            // This endpoint is only the fast path.  Waiting half a minute here
-            // makes the window look hung before the support catalog is even
-            // tried, and the catalog contains the same packages.
+            // This endpoint is only the fast path. Waiting ten seconds keeps the window
+            // responsive before falling back to the support catalog.
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             using var response = await Http.PostAsJsonAsync(CheckUrl, request, timeout.Token);
             response.EnsureSuccessStatusCode();
@@ -486,8 +485,8 @@ internal sealed partial class DriverUpdateService
                         "驱动下载不完整，文件大小与预期不符。"));
             }
 
-            // Verify SHA-256 on the .part file before promoting it to packagePath so a corrupt
-            // download never remains under the valid package filename.
+            // Verify SHA-256 on the .part file when the catalog supplies one (platform packages
+            // do; support-site packages omit it and rely on Authenticode verification below).
             if (!string.IsNullOrWhiteSpace(update.Sha256))
             {
                 await using var partialStream = File.OpenRead(partialPath);
@@ -536,9 +535,8 @@ internal sealed partial class DriverUpdateService
             AppLog.Info($"Saved verified driver package to {destinationPath}");
 
             // The person chose where the package goes; this directory is only the staging
-            // area. Keeping it would leave one package and its extracted tree behind for
-            // every downloaded version, and nothing would ever remove them. The exception is
-            // a file saved into the staging folder itself: that copy must survive.
+            // area. If saved inside the staging folder itself, skip immediate deletion here
+            // (note: RemoveUpdateLeftovers clears DriverUpdateRoot on the next startup).
             if (!destinationPath.StartsWith(
                     packageDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 TryDeleteDirectory(packageDirectory);
@@ -1810,9 +1808,10 @@ internal static class WinTrust
             return true;
 
         // If the only problem was unreachable CRL/OCSP servers (e.g., offline or stale
-        // WinINET proxy), re-verify the full Authenticode chain without network revocation
-        // so valid signed installers are not falsely rejected, while revoked/tampered
-        // signatures (CERT_E_REVOKED, TRUST_E_*) still fail.
+        // WinINET proxy), retry with WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL
+        // so valid signed installers are not blocked when revocation endpoints cannot be
+        // reached. Trade-off: this offline fallback disables revocation checking on the retry
+        // (including cached revocations) while still verifying the signature and chain.
         if (IsOfflineRevocationStatus(status))
         {
             var offlineStatus = Verify(filePath, RevocationCheckNone | CacheOnlyUrlRetrieval);

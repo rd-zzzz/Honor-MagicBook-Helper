@@ -18,7 +18,7 @@ internal static class DisplayColorProfile
     private const string NativeProfile = "HonorNative.icc";
 
     // WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1 (SYSTEM_WIDE = 0 requires elevation),
-    // COLORPROFILE_TYPE_ICC = 0, CPST_RGB_WORKING_SPACE / display subtype = 7.
+    // COLORPROFILE_TYPE_ICC = 0, CPST_STANDARD_DISPLAY_COLOR_MODE = 7 (not CPST_RGB_WORKING_SPACE = 5).
     private const uint CurrentUserScope = 1;
     private const uint IccType = 0;
     private const uint DisplaySubtype = 7;

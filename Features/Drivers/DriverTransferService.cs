@@ -141,6 +141,12 @@ internal static class DriverTransferService
         {
             var (exitCode, output) = RunPnpUtil("/export-driver", "*", staging);
             var packages = Directory.GetFiles(staging, "*.inf", SearchOption.AllDirectories).Length;
+            if (exitCode != 0)
+                return Fail(L.T(
+                    "Не удалось полностью выгрузить драйверы Windows.",
+                    "Windows could not export all third-party drivers.",
+                    "无法完整导出 Windows 第三方驱动。") + Detail(exitCode, output));
+
             if (packages == 0)
                 return Fail(L.T(
                     "Windows не вернула ни одного стороннего драйвера для выгрузки.",

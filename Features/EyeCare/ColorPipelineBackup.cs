@@ -48,7 +48,10 @@ internal static class ColorPipelineBackup
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
                 var current = PixelTransformation.Read();
-                if (current is null)
+                if (current.Status == PixelTransformation.LutReadStatus.Failed)
+                    return;
+
+                if (current.Status == PixelTransformation.LutReadStatus.Default || current.Values is null)
                 {
                     File.WriteAllBytes(Path, [NativeMarker]);
                     return;
@@ -57,7 +60,7 @@ internal static class ColorPipelineBackup
                 using var stream = File.Create(Path);
                 stream.WriteByte(CustomMarker);
                 using var writer = new BinaryWriter(stream);
-                foreach (var value in current)
+                foreach (var value in current.Values)
                     writer.Write(value);
             }
             catch (Exception exception)

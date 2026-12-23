@@ -5,9 +5,8 @@ namespace HonorMagicBookHelper;
 /// <summary>
 /// Settings of the application itself rather than of the hardware: language, theme,
 /// window behaviour, autostart, the corner cards, the drivers entry and the version with a
-/// manual update check. Nothing here goes through the privileged task - these are registry
-/// values of this application, not EC or BIOS writes - so every switch applies immediately
-/// without a UAC prompt.
+/// manual update check. Registry-backed switches apply immediately without a UAC prompt;
+/// task rebinding and cleanup invoke the elevated helper.
 ///
 /// Windows' own dark and light mode lives here as well: it used to sit on the eye comfort
 /// page, which is about warming the screen, not about the look of the taskbar and the

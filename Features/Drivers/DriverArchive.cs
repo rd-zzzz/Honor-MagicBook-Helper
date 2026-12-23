@@ -5,11 +5,11 @@ namespace HonorMagicBookHelper;
 /// <summary>
 /// Unpacks a driver archive into a directory this application created.
 ///
-/// Two things can go wrong with an archive somebody else made, and both are settled before a
-/// byte is written: a path that climbs out of the destination, and a package that expands to
-/// more than the disk can take. The bounds are generous - the largest HONOR driver package
-/// is a few hundred megabytes - and exist so that a bad archive becomes an error instead of
-/// a full disk.
+/// Two things can go wrong with an archive somebody else made: a path that climbs out of
+/// the destination (checked before creating files), and a package that expands past
+/// MaxTotalBytes (enforced while streaming bytes out; callers clean up partial output on
+/// failure). The bounds are generous - the largest HONOR driver package is a few hundred
+/// megabytes - and exist so that a bad archive becomes an error instead of a full disk.
 ///
 /// One implementation for both callers. The transfer path and the update path used to carry
 /// their own copies, and only one of them had the bounds.

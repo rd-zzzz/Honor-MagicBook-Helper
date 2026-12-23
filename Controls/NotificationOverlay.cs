@@ -19,15 +19,16 @@ internal readonly record struct NotificationMeter(double Progress, string? Value
 /// <summary>
 /// A pop-up hardware indicator pill at the bottom-centre of the screen, styled after Windows 11's
 /// native volume/brightness flyout (frosted Acrylic backdrop, DWM rounded corners and shadow,
-/// shell light/dark theme, system accent progress bar, ClearType DIB text, and DwmFlush-paced
-/// slide transitions).
+/// shell light/dark theme, system accent progress bar, grayscale antialiased DIB text, and
+/// DwmFlush-paced slide transitions).
 ///
-/// On Windows 11 (build &gt;= 22000), <c>WS_EX_LAYERED</c> (<see cref="Form.Opacity"/>) is
-/// intentionally never used: Windows 11 DWM disables <c>ACCENT_ENABLE_ACRYLICBLURBEHIND</c>
-/// on layered popups (producing flat grey or solid black after hide/show). A card does not
-/// fade at all there: it rises from behind the taskbar and drops back, the way the shell's own
-/// volume and brightness flyout does, and the window is made shorter while any part of the
-/// card is below the working area (see <see cref="PlaceCard"/>).
+/// On Windows 11 (build &gt;= 22000), the normal Acrylic path avoids <c>WS_EX_LAYERED</c>
+/// (<see cref="Form.Opacity"/>): Windows 11 DWM disables <c>ACCENT_ENABLE_ACRYLICBLURBEHIND</c>
+/// on layered popups (producing flat grey or solid black after hide/show). That path does not
+/// fade: it rises from behind the taskbar and drops back, shortening the window while any part
+/// of the card is below the working area (see <see cref="PlaceCard"/>). When an exclusive
+/// full-screen app or temporary mode switch is detected, it falls back to a layered click-through
+/// popup with alpha fading so DWM does not minimize the game.
 ///
 /// On Windows 10 (build &lt; 22000), falls back to a rounded translucent card with the same
 /// layout, which slides a short way and fades.
@@ -41,8 +42,8 @@ internal sealed class NotificationOverlay : Form
     private const int ReplaceOutDurationMilliseconds = 85;
     private const int MeterAnimationMilliseconds = 120;
     private const float LatinFontDip = 14.0F;
-    // The smaller CJK size and the pixel floor below only reach the GDI+ fallback (Windows 10,
-    // or a machine without DirectWrite): DirectWrite lays every script out at the Latin size.
+    // The smaller CJK size and pixel floor only apply to the non-layered GDI+ fallback
+    // (machines without DirectWrite): DirectWrite lays every script out at the Latin size.
     private const float CjkFontDip = 13.0F;
     private const float MinCjkFontPixels = 14.0F;
     // The Text size setting in Windows Accessibility runs from 100% to 225%.

@@ -27,6 +27,7 @@ internal sealed class KeepAwakeService : IDisposable
     private readonly Lock _gate = new();
     private readonly System.Threading.Timer _timer;
     private bool _active;
+    private int _stateGeneration;
     private KeepAwakeDuration _duration = KeepAwakeDuration.Indefinite;
     private DateTime? _expiresAtUtc;
     private bool _disposed;
@@ -66,12 +67,14 @@ internal sealed class KeepAwakeService : IDisposable
 
     internal void Start(KeepAwakeDuration duration)
     {
+        int generation;
         lock (_gate)
         {
             if (_disposed)
                 return;
 
             _active = true;
+            generation = ++_stateGeneration;
             _duration = duration;
             if (duration == KeepAwakeDuration.Indefinite)
             {
@@ -86,7 +89,7 @@ internal sealed class KeepAwakeService : IDisposable
             }
         }
 
-        ApplyExecutionState(true);
+        ApplyExecutionState(generation);
         AppLog.Info($"Keep awake started ({duration})");
         Changed?.Invoke();
     }
@@ -94,10 +97,12 @@ internal sealed class KeepAwakeService : IDisposable
     internal void Stop(string reason = "manual")
     {
         bool wasActive;
+        int generation;
         lock (_gate)
         {
             wasActive = _active;
             _active = false;
+            generation = ++_stateGeneration;
             _expiresAtUtc = null;
             if (!_disposed)
                 _timer.Change(Timeout.Infinite, Timeout.Infinite);
@@ -106,7 +111,7 @@ internal sealed class KeepAwakeService : IDisposable
         if (!wasActive)
             return;
 
-        ApplyExecutionState(false);
+        ApplyExecutionState(generation);
         AppLog.Info($"Keep awake stopped ({reason})");
         Changed?.Invoke();
     }
@@ -155,6 +160,7 @@ internal sealed class KeepAwakeService : IDisposable
     public void Dispose()
     {
         bool wasActive;
+        int generation;
         lock (_gate)
         {
             if (_disposed)
@@ -162,30 +168,33 @@ internal sealed class KeepAwakeService : IDisposable
             _disposed = true;
             wasActive = _active;
             _active = false;
+            generation = ++_stateGeneration;
             _expiresAtUtc = null;
             _timer.Dispose();
         }
 
         if (wasActive)
-            ApplyExecutionState(false);
+            ApplyExecutionState(generation, allowDisposed: true);
     }
 
     private void OnTimerExpired(object? state)
     {
         bool wasActive;
+        int generation;
         lock (_gate)
         {
             if (_disposed || !_active)
                 return;
             wasActive = _active;
             _active = false;
+            generation = ++_stateGeneration;
             _expiresAtUtc = null;
         }
 
         if (!wasActive)
             return;
 
-        ApplyExecutionState(false);
+        ApplyExecutionState(generation);
         AppLog.Info("Keep awake timer expired");
         Changed?.Invoke();
         _notify(L.T(
@@ -194,13 +203,21 @@ internal sealed class KeepAwakeService : IDisposable
             "定时结束，保持亮屏已关闭"));
     }
 
-    private void ApplyExecutionState(bool active)
+    private void ApplyExecutionState(int generation, bool allowDisposed = false)
     {
-        var flags = active
-            ? EsContinuous | EsSystemRequired | EsDisplayRequired
-            : EsContinuous;
         _runOnUiThread(() =>
         {
+            bool active;
+            lock (_gate)
+            {
+                if ((!allowDisposed && _disposed) || generation != _stateGeneration)
+                    return;
+                active = _active;
+            }
+
+            var flags = active
+                ? EsContinuous | EsSystemRequired | EsDisplayRequired
+                : EsContinuous;
             if (SetThreadExecutionState(flags) == 0)
                 AppLog.Error($"SetThreadExecutionState(0x{flags:X8}) failed");
         });

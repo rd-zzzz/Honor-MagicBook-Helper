@@ -699,7 +699,7 @@ internal sealed class DisplayPage : ControlPanelPage
     /// the display is not the single internal one - claiming "applied" in those cases
     /// would leave a button that says one thing and a screen that does another.
     /// </summary>
-    private async Task ApplyRefreshRateAsync(bool allowMultiDisplay = false, Action? rollback = null)
+    private async Task ApplyRefreshRateAsync(bool allowMultiDisplay = false)
     {
         var generation = ++_rateGeneration;
         _rateBusy = true;
@@ -767,9 +767,8 @@ internal sealed class DisplayPage : ControlPanelPage
             {
                 if (_updating || !button.Checked)
                     return;
-                var previous = read();
                 save(value);
-                await ApplyRefreshRateAsync(allowMultiDisplay: true, () => save(previous));
+                await ApplyRefreshRateAsync(allowMultiDisplay: true);
             };
             target.Add((value, button));
             choices.Add(button);

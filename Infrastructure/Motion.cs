@@ -38,8 +38,8 @@ internal static class Motion
     /// How the shell's own hardware flyout, the volume and brightness pill above the taskbar,
     /// comes into view on Windows 11. Recorded frame by frame at 120 Hz: the pill starts out of
     /// sight below the working area, rises by its own height and does not fade at all - its fill
-    /// has the same opacity in the first frame as in the last. Decelerate, 1 - (1 - t)^3, as the
-    /// bezier that is exactly that polynomial.
+    /// has the same opacity in the first frame as in the last. Strong ease-out curve
+    /// cubic-bezier(0, 0, 0, 1).
     /// </summary>
     internal const int RiseMilliseconds = 345;
 

@@ -30,7 +30,7 @@ internal static class EyeCareController
 
     /// <summary>
     /// A display is all this needs: the curve goes to the driver, not to the firmware, so
-    /// there is no per-model check to make. Without a display the page is not built at all.
+    /// there is no per-model check to make.
     /// </summary>
     internal static bool IsSupported() => Screen.AllScreens.Length > 0;
 }

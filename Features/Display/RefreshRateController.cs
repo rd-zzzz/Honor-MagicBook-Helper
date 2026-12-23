@@ -20,7 +20,10 @@ internal static class RefreshRateController
     /// to single-screen use so connecting a projector or external display never triggers
     /// unexpected mode switches.
     /// </summary>
-    internal static bool IsSingleDisplay() => SingleDisplayDevice() is not null;
+    internal static bool IsSingleDisplay()
+        => DisplayTopology.FindInternalPath() is { IsClone: false } internalPath
+            && SingleDisplayDevice() is { } only
+            && string.Equals(only, internalPath.SourceDeviceName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The current mode of the built-in panel, even when an external display is attached in
@@ -140,12 +143,9 @@ internal static class RefreshRateController
     };
 
     private static string? FindInternalDisplayDevice()
-    {
-        if (DisplayTopology.FindInternalPath() is { } internalPath)
-            return internalPath.IsClone ? null : internalPath.SourceDeviceName;
-
-        return SingleDisplayDevice();
-    }
+        => DisplayTopology.FindInternalPath() is { IsClone: false } internalPath
+            ? internalPath.SourceDeviceName
+            : null;
 
     /// <summary>
     /// The output device name when only one desktop screen is active. Adapters without a

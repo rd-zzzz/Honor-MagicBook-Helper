@@ -98,9 +98,8 @@ internal sealed class CameraMuteService
     }
 
     /// <summary>
-    /// Once per session, asks the privileged task to grant the current
-    /// user write access. No repeated attempts are made: if the task is
-    /// unavailable, it is unavailable for the next press as well.
+    /// Asks the privileged task to grant the current user write access. A successful grant
+    /// is remembered for the session; a failed attempt clears the flag so the next press retries.
     /// </summary>
     private bool GrantAccessOnce(Elevation elevation)
     {

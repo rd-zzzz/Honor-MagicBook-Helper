@@ -56,9 +56,8 @@ internal static class NahimicAudio
     };
 
     /// <summary>
-    /// True when the Nahimic settings key is there, whatever it currently holds: an application
-    /// with its own entry may hand the block a profile this build does not know, and that must
-    /// not hide the section.
+    /// True when the Nahimic settings key carries a string ProfileId; unknown profile IDs
+    /// still count as available so the section stays visible.
     /// </summary>
     internal static bool IsAvailable
     {

@@ -19,9 +19,8 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal static class PowerSensors
 {
-    // Both sources are queried at most once per this interval: the strip refreshes every second
-    // and the tooltip asks for the battery value again while it is being built, while neither
-    // reading changes meaningfully faster than this.
+    // Non-blocking callers share at most one query per interval: the strip refreshes every
+    // second and the tooltip reads the cached value; allowBlocking callers query directly.
     private const int CacheMilliseconds = 2_000;
 
     // A package that claims more than this is a broken counter, not a laptop processor.
@@ -134,7 +133,7 @@ internal static class PowerSensors
     }
 
     // The standard root\wmi BatteryStatus class: reuses one ManagementObjectSearcher and
-    // connected WMI scope across 2 s refreshes, resetting only on a WMI error.
+    // connected WMI scope across 2 s refreshes, resetting on any read failure.
     private static double? ReadBatteryWatts()
     {
         for (var attempt = 0; attempt < 2; attempt++)
@@ -215,11 +214,17 @@ internal static class PowerSensors
         if (_processorUnavailable)
             return null;
 
-        _processorCounter = ProcessorPowerCounter.TryOpen(PackageInstances);
+        var (counter, transientFailure) = ProcessorPowerCounter.TryOpen(PackageInstances);
+        _processorCounter = counter;
         if (_processorCounter is null)
-            _processorUnavailable = true;
+        {
+            if (!transientFailure)
+                _processorUnavailable = true;
+        }
         else
+        {
             AppLog.Info($"Processor power counter opened: {_processorCounter.Instance}");
+        }
 
         return _processorCounter;
     }
@@ -245,25 +250,29 @@ internal static class PowerSensors
 
         internal string Instance { get; }
 
-        internal static ProcessorPowerCounter? TryOpen(IEnumerable<string> instances)
+        internal static (ProcessorPowerCounter? Counter, bool TransientFailure) TryOpen(IEnumerable<string> instances)
         {
             foreach (var instance in instances)
             {
-                if (PdhOpenQuery(null, IntPtr.Zero, out var query) != 0)
-                    return null;
+                var openStatus = PdhOpenQuery(null, IntPtr.Zero, out var query);
+                if (openStatus != 0)
+                {
+                    AppLog.Error($"PdhOpenQuery failed for processor power counter (0x{openStatus:X8})");
+                    return (null, true);
+                }
 
                 // PdhAddEnglishCounter takes the name of the counter set in English, which is
                 // what lets the same path work on a system with another display language.
                 if (PdhAddEnglishCounter(query, $@"\Energy Meter({instance})\Power", IntPtr.Zero, out var counter) == 0)
                 {
                     PdhCollectQueryData(query);
-                    return new ProcessorPowerCounter(query, counter, instance);
+                    return (new ProcessorPowerCounter(query, counter, instance), false);
                 }
 
                 PdhCloseQuery(query);
             }
 
-            return null;
+            return (null, false);
         }
 
         internal double? Read()

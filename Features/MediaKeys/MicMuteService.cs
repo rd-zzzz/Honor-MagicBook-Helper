@@ -65,17 +65,21 @@ internal sealed class MicMuteService : IDisposable
             if (volume is null)
                 return null;
 
-            if (volume.GetMute(out var muted) != 0)
+            var getStatus = volume.GetMute(out var muted);
+            if (getStatus != 0)
             {
+                AppLog.Error($"Could not read microphone mute state (0x{getStatus:X8})");
                 Release();
                 return null;
             }
 
             var target = !muted;
-            if (volume.SetMute(target, IntPtr.Zero) != 0)
+            var setStatus = volume.SetMute(target, IntPtr.Zero);
+            if (setStatus != 0)
             {
                 // The endpoint could have disappeared together with the device - the next
                 // call will find it again.
+                AppLog.Error($"Could not set microphone mute state (0x{setStatus:X8})");
                 Release();
                 return null;
             }
@@ -142,8 +146,12 @@ internal sealed class MicMuteService : IDisposable
                 _volume = volume;
                 _endpointId = id;
                 _callback = new MuteCallback(this);
-                if (volume.RegisterControlChangeNotify(_callback) != 0)
+                var notifyStatus = volume.RegisterControlChangeNotify(_callback);
+                if (notifyStatus != 0)
+                {
+                    AppLog.Error($"Could not register microphone mute callback (0x{notifyStatus:X8})");
                     _callback = null;
+                }
 
                 _failureLogged = false;
                 return volume;

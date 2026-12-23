@@ -324,10 +324,11 @@ internal static partial class NativeMethods
     internal const int MaxDeviceIdLength = 200;
 
     /// <summary>
-    /// Re-enumerate all children of the node. Needed after the controller is enabled:
-    /// without it the child HID collections stay in the "node present, no input" state.
+    /// cfgmgr32.h flags for CM_Reenumerate_DevNode. Combining synchronous + retry
+    /// installation matches the existing enable path so child HID collections return.
     /// </summary>
-    internal const uint CmReenumerateSubDevices = 3;
+    internal const uint CmReenumerateSynchronous = 1;
+    internal const uint CmReenumerateRetryInstallation = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct SpDevInfoData

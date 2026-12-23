@@ -13,10 +13,9 @@ internal enum UninstallOutcome
 
 /// <summary>
 /// What a person does before deleting the exe. A portable application has no uninstaller, so
-/// its leftovers are removed by hand: the scheduled task, the autostart value, the settings
-/// key and the local data folder. Only the task needs administrator rights - it lives in the
-/// root folder of the Task Scheduler - so exactly one elevation prompt is raised, and only
-/// for that step.
+/// its leftovers are removed in one elevated step and locally: a single runas invocation
+/// removes the scheduled task, revokes HKLM grants, clears touchscreen machine state and
+/// removes ProgramData staging; the tray process removes autostart, HKCU settings and LocalAppData.
 ///
 /// The task and the autostart value go while the application still runs, because the card
 /// reports their outcome. The settings key and the local data cannot go at that moment: the

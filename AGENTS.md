@@ -72,7 +72,7 @@
 - 需要实际跑一段逻辑时，在仓库外建临时项目链接本仓库源码（做法见 `docs/control-panel-design.md` §29.8），跑完就删，永远不进仓库。
   - 离屏验证异步 UI 前先装上 `WindowsFormsSynchronizationContext`，否则 `await` 之后的代码跑在线程池上，读到的控件状态是竞态结果，看起来像产品 bug。
 - 离屏渲染测不出真实点击、键盘焦点和其他缩放比例。没在真机上看过的，在回复和 `docs/control-panel-design.md` 对应小节的验证记录里写明。
-- 涉及异步化、并发取消、锁/事件订阅、`Dispose()`、键盘钩子或焦点重绘的改动，提交前必须对照 diff 做一次调用链对抗自审（核对调用线程、`await` 后 `_busy`/代数守卫、外层 `catch` 是否吞取消、提前 `return` 是否跳过收尾、`Dispose` 与工作协程谁先结束）——`dotnet build` 0 警告拦不住竞态与生命周期缺陷。
+- 涉及异步化、并发取消、锁/事件订阅、`Dispose()`、键盘钩子或焦点重绘的改动，提交前必须对照 diff 做一次调用链对抗自审（核对调用线程、`await` 后 `_busy`/代数守卫、外层 `catch` 是否吞取消或错配异常类型、提前 `return` 是否跳过收尾、`Dispose` 与工作协程谁先结束）——`dotnet build` 0 警告拦不住竞态、生命周期与错误契约缺陷。
 
 ### 3. 替换本机正在运行的版本
 
@@ -201,6 +201,8 @@
 
 ### 异常与日志
 
+- 按外部接口的实际契约捕获异常与错误码，不凭 CLR 常识猜（如 WMI 拒绝访问抛 `ManagementException`，未保证 `SetLastError` 的 Win32 API 读到的错误码是残留值）——写错分支会让编译和单测照常通过，但授权或回退路径永远不触发。
+- 静默降级也要在日志里保留真实原因，不把权限拒绝、硬件不支持和临时故障混写成 `unavailable`；排查时见到 `拒绝访问` / `AccessDenied` 等 `[ERROR]` 先核实根因，不当作良性噪音跳过。
 - 三处异常入口都要接：`Application.ThreadException`（记日志、提示、继续运行）、`AppDomain.UnhandledException`（记日志）、`TaskScheduler.UnobservedTaskException`（记日志并 `SetObserved()`）。托盘程序「图标突然没了」只能靠日志查。
 - 进程终止前的通知要同步投递到托盘线程并等待，最多 500 ms：出错的可能正是那条线程。
 - 错误提示 30 秒最多一次，日志每次都写。

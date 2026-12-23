@@ -357,14 +357,15 @@ internal sealed class TouchpadPage : ControlPanelPage
         var previous = HardwareSettings.TouchpadPressure;
         _busy = true;
         SetBusy(_feelStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        var applied = false;
         try
         {
             await Task.Run(() => TouchpadPressureController.SetLevel(level));
             HardwareSettings.TouchpadPressure = level;
+            applied = true;
             if (IsDisposed)
                 return;
             SetApplied(_feelStatus);
-            RefreshState();
         }
         catch (Exception exception)
         {
@@ -378,6 +379,8 @@ internal sealed class TouchpadPage : ControlPanelPage
         finally
         {
             _busy = false;
+            if (applied && !IsDisposed)
+                RefreshState();
         }
     }
 
@@ -392,14 +395,15 @@ internal sealed class TouchpadPage : ControlPanelPage
         var previous = HardwareSettings.TouchpadHaptics;
         _busy = true;
         SetBusy(_feelStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        var applied = false;
         try
         {
             await Task.Run(() => TouchpadHapticsController.SetLevel(level));
             HardwareSettings.TouchpadHaptics = level;
+            applied = true;
             if (IsDisposed)
                 return;
             SetApplied(_feelStatus);
-            RefreshState();
         }
         catch (Exception exception)
         {
@@ -413,6 +417,8 @@ internal sealed class TouchpadPage : ControlPanelPage
         finally
         {
             _busy = false;
+            if (applied && !IsDisposed)
+                RefreshState();
         }
     }
 
@@ -443,14 +449,15 @@ internal sealed class TouchpadPage : ControlPanelPage
         _busy = true;
         if (_gestureStatus is not null)
             SetBusy(_gestureStatus, L.T("Применяется…", "Applying…", "正在应用…"));
+        var applied = false;
         try
         {
             await Task.Run(() => TouchpadGesturesController.Apply(gesture, enabled));
+            applied = true;
             if (IsDisposed)
                 return;
             if (_gestureStatus is not null)
                 SetApplied(_gestureStatus);
-            RefreshState();
         }
         catch (Exception exception)
         {
@@ -466,6 +473,8 @@ internal sealed class TouchpadPage : ControlPanelPage
         finally
         {
             _busy = false;
+            if (applied && !IsDisposed)
+                RefreshState();
         }
     }
 
@@ -494,6 +503,7 @@ internal sealed class TouchpadPage : ControlPanelPage
             if (_touchscreen is not null)
             {
                 _updating = true;
+                // Checked means enabled, so off equals the state before this click toggled it.
                 _touchscreen.Checked = off;
                 _updating = false;
             }

@@ -25,6 +25,7 @@ internal sealed class ExternalBrightnessService : IDisposable
     private int? _lastInternalBrightness;
     private long _lastManualStepTick = -ManualEchoSuppressMilliseconds;
     private int _probing;
+    private int _refreshRequested;
     private int _displayChangeGeneration;
     private int _writeWorkerStarted;
     private int? _syncWriteResult; // null = idle, 1 = applied, 0 = failed
@@ -91,30 +92,34 @@ internal sealed class ExternalBrightnessService : IDisposable
 
     internal Task RefreshAsync()
     {
-        if (_disposed || Interlocked.Exchange(ref _probing, 1) != 0)
+        if (_disposed)
+            return Task.CompletedTask;
+
+        Interlocked.Exchange(ref _refreshRequested, 1);
+        if (Interlocked.Exchange(ref _probing, 1) != 0)
             return Task.CompletedTask;
 
         return Task.Run(() =>
         {
             try
             {
-                if (_disposed)
-                    return;
-
-                var probed = ExternalMonitorBrightness.ProbeAll();
-                var changed = false;
-                lock (_stateLock)
+                while (!_disposed && Interlocked.Exchange(ref _refreshRequested, 0) != 0)
                 {
-                    if (!_monitors.SequenceEqual(probed))
+                    var probed = ExternalMonitorBrightness.ProbeAll();
+                    var changed = false;
+                    lock (_stateLock)
                     {
-                        _monitors = probed;
-                        changed = true;
+                        if (!_monitors.SequenceEqual(probed))
+                        {
+                            _monitors = probed;
+                            changed = true;
+                        }
                     }
-                }
 
-                UpdateInternalSyncSubscription();
-                if (changed)
-                    RaiseChanged();
+                    UpdateInternalSyncSubscription();
+                    if (changed)
+                        RaiseChanged();
+                }
             }
             catch (Exception exception)
             {
@@ -123,6 +128,9 @@ internal sealed class ExternalBrightnessService : IDisposable
             finally
             {
                 Interlocked.Exchange(ref _probing, 0);
+                // Handle a request that landed between the while-condition check and clearing _probing.
+                if (!_disposed && Volatile.Read(ref _refreshRequested) != 0)
+                    _ = RefreshAsync();
             }
         });
     }

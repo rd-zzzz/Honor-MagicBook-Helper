@@ -188,7 +188,7 @@ internal sealed class NotificationOverlay : Form
     {
         public int Attribute;
         public IntPtr Data;
-        public int SizeOfData;
+        public nuint SizeOfData;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -422,8 +422,7 @@ internal sealed class NotificationOverlay : Form
             if (overlay is null || overlay.IsDisposed)
                 _current = overlay = new NotificationOverlay(screen, dark, transparency, accent, textScale, layeredPopup);
 
-            overlay.Present(new Spec(title, icon, meter), screen);
-            return true;
+            return overlay.Present(new Spec(title, icon, meter), screen);
         }
         catch (Exception exception)
         {
@@ -865,7 +864,7 @@ internal sealed class NotificationOverlay : Form
             {
                 Attribute = WcaAccentPolicy,
                 Data = pointer,
-                SizeOfData = size
+                SizeOfData = (nuint)size
             };
             SetWindowCompositionAttribute(Handle, ref data);
         }
@@ -939,7 +938,7 @@ internal sealed class NotificationOverlay : Form
 
     private Font FontFor(string text) => ContainsCjk(text) ? _cjkFont : _latinFont;
 
-    private void Present(Spec spec, Screen screen)
+    private bool Present(Spec spec, Screen screen)
     {
         _holdTimer.Stop();
 
@@ -953,10 +952,7 @@ internal sealed class NotificationOverlay : Form
             && string.Equals(currentMeter.Group, nextMeter.Group, StringComparison.Ordinal);
 
         if (isSameMeterGroup)
-        {
-            UpdateInPlace(spec, screen);
-            return;
-        }
+            return UpdateInPlace(spec, screen);
 
         var shouldReplace = isVisible
             && Motion.AnimationsEnabled
@@ -969,14 +965,14 @@ internal sealed class NotificationOverlay : Form
             _pendingSpec = spec;
             if (_phase != MotionPhase.ReplacingOut)
                 BeginSlideOut(MotionPhase.ReplacingOut);
-            return;
+            return true;
         }
 
         _pendingSpec = null;
-        ApplySpecAndSlideIn(spec, screen);
+        return ApplySpecAndSlideIn(spec, screen);
     }
 
-    private void UpdateInPlace(Spec spec, Screen screen)
+    private bool UpdateInPlace(Spec spec, Screen screen)
     {
         var previousProgress = _displayedProgress;
         _activeSpec = spec;
@@ -1008,7 +1004,8 @@ internal sealed class NotificationOverlay : Form
                 _motionFromAlpha = _contentAlpha;
                 _phase = MotionPhase.SlidingIn;
                 _phaseStartTimestamp = Stopwatch.GetTimestamp();
-                PresentLayeredSurface(redrawContent: true, _contentAlpha);
+                if (!PresentLayeredSurface(redrawContent: true, _contentAlpha))
+                    return false;
             }
             else
             {
@@ -1023,7 +1020,10 @@ internal sealed class NotificationOverlay : Form
             if (_useNativeBackdrop)
                 PlaceCard(_restTop);
             else if (_useLayeredPopup)
-                PresentLayeredSurface(redrawContent: true, 1.0);
+            {
+                if (!PresentLayeredSurface(redrawContent: true, 1.0))
+                    return false;
+            }
             else
             {
                 Location = new Point(_restLeft, _restTop);
@@ -1034,7 +1034,8 @@ internal sealed class NotificationOverlay : Form
         }
         else if (_useLayeredPopup)
         {
-            PresentLayeredSurface(redrawContent: true, _contentAlpha);
+            if (!PresentLayeredSurface(redrawContent: true, _contentAlpha))
+                return false;
         }
         else
         {
@@ -1046,9 +1047,10 @@ internal sealed class NotificationOverlay : Form
 
         if (!_useLayeredPopup)
             Invalidate();
+        return true;
     }
 
-    private void ApplySpecAndSlideIn(Spec spec, Screen screen)
+    private bool ApplySpecAndSlideIn(Spec spec, Screen screen)
     {
         _activeSpec = spec;
         _displayedProgress = spec.Meter is { } meter ? Math.Clamp(meter.Progress, 0.0, 1.0) : 0.0;
@@ -1064,7 +1066,10 @@ internal sealed class NotificationOverlay : Form
             if (_useNativeBackdrop)
                 PlaceCard(_restTop);
             else if (_useLayeredPopup)
-                PresentLayeredSurface(redrawContent: true, 1.0);
+            {
+                if (!PresentLayeredSurface(redrawContent: true, 1.0))
+                    return false;
+            }
             else
             {
                 Location = new Point(_restLeft, _restTop);
@@ -1075,23 +1080,24 @@ internal sealed class NotificationOverlay : Form
             if (!_useLayeredPopup)
                 Invalidate();
             _holdTimer.Start();
-            return;
+            return true;
         }
 
         if (_useNativeBackdrop)
         {
             BeginRise(turnAround: false);
-            return;
+            return true;
         }
 
         if (_useLayeredPopup)
         {
             _motionFromAlpha = 0.05;
-            PresentLayeredSurface(redrawContent: true, _motionFromAlpha);
+            if (!PresentLayeredSurface(redrawContent: true, _motionFromAlpha))
+                return false;
             _phase = MotionPhase.SlidingIn;
             _phaseStartTimestamp = Stopwatch.GetTimestamp();
             _animator.Start();
-            return;
+            return true;
         }
 
         var slideOffset = Scale(Metrics.NotificationSlideOffset);
@@ -1107,6 +1113,7 @@ internal sealed class NotificationOverlay : Form
         _phase = MotionPhase.SlidingIn;
         _phaseStartTimestamp = Stopwatch.GetTimestamp();
         _animator.Start();
+        return true;
     }
 
     private void ShowTopMostNoActivate()
@@ -1315,16 +1322,19 @@ internal sealed class NotificationOverlay : Form
         return new Size((int)Math.Ceiling(measured.Width), (int)Math.Ceiling(measured.Height));
     }
 
-    private void PresentLayeredSurface(bool redrawContent, double alpha)
+    private bool PresentLayeredSurface(bool redrawContent, double alpha)
     {
         var size = _cardSize;
         if (size.Width <= 0 || size.Height <= 0)
-            return;
+            return false;
 
         _ = Handle;
         _contentAlpha = Math.Clamp(alpha, 0.0, 1.0);
         if (!EnsureDibSurface(IntPtr.Zero, size))
-            return;
+        {
+            AppLog.Error("Could not allocate layered notification DIB surface");
+            return false;
+        }
 
         if (redrawContent)
             RenderDibContent(size, drawCardChrome: true);
@@ -1339,9 +1349,14 @@ internal sealed class NotificationOverlay : Form
             SourceConstantAlpha = (byte)Math.Clamp((int)Math.Round(_contentAlpha * 255.0), 0, 255),
             AlphaFormat = AcSrcAlpha
         };
-        UpdateLayeredWindow(Handle, IntPtr.Zero, ref dstPos, ref winSize, _dibDc, ref srcPos, 0, ref blend, UlwAlpha);
+        if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref dstPos, ref winSize, _dibDc, ref srcPos, 0, ref blend, UlwAlpha))
+        {
+            AppLog.Error($"UpdateLayeredWindow failed for notification overlay (error {Marshal.GetLastWin32Error()})");
+            return false;
+        }
         if (!IsWindowVisible(Handle))
             ShowWindow(Handle, SwShowNoActivate);
+        return true;
     }
 
     private void PaintNativeSurface()

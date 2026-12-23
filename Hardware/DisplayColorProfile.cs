@@ -99,7 +99,7 @@ internal static class DisplayColorProfile
 
             var signature = Encoding.ASCII.GetString(bytes, entry, 4);
             var offset = ReadUInt32(bytes, entry + 4);
-            if (offset + 20 > bytes.Length)
+            if (offset > int.MaxValue || (ulong)offset + 20 > (ulong)bytes.Length)
                 continue;
 
             if (signature == "chad")

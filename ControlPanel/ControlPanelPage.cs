@@ -746,9 +746,10 @@ internal abstract class ControlPanelPage : Panel
     protected TableLayoutPanel CreateChoiceGroup(IReadOnlyList<RadioButton> buttons, int height = Metrics.RowHeight)
     {
         var gap = Owner.Scale(Metrics.ChoiceGap);
+        var totalColumns = buttons.Count > 0 ? buttons.Count * 2 - 1 : 1;
         var group = new TableLayoutPanel
         {
-            ColumnCount = buttons.Count,
+            ColumnCount = totalColumns,
             RowCount = 1,
             AutoSize = false,
             Height = Owner.Scale(height),
@@ -759,11 +760,13 @@ internal abstract class ControlPanelPage : Panel
         group.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         for (var index = 0; index < buttons.Count; index++)
         {
+            if (index > 0)
+                group.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, gap));
             group.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / buttons.Count));
             var button = buttons[index];
             button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(0, 0, index == buttons.Count - 1 ? 0 : gap, 0);
-            group.Controls.Add(button, index, 0);
+            button.Margin = Padding.Empty;
+            group.Controls.Add(button, index * 2, 0);
         }
 
         return group;
@@ -779,10 +782,12 @@ internal abstract class ControlPanelPage : Panel
     {
         var gap = Owner.Scale(Metrics.ChoiceGap);
         var rows = (buttons.Count + columns - 1) / columns;
+        var totalColumns = columns * 2 - 1;
+        var totalRows = rows * 2 - 1;
         var grid = new TableLayoutPanel
         {
-            ColumnCount = columns,
-            RowCount = rows,
+            ColumnCount = totalColumns,
+            RowCount = totalRows,
             AutoSize = false,
             Height = Owner.Scale(Metrics.RowHeight) * rows + gap * (rows - 1),
             BackColor = AppTheme.Card,
@@ -790,9 +795,17 @@ internal abstract class ControlPanelPage : Panel
             Padding = Padding.Empty
         };
         for (var column = 0; column < columns; column++)
+        {
+            if (column > 0)
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, gap));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / columns));
+        }
         for (var row = 0; row < rows; row++)
+        {
+            if (row > 0)
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute, gap));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / rows));
+        }
 
         // A count that does not fill the last row leaves one button alone in it. Half an
         // empty row reads as a missing option, so a button on its own spans the whole row.
@@ -802,14 +815,10 @@ internal abstract class ControlPanelPage : Panel
             var button = buttons[index];
             var last = index == buttons.Count - 1;
             button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(
-                0,
-                0,
-                last || index % columns == columns - 1 ? 0 : gap,
-                index / columns == rows - 1 ? 0 : gap);
-            grid.Controls.Add(button, index % columns, index / columns);
+            button.Margin = Padding.Empty;
+            grid.Controls.Add(button, (index % columns) * 2, (index / columns) * 2);
             if (last && orphan)
-                grid.SetColumnSpan(button, columns);
+                grid.SetColumnSpan(button, totalColumns);
         }
 
         return grid;

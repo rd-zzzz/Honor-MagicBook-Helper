@@ -440,7 +440,12 @@ internal sealed class ControlPanelForm : Form
     private void OnFormClosing(object? sender, FormClosingEventArgs eventArgs)
     {
         SaveBounds();
-        if (!_docked || _closeAllowed || eventArgs.CloseReason != CloseReason.UserClosing)
+        if (!_docked
+            || _closeAllowed
+            || eventArgs.CloseReason != CloseReason.UserClosing
+            || !Visible
+            || !IsHandleCreated
+            || !Motion.AnimationsEnabled)
             return;
 
         eventArgs.Cancel = true;

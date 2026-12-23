@@ -90,8 +90,27 @@ internal sealed class BatteryProtectionService : IDisposable
         }
     }
 
+    private const string BootIdKeyPath = @"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters";
+    private const string BootIdValueName = "BootId";
+
+    private static int? ReadWindowsBootId()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(BootIdKeyPath);
+            return key?.GetValue(BootIdValueName) is int bootId ? bootId : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private static string CurrentBootStamp()
     {
+        if (ReadWindowsBootId() is { } bootId)
+            return $"bootid:{bootId}";
+
         var tick = Environment.TickCount64;
         var bootUtcTicks = DateTime.UtcNow.Ticks - tick * TimeSpan.TicksPerMillisecond;
         return $"{bootUtcTicks}|{tick}";
@@ -101,6 +120,14 @@ internal sealed class BatteryProtectionService : IDisposable
     {
         if (string.IsNullOrEmpty(stamp))
             return true;
+
+        if (stamp.StartsWith("bootid:", StringComparison.Ordinal))
+        {
+            if (!int.TryParse(stamp.AsSpan(7), out var savedBootId))
+                return true;
+
+            return ReadWindowsBootId() is not { } currentBootId || currentBootId != savedBootId;
+        }
 
         var parts = stamp.Split('|');
         if (parts.Length != 2

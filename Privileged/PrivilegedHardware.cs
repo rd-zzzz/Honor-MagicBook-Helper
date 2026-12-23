@@ -687,8 +687,9 @@ internal static class PrivilegedHardware
     /// </summary>
     internal static int RunPendingCommand()
     {
-        var command = HardwareSettings.PendingHardwareCommand;
-        if (string.IsNullOrEmpty(command))
+        string? command;
+        string? requestId = null;
+        if (!TryTakePendingCommand(out command, out requestId))
         {
             // Normal with a queued task: an instance started for a command that was already
             // taken by the instance before it, or withdrawn by a caller that gave up. An error
@@ -697,16 +698,20 @@ internal static class PrivilegedHardware
             return 2;
         }
 
-        HardwareSettings.PendingHardwareCommand = null;
-        HardwareSettings.PendingHardwareCommandStamp = null;
-        var parts = command.Split(CommandSeparator);
+        if (string.IsNullOrEmpty(requestId))
+        {
+            AppLog.Error($"Malformed pending hardware command: {command}");
+            return 2;
+        }
+
+        var parts = command!.Split(CommandSeparator);
         if (parts.Length != 3)
         {
             AppLog.Error($"Malformed pending hardware command: {command}");
             return 2;
         }
 
-        var (requestId, argument, value) = (parts[0], parts[1], parts[2]);
+        var (_, argument, value) = (parts[0], parts[1], parts[2]);
         try
         {
             var exitCode = Execute(argument, value) ? 0 : 2;
@@ -1038,6 +1043,7 @@ internal static class PrivilegedHardware
             dynamic? folder = null;
             dynamic? task = null;
             dynamic? runningTask = null;
+            var taskStarted = false;
             try
             {
                 // The reservation sits inside the try: it writes the slot before the
@@ -1057,14 +1063,23 @@ internal static class PrivilegedHardware
                 HardwareSettings.HardwareCommandResult = null;
                 _lastTaskArgument = argument;
                 runningTask = task.Run(null);
+                taskStarted = true;
 
                 if (!WaitForPickup(command, elevation))
+                {
+                    if (elevation == Elevation.Interactive)
+                        throw new HardwareCommandUnconfirmedException(UnconfirmedCommandMessage());
                     return false;
+                }
             }
             catch (HardwareCommandBusyException)
             {
                 // The slot was replaced while waiting: this is not a task failure,
                 // and going for UAC from here is not allowed.
+                throw;
+            }
+            catch (HardwareCommandUnconfirmedException)
+            {
                 throw;
             }
             catch (ElevationHandledException)
@@ -1077,6 +1092,8 @@ internal static class PrivilegedHardware
             {
                 _tasksVerified = false;
                 AppLog.Error($"Could not run privileged hardware command: {argument} {value}", exception);
+                if (taskStarted && elevation == Elevation.Interactive)
+                    throw new HardwareCommandUnconfirmedException(UnconfirmedCommandMessage());
                 return false;
             }
             finally
@@ -1097,7 +1114,8 @@ internal static class PrivilegedHardware
         }
     }
 
-    private static readonly Mutex SlotMutex = new(false, @"Local\HonorMagicBookHelper.CommandSlot");
+    private const string SlotMutexName = @"Local\HonorMagicBookHelper.CommandSlot";
+    private static readonly Mutex SlotMutex = new(false, SlotMutexName);
 
     private static T WithSlotLock<T>(Func<T> action, T timeoutResult)
     {
@@ -1122,6 +1140,47 @@ internal static class PrivilegedHardware
         }
     }
 
+    // The elevated task only opens an existing tray-created mutex so it never creates the
+    // named object with a high-integrity DACL that the medium-integrity tray could not open.
+    private static bool TryTakePendingCommand(out string? command, out string? requestId)
+    {
+        Mutex? existing = null;
+        var acquired = false;
+        try
+        {
+            if (Mutex.TryOpenExisting(SlotMutexName, out existing))
+            {
+                try
+                {
+                    acquired = existing.WaitOne(2_000);
+                }
+                catch (AbandonedMutexException)
+                {
+                    acquired = true;
+                }
+            }
+
+            command = HardwareSettings.PendingHardwareCommand;
+            if (string.IsNullOrEmpty(command))
+            {
+                requestId = null;
+                return false;
+            }
+
+            var separator = command.IndexOf(CommandSeparator);
+            requestId = separator > 0 ? command[..separator] : null;
+            HardwareSettings.PendingHardwareCommand = null;
+            HardwareSettings.PendingHardwareCommandStamp = null;
+            return true;
+        }
+        finally
+        {
+            if (acquired && existing is not null)
+                existing.ReleaseMutex();
+            existing?.Dispose();
+        }
+    }
+
     /// <summary>
     /// Occupies the slot only if it is empty, serialized across processes via
     /// <see cref="SlotMutex"/>. Someone else's command is left alone.
@@ -1131,13 +1190,13 @@ internal static class PrivilegedHardware
     /// </summary>
     private static bool TryReserveSlot(string command, Elevation elevation)
     {
-        ClearStaleSlot();
         var isSensorRead = command.Contains($"{CommandSeparator}--read-sensors{CommandSeparator}", StringComparison.Ordinal);
         var attempts = elevation == Elevation.Never && !isSensorRead ? 3 : 1;
         for (var attempt = 1; ; attempt++)
         {
             var occupant = WithSlotLock(() =>
             {
+                ClearStaleSlotLocked();
                 var current = HardwareSettings.PendingHardwareCommand;
                 if (string.IsNullOrEmpty(current))
                 {
@@ -1232,26 +1291,61 @@ internal static class PrivilegedHardware
     /// </summary>
     internal static void ClearPendingCommand()
     {
-        var hadCommand = !string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand);
-        HardwareSettings.PendingHardwareCommand = null;
-        HardwareSettings.PendingHardwareCommandStamp = null;
+        var hadCommand = WithSlotLock(() =>
+        {
+            var occupied = !string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand);
+            HardwareSettings.PendingHardwareCommand = null;
+            HardwareSettings.PendingHardwareCommandStamp = null;
+            return occupied;
+        }, false);
         if (hadCommand)
             AppLog.Info("Pending hardware command slot cleared");
     }
 
     /// <summary>
-    /// Whether the slot holds a command that is still being applied. The uninstall cleanup
-    /// asks before it deletes the scheduled task: removing the task in the middle of a write
-    /// would leave that setting half applied, and the slot would never be released.
+    /// Whether the slot holds a command or the scheduled task is currently executing one.
+    /// The uninstall cleanup asks before deleting the task: removing it in the middle of a
+    /// write would leave that setting half applied.
     /// </summary>
     internal static bool IsCommandPending()
     {
-        if (string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
-            return false;
+        if (!string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
+        {
+            var now = Environment.TickCount64;
+            var stamp = HardwareSettings.PendingHardwareCommandStamp;
+            if (stamp is { } written && written <= now && now - written < StaleSlotMilliseconds)
+                return true;
+        }
 
-        var now = Environment.TickCount64;
-        var stamp = HardwareSettings.PendingHardwareCommandStamp;
-        return stamp is { } written && written <= now && now - written < StaleSlotMilliseconds;
+        return IsTaskCurrentlyRunning();
+    }
+
+    private static bool IsTaskCurrentlyRunning()
+    {
+        dynamic? service = null;
+        dynamic? folder = null;
+        dynamic? task = null;
+        try
+        {
+            service = CreateService();
+            folder = service.GetFolder("\\");
+            task = folder.GetTask(TaskName);
+            return Convert.ToInt32(task.State) == TaskStateRunning;
+        }
+        catch (FileNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        finally
+        {
+            Release(task);
+            Release(folder);
+            Release(service);
+        }
     }
 
     /// <summary>
@@ -1299,7 +1393,7 @@ internal static class PrivilegedHardware
         }
     }
 
-    private static void ClearStaleSlot()
+    private static void ClearStaleSlotLocked()
     {
         if (string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
             return;
@@ -1314,7 +1408,8 @@ internal static class PrivilegedHardware
             return;
 
         AppLog.Info("Discarding a stale pending hardware command");
-        ClearPendingCommand();
+        HardwareSettings.PendingHardwareCommand = null;
+        HardwareSettings.PendingHardwareCommandStamp = null;
     }
 
     /// <summary>
@@ -1360,6 +1455,11 @@ internal static class PrivilegedHardware
         _ => false
     };
 
+    private static string UnconfirmedCommandMessage() => L.T(
+        "Настройка, возможно, ещё применяется. Проверьте состояние через несколько секунд.",
+        "The setting may still be applying. Check its state in a few seconds.",
+        "设置可能仍在应用中，请几秒后查看状态。");
+
     /// <summary>The outcome of a command that the privileged instance has already picked up.</summary>
     private static bool WaitForResult(string requestId, string argument, Elevation elevation,
         int timeoutMilliseconds)
@@ -1388,10 +1488,7 @@ internal static class PrivilegedHardware
             // than as a command that did not run - only the caller that a person drove
             // needs to hear about it.
             if (elevation == Elevation.Interactive)
-                throw new HardwareCommandUnconfirmedException(L.T(
-                    "Настройка, возможно, ещё применяется. Проверьте состояние через несколько секунд.",
-                    "The setting may still be applying. Check its state in a few seconds.",
-                    "设置可能仍在应用中，请几秒后查看状态。"));
+                throw new HardwareCommandUnconfirmedException(UnconfirmedCommandMessage());
 
             return false;
         }

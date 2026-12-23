@@ -45,6 +45,8 @@ internal static class PowerSensors
     private static bool _processorRead;
     private static ProcessorPowerCounter? _processorCounter;
     private static bool _processorUnavailable;
+    private static long _processorRetryAfterTicks;
+    private const int ProcessorRetryBackoffMilliseconds = 30_000;
     private static ManagementObjectSearcher? _batterySearcher;
 
     /// <summary>
@@ -214,15 +216,21 @@ internal static class PowerSensors
         if (_processorUnavailable)
             return null;
 
+        if (Environment.TickCount64 < _processorRetryAfterTicks)
+            return null;
+
         var (counter, transientFailure) = ProcessorPowerCounter.TryOpen(PackageInstances);
         _processorCounter = counter;
         if (_processorCounter is null)
         {
-            if (!transientFailure)
+            if (transientFailure)
+                _processorRetryAfterTicks = Environment.TickCount64 + ProcessorRetryBackoffMilliseconds;
+            else
                 _processorUnavailable = true;
         }
         else
         {
+            _processorRetryAfterTicks = 0;
             AppLog.Info($"Processor power counter opened: {_processorCounter.Instance}");
         }
 
@@ -283,9 +291,9 @@ internal static class PowerSensors
             if (PdhGetFormattedCounterValue(_counter, FormatDouble, out _, out var value) != 0)
                 return null;
 
-            // The call succeeds while the counter itself reports that the interval was too
-            // short or that a sample was lost: the value is then not a number to show.
-            if (value.Status != 0)
+            // PDH_CSTATUS_VALID_DATA (0) and PDH_CSTATUS_NEW_DATA (1) are both usable values;
+            // any other status reports a short interval, missing sample, or broken counter.
+            if (value.Status is not (0u or 1u))
                 return null;
 
             var watts = value.Value / 1000.0;

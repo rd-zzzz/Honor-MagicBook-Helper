@@ -1302,7 +1302,8 @@ internal sealed class SettingsPage : ControlPanelPage
 
         try
         {
-            var check = await new ApplicationUpdateService().CheckAsync();
+            var service = new ApplicationUpdateService();
+            var check = await service.CheckAsync();
             if (IsDisposed)
                 return;
 
@@ -1330,12 +1331,23 @@ internal sealed class SettingsPage : ControlPanelPage
             }
 
             _pendingUpdate = null;
-            _updateResult.Text = check.LatestVersion is { } latest
-                ? string.Format(
-                    L.T("Установлена последняя версия {0}.", "The latest version {0} is installed.",
-                        "已是最新版本 {0}。"),
-                    latest.ToString(3))
-                : L.T("Обновлений нет.", "There is no newer version.", "没有更新的版本。");
+            if (check.LatestVersion is { } latest && latest > service.CurrentVersion)
+            {
+                _updateResult.Text = string.Format(
+                    L.T("Доступна версия {0}, но подходящий пакет не найден.",
+                        "Version {0} is out, but no verified release package is available.",
+                        "发现新版本 {0}，但暂无可用的已校验安装包。"),
+                    latest.ToString(3));
+            }
+            else
+            {
+                _updateResult.Text = check.LatestVersion is { } current
+                    ? string.Format(
+                        L.T("Установлена последняя версия {0}.", "The latest version {0} is installed.",
+                            "已是最新版本 {0}。"),
+                        current.ToString(3))
+                    : L.T("Обновлений нет.", "There is no newer version.", "没有更新的版本。");
+            }
         }
         catch (ApplicationUpdateRateLimitException)
         {

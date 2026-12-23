@@ -30,6 +30,7 @@ internal static class HonorAcpiDirect
     private const string DataBlockGuid = "abbc0f5b-8ea1-11d1-a000-c90629100000";
     private const string SecurityKeyPath = @"SYSTEM\CurrentControlSet\Control\WMI\Security";
     private const int GrantRetryDelayMilliseconds = 5 * 60 * 1000;
+    private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly Lock Gate = new();
     private static ManagementObject? _method;
@@ -138,7 +139,10 @@ internal static class HonorAcpiDirect
         using var parameters = _method.GetMethodParameters(MethodName);
         parameters["u8Input"] = input;
         invoked = true;
-        using var result = _method.InvokeMethod(MethodName, parameters, null);
+        using var result = _method.InvokeMethod(
+            MethodName,
+            parameters,
+            new InvokeMethodOptions { Timeout = CallTimeout });
         // The same failure sign as in HonorWmiSession: a non-zero first byte
         // of the response. Without the check, a command rejected by the firmware was considered
         // executed, and brightness did not revert to WmiSetBrightness.
@@ -161,7 +165,15 @@ internal static class HonorAcpiDirect
 
     private static ManagementObject? FindInstance()
     {
-        using var searcher = new ManagementObjectSearcher(Namespace, $"SELECT * FROM {ClassName}");
+        var scope = new ManagementScope(Namespace)
+        {
+            Options = { Timeout = CallTimeout }
+        };
+        scope.Connect();
+        using var searcher = new ManagementObjectSearcher(
+            scope,
+            new ObjectQuery($"SELECT * FROM {ClassName}"),
+            new System.Management.EnumerationOptions { Timeout = CallTimeout });
         using var instances = searcher.Get();
         return HonorWmiSession.SelectInstance(instances.Cast<ManagementObject>());
     }

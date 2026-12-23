@@ -217,6 +217,21 @@ internal static class HardwareSettings
         set => WriteString(SensorSnapshotValue, value);
     }
 
+    internal static void RewriteSensorSnapshot(Func<string?, string?> update)
+    {
+        lock (Gate)
+        {
+            Retry(key =>
+            {
+                var current = key.GetValue(SensorSnapshotValue) as string;
+                var next = update(current);
+                if (next is null || string.Equals(next, current, StringComparison.Ordinal))
+                    return;
+                key.SetValue(SensorSnapshotValue, next, RegistryValueKind.String);
+            });
+        }
+    }
+
     /// <summary>
     /// Position and size of the control panel as "X,Y,W,H". Stored as one string
     /// rather than four values: they are only ever read and written together, and a
@@ -684,8 +699,17 @@ internal static class HardwareSettings
         get => ReadEnum<FnLockMode>(PreferredFnLockValue) is { } value && Enum.IsDefined(value) ? value : null;
         set
         {
-            Interlocked.Increment(ref _fnLockPreferenceGeneration);
-            WriteEnum(PreferredFnLockValue, value);
+            lock (Gate)
+            {
+                Retry(key =>
+                {
+                    if (value is null)
+                        key.DeleteValue(PreferredFnLockValue, throwOnMissingValue: false);
+                    else
+                        key.SetValue(PreferredFnLockValue, value.Value.ToString(), RegistryValueKind.String);
+                });
+                _fnLockPreferenceGeneration++;
+            }
         }
     }
 
@@ -772,8 +796,17 @@ internal static class HardwareSettings
         get => ReadInt(PreferredPerformanceModeValue) is { } value ? value != 0 : null;
         set
         {
-            Interlocked.Increment(ref _performancePreferenceGeneration);
-            WriteInt(PreferredPerformanceModeValue, value is { } enabled ? (enabled ? 1 : 0) : null);
+            lock (Gate)
+            {
+                Retry(key =>
+                {
+                    if (value is null)
+                        key.DeleteValue(PreferredPerformanceModeValue, throwOnMissingValue: false);
+                    else
+                        key.SetValue(PreferredPerformanceModeValue, value.Value ? 1 : 0, RegistryValueKind.DWord);
+                });
+                _performancePreferenceGeneration++;
+            }
         }
     }
 
@@ -968,5 +1001,5 @@ internal static class HardwareSettings
         => WriteString(name, value?.ToString());
 
     private static T? ParseEnum<T>(string? value) where T : struct, Enum
-        => Enum.TryParse<T>(value, out var parsed) ? parsed : null;
+        => Enum.TryParse<T>(value, out var parsed) && Enum.IsDefined(parsed) ? parsed : null;
 }

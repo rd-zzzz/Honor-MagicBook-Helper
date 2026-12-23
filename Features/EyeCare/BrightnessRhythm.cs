@@ -36,6 +36,8 @@ internal sealed class BrightnessRhythm : IDisposable
     private bool _active;
     private bool _driving;
     private bool _disposed;
+    private int _generation;
+    private int _ticking;
 
     internal BrightnessRhythm()
     {
@@ -49,13 +51,25 @@ internal sealed class BrightnessRhythm : IDisposable
 
     internal void Start()
     {
+        int generation;
         lock (_gate)
         {
             if (_disposed || _active)
                 return;
+            generation = _generation;
+        }
 
-            var current = BrightnessController.Read();
-            if (current is not { } level)
+        // Read WMI brightness outside _gate so Stop/Dispose are never blocked by a slow provider.
+        var current = BrightnessController.Read();
+        if (current is not { } level)
+        {
+            AppLog.Info("Brightness rhythm could not start: initial brightness read failed");
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_disposed || _active || generation != _generation)
                 return;
 
             _baseline = level;
@@ -72,93 +86,173 @@ internal sealed class BrightnessRhythm : IDisposable
     /// <summary>Restores the level the rhythm started from, unless the person changed it since.</summary>
     internal void Stop()
     {
-        lock (_gate)
-        {
-            RestoreLocked();
-            _timer.Change(Timeout.Infinite, Timeout.Infinite);
-        }
+        var pending = DetachForRestore(dispose: false);
+        RestoreOutsideLock(pending);
     }
 
     public void Dispose()
     {
+        var pending = DetachForRestore(dispose: true);
+        _timer.Dispose();
+        RestoreOutsideLock(pending);
+    }
+
+    private (bool Restore, int Baseline, int Written) DetachForRestore(bool dispose)
+    {
         lock (_gate)
         {
-            if (_disposed)
-                return;
-            RestoreLocked();
-            _disposed = true;
-            _timer.Change(Timeout.Infinite, Timeout.Infinite);
-        }
+            if (dispose && _disposed)
+                return (false, 0, 0);
 
-        _timer.Dispose();
+            _generation++;
+            var restore = _active && _driving;
+            var baseline = _baseline;
+            var written = _written;
+            _active = false;
+            _driving = false;
+            if (dispose)
+                _disposed = true;
+            if (!_disposed || dispose)
+                _timer.Change(Timeout.Infinite, Timeout.Infinite);
+            return (restore, baseline, written);
+        }
+    }
+
+    private static void RestoreOutsideLock((bool Restore, int Baseline, int Written) pending)
+    {
+        if (!pending.Restore)
+            return;
+
+        // Only undo what this component wrote: if the person set another level in the meantime,
+        // putting the remembered baseline back would be the surprise, not the help.
+        if (BrightnessController.Read() == pending.Written)
+            BrightnessController.Set(pending.Baseline);
     }
 
     private void Tick()
     {
-        lock (_gate)
-        {
-            if (_disposed || !_active)
-                return;
+        if (Interlocked.Exchange(ref _ticking, 1) != 0)
+            return;
 
-            var paused = false;
-            try
+        var paused = false;
+        try
+        {
+            int generation;
+            int baseline;
+            int written;
+            long cycleStart;
+            long lastRead;
+            bool driving;
+            lock (_gate)
             {
-                if (!ShouldRun(out var reason))
+                if (_disposed || !_active)
+                    return;
+                generation = _generation;
+                baseline = _baseline;
+                written = _written;
+                cycleStart = _cycleStart;
+                lastRead = _lastRead;
+                driving = _driving;
+            }
+
+            if (!ShouldRun(out var reason))
+            {
+                paused = true;
+                if (driving)
                 {
-                    paused = true;
-                    if (_driving)
+                    if (BrightnessController.Set(baseline))
                     {
-                        SetLocked(_baseline);
-                        _driving = false;
+                        lock (_gate)
+                        {
+                            if (!_disposed && _active && generation == _generation)
+                            {
+                                _written = baseline;
+                                _driving = false;
+                            }
+                        }
                         AppLog.Info($"Brightness rhythm paused: {reason}");
                     }
-
-                    return;
                 }
-
-                var now = Environment.TickCount64;
-                if (now - _lastRead >= ReadIntervalMilliseconds)
-                {
-                    _lastRead = now;
-                    var current = BrightnessController.Read();
-                    if (current is not { } level)
-                        return;
-
-                    // Somebody moved the slider: the new level becomes the baseline and the cycle
-                    // restarts, instead of the rhythm yanking the value back a second later.
-                    if (level != _written)
-                    {
-                        _baseline = level;
-                        _written = level;
-                        _cycleStart = now;
-                    }
-                }
-
-                if (_baseline < Minimum || _baseline >= Maximum)
-                {
-                    if (_driving)
-                    {
-                        // Nothing was written while the baseline is out of range, so the level
-                        // that is on screen is still the last one read.
-                        _driving = false;
-                        _written = _baseline;
-                    }
-
-                    return;
-                }
-
-                var target = _baseline + (int)Math.Round(Math.Min(MaxRise, Maximum - _baseline) * Rise());
-                if (target == _written)
-                    return;
-
-                if (SetLocked(target))
-                    _driving = true;
+                return;
             }
-            finally
+
+            var now = Environment.TickCount64;
+            if (now - lastRead >= ReadIntervalMilliseconds)
+            {
+                lastRead = now;
+                var current = BrightnessController.Read();
+                if (current is not { } level)
+                {
+                    lock (_gate)
+                    {
+                        if (!_disposed && _active && generation == _generation)
+                            _lastRead = lastRead;
+                    }
+                    return;
+                }
+
+                // Somebody moved the slider: the new level becomes the baseline and the cycle
+                // restarts, instead of the rhythm yanking the value back a second later.
+                if (level != written)
+                {
+                    baseline = level;
+                    written = level;
+                    cycleStart = now;
+                }
+
+                lock (_gate)
+                {
+                    if (_disposed || !_active || generation != _generation)
+                        return;
+                    _lastRead = lastRead;
+                    _baseline = baseline;
+                    _written = written;
+                    _cycleStart = cycleStart;
+                }
+            }
+
+            if (baseline < Minimum || baseline >= Maximum)
+            {
+                if (driving)
+                {
+                    lock (_gate)
+                    {
+                        if (!_disposed && _active && generation == _generation)
+                        {
+                            // Nothing was written while the baseline is out of range, so the level
+                            // that is on screen is still the last one read.
+                            _driving = false;
+                            _written = baseline;
+                        }
+                    }
+                }
+                return;
+            }
+
+            var target = baseline + (int)Math.Round(Math.Min(MaxRise, Maximum - baseline) * Rise());
+            if (target == written)
+                return;
+
+            if (BrightnessController.Set(target))
+            {
+                lock (_gate)
+                {
+                    if (!_disposed && _active && generation == _generation)
+                    {
+                        _written = target;
+                        _driving = true;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            lock (_gate)
             {
                 if (!_disposed && _active)
                     ArmNextLocked(Environment.TickCount64, paused);
             }
+            Interlocked.Exchange(ref _ticking, 0);
         }
     }
 
@@ -271,28 +365,6 @@ internal sealed class BrightnessRhythm : IDisposable
         }
 
         return true;
-    }
-
-    private bool SetLocked(int level)
-    {
-        if (!BrightnessController.Set(level))
-            return false;
-        _written = level;
-        return true;
-    }
-
-    private void RestoreLocked()
-    {
-        if (!_active)
-            return;
-
-        // Only undo what this component wrote: if the person set another level in the meantime,
-        // putting the remembered baseline back would be the surprise, not the help.
-        if (_driving && BrightnessController.Read() == _written)
-            BrightnessController.Set(_baseline);
-
-        _active = false;
-        _driving = false;
     }
 
     [StructLayout(LayoutKind.Sequential)]

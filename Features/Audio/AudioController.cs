@@ -18,6 +18,8 @@ internal static class AudioController
 
     internal static MicrophoneScene? Microphone => MicrophoneSceneController.Read();
 
+    internal static MicrophoneScene? CachedMicrophone => MicrophoneSceneController.CachedScene;
+
     /// <summary>
     /// Writes the profile through the privileged task: the Nahimic settings live under HKLM,
     /// and the task is what keeps the click free of a UAC prompt.

@@ -63,6 +63,8 @@ internal sealed class DriverManagerForm : Form
     private Task<IReadOnlyList<DriverComponent>>? _initialComponentsTask;
     private IReadOnlyList<DriverComponent> _components = [];
     private bool _initialListRendered;
+    private string _idleUpdatesText = string.Empty;
+    private Color _idleUpdatesColor;
     private readonly Dictionary<int, DriverRow> _driverRows = [];
 
     internal DriverManagerForm(Action<DriverManagerForm> scaleChanged, Task<IReadOnlyList<DriverComponent>>? initialComponentsTask = null)
@@ -148,11 +150,8 @@ internal sealed class DriverManagerForm : Form
         FormClosed += (_, _) =>
         {
             _scanCancellation?.Cancel();
-            _scanCancellation?.Dispose();
             _transferCancellation.Cancel();
-            _transferCancellation.Dispose();
             _downloadCancellation.Cancel();
-            _downloadCancellation.Dispose();
             _toolTip.Dispose();
             ScheduleClosedCacheRelease();
         };
@@ -468,19 +467,36 @@ internal sealed class DriverManagerForm : Form
             refreshAfterwards: true);
     }
 
+    private void SetUpdatesStatus(string text, Color color, bool isIdle)
+    {
+        _updatesLabel.Text = text;
+        _updatesLabel.ForeColor = color;
+        if (isIdle)
+        {
+            _idleUpdatesText = text;
+            _idleUpdatesColor = color;
+        }
+    }
+
+    private void RestoreIdleUpdatesStatus()
+    {
+        if (!IsDisposed && !string.IsNullOrEmpty(_idleUpdatesText))
+        {
+            _updatesLabel.Text = _idleUpdatesText;
+            _updatesLabel.ForeColor = _idleUpdatesColor;
+        }
+    }
+
     private async Task RunTransferAsync(
         string busyText,
         Func<CancellationToken, Task<DriverTransferResult>> operation,
         Func<DriverTransferResult, string> describe,
         bool refreshAfterwards)
     {
-        var previousText = _updatesLabel.Text;
-        var previousColor = _updatesLabel.ForeColor;
         _exportButton.Enabled = false;
         _importButton.Enabled = false;
         _refreshButton.Enabled = false;
-        _updatesLabel.Text = busyText;
-        _updatesLabel.ForeColor = _eco;
+        SetUpdatesStatus(busyText, _eco, isIdle: false);
         _progress.Visible = true;
         var succeeded = false;
         _busyWithTransfer = true;
@@ -512,8 +528,7 @@ internal sealed class DriverManagerForm : Form
             if (!IsDisposed)
             {
                 _progress.Visible = false;
-                _updatesLabel.Text = previousText;
-                _updatesLabel.ForeColor = previousColor;
+                RestoreIdleUpdatesStatus();
                 _exportButton.Enabled = true;
                 _importButton.Enabled = true;
                 _refreshButton.Enabled = true;
@@ -528,21 +543,30 @@ internal sealed class DriverManagerForm : Form
         {
             try
             {
-                // The inventory is the heaviest WMI query in the application and the
-                // window can be closed while it runs: after the await the form may be
-                // disposed, and touching its controls would surface as an unhandled
-                // exception from this async void click handler.
                 _components = await _service.BuildDeviceListAsync(_transferCancellation.Token);
                 if (IsDisposed)
                     return;
                 RenderRows(_components, []);
                 if (IsDisposed)
                     return;
-                await ScanAsync(force: true);
+                await ScanAsync(force: true, refreshInstalled: false);
             }
             catch (OperationCanceledException)
             {
                 // The window was closed while the list was being rebuilt.
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not refresh installed drivers after import", exception);
+                if (!IsDisposed)
+                    MessageBox.Show(
+                        this,
+                        L.T("Драйверы установлены, но обновить список не удалось. Нажмите «Обновить» позже.",
+                            "Drivers were installed, but the list could not be refreshed. Click Refresh later.",
+                            "驱动已安装，但无法刷新列表，请稍后点击刷新。"),
+                        Text,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
             }
         }
     }
@@ -644,21 +668,30 @@ internal sealed class DriverManagerForm : Form
         return label;
     }
 
-    private async Task ScanAsync(bool force)
+    private async Task ScanAsync(bool force, bool refreshInstalled = true)
     {
         if (_busyWithTransfer)
             return;
 
         _scanCancellation?.Cancel();
-        _scanCancellation?.Dispose();
-        _scanCancellation = new CancellationTokenSource();
-        var cancellation = _scanCancellation.Token;
+        var scanCts = new CancellationTokenSource();
+        _scanCancellation = scanCts;
+        var cancellation = scanCts.Token;
         SetBusy(true);
-        _updatesLabel.Text = L.T("Проверка…", "Checking…", "正在检查…");
-        _updatesLabel.ForeColor = _eco;
+        SetUpdatesStatus(L.T("Проверка…", "Checking…", "正在检查…"), _eco, isIdle: false);
         Task<UpdateCheck>? attempted = null;
         try
         {
+            if (force && refreshInstalled)
+            {
+                var freshComponents = await _service.BuildDeviceListAsync(cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (IsDisposed || _busyWithTransfer)
+                    return;
+                _components = freshComponents;
+                RenderRows(_components, []);
+            }
+
             attempted = GetUpdateCheckTask(force, _components, cancellation);
             var check = await attempted.WaitAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
@@ -669,8 +702,9 @@ internal sealed class DriverManagerForm : Form
             {
                 ClearUpdateCheckCache(attempted);
                 ResetRowsToUnchecked();
-                _updatesLabel.Text = L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后重试");
-                _updatesLabel.ForeColor = _turbo;
+                SetUpdatesStatus(
+                    L.T("Сервер HONOR не ответил, попробуйте позже", "HONOR server did not respond, try again later", "荣耀服务器无响应，请稍后重试"),
+                    _turbo, isIdle: true);
                 return;
             }
             if (!result.IsComplete || !result.PlatformSucceeded)
@@ -688,45 +722,43 @@ internal sealed class DriverManagerForm : Form
                 && _driverRows.ContainsKey(update.Component.Id));
             if (count > 0)
             {
-                _updatesLabel.Text = fullyChecked
-                    ? L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新")
-                    : L.T($"Новых обновлений: {count}, часть серверов не ответила", $"New updates: {count}, some servers did not respond", $"有 {count} 项更新，部分服务器未响应");
-                _updatesLabel.ForeColor = _turbo;
+                SetUpdatesStatus(
+                    fullyChecked
+                        ? L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新")
+                        : L.T($"Новых обновлений: {count}, часть серверов не ответила", $"New updates: {count}, some servers did not respond", $"有 {count} 项更新，部分服务器未响应"),
+                    _turbo, isIdle: true);
             }
             else if (!fullyChecked)
             {
-                _updatesLabel.Text = L.T(
-                    "Часть серверов не ответила, попробуйте позже",
-                    "Some servers did not respond, try again later",
-                    "部分服务器未响应，请稍后重试");
-                _updatesLabel.ForeColor = _turbo;
+                SetUpdatesStatus(
+                    L.T("Часть серверов не ответила, попробуйте позже",
+                        "Some servers did not respond, try again later",
+                        "部分服务器未响应，请稍后重试"),
+                    _turbo, isIdle: true);
             }
             else
             {
-                _updatesLabel.Text = L.T("Новых обновлений нет", "No new updates", "暂无更新");
-                _updatesLabel.ForeColor = _eco;
+                SetUpdatesStatus(L.T("Новых обновлений нет", "No new updates", "暂无更新"), _eco, isIdle: true);
             }
         }
         catch (OperationCanceledException)
         {
-            // A cancelled check must not stay in the cache: the next opening of the
-            // window would get an already cancelled task and fail at once.
             ClearUpdateCheckCache(attempted);
+            RestoreIdleUpdatesStatus();
         }
         catch (Exception exception)
         {
             AppLog.Error("Driver update check failed", exception);
-            // A failed check says nothing about the driver versions either: the next
-            // opening has to ask again instead of replaying the same failure.
             ClearUpdateCheckCache(attempted);
+            if (IsDisposed || _busyWithTransfer || cancellation.IsCancellationRequested)
+                return;
             ResetRowsToUnchecked();
-            _updatesLabel.Text = L.T("Ошибка проверки", "Check failed", "检查失败");
-            _updatesLabel.ForeColor = _turbo;
+            SetUpdatesStatus(L.T("Ошибка проверки", "Check failed", "检查失败"), _turbo, isIdle: true);
         }
         finally
         {
-            // The old cancellation no longer controls this window: a new check might have
-            // managed to set the busy state, and it must not be cleared.
+            if (ReferenceEquals(_scanCancellation, scanCts))
+                _scanCancellation = null;
             if (!cancellation.IsCancellationRequested && !_busyWithTransfer && !IsDisposed)
                 SetBusy(false);
         }
@@ -1120,6 +1152,7 @@ internal sealed class DriverManagerForm : Form
         var versionText = link.Text;
         _busyWithTransfer = true;
         _scanCancellation?.Cancel();
+        RestoreIdleUpdatesStatus();
         SetDownloadInteractionEnabled(false);
         link.Text = L.T("Подключение…", "Connecting…", "正在连接…");
         _progress.Style = ProgressBarStyle.Continuous;

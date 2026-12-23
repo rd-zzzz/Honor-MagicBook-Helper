@@ -33,11 +33,53 @@ internal static class DriverTransferService
     // The result lives in a directory shared by all user accounts: the UAC prompt can
     // be confirmed by another administrator whose %LocalAppData% is not
     // accessible to the application.
-    private static readonly string ResultPath = Path.Combine(
+    private static readonly string ResultDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "HonorMagicBookHelper", "driver-transfer.json");
+        "HonorMagicBookHelper");
 
     private const int RebootRequiredExitCode = 3010;
+    private static readonly Lock ActiveTransferLock = new();
+    private static Process? _activeTransferProcess;
+
+    private static string ResultPathFor(string runId) => Path.Combine(ResultDirectory, $"driver-transfer-{runId}.json");
+
+    private static bool IsValidRunId(string? runId)
+        => runId is { Length: 32 } && runId.All(Uri.IsHexDigit);
+
+    private static bool HasActiveTransfer()
+    {
+        lock (ActiveTransferLock)
+        {
+            if (_activeTransferProcess is null)
+                return false;
+
+            try
+            {
+                if (!_activeTransferProcess.HasExited)
+                    return true;
+            }
+            catch (Exception)
+            {
+                // Treat an unreadable handle as no longer tracked.
+            }
+
+            _activeTransferProcess.Dispose();
+            _activeTransferProcess = null;
+            return false;
+        }
+    }
+
+    private static void ClearActiveTransfer(Process process)
+    {
+        lock (ActiveTransferLock)
+        {
+            if (ReferenceEquals(_activeTransferProcess, process))
+            {
+                _activeTransferProcess = null;
+                process.Dispose();
+            }
+        }
+    }
 
     internal static Task<DriverTransferResult> ExportAsync(
         string archivePath,
@@ -60,7 +102,15 @@ internal static class DriverTransferService
                 "Could not determine the path to HonorMagicBookHelper.exe.",
                 "无法确定 HonorMagicBookHelper.exe 的路径。"));
 
-        TryDelete(ResultPath);
+        if (HasActiveTransfer())
+            return new DriverTransferResult(false, 0, false, L.T(
+                "Предыдущий перенос драйверов ещё выполняется. Дождитесь его завершения.",
+                "A previous driver transfer is still running. Wait for it to finish.",
+                "上一次驱动程序传输仍在运行，请等待其完成。"));
+
+        var runId = Guid.NewGuid().ToString("N");
+        var resultPath = ResultPathFor(runId);
+        TryDelete(resultPath);
         var startedAtUtc = DateTime.UtcNow;
         var startInfo = new ProcessStartInfo(executable)
         {
@@ -69,15 +119,19 @@ internal static class DriverTransferService
         };
         startInfo.ArgumentList.Add(argument);
         startInfo.ArgumentList.Add(path);
+        startInfo.ArgumentList.Add(runId);
 
         AppLog.Info($"Starting elevated driver transfer: {argument} {path}");
+        Process? process = null;
         try
         {
-            using var process = Process.Start(startInfo)
+            process = Process.Start(startInfo)
                 ?? throw new InvalidOperationException(L.T(
                     "Не удалось запустить перенос драйверов.",
                     "Could not start the driver transfer.",
                     "无法启动驱动程序传输。"));
+            lock (ActiveTransferLock)
+                _activeTransferProcess = process;
             using var transferTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             transferTimeout.CancelAfter(TimeSpan.FromMinutes(11));
             try
@@ -87,33 +141,56 @@ internal static class DriverTransferService
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 return new DriverTransferResult(false, 0, false, L.T(
-                    "Перенос драйверов превысил время ожидания.",
-                    "The driver transfer timed out.",
-                    "驱动程序传输超时。"));
+                    "Перенос драйверов превысил время ожидания и может ещё выполняться в фоне.",
+                    "The driver transfer timed out and may still be running in the background.",
+                    "驱动程序传输超时，可能仍在后台运行。"));
             }
-            return ReadResult(startedAtUtc) ?? new DriverTransferResult(false, 0, false, L.T(
+            catch (OperationCanceledException)
+            {
+                // Do not kill pnputil mid-install; keep tracking it so a second transfer cannot overlap.
+                throw;
+            }
+            var result = ReadResult(resultPath, startedAtUtc) ?? new DriverTransferResult(false, 0, false, L.T(
                 $"Перенос драйверов завершился с кодом {process.ExitCode}.",
                 $"The driver transfer exited with code {process.ExitCode}.",
                 $"驱动程序传输失败，退出代码 {process.ExitCode}。"));
+            ClearActiveTransfer(process);
+            process = null;
+            return result;
         }
         catch (Win32Exception exception) when (exception.NativeErrorCode == 1223)
         {
+            if (process is not null)
+                ClearActiveTransfer(process);
             // The user cancelled the UAC prompt — silently exit.
             throw new OperationCanceledException(cancellationToken);
         }
+        catch
+        {
+            if (process is not null)
+            {
+                try
+                {
+                    if (process.HasExited)
+                        ClearActiveTransfer(process);
+                }
+                catch (Exception)
+                {
+                    ClearActiveTransfer(process);
+                }
+            }
+            throw;
+        }
     }
 
-    private static DriverTransferResult? ReadResult(DateTime startedAtUtc)
+    private static DriverTransferResult? ReadResult(string resultPath, DateTime startedAtUtc)
     {
         try
         {
-            if (!File.Exists(ResultPath))
+            if (!File.Exists(resultPath))
                 return null;
-            using var stream = File.OpenRead(ResultPath);
+            using var stream = File.OpenRead(resultPath);
             var result = JsonSerializer.Deserialize<DriverTransferResult>(stream);
-            // The elevated child owns the ProgramData file, so an unelevated parent cannot
-            // always delete it. Reject any file written before this run started so a stale
-            // result from an earlier transfer can never mask a crash in the current one.
             if (result?.WrittenAtUtc is not { } writtenAt || writtenAt < startedAtUtc)
                 return null;
             return result;
@@ -125,16 +202,17 @@ internal static class DriverTransferService
         }
         finally
         {
-            TryDelete(ResultPath);
+            TryDelete(resultPath);
         }
     }
 
     /// <summary>Child process: dumps the driver store into an archive.</summary>
-    internal static int Export(string? archivePath)
+    internal static int Export(string? archivePath, string? runId = null)
     {
         if (string.IsNullOrWhiteSpace(archivePath))
             return 2;
 
+        var resultPath = IsValidRunId(runId) ? ResultPathFor(runId!) : Path.Combine(ResultDirectory, "driver-transfer.json");
         var staging = CreateStagingDirectory("DriverExport");
         var tempArchivePath = archivePath + ".tmp";
         try
@@ -142,13 +220,13 @@ internal static class DriverTransferService
             var (exitCode, output) = RunPnpUtil("/export-driver", "*", staging);
             var packages = Directory.GetFiles(staging, "*.inf", SearchOption.AllDirectories).Length;
             if (exitCode != 0)
-                return Fail(L.T(
+                return Fail(resultPath, L.T(
                     "Не удалось полностью выгрузить драйверы Windows.",
                     "Windows could not export all third-party drivers.",
                     "无法完整导出 Windows 第三方驱动。") + Detail(exitCode, output));
 
             if (packages == 0)
-                return Fail(L.T(
+                return Fail(resultPath, L.T(
                     "Windows не вернула ни одного стороннего драйвера для выгрузки.",
                     "Windows returned no third-party drivers to export.",
                     "Windows 未返回可导出的第三方驱动程序。") + Detail(exitCode, output));
@@ -160,12 +238,12 @@ internal static class DriverTransferService
             ZipFile.CreateFromDirectory(staging, tempArchivePath, CompressionLevel.Optimal, includeBaseDirectory: false);
             File.Move(tempArchivePath, archivePath, overwrite: true);
             AppLog.Info($"Exported {packages} driver package(s) to {archivePath}");
-            return Succeed(packages, rebootRequired: false);
+            return Succeed(resultPath, packages, rebootRequired: false);
         }
         catch (Exception exception)
         {
             AppLog.Error("Driver export failed", exception);
-            return Fail(exception.Message);
+            return Fail(resultPath, exception.Message);
         }
         finally
         {
@@ -175,11 +253,12 @@ internal static class DriverTransferService
     }
 
     /// <summary>Child process: restores drivers from an archive, a folder or a single inf.</summary>
-    internal static int Import(string? sourcePath)
+    internal static int Import(string? sourcePath, string? runId = null)
     {
         if (string.IsNullOrWhiteSpace(sourcePath))
             return 2;
 
+        var resultPath = IsValidRunId(runId) ? ResultPathFor(runId!) : Path.Combine(ResultDirectory, "driver-transfer.json");
         string? staging = null;
         try
         {
@@ -202,7 +281,7 @@ internal static class DriverTransferService
                 }
                 else if (!Directory.Exists(sourcePath))
                 {
-                    return Fail(L.T(
+                    return Fail(resultPath, L.T(
                         "Файл или папка с драйверами не найдены.",
                         "The driver file or folder was not found.",
                         "未找到驱动文件或文件夹。"));
@@ -210,7 +289,7 @@ internal static class DriverTransferService
 
                 packages = Directory.GetFiles(directory, "*.inf", SearchOption.AllDirectories).Length;
                 if (packages == 0)
-                    return Fail(L.T(
+                    return Fail(resultPath, L.T(
                         "В выбранном источнике нет файлов драйверов (*.inf).",
                         "The selected source contains no driver files (*.inf).",
                         "所选来源中没有驱动文件 (*.inf)。"));
@@ -220,18 +299,18 @@ internal static class DriverTransferService
             var (exitCode, output) = RunPnpUtil(arguments);
             var rebootRequired = exitCode == RebootRequiredExitCode;
             if (exitCode != 0 && !rebootRequired)
-                return Fail(L.T(
+                return Fail(resultPath, L.T(
                     "Windows отклонила установку драйверов.",
                     "Windows rejected the driver installation.",
                     "Windows 拒绝了驱动程序安装。") + Detail(exitCode, output));
 
             AppLog.Info($"Imported {packages} driver package(s) from {sourcePath}");
-            return Succeed(packages, rebootRequired);
+            return Succeed(resultPath, packages, rebootRequired);
         }
         catch (Exception exception)
         {
             AppLog.Error("Driver import failed", exception);
-            return Fail(exception.Message);
+            return Fail(resultPath, exception.Message);
         }
         finally
         {
@@ -293,22 +372,22 @@ internal static class DriverTransferService
             : $" (pnputil: {exitCode}) {detail}";
     }
 
-    private static int Succeed(int packages, bool rebootRequired)
-        => WriteResult(new DriverTransferResult(true, packages, rebootRequired, null)) ? 0 : 1;
+    private static int Succeed(string resultPath, int packages, bool rebootRequired)
+        => WriteResult(resultPath, new DriverTransferResult(true, packages, rebootRequired, null)) ? 0 : 1;
 
-    private static int Fail(string error)
+    private static int Fail(string resultPath, string error)
     {
         AppLog.Error($"Driver transfer failed: {error}");
-        WriteResult(new DriverTransferResult(false, 0, false, error));
+        WriteResult(resultPath, new DriverTransferResult(false, 0, false, error));
         return 1;
     }
 
-    private static bool WriteResult(DriverTransferResult result)
+    private static bool WriteResult(string resultPath, DriverTransferResult result)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(ResultPath)!);
-            using var stream = File.Create(ResultPath);
+            Directory.CreateDirectory(ResultDirectory);
+            using var stream = File.Create(resultPath);
             JsonSerializer.Serialize(stream, result with { WrittenAtUtc = DateTime.UtcNow });
             return true;
         }
@@ -335,14 +414,12 @@ internal static class DriverTransferService
         var ok = true;
         try
         {
-            if (File.Exists(ResultPath))
-                File.Delete(ResultPath);
-            var directory = Path.GetDirectoryName(ResultPath);
-            if (!string.IsNullOrEmpty(directory)
-                && Directory.Exists(directory)
-                && !Directory.EnumerateFileSystemEntries(directory).Any())
+            if (Directory.Exists(ResultDirectory))
             {
-                Directory.Delete(directory, recursive: false);
+                foreach (var file in Directory.EnumerateFiles(ResultDirectory, "driver-transfer*.json"))
+                    File.Delete(file);
+                if (!Directory.EnumerateFileSystemEntries(ResultDirectory).Any())
+                    Directory.Delete(ResultDirectory, recursive: false);
             }
         }
         catch (Exception exception)
@@ -379,10 +456,10 @@ internal static class DriverTransferService
     private static void TryDelete(string path)
     {
         try { File.Delete(path); }
-        catch (UnauthorizedAccessException) when (string.Equals(path, ResultPath, StringComparison.OrdinalIgnoreCase))
+        catch (UnauthorizedAccessException) when (path.StartsWith(ResultDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
         {
-            // The elevated child writes ResultPath under ProgramData; an unelevated parent
-            // may lack delete rights and the elevated child overwrites it on the next run.
+            // The elevated child writes result files under ProgramData; an unelevated parent
+            // may lack delete rights and each run uses its own GUID file name.
         }
         catch (Exception exception) { AppLog.Error($"Could not delete {path}", exception); }
     }

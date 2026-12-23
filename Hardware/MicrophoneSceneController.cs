@@ -51,7 +51,17 @@ internal static class MicrophoneSceneController
     private static readonly Lock Gate = new();
     private static bool _cachedAvailable;
     private static long _lastFalseProbeTick;
+    private static int _cachedScene = -1;
     private const long FalseProbeCooldownMilliseconds = 5_000;
+
+    internal static MicrophoneScene? CachedScene
+    {
+        get
+        {
+            var raw = Volatile.Read(ref _cachedScene);
+            return raw >= 0 && Enum.IsDefined((MicrophoneScene)raw) ? (MicrophoneScene)raw : null;
+        }
+    }
 
     internal static string Name(MicrophoneScene scene) => scene switch
     {
@@ -99,7 +109,10 @@ internal static class MicrophoneSceneController
             foreach (var endpointId in CandidateEndpointIds())
             {
                 if (client.TryGetScene(endpointId, out var scene))
+                {
+                    Volatile.Write(ref _cachedScene, (int)scene);
                     return scene;
+                }
             }
 
             return null;
@@ -136,6 +149,7 @@ internal static class MicrophoneSceneController
                 }
 
                 // Follow-up command issued by PC Manager after switching; failure is non-fatal.
+                Volatile.Write(ref _cachedScene, (int)scene);
                 client.SendPostSwitchBestEffort(endpointId, scene);
                 return true;
             }

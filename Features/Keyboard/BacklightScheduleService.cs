@@ -104,7 +104,9 @@ internal sealed class BacklightScheduleService : IDisposable
     {
         ClearManualOverride();
         _pendingSettingsChange = true;
-        await ApplyIfNeededAsync(force: true, Elevation.Interactive);
+        // Wait for an in-flight inline write instead of dropping the update and letting a
+        // later background timer tick see _pendingSettingsChange and prompt for UAC.
+        await ApplyIfNeededAsync(force: true, Elevation.Interactive, waitForLock: true);
     }
 
     /// <summary>
@@ -143,6 +145,13 @@ internal sealed class BacklightScheduleService : IDisposable
                 HardwareSettings.KeyboardBacklight = level;
 
             ScheduleNextCheck(DateTime.Now);
+            if (_pendingSettingsChange && !_disposed)
+            {
+                // A tray-side change arrived while this inline write held _applyLock: follow up
+                // under the same lock release path without escalating a background timer later.
+                _pendingSettingsChange = false;
+                ScheduleNextCheck(DateTime.Now);
+            }
             return (outcome, error);
         }
         finally
@@ -176,13 +185,23 @@ internal sealed class BacklightScheduleService : IDisposable
     /// wake-up this happens without human involvement, so by default
     /// the command goes only through the background task, without a UAC prompt.
     /// </summary>
-    internal async Task ApplyIfNeededAsync(bool force = false, Elevation elevation = Elevation.Never)
+    internal async Task ApplyIfNeededAsync(
+        bool force = false,
+        Elevation elevation = Elevation.Never,
+        bool waitForLock = false)
     {
-        if (_disposed || !await _applyLock.WaitAsync(0))
+        if (_disposed)
+            return;
+
+        if (waitForLock)
+            await _applyLock.WaitAsync();
+        else if (!await _applyLock.WaitAsync(0))
             return;
 
         try
         {
+            if (_disposed)
+                return;
             do
             {
                 var rerun = _pendingSettingsChange;
@@ -212,7 +231,7 @@ internal sealed class BacklightScheduleService : IDisposable
                 try
                 {
                     var needed = force || rerun || HardwareSettings.KeyboardBacklight != level;
-                    if (needed && await PrivilegedHardware.TryRunBacklightTaskAsync(level, rerun ? Elevation.Interactive : elevation)
+                    if (needed && await PrivilegedHardware.TryRunBacklightTaskAsync(level, elevation)
                         && !ManualOverrideActive)
                     {
                         // A manual choice made while the command was in flight wins. The

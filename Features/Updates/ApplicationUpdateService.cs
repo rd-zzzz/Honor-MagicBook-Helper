@@ -161,7 +161,7 @@ internal sealed class ApplicationUpdateService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "HonorMagicBookHelper", "AppUpdates");
 
-    private static string DriverUpdateRoot => Path.Combine(
+    internal static string DriverUpdateRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "HonorMagicBookHelper", "DriverUpdates");
 
@@ -692,7 +692,19 @@ internal sealed class ApplicationUpdateService
                 "Не удалось запустить обновление приложения.",
                 "Could not start the application updater.",
                 "无法启动更新程序。"));
-        await process.WaitForExitAsync(cancellationToken);
+        using var replaceTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        replaceTimeout.CancelAfter(TimeSpan.FromMinutes(5));
+        try
+        {
+            await process.WaitForExitAsync(replaceTimeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(L.T(
+                "Замена файла приложения превысила время ожидания.",
+                "Replacing the application file timed out.",
+                "替换程序文件超时。"));
+        }
         if (process.ExitCode != 0)
         {
             // The script rolls back on its own, but if it still left the application without

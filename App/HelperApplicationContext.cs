@@ -413,6 +413,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
                         targetBacklight, timeout, targetBattery, targetFnLock))
                 {
+                    if (_disposed)
+                        return;
+
                     if (targetBacklight is { } appliedBacklight)
                     {
                         if (Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
@@ -426,6 +429,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                             _ = await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Never);
                         }
                     }
+
+                    if (_disposed)
+                        return;
 
                     if (targetBattery is { } appliedBattery)
                     {
@@ -563,6 +569,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     {
         if (disposing)
         {
+            // Dispose keep-awake before flipping _disposed so its UI-thread cleanup clears
+            // SetThreadExecutionState(ES_CONTINUOUS) instead of being dropped by RunOnUiThread.
+            _keepAwake.Dispose();
             _disposed = true;
             Program.ReportFailure = null;
             // The window is closed before the services stop: its handlers still
@@ -580,7 +589,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // like a bug the person cannot undo.
             _eyeCare.Dispose();
             _externalBrightness.Dispose();
-            _keepAwake.Dispose();
             _winKeyLock.StateChanged -= OnWinKeyLockStateChanged;
             _winKeyLock.Dispose();
             _micMute.Dispose();
@@ -1180,6 +1188,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
                             backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode, fnLockMode))
                     {
+                        if (_disposed)
+                            return;
+
                         if (backlightLevel is { } appliedBacklight)
                         {
                             if (Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
@@ -1197,6 +1208,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                                 _ = await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Never);
                             }
                         }
+                        if (_disposed)
+                            return;
                         if (batteryMode is { } appliedBattery)
                             _batteryProtection.NoteRestoredMode(appliedBattery);
                         if (fnLockMode is { } appliedFnLock)
@@ -1221,6 +1234,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     AppLog.Error("Hardware state restore after resume failed", exception);
                 }
             }
+
+            if (_disposed)
+                return;
 
             if (Volatile.Read(ref _backlightUserChangeGeneration) == backlightUserGeneration)
                 await _backlightSchedule.FinishResumeRestoreAsync(lastBacklightLevel, backlightRestored);
@@ -2457,6 +2473,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             AppLog.Error("Could not leave performance mode", exception);
             return;
         }
+        if (_disposed)
+            return;
         HardwareSettings.PerformanceModeActive = false;
         HandlePowerModeChanged(false);
     }

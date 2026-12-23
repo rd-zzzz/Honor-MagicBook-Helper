@@ -3217,3 +3217,31 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
 - **按需求保留行为、仅校准注释**：`WinTrust.IsSignatureValid`（`DriverUpdateService.cs`）按用户确认保留 `WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL` 离线回退，如实说明回退会禁用吊销检查；`DriverUpdateService.DownloadAsync` 如实说明仅平台包提供并校验 SHA-256、支持站包依赖后续 Authenticode 签名校验；`Motion.Rise` 保留 `(0,0,0,1)` 曲线仅修正注释；以及 `DisplayColorProfile`（`CPST_STANDARD_DISPLAY_COLOR_MODE = 7`）、`ExternalMonitorBrightness`、`DriverArchive`、`BrightnessRhythm`、`CameraMuteService`、`ApplicationUpdateService`、`ControlPanelForm`、`OverviewPage`、`NotificationOverlay`、`AppTheme`、`Metrics`、`DiagnosticsService`、`DeviceStateReader`、`SystemStateReader`、`PowerSensors`、`SettingsPage`、`UninstallService`、`KeyboardBacklightMenu`、`NahimicAudio`、`EyeCareController`、`Battery/Page`。
 - **调用链与并发自审**：`KeepAwakeService` 的 `_stateGeneration` 与 `_active` 始终在 `_gate` 内读写，`Dispose` 允许最后一次清除穿过 `_disposed` 闸门；`PrivilegedHardware.SlotMutex` 使用 2 秒超时并处理 `AbandonedMutexException`，异常路径由 `finally` 释放；`HonorAcpiDirect.TryCall` 的 `invoked` 标志在 `InvokeMethod` 之前置位，不会在未知状态下重试。
 - **未验证**：多屏克隆/仅外接屏、`pnputil` 部分导出异常、IGCL 读失败、跨进程并发抢槽位以及触摸屏重枚举需在对应真实环境复测。
+
+## 100. 全仓库纯代码缺陷审查修复（2.23.6）
+
+- **来源**：基于 `HEAD = 7ecd809` 对全仓库 142 个 `.cs` 文件执行只读纯代码缺陷审查，逐项独立核实后修复所有已确认缺陷，**跳过 2 个误报**（`DirectWriteText.cs` 中 `DWRITE_PARAGRAPH_ALIGNMENT_CENTER = 2` 与 `IDWriteTextFormat::SetTrimming` vtable 槽位 `9` 均符合 `dwrite.h`，报告有误）及 `TouchpadPage.ApplyTouchscreenAsync` 一处误判（`_touchscreen.Checked` 表示“启用”，`off` 即点击前的旧勾选值）。
+- **核心修复**：
+  - **HIGH**：
+    - `Privileged/PrivilegedHardware.cs`：`task.Run(null)` 成功后，若 `WaitForPickup` 超时或抛异常，对 `Elevation.Interactive` 改为抛 `HardwareCommandUnconfirmedException`（禁止回退 UAC 双写硬件）；复用 `UnconfirmedCommandMessage()`。
+    - `Features/Drivers/DriverTransferService.cs` & `App/Program.cs`：每次提权传输传入独立 32 位 hex `runId` 写入 `driver-transfer-{runId}.json`（`CleanupProgramData` 按 `driver-transfer*.json` 清理）；追踪 `_activeTransferProcess`，取消或超时后不强杀 `pnputil`，在子进程退出前拒绝并发新传输。
+    - `Hardware/HonorWmi.cs`：`HonorWmiSession.Call` 增加 `invoked` 标志，禁止在进入 `InvokeMethod` 后重试 `ManagementException`。
+    - `ControlPanel/ControlPanelForm.cs`：`OnFormClosing` 在 `!Visible || !IsHandleCreated || !Motion.AnimationsEnabled` 时直接放行关闭，不再先 `Cancel = true` 后重入 `Close()` 导致关闭动画关闭时停靠面板关不掉。
+  - **MEDIUM**：
+    - `Privileged/PrivilegedHardware.cs`：`IsCommandPending()` 补充查询计划任务 `State == Running`，避免清槽后长命令执行期间卸载清理误判为空闲；`ClearStaleSlotLocked` 与 `ClearPendingCommand` 纳入 `SlotMutex`；任务端 `TryTakePendingCommand` 仅对已存在的托盘互斥量调用 `Mutex.TryOpenExisting`（绝不以高完整性创建默认 DACL 互斥量阻塞中完整性托盘）。
+    - `Features/KeepAwake/KeepAwakeService.cs`：`OnTimerExpired` 校验 `_expiresAtUtc <= DateTime.UtcNow`，避免过期瞬间重启的会话被旧回调误关。
+    - `Features/Keyboard/BacklightScheduleService.cs`：`SettingsChangedAsync` 传 `waitForLock: true` 等待正在进行的内联写入；后台 `ApplyIfNeededAsync` 不再因 `_pendingSettingsChange` 升为 `Interactive` 弹 UAC。
+    - `Features/Battery/ProtectionService.cs`：`CurrentBootStamp` / `HasRebootedSince` 优先使用 `HKLM\...\PrefetchParameters\BootId`，不受 NTP 改表或快速重启影响（缺失时保留原回退）。
+    - `Features/EyeCare/BrightnessRhythm.cs`：将 WMI 亮度读写移出 `_gate` 并以 `_generation` + `_ticking` 防重入与并发覆盖，`Stop`/`Dispose` 不再阻塞于在途 WMI。
+    - `Features/Settings/SettingsPage.cs`：更新检查返回更高版本但无可用已校验安装包时不再显示「已是最新版本 {latest}」。
+    - `Features/Drivers/DriverManagerForm.cs`：点击刷新时重新枚举本机驱动列表（导入后刷新传 `refreshInstalled: false` 避免重复枚举）；`ScanAsync` 异常分支补 `IsDisposed` / `_busyWithTransfer` / 取消校验；`FormClosed` 与 `ScanAsync` 不再在 `Cancel()` 后立即 `Dispose()` 仍在被后台观察的 CTS；引入 `_idleUpdatesText` 防止状态卡在「正在检查…」；导入后刷新补 `catch (Exception)`。
+    - `Features/Drivers/DriverUpdateService.cs`：下载完成后的 SHA-256、解压、签名校验和复制移入 `Task.Run`；按文件头魔数（`MZ`/`PK`/OLE）识别无扩展名包后缀并对 `.exe`/`.msi`/PE 执行 Authenticode 校验；拒绝把驱动保存到 `DriverUpdateRoot` 暂存根目录内。
+    - `Features/Updates/ApplicationUpdateService.cs`：`ReplaceElevatedAsync` 增加 5 分钟 `WaitForExitAsync` 超时，避免挂起时静态 `_applying` 永久锁定。
+    - `App/HelperApplicationContext.cs`：启动/唤醒/关机恢复任务在每个 `await` 后检查 `_disposed`；`Dispose()` 中将 `_keepAwake.Dispose()` 移到 `_disposed = true` 之前，确保退出时清除 `SetThreadExecutionState`。
+    - `State/HardwareSettings.cs` & `State/HardwareSensors.cs`：`PreferredFnLock`/`PreferredPerformanceMode` setter 在同一 `Gate` 内先写注册表再递增 generation；`RewriteSensorSnapshot` 改为单锁原子读改写；`ParseEnum` 增加 `Enum.IsDefined`。
+    - `Hardware/HonorAcpiDirect.cs`：`FindInstance`（含 `scope.Connect()`）与 `InvokeMethod` 设置 10 秒超时。
+    - `State/PowerSensors.cs` & `ControlPanel/OverviewPage.cs`：接受 `PDH_CSTATUS_VALID_DATA (0)` 与 `PDH_CSTATUS_NEW_DATA (1)`；`PdhOpenQuery` 瞬时失败增加 30 秒退避并移除 `OverviewPage._hasProcessorPower` 构造期永久缓存。
+    - `Infrastructure/WallpaperThumbnails.cs`：`Load` 异常释放 `Bitmap`、并发重复解码释放多余副本（保留缓存中可能仍被控件绘制的位图不做硬释放），日志脱敏为 `Path.GetFileName(path)`。
+  - **LOW**：`TouchpadPage` 在 `finally` 释放 `_busy` 后再调 `RefreshState()`；`TouchscreenController.CleanupMachineState` 增加 `DiscoverDisabledControllerId()` 兜底（启用失败时写回记录并返回 `false`）；`DisplayColorProfile` 用 `ulong` 防 ICC 偏移溢出；`ControlPanelPage.CreateChoiceGroup`/`CreateChoiceGrid` 改用固定宽/高 spacer 行列实现严格等宽等高；`NotificationOverlay` 将 `WindowCompositionAttributeData.SizeOfData` 改为 `nuint`，并让 `PresentLayeredSurface` 失败时返回 `false` 以便回退托盘气泡；`EyeCareService` 记录启动期 `BrightnessRhythm` 启动失败并在唤醒时重试；`ExternalBrightnessService.RefreshAsync` 用 `_refreshRequested` 合并探测期间的热插拔事件；`AudioMenu` 改用 `MicrophoneSceneController.CachedScene` 并后台异步读写 COM。
+- **调用链与并发自审**：已逐项核对 `BrightnessRhythm`（`_generation` 阻止旧 `Tick` 回写）、`ExternalBrightnessService`（退出 `finally` 后复检 `_refreshRequested` 防丢事件）、`PrivilegedHardware`（任务端 `TryOpenExisting` 不建高完整性互斥量）、`DriverTransferService`（取消不销毁仍在运行的 `_activeTransferProcess`）。
+- **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过。未在真实多屏、吊死 WMI provider、跨完整性抢锁、无扩展名支持站 PE 包或卸载清理中逐一实测。

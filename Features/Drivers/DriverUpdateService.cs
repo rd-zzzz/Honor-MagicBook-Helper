@@ -397,6 +397,14 @@ internal sealed partial class DriverUpdateService
         if (dialog.ShowDialog(owner) != DialogResult.OK)
             throw new OperationCanceledException(cancellationToken);
 
+        var saveRoot = Path.GetFullPath(ApplicationUpdateService.DriverUpdateRoot).TrimEnd(Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        if (Path.GetFullPath(dialog.FileName).StartsWith(saveRoot, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(L.T(
+                "Выберите другую папку: временная папка обновлений очищается при следующем запуске.",
+                "Choose a different folder: the update staging folder is cleared on the next launch.",
+                "请选择其他文件夹，更新暂存目录会在下次启动时清空。"));
+
         Directory.CreateDirectory(packageDirectory);
         var packagePath = Path.Combine(packageDirectory, "package" + extension);
         // An incomplete file must not end up under the package name: the hash check
@@ -485,38 +493,50 @@ internal sealed partial class DriverUpdateService
                         "驱动下载不完整，文件大小与预期不符。"));
             }
 
-            // Verify SHA-256 on the .part file when the catalog supplies one (platform packages
-            // do; support-site packages omit it and rely on Authenticode verification below).
-            if (!string.IsNullOrWhiteSpace(update.Sha256))
+            // Run post-download hashing, extraction, and Authenticode checks off the UI thread.
+            var (fileToSave, verifiedPackagePath) = await Task.Run(async () =>
             {
-                await using var partialStream = File.OpenRead(partialPath);
-                var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(partialStream, cancellationToken));
-                if (!actualHash.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException(L.T(
-                        "Контрольная сумма пакета драйвера не совпадает.",
-                        "The driver package checksum does not match.",
-                        "驱动包校验和不匹配。"));
-            }
+                if (!string.IsNullOrWhiteSpace(update.Sha256))
+                {
+                    await using var partialStream = File.OpenRead(partialPath);
+                    var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(partialStream, cancellationToken));
+                    if (!actualHash.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException(L.T(
+                            "Контрольная сумма пакета драйвера не совпадает.",
+                            "The driver package checksum does not match.",
+                            "驱动包校验和不匹配。"));
+                }
 
-            File.Move(partialPath, packagePath, overwrite: true);
+                // Detect real file type when the URL omitted a usable extension so standalone
+                // PEs get a .exe extension and always go through Authenticode verification.
+                var resolvedExtension = DetectPackageExtension(partialPath) ?? extension;
+                var finalPackagePath = resolvedExtension.Equals(extension, StringComparison.OrdinalIgnoreCase)
+                    ? packagePath
+                    : Path.Combine(packageDirectory, "package" + resolvedExtension);
+                File.Move(partialPath, finalPackagePath, overwrite: true);
 
-            var fileToSave = packagePath;
-            if (IsZipPackage(packagePath))
-            {
-                Directory.CreateDirectory(extractDirectory);
-                DriverArchive.Extract(packagePath, extractDirectory);
-                ExtractNestedArchivesSafely(extractDirectory);
-                var installer = Directory.GetFiles(extractDirectory, "*.exe", SearchOption.AllDirectories)
-                    .OrderByDescending(path => new FileInfo(path).Length)
-                    .FirstOrDefault();
-                if (installer is not null)
-                    fileToSave = installer;
-            }
-            // By this point the host has already been checked - both the original and the final one after all
-            // redirects - so the publisher is not restricted: for the installer
-            // it is enough to check that the signature is valid.
-            if (Path.GetExtension(fileToSave).Equals(".exe", StringComparison.OrdinalIgnoreCase))
-                VerifyInstallerSignature(fileToSave);
+                var candidate = finalPackagePath;
+                if (IsZipPackage(finalPackagePath))
+                {
+                    Directory.CreateDirectory(extractDirectory);
+                    DriverArchive.Extract(finalPackagePath, extractDirectory);
+                    ExtractNestedArchivesSafely(extractDirectory);
+                    var installer = Directory.GetFiles(extractDirectory, "*.exe", SearchOption.AllDirectories)
+                        .OrderByDescending(path => new FileInfo(path).Length)
+                        .FirstOrDefault();
+                    if (installer is not null)
+                        candidate = installer;
+                }
+
+                var candidateExt = Path.GetExtension(candidate);
+                if (candidateExt.Equals(".exe", StringComparison.OrdinalIgnoreCase)
+                    || candidateExt.Equals(".msi", StringComparison.OrdinalIgnoreCase)
+                    || IsPeExecutable(candidate))
+                    VerifyInstallerSignature(candidate);
+
+                return (candidate, finalPackagePath);
+            }, cancellationToken);
+            packagePath = verifiedPackagePath;
 
             if (owner is Control control && control.IsDisposed)
                 throw new OperationCanceledException(cancellationToken);
@@ -531,12 +551,9 @@ internal sealed partial class DriverUpdateService
                         $"文件 {Path.GetFileName(destinationPath)} 已存在。是否替换？"),
                     dialog.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                 throw new OperationCanceledException(cancellationToken);
-            File.Copy(fileToSave, destinationPath, overwrite: true);
+            await Task.Run(() => File.Copy(fileToSave, destinationPath, overwrite: true), cancellationToken);
             AppLog.Info($"Saved verified driver package to {destinationPath}");
 
-            // The person chose where the package goes; this directory is only the staging
-            // area. If saved inside the staging folder itself, skip immediate deletion here
-            // (note: RemoveUpdateLeftovers clears DriverUpdateRoot on the next startup).
             if (!destinationPath.StartsWith(
                     packageDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 TryDeleteDirectory(packageDirectory);
@@ -583,6 +600,28 @@ internal sealed partial class DriverUpdateService
         using var stream = File.OpenRead(path);
         return stream.Read(signature) == signature.Length
             && signature[0] == (byte)'P' && signature[1] == (byte)'K';
+    }
+
+    private static bool IsPeExecutable(string path)
+    {
+        Span<byte> signature = stackalloc byte[2];
+        using var stream = File.OpenRead(path);
+        return stream.Read(signature) == signature.Length
+            && signature[0] == (byte)'M' && signature[1] == (byte)'Z';
+    }
+
+    private static string? DetectPackageExtension(string path)
+    {
+        Span<byte> signature = stackalloc byte[4];
+        using var stream = File.OpenRead(path);
+        var read = stream.Read(signature);
+        if (read >= 2 && signature[0] == (byte)'M' && signature[1] == (byte)'Z')
+            return ".exe";
+        if (read >= 4 && signature[0] == (byte)'P' && signature[1] == (byte)'K')
+            return ".zip";
+        if (read >= 4 && signature[0] == 0xD0 && signature[1] == 0xCF && signature[2] == 0x11 && signature[3] == 0xE0)
+            return ".msi";
+        return null;
     }
 
     private static readonly SearchValues<char> InvalidFileNameChars =

@@ -55,22 +55,38 @@ internal static class WallpaperThumbnails
         }
 
         var picture = Load(path);
+        Bitmap? duplicate = null;
+        Bitmap? result;
         lock (Gate)
         {
-            if (!Cache.ContainsKey(path))
+            if (Cache.TryGetValue(path, out var existing) && existing.Stamp == stamp)
             {
-                Order.Add(path);
-                if (Order.Count > MaxEntries)
-                {
-                    Cache.Remove(Order[0]);
-                    Order.RemoveAt(0);
-                }
+                // Another thread finished decoding the same file first: keep its entry and
+                // dispose the redundant bitmap that was never handed to any control.
+                duplicate = picture;
+                result = existing.Picture;
             }
+            else
+            {
+                if (!Cache.ContainsKey(path))
+                {
+                    Order.Add(path);
+                    if (Order.Count > MaxEntries)
+                    {
+                        Cache.Remove(Order[0]);
+                        Order.RemoveAt(0);
+                    }
+                }
 
-            Cache[path] = new Entry(stamp, picture);
+                // Evicted/replaced bitmaps may still be referenced by a live picker tile until
+                // the popup closes, so we intentionally avoid disposing them here.
+                Cache[path] = new Entry(stamp, picture);
+                result = picture;
+            }
         }
 
-        return picture;
+        duplicate?.Dispose();
+        return result;
     }
 
     private static Bitmap? Load(string path)
@@ -89,22 +105,30 @@ internal static class WallpaperThumbnails
             var height = Math.Max(1, (int)Math.Round(source.Height * ratio));
 
             var bitmap = new Bitmap(Size.Width, Size.Height, PixelFormat.Format32bppPArgb);
-            using (var graphics = Graphics.FromImage(bitmap))
+            try
             {
-                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                graphics.DrawImage(
-                    source,
-                    new Rectangle((Size.Width - width) / 2, (Size.Height - height) / 2, width, height));
-            }
+                using (var graphics = Graphics.FromImage(bitmap))
+                {
+                    graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    graphics.DrawImage(
+                        source,
+                        new Rectangle((Size.Width - width) / 2, (Size.Height - height) / 2, width, height));
+                }
 
-            return bitmap;
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
         }
         catch (Exception exception)
         {
             // A file the shell listed but cannot decode is not an error to report: the tile is
             // left blank and everything else keeps working.
-            AppLog.Info($"Could not read the picture {path}: {exception.Message}");
+            AppLog.Info($"Could not read the picture {Path.GetFileName(path)}: {exception.Message}");
             return null;
         }
     }

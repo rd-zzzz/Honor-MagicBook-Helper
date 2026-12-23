@@ -65,10 +65,6 @@ internal sealed class OverviewPage : ControlPanelPage
     private Label _networkValue = null!;
     private Label _sensorStale = null!;
     private FlatActionButton _sensorBindLink = null!;
-    // Machines without the Intel RAPL domains have no package power to show: the processor
-    // cell then carries temperature and load only, instead of a third reading that is
-    // always a dash.
-    private bool _hasProcessorPower;
     private readonly System.Windows.Forms.Timer _systemTimer = new() { Interval = SystemSampleIntervalMilliseconds };
     // The last firmware snapshot: the strip mixes it with the fresh system values, so it
     // has to be kept between ticks.
@@ -223,7 +219,6 @@ internal sealed class OverviewPage : ControlPanelPage
         _sensorBindLink.Click += (_, _) => Owner.OpenBackgroundAccess();
         var rowHeight = AppTheme.LegendFont.Height + Owner.Scale(Metrics.Space2) + AppTheme.BaseFont.Height;
 
-        _hasProcessorPower = PowerSensors.ProcessorAvailable();
         var columns = 3;
         var strip = new TableLayoutPanel
         {
@@ -696,7 +691,7 @@ internal sealed class OverviewPage : ControlPanelPage
         _cpuValue.Text = FormatProcessor(
             _state.CpuTemperature,
             system.CpuLoadPercent,
-            _hasProcessorPower ? system.CpuPackageWatts : null);
+            system.CpuPackageWatts);
         _fanValue.Text = FormatFans(_state.Fan1Rpm, _state.Fan2Rpm);
         // The sign is the whole meaning here: the same number is a drain on battery and a
         // charge on AC, and the cell has no room for the sentence that would say so.

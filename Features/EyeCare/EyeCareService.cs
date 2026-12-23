@@ -100,7 +100,11 @@ internal sealed class EyeCareService : IDisposable
             SyncLocked("startup");
             SyncLutLocked("startup");
             if (HardwareSettings.EyeCareNaturalLight)
+            {
                 _rhythm.Start();
+                if (!_rhythm.IsActive)
+                    AppLog.Info("Brightness rhythm did not start at startup; will retry on resume or display change");
+            }
 
             // Nothing changes by itself until the next whole hour or the next six-hour block,
             // so the timer is armed for that moment instead of ticking every half minute.
@@ -297,6 +301,8 @@ internal sealed class EyeCareService : IDisposable
         {
             SyncLocked("resume", force: true);
             SyncLutLocked("resume", force: true);
+            if (HardwareSettings.EyeCareNaturalLight && !_rhythm.IsActive)
+                _rhythm.Start();
             ArmLocked();
         }
     }

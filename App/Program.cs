@@ -99,8 +99,8 @@ internal static class Program
 
             // Child process of the drivers window: it works silently and passes
             // the result in a file, so it does not need the MessageBox wrappers.
-            "--export-drivers" => DriverTransferService.Export(value),
-            "--import-drivers" => DriverTransferService.Import(value),
+            "--export-drivers" => DriverTransferService.Export(value, args.Length > 2 ? args[2] : null),
+            "--import-drivers" => DriverTransferService.Import(value, args.Length > 2 ? args[2] : null),
 
             "--install-privileged-tasks" => Interactive(InstallPrivilegedTasks, value),
             "--uninstall-privileged-tasks" => Interactive(UninstallPrivilegedTasks, value),

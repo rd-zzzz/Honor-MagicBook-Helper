@@ -172,15 +172,18 @@ internal static class TouchscreenController
         try
         {
             var stored = ReadStoredControllerId();
-            if (!string.IsNullOrEmpty(stored)
-                && Locate(stored, out var deviceInstance)
+            var targetId = !string.IsNullOrEmpty(stored) ? stored : DiscoverDisabledControllerId();
+            if (!string.IsNullOrEmpty(targetId)
+                && Locate(targetId, out var deviceInstance)
                 && IsDisabled(deviceInstance))
             {
                 var enableResult = NativeMethods.CM_Enable_DevNode(deviceInstance, 0);
                 if (enableResult != 0)
                 {
+                    if (string.IsNullOrEmpty(stored))
+                        WriteStoredControllerId(targetId);
                     AppLog.Error(
-                        $"Could not re-enable touchscreen controller '{stored}' during cleanup (code {enableResult}); " +
+                        $"Could not re-enable touchscreen controller '{targetId}' during cleanup (code {enableResult}); " +
                         "keeping HKLM record so it can still be recovered");
                     return false;
                 }

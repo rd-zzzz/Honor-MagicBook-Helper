@@ -202,17 +202,19 @@ internal static class HardwareSensorController
 
     private static void RewriteSnapshot(Func<HardwareSensorSnapshot, HardwareSensorSnapshot> change)
     {
-        var raw = HardwareSettings.SensorSnapshot;
-        var parts = raw?.Split('|');
-        // The first field is the request ID of the read that wrote this snapshot; the task
-        // that produced it is matched by that ID, so it has to survive the rewrite.
-        if (parts is not { Length: >= 2 } || string.IsNullOrEmpty(parts[0]))
-            return;
+        HardwareSettings.RewriteSensorSnapshot(raw =>
+        {
+            var parts = raw?.Split('|');
+            // The first field is the request ID of the read that wrote this snapshot; the task
+            // that produced it is matched by that ID, so it has to survive the rewrite.
+            if (parts is not { Length: >= 2 } || string.IsNullOrEmpty(parts[0]))
+                return null;
 
-        if (!HardwareSensorSnapshot.TryParse(raw, out var snapshot) || !snapshot.IsFresh)
-            return;
+            if (!HardwareSensorSnapshot.TryParse(raw, out var snapshot) || !snapshot.IsFresh)
+                return null;
 
-        HardwareSettings.SensorSnapshot = change(snapshot).Serialize(parts[0]);
+            return change(snapshot).Serialize(parts[0]);
+        });
     }
 
     // Response 02 08: bytes 1-2 are the actual speed, 3-4 the target the firmware is driving toward.

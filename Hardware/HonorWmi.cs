@@ -79,6 +79,7 @@ internal sealed class HonorWmiSession : IDisposable
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
+            var invoked = false;
             try
             {
                 var instance = GetInstance();
@@ -86,6 +87,7 @@ internal sealed class HonorWmiSession : IDisposable
                 var input = new byte[64];
                 BitConverter.GetBytes(command).CopyTo(input, 0);
                 parameters["u8Input"] = input;
+                invoked = true;
                 using var result = instance.InvokeMethod(
                     "OemWMIfun",
                     parameters,
@@ -120,9 +122,13 @@ internal sealed class HonorWmiSession : IDisposable
                     "Ошибка HONOR BIOS WMI: ",
                     "HONOR BIOS WMI error: ",
                     "荣耀 BIOS WMI 错误：") + exception.Message, exception);
-                // Drop the cached instance so the next attempt reconnects.
+                // Drop the cached instance so the next call reconnects.
                 _instance?.Dispose();
                 _instance = null;
+                // Never retry after InvokeMethod has been entered: a timeout can arrive
+                // after BIOS already ran the command, and repeating it would write twice.
+                if (invoked)
+                    break;
             }
         }
 

@@ -183,7 +183,10 @@ internal sealed class KeepAwakeService : IDisposable
         int generation;
         lock (_gate)
         {
-            if (_disposed || !_active)
+            if (_disposed
+                || !_active
+                || _expiresAtUtc is not { } expiry
+                || expiry > DateTime.UtcNow)
                 return;
             wasActive = _active;
             _active = false;

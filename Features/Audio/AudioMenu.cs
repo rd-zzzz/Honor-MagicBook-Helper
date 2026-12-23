@@ -34,17 +34,18 @@ internal static class AudioMenu
 
         var microphone = menu.AddSubMenu(
             L.T("Микрофон", "Microphone", "麦克风拾音"));
-        var scene = AudioController.Microphone;
+        var scene = AudioController.CachedMicrophone;
+        _ = Task.Run(MicrophoneSceneController.Read);
         foreach (var value in new[] { MicrophoneScene.Single, MicrophoneScene.Group, MicrophoneScene.Ambient })
         {
             var target = value;
             microphone.AddItem(
                 MicrophoneSceneController.Name(target),
-                () =>
+                () => _ = Task.Run(() =>
                 {
                     if (!MicrophoneSceneController.Write(target))
                         AppLog.Error($"Could not switch microphone pickup mode to {target}");
-                },
+                }),
                 @checked: scene == target);
         }
     }

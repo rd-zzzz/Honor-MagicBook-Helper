@@ -168,7 +168,7 @@ internal sealed class BatteryPage : ControlPanelPage
         // no room for (cycles, voltage, model). It sits on the right side of the reading row
         // rather than taking a separate line underneath.
         var reportText = L.T("Выгрузить отчёт", "Export report", "导出报告");
-        var enableText = L.T("Включить DPS и повторить", "Enable DPS and retry", "启用诊断策略服务并重试");
+        var enableText = L.T("Включить службу диагностики и повторить", "Enable Diagnostic Policy Service and retry", "启用诊断策略服务并重试");
 
         _reportButton = CreateActionButton(reportText, ActionButtonWidth(reportText), icon: PanelIcon.Download);
         _reportButton.Margin = Padding.Empty;
@@ -356,7 +356,7 @@ internal sealed class BatteryPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Режим питания Windows", "Windows power mode", "Windows 电源模式"),
-            L.T("Выбор «Производительности» включает высокую производительность. Остальные режимы не требуют прав администратора.",
+            L.T("Выбор «Производительности» включает высокую производительность.",
                 "Controls the Windows power mode. Best performance also turns on high performance.",
                 "调节 Windows 电源模式。选择最佳性能会同步开启高性能模式。"),
             out var titleStatus,
@@ -590,7 +590,7 @@ internal sealed class BatteryPage : ControlPanelPage
             _powerPlanNote!.SetText(string.Format(
                 L.T("Сейчас активна схема «{0}». Режим питания работает только в «Сбалансированной».",
                     "Active plan is {0}. Power mode only takes effect on the Balanced plan.",
-                    "当前电源计划为「{0}」，切换回「平衡」后电源模式才会生效，且用电池更省电。"),
+                    "当前计划为「{0}」，切回「平衡」后电源模式才会生效。"),
                 planName));
             _powerPlanNote.Visible = true;
             _switchBalancedButton!.Visible = true;
@@ -741,9 +741,9 @@ internal sealed class BatteryPage : ControlPanelPage
             _performanceSwitch.Enabled = false;
             _performanceTitleStatus.Text = "HUNTER";
             _performanceHint.Text = L.T(
-                "Включён HUNTER: режимом управляет HONOR PC Manager.",
-                "HUNTER is active: the mode is controlled by HONOR PC Manager.",
-                "已进入 HUNTER 模式，由荣耀电脑管家控制。");
+                "Включён HUNTER, режимом управляет HONOR PC Manager.",
+                "HUNTER is active, controlled by HONOR PC Manager.",
+                "已进入 HUNTER 模式，由电脑管家控制。");
         }
         else
         {
@@ -795,9 +795,9 @@ internal sealed class BatteryPage : ControlPanelPage
             if (HardwareSettings.HunterModeActive)
             {
                 SetStatus(_powerModeStatus, L.T(
-                    "Включён HUNTER: режимом управляет HONOR PC Manager.",
-                    "HUNTER is active: the mode is controlled by HONOR PC Manager.",
-                    "已进入 HUNTER 模式，由荣耀电脑管家控制。"), AppTheme.Danger);
+                    "Включён HUNTER, режимом управляет HONOR PC Manager.",
+                    "HUNTER is active, controlled by HONOR PC Manager.",
+                    "已进入 HUNTER 模式，由电脑管家控制。"), AppTheme.Danger);
                 RefreshWindowsPowerMode();
                 return;
             }
@@ -1021,8 +1021,8 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _healthValue.Text = "—";
         _healthNote.Text = L.T(
-            "Ёмкость батареи не прочитана: прошивка её не сообщает.",
-            "The battery capacity could not be read: the firmware does not report it.",
+            "Ёмкость батареи не прочитана, прошивка её не сообщает.",
+            "The battery capacity could not be read, the firmware does not report it.",
             "未读取到电池容量，固件未提供这项数据。");
         _batteryConditionSection?.Arrange();
     }

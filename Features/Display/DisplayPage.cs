@@ -401,9 +401,9 @@ internal sealed class DisplayPage : ControlPanelPage
 
         var section = CreateSection(
             L.T("Яркость внешних мониторов", "External display brightness", "外接显示器亮度"),
-            L.T("Аппаратная регулировка через DDC/CI.",
-                "Hardware brightness over DDC/CI.",
-                "通过 DDC/CI 调节外接屏硬件亮度。"),
+            L.T("Напрямую регулирует яркость внешних мониторов.",
+                "Adjusts external monitor brightness directly.",
+                "直接调节外接显示器亮度。"),
             PanelIcon.Display);
         _externalSection = section;
         if (_colorSection is not null)
@@ -491,9 +491,9 @@ internal sealed class DisplayPage : ControlPanelPage
         };
         section.Controls.Add(_externalSync);
         section.Controls.Add(CreateDescription(L.T(
-            "Клавиши яркости, жест тачпада и изменение яркости встроенного экрана меняют внешние мониторы.",
-            "Brightness hotkeys, the touchpad gesture and internal panel brightness changes follow onto external displays.",
-            "亮度快捷键、触控板亮度手势和内置屏幕亮度变化同步调节外接屏。")));
+            "Изменение яркости встроенного экрана меняет внешние мониторы.",
+            "Internal panel brightness changes follow onto external displays.",
+            "内置屏亮度变化时同步调节外接屏。")));
 
         _externalStatus = CreateStatusLabel();
         section.Controls.Add(_externalStatus);
@@ -726,9 +726,9 @@ internal sealed class DisplayPage : ControlPanelPage
                 break;
             case RefreshRateApplyOutcome.SkippedMultiDisplay:
                 SetStatus(_status, L.T(
-                    "Сохранено; автопереключение сработает при работе только со встроенным экраном.",
-                    "Saved; automatic switching will resume when using the built-in screen alone.",
-                    "已保存；将在仅使用内置屏幕时自动切换。"));
+                    "Сохранено. Автопереключение сработает при работе только со встроенным экраном.",
+                    "Saved. Automatic switching will resume when using the built-in screen alone.",
+                    "已保存。将在仅使用内置屏幕时自动切换。"));
                 break;
             case RefreshRateApplyOutcome.Busy:
                 // Keep the user's saved preference instead of reverting it if an earlier
@@ -746,9 +746,9 @@ internal sealed class DisplayPage : ControlPanelPage
                 break;
             default:
                 SetStatus(_status, L.T(
-                    "Сохранено; частота изменится при следующем событии питания.",
-                    "Saved; the rate will follow on the next power event.",
-                    "已保存；将在下次电源变化时切换刷新率。"));
+                    "Сохранено. Частота изменится при следующем событии питания.",
+                    "Saved. The rate will follow on the next power event.",
+                    "已保存。将在下次电源变化时切换刷新率。"));
                 break;
         }
     }
@@ -819,9 +819,9 @@ internal sealed class DisplayPage : ControlPanelPage
         else if (!RefreshRateController.IsSingleDisplay())
         {
             _notice.Text = L.T(
-                "Подключён внешний экран: автопереключение от питания приостановлено, но режим встроенного экрана можно задать вручную.",
-                "External display connected: automatic switching pauses until only the built-in display is active, though manual selection still works.",
-                "已连接外接显示器：随电源自动切换已暂停，手动切换仍可调节内置屏幕。");
+                "Подключён внешний экран. Автопереключение приостановлено, встроенный экран можно задать вручную.",
+                "External display connected. Automatic switching is paused, manual selection still works.",
+                "已连接外接屏，自动切换已暂停，仍可手动调整内置屏。");
         }
         else
         {

@@ -210,9 +210,9 @@ internal sealed class SettingsPage : ControlPanelPage
         section.Controls.Add(CreateLabeledChoiceGroup(
             L.T("Тема Windows", "Windows theme", "Windows 主题"), windowsChoices));
         section.Controls.Add(CreateDescription(L.T(
-            "Меняет тему самой Windows. На эту панель не влияет.",
-            "Switches the theme of Windows itself. This panel is not affected.",
-            "切换 Windows 的深浅色，不影响本面板。")));
+            "Меняет только тему Windows.",
+            "Switches only the Windows theme.",
+            "仅切换系统深浅色。")));
 
         section.Controls.Add(CreateSwitchRule());
 
@@ -226,11 +226,6 @@ internal sealed class SettingsPage : ControlPanelPage
                 _ = ApplyWallpaperSyncAsync(_wallpaperSync.Checked);
         };
         section.Controls.Add(_wallpaperSync);
-
-        section.Controls.Add(CreateDescription(L.T(
-            "Для светлого и тёмного режима выбирается своя картинка.",
-            "A picture is chosen for each mode and set when the mode changes.",
-            "深浅色各选一张图，切换时换成对应的那张。")));
 
         // The slideshow warning is a condition, not a rule of the feature: it only appears
         // where setting a picture would stop something the person is using.
@@ -462,9 +457,9 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Проверка оборудования", "Hardware self-test", "硬件兼容性自检"),
-            L.T("Локально проверяет поддерживаемые интерфейсы и сохраняет обезличенный отчёт.",
-                "Probes supported interfaces locally and saves a sanitized report.",
-                "本地只读探测本机支持的硬件接口，并生成已脱敏报告。"),
+            L.T("Локально проверяет поддерживаемые функции и сохраняет обезличенный отчёт.",
+                "Checks supported hardware features locally and saves a sanitized report.",
+                "检测本机支持的硬件功能并生成脱敏报告。"),
             PanelIcon.SelfTest);
 
         var runText = L.T("Запустить тест", "Run self-test", "开始自检");
@@ -689,11 +684,6 @@ internal sealed class SettingsPage : ControlPanelPage
             Visible = false
         };
         section.Controls.Add(_updateProgress);
-
-        section.Controls.Add(CreateDescription(L.T(
-            "Журнал лежит в %LOCALAPPDATA%\\HonorMagicBookHelper.",
-            "The log lives in %LOCALAPPDATA%\\HonorMagicBookHelper.",
-            "日志位于 %LOCALAPPDATA%\\HonorMagicBookHelper。")));
     }
 
     /// <summary>
@@ -711,9 +701,9 @@ internal sealed class SettingsPage : ControlPanelPage
 
         var section = CreateSectionWithAction(
             L.T("Удаление", "Uninstall", "卸载"),
-            L.T("Удаляет задачу планировщика, автозапуск и сохранённые параметры.",
-                "Removes the scheduled task, the autostart entry and the saved settings.",
-                "删除计划任务、开机自启动和保存的设置。"),
+            L.T("Удаляет задачу, автозапуск и настройки, затем выходит.",
+                "Removes the task, autostart and saved settings, then exits.",
+                "清理权限与设置后退出。"),
             _uninstall,
             PanelIcon.Trash);
 
@@ -1368,7 +1358,7 @@ internal sealed class SettingsPage : ControlPanelPage
                 return;
             _updateResult.ForeColor = AppTheme.Danger;
             var reason = exception is TaskCanceledException or OperationCanceledException or TimeoutException
-                ? L.T("истекло время ожидания.", "the request timed out.", "等待时间过长，已超时。")
+                ? L.T("истекло время ожидания.", "timed out.", "已超时。")
                 : exception.Message;
             _updateResult.Text = L.T(
                 "Не удалось проверить обновление · ", "Could not check for updates · ", "检查更新失败 · ")
@@ -1598,7 +1588,7 @@ internal sealed class SettingsPage : ControlPanelPage
     private static string DescribeUpdateFailure(Exception exception)
     {
         var reason = exception is TaskCanceledException
-            ? L.T("истекло время ожидания.", "the download timed out.", "等待时间过长，已超时。")
+            ? L.T("истекло время ожидания.", "timed out.", "已超时。")
             : exception.Message;
         return L.T("Не удалось обновить программу: ", "Could not update the application: ", "更新失败：")
             + reason;
@@ -1626,8 +1616,8 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         HardwareSettings.ControlPanelBounds = null;
         SetStatus(_windowStatus, L.T(
-            "Положение сброшено: свободное окно откроется в правом нижнем углу.",
-            "The position is reset: a floating window opens in the bottom-right corner.",
-            "已重置：浮动窗口将在右下角打开。"));
+            "Положение сброшено. Свободное окно откроется в правом нижнем углу.",
+            "Position reset. A floating window opens in the bottom-right corner.",
+            "已重置，浮动窗口将在右下角打开。"));
     }
 }

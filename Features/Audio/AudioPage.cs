@@ -69,9 +69,7 @@ internal sealed class AudioPage : ControlPanelPage
     {
         var card = CreateSection(
             L.T("Микрофон", "Microphone", "麦克风拾音"),
-            L.T("Действует для всех приложений.",
-                "Applies to every application.",
-                "对所有应用生效。"),
+            null,
             PanelIcon.Microphone);
 
         var buttons = new List<RadioButton>();

@@ -196,9 +196,9 @@ internal sealed class EyeCarePage : ControlPanelPage
         {
             var modes = CreateSection(
                 L.T("Режимы экрана", "Screen modes", "显示模式"),
-                L.T("Бумажные тона или чуть более мягкий цвет.",
-                    "Paper tones, or slightly softer colour.",
-                    "让画面接近纸张，或略微柔和。"),
+                L.T("Бумажные тона или мягкий цвет.",
+                    "Paper tones or softer colour.",
+                    "让画面接近纸张或更柔和。"),
                 PanelIcon.Palette);
 
             var modeChoices = new List<RadioButton>();
@@ -341,8 +341,8 @@ internal sealed class EyeCarePage : ControlPanelPage
         }
 
         SetStatus(label, _eyeCare.IsScheduledOff
-            ? L.T("Вне расписания: включится само по времени.",
-                "Outside the schedule: it will turn on by time.",
+            ? L.T("Вне расписания, включится по времени.",
+                "Outside the schedule, it will turn on by time.",
                 "不在定时区间内，到时间会自动开启。")
             : L.T("Выключено.", "Off.", "已关闭。"));
     }

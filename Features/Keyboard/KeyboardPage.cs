@@ -113,9 +113,7 @@ internal sealed class KeyboardPage : ControlPanelPage
     {
         var section = CreateSection(
             L.T("Клавиша Windows", "Windows key", "Windows 键"),
-            L.T("Отключает открытие меню Пуск или все сочетания с клавишей Windows.",
-                "Blocks standalone Start menu presses or all Windows key shortcuts.",
-                "可仅屏蔽单按弹出开始菜单，或连同组合键一并禁用。"),
+            null,
             PanelIcon.WinKey);
         _winKeySection = section;
 
@@ -182,10 +180,6 @@ internal sealed class KeyboardPage : ControlPanelPage
     private void BuildTimeoutSection(Card card)
     {
         card.Controls.Add(CreateGroupCaption(L.T("Отключать через", "Turn off after", "熄灭时间")));
-        card.Controls.Add(CreateDescription(
-            L.T("Через сколько времени простоя гаснет подсветка.",
-                "How long the keyboard stays idle before the backlight goes off.",
-                "闲置多久后熄灭背光。")));
         var choices = new List<RadioButton>();
         foreach (var seconds in new ushort[] { 0, 15, 30, 60, 300 })
         {
@@ -210,7 +204,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         card.Controls.Add(CreateGroupCaption(L.T("Расписание", "Schedule", "定时")));
         card.Controls.Add(CreateDescription(
             L.T("Включает и выключает подсветку по часам. Одинаковые часы означают весь день, ручная настройка приостанавливает расписание до следующего переключения.",
-                "Turns the backlight on and off on the hour. Equal hours mean all day; a manual change pauses the schedule until the next switch.",
+                "Turns the backlight on and off on the hour. Equal hours mean all day. A manual change pauses the schedule until the next switch.",
                 "到整点自动开关背光。起止相同即全天，手动调节后暂停到下次切换。")));
 
         _scheduleEnabled = CreateSwitch(
@@ -291,9 +285,7 @@ internal sealed class KeyboardPage : ControlPanelPage
 
         var section = CreateSectionWithAction(
             L.T("Функциональные клавиши", "Function keys", "功能键"),
-            L.T("Выберите действие для каждой клавиши.",
-                "Choose what each key does.",
-                "为每个键选择动作。"),
+            null,
             reset,
             PanelIcon.Keyboard,
             bottomMargin: Owner.Scale(Metrics.Space6));

@@ -216,20 +216,12 @@ internal sealed class DriverManagerForm : Form
     private Panel CreateHeader()
     {
         var title = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
-        var description = L.T(
-            "Проверка и резервное копирование BIOS и драйверов HONOR.",
-            "Check and back up BIOS and HONOR drivers.",
-            "检查并备份 BIOS 与荣耀驱动。");
-        // Measured instead of autosized: the height of the panel is what the window fitting
-        // below adds up, and an autosized label has no height before the first layout pass.
         var titleSize = TextRenderer.MeasureText(title, TitleFont);
-        var descriptionSize = TextRenderer.MeasureText(description, LegendFont);
         var panel = new Panel
         {
             Dock = DockStyle.Top,
             BackColor = _background,
-            Height = titleSize.Height + Scale(Metrics.DriverHeaderTitleGap)
-                + descriptionSize.Height + Scale(Metrics.DriverHeaderBottom)
+            Height = titleSize.Height + Scale(Metrics.DriverHeaderBottom)
         };
         panel.Controls.Add(new Label
         {
@@ -239,16 +231,6 @@ internal sealed class DriverManagerForm : Form
             Size = titleSize,
             Location = new Point(0, 0),
             ForeColor = _foreground,
-            BackColor = _background
-        });
-        panel.Controls.Add(new Label
-        {
-            Text = description,
-            Font = LegendFont,
-            AutoSize = false,
-            Size = descriptionSize,
-            Location = new Point(0, titleSize.Height + Scale(Metrics.DriverHeaderTitleGap)),
-            ForeColor = _muted,
             BackColor = _background
         });
         return panel;
@@ -561,9 +543,9 @@ internal sealed class DriverManagerForm : Form
                 if (!IsDisposed)
                     MessageBox.Show(
                         this,
-                        L.T("Драйверы установлены, но обновить список не удалось. Нажмите «Обновить» позже.",
-                            "Drivers were installed, but the list could not be refreshed. Click Refresh later.",
-                            "驱动已安装，但无法刷新列表，请稍后点击刷新。"),
+                        L.T("Драйверы установлены, но обновить список не удалось. Нажмите «Обновить список» позже.",
+                            "Drivers were installed, but the list could not be refreshed. Click Refresh list later.",
+                            "驱动已安装，但无法刷新列表，请稍后点击刷新列表。"),
                         Text,
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Warning);

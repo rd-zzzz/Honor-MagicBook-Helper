@@ -77,7 +77,7 @@ internal sealed class HonorServicesPage : ControlPanelPage
             L.T("Горячие клавиши и подсказки", "Hotkeys and pop-ups", "快捷键与提示"),
             L.T("Отключите, чтобы работать рядом с HONOR PC Manager без повторного срабатывания клавиш.",
                 "Turn off to coexist with HONOR PC Manager without triggering shortcuts twice.",
-                "关闭后可与荣耀电脑管家共存，不会重复触发快捷键。"),
+                "关闭后可与电脑管家共存，不会重复触发快捷键。"),
             PanelIcon.Keyboard);
 
         _hotkeysEnabled = CreateSwitch(
@@ -93,8 +93,8 @@ internal sealed class HonorServicesPage : ControlPanelPage
         hotkeysSection.Controls.Add(_hotkeysEnabled);
 
         _hotkeysNote = CreateDescription(L.T(
-            "Клавиши и карточки переданы PC Manager. Состояние режима и подсветки обновляется тихо.",
-            "Shortcuts and pop-ups are left to PC Manager. Mode and backlight states still sync silently.",
+            "Клавиши и карточки переданы HONOR PC Manager. Состояние режима и подсветки обновляется тихо.",
+            "Shortcuts and pop-ups are left to HONOR PC Manager. Mode and backlight states still sync silently.",
             "已让给电脑管家。性能模式与背光状态仍会静默同步。"));
         hotkeysSection.Controls.Add(_hotkeysNote);
         UpdateHotkeysNote(HardwareSettings.FunctionHotkeysEnabled);
@@ -413,8 +413,8 @@ internal sealed class HonorServicesPage : ControlPanelPage
             ? localTime.ToString("HH:mm:ss")
             : localTime.ToString("yyyy-MM-dd HH:mm");
         var target = result.Target == "security"
-            ? L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护组件")
-            : L.T("Службы HONOR", "HONOR services", "荣耀后台服务");
+            ? L.T("Защита QiAnXin", "QiAnXin protection", "奇安信防护")
+            : L.T("Службы HONOR", "HONOR services", "荣耀服务");
 
         var hasError = !string.IsNullOrWhiteSpace(result.Error) || result.ProcessesRemaining > 0;
         if (!hasError && result.Services == 0 && result.ProcessesStopped == 0)
@@ -471,9 +471,9 @@ internal sealed class HonorServicesPage : ControlPanelPage
         else
         {
             line = string.Format(
-                L.T("{0}  остановлено служб {1} · завершено процессов {2}",
-                    "{0}  services stopped {1} · processes ended {2}",
-                    "{0}  已停用 {1} 个服务，结束 {2} 个进程"),
+                L.T("{0}  отключено служб {1} · завершено процессов {2}",
+                    "{0}  services disabled {1} · processes ended {2}",
+                    "{0}  已禁用 {1} 个服务，结束 {2} 个进程"),
                 time, result.Services, result.ProcessesStopped);
         }
 
@@ -499,8 +499,8 @@ internal sealed class HonorServicesPage : ControlPanelPage
         if (installed == 0)
         {
             return core
-                ? L.T("PC Manager не установлен, служб нет.", "PC Manager is not installed, no services.", "电脑管家未安装，无服务可操作。")
-                : L.T("Защита QiAnXin не установлена, служб нет.", "QiAnXin protection is not installed, no services.", "奇安信防护未安装，无服务可操作。");
+                ? L.T("Службы HONOR не установлены.", "HONOR services are not installed.", "未安装荣耀服务，无需操作。")
+                : L.T("Защита QiAnXin не установлена.", "QiAnXin protection is not installed.", "未安装奇安信防护，无需操作。");
         }
 
         var running = states.Count(state => state.Installed && state.Running);

@@ -3245,3 +3245,12 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - **LOW**：`TouchpadPage` 在 `finally` 释放 `_busy` 后再调 `RefreshState()`；`TouchscreenController.CleanupMachineState` 增加 `DiscoverDisabledControllerId()` 兜底（启用失败时写回记录并返回 `false`）；`DisplayColorProfile` 用 `ulong` 防 ICC 偏移溢出；`ControlPanelPage.CreateChoiceGroup`/`CreateChoiceGrid` 改用固定宽/高 spacer 行列实现严格等宽等高；`NotificationOverlay` 将 `WindowCompositionAttributeData.SizeOfData` 改为 `nuint`，并让 `PresentLayeredSurface` 失败时返回 `false` 以便回退托盘气泡；`EyeCareService` 记录启动期 `BrightnessRhythm` 启动失败并在唤醒时重试；`ExternalBrightnessService.RefreshAsync` 用 `_refreshRequested` 合并探测期间的热插拔事件；`AudioMenu` 改用 `MicrophoneSceneController.CachedScene` 并后台异步读写 COM。
 - **调用链与并发自审**：已逐项核对 `BrightnessRhythm`（`_generation` 阻止旧 `Tick` 回写）、`ExternalBrightnessService`（退出 `finally` 后复检 `_refreshRequested` 防丢事件）、`PrivilegedHardware`（任务端 `TryOpenExisting` 不建高完整性互斥量）、`DriverTransferService`（取消不销毁仍在运行的 `_activeTransferProcess`）。
 - **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过。未在真实多屏、吊死 WMI provider、跨完整性抢锁、无扩展名支持站 PE 包或卸载清理中逐一实测。
+
+## 101. 前端页面文案去冗余与术语统一（2.23.6）
+
+- **范围**：遍历全部 13 个前端 UI 文件（466 处 `L.T(...)` 文案），按文案规则完成精简、去内部术语与三语一致性修订。
+- **改动摘要**：
+  - 删除冗余说明与页面副标题：`KeyboardPage`（Windows 键、熄灭时间、功能键）、`AudioPage`（麦克风拾音）、`SettingsPage`（随主题切换壁纸、日志 `%LOCALAPPDATA%` 路径）、`TouchpadPage`（`_gestureDefault` 提示行及字段）、`DriverManagerForm`（窗口标题下重复副标题）。
+  - 去除内部术语与过长描述：`DisplayPage`（外接屏亮度说明去掉 `DDC/CI`、精简联动说明及外接屏提示）、`Battery/Page`（EN/RU 将 `DPS` 改为 `Diagnostic Policy Service` / 服务全称，删去 RU 多余说教与 ZH 多余「且用电池更省电」）、`SettingsPage`（「仅切换系统深浅色」、「检测本机支持的硬件功能并生成脱敏报告」、「清理权限与设置后退出」、「已超时。」）、`TouchpadPage`（「关闭后触摸屏停止响应。」）、`EyeCarePage`（精简显示模式说明）。
+  - 统一术语与标点：`ServicesPage` 统一 `电脑管家` / `HONOR PC Manager`、`奇安信防护`、`荣耀服务`、`禁用` 及「未安装」提示；`DriverManagerForm` 提示语对齐按钮名「刷新列表」；消除 `DisplayPage`、`KeyboardPage`（EN）、`Battery/Page`（EN/RU）、`EyeCarePage`（EN/RU）、`SettingsPage` 中的冒号与分号串句。
+- **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过；未在 225% DPI / 俄语环境下逐页目视确认换行与留白。

@@ -17,7 +17,6 @@ internal sealed class TouchpadPage : ControlPanelPage
     private CheckBox? _volumeGesture;
     private CheckBox? _controlCenterGesture;
     private CheckBox? _windowCornerGesture;
-    private Label _gestureDefault = null!;
     private Label? _gestureStatus;
     private CheckBox? _touchscreen;
     private Label? _touchscreenNote;
@@ -182,17 +181,6 @@ internal sealed class TouchpadPage : ControlPanelPage
             PanelIcon.WindowCorner,
             TouchpadEdgeGesture.WindowCorners);
 
-        _gestureDefault = new Label
-        {
-            AutoSize = false,
-            Height = LineHeight(AppTheme.LegendFont),
-            Font = AppTheme.LegendFont,
-            ForeColor = AppTheme.Muted,
-            BackColor = AppTheme.Background,
-            Margin = new Padding(0, 0, 0, 0)
-        };
-        card.Controls.Add(_gestureDefault);
-
         _gestureStatus = CreateStatusLabel();
         card.Controls.Add(_gestureStatus);
     }
@@ -214,9 +202,9 @@ internal sealed class TouchpadPage : ControlPanelPage
     {
         var card = CreateSection(
             L.T("Сенсорный экран", "Touchscreen", "触摸屏"),
-            L.T("При выключении действует так же, как отключение в диспетчере устройств.",
-                "Turning it off is the same as disabling the touchscreen in Device Manager.",
-                "关闭后相当于在设备管理器中禁用触摸屏。"),
+            L.T("При выключении сенсорный экран перестаёт отвечать.",
+                "Turning it off stops touchscreen input.",
+                "关闭后触摸屏停止响应。"),
             PanelIcon.Touchscreen);
 
         _touchscreen = CreateSwitch(
@@ -268,20 +256,10 @@ internal sealed class TouchpadPage : ControlPanelPage
                 : string.Empty;
             _feelDefault.Visible = _feelDefault.Text.Length > 0;
         }
-        var gestureDefault = false;
-        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.Brightness, _brightnessGesture);
-        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.Volume, _volumeGesture);
-        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.ControlCenter, _controlCenterGesture);
-        gestureDefault |= SynchronizeGesture(TouchpadEdgeGesture.WindowCorners, _windowCornerGesture);
-        if (_gestureDefault is not null)
-        {
-            _gestureDefault.Text = gestureDefault
-                ? L.T("Жесты, которые вы не меняли, остаются включёнными.",
-                    "Gestures you have not changed stay on.",
-                    "未改动的手势保持开启。")
-                : string.Empty;
-            _gestureDefault.Visible = _gestureDefault.Text.Length > 0;
-        }
+        SynchronizeGesture(TouchpadEdgeGesture.Brightness, _brightnessGesture);
+        SynchronizeGesture(TouchpadEdgeGesture.Volume, _volumeGesture);
+        SynchronizeGesture(TouchpadEdgeGesture.ControlCenter, _controlCenterGesture);
+        SynchronizeGesture(TouchpadEdgeGesture.WindowCorners, _windowCornerGesture);
 
         if (_touchscreen is not null)
             _ = RefreshTouchscreenAsync();

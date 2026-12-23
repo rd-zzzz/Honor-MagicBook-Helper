@@ -730,9 +730,9 @@ internal sealed class SettingsPage : ControlPanelPage
     private bool ConfirmCleanUp() => MessageBox.Show(
         Owner,
         L.T(
-            "Очистить и выйти?\n\nБудут удалены задача планировщика, автозапуск и сохранённые параметры, а отключённый сенсорный экран будет снова включён, после чего приложение закроется. Файл exe нужно удалить вручную. Предел заряда хранится в оборудовании и не изменится, задайте его заранее.",
-            "Clean up and exit?\n\nThe scheduled task, the autostart entry and the saved settings are removed, a disabled touchscreen is re-enabled, then the application closes. Delete the exe file yourself afterwards. The charge limit is stored in the hardware and stays as it is, set it first if you need to.",
-            "要清理并退出吗？\n\n会删除计划任务、开机自启动和保存的设置，若触摸屏当前处于关闭状态也会重新启用，然后退出。之后需要手动删除 exe 文件。充电上限保存在硬件里，不会改变，请自行修改。"),
+            "Очистить и выйти?\n\nБудут удалены задача планировщика, автозапуск, временные файлы и сохранённые параметры, а отключённый сенсорный экран будет снова включён, после чего приложение закроется. Файл exe нужно удалить вручную. Предел заряда и включение при открытии крышки хранятся в оборудовании и не изменятся, задайте их заранее.",
+            "Clean up and exit?\n\nThe scheduled task, autostart entry, temporary files and saved settings are removed, a disabled touchscreen is re-enabled, then the application closes. Delete the exe file yourself afterwards. The charge limit and lid-open power-on live in the hardware and stay as they are, change them first if you need to.",
+            "要清理并退出吗？\n\n会删除计划任务、开机自启动、临时文件和保存的设置，若触摸屏当前处于关闭状态也会重新启用，然后退出。之后需要手动删除 exe 文件。充电上限和开盖开机保存在硬件里，不会改变，请自行修改。"),
         "Honor MagicBook Helper",
         MessageBoxButtons.YesNo,
         MessageBoxIcon.Warning) == DialogResult.Yes;

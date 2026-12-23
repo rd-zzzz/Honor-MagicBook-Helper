@@ -565,25 +565,26 @@ internal static class Program
     private static bool UninstallPrivilegedTasks(string? _)
     {
         PrivilegedHardware.RemoveRegistered();
-        RevokePrivilegedGrantsBestEffort();
-        return true;
+        return RevokePrivilegedGrantsBestEffort();
     }
 
     private static bool RemovePrivilegedTask(string? _)
     {
         PrivilegedHardware.RemoveRegistered();
-        RevokePrivilegedGrantsBestEffort();
-        return true;
+        return RevokePrivilegedGrantsBestEffort();
     }
 
-    private static void RevokePrivilegedGrantsBestEffort()
+    private static bool RevokePrivilegedGrantsBestEffort()
     {
+        var allSucceeded = true;
+
         try
         {
             HonorAcpiDirect.RevokeAccess();
         }
         catch (Exception exception)
         {
+            allSucceeded = false;
             AppLog.Error("Could not revoke Honor ACPI direct access during cleanup", exception);
         }
 
@@ -593,18 +594,24 @@ internal static class Program
         }
         catch (Exception exception)
         {
+            allSucceeded = false;
             AppLog.Error("Could not revoke camera switch access during cleanup", exception);
         }
 
         try
         {
-            TouchscreenController.CleanupMachineState();
+            if (!TouchscreenController.CleanupMachineState())
+                allSucceeded = false;
         }
         catch (Exception exception)
         {
+            allSucceeded = false;
             AppLog.Error("Could not clean up touchscreen state during cleanup", exception);
         }
 
-        DriverTransferService.CleanupProgramData();
+        if (!DriverTransferService.CleanupProgramData())
+            allSucceeded = false;
+
+        return allSucceeded;
     }
 }

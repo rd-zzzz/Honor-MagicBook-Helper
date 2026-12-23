@@ -166,7 +166,7 @@ internal static class TouchscreenController
     /// the HKLM record during uninstall cleanup. If re-enabling fails, the record is kept so
     /// the device does not become stranded without an entry point to turn it back on.
     /// </summary>
-    internal static void CleanupMachineState()
+    internal static bool CleanupMachineState()
     {
         try
         {
@@ -181,7 +181,7 @@ internal static class TouchscreenController
                     AppLog.Error(
                         $"Could not re-enable touchscreen controller '{stored}' during cleanup (code {enableResult}); " +
                         "keeping HKLM record so it can still be recovered");
-                    return;
+                    return false;
                 }
 
                 ReenumerateSubDevices(deviceInstance);
@@ -189,17 +189,19 @@ internal static class TouchscreenController
 
             using var key = Registry.LocalMachine.OpenSubKey(MachineRegistryPath, writable: true);
             if (key is null)
-                return;
+                return true;
             key.DeleteValue(ControllerIdValue, throwOnMissingValue: false);
             if (key.ValueCount == 0 && key.SubKeyCount == 0)
             {
                 key.Close();
                 Registry.LocalMachine.DeleteSubKey(MachineRegistryPath, throwOnMissingSubKey: false);
             }
+            return true;
         }
         catch (Exception exception)
         {
             AppLog.Error("Could not remove touchscreen state from HKLM during cleanup", exception);
+            return false;
         }
     }
 

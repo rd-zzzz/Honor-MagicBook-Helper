@@ -321,10 +321,12 @@ internal static class DriverTransferService
     }
 
     /// <summary>
-    /// Removes the shared ProgramData transfer result file during elevated uninstall cleanup.
+    /// Removes the shared ProgramData transfer result file and elevated temp staging
+    /// directory during uninstall cleanup.
     /// </summary>
-    internal static void CleanupProgramData()
+    internal static bool CleanupProgramData()
     {
+        var ok = true;
         try
         {
             if (File.Exists(ResultPath))
@@ -339,7 +341,32 @@ internal static class DriverTransferService
         }
         catch (Exception exception)
         {
+            ok = false;
             AppLog.Error("Could not clean up driver transfer ProgramData state", exception);
+        }
+
+        if (!CleanupTempStaging())
+            ok = false;
+        return ok;
+    }
+
+    /// <summary>
+    /// Removes any abandoned driver export/import staging directories under the current
+    /// account's temp folder.
+    /// </summary>
+    internal static bool CleanupTempStaging()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), "HonorMagicBookHelper");
+        try
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not clean up driver transfer temp staging directory", exception);
+            return false;
         }
     }
 

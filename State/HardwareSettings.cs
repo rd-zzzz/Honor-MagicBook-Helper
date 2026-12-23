@@ -85,6 +85,7 @@ internal static class HardwareSettings
     // so access to the shared key is serialized.
     private static readonly Lock Gate = new();
     private static RegistryKey? _key;
+    private static bool _deleted;
     private static int _fnLockPreferenceGeneration;
     private static int _performancePreferenceGeneration;
 
@@ -100,18 +101,27 @@ internal static class HardwareSettings
     /// rather than the cached one, so a notification cannot interact with the handle the
     /// whole process reads and writes through.
     /// </summary>
-    internal static RegistryKey? OpenForNotification() => Registry.CurrentUser.OpenSubKey(RegistryPath);
+    internal static RegistryKey? OpenForNotification()
+    {
+        lock (Gate)
+        {
+            if (_deleted)
+                return null;
+        }
+        return Registry.CurrentUser.OpenSubKey(RegistryPath);
+    }
 
     /// <summary>
     /// Removes the whole key, for the uninstall cleanup. It has to be the last thing the
-    /// process does with the settings: <see cref="Retry{T}"/> recreates the key on the next
-    /// access, so an application that keeps running would leave it behind with the first
-    /// value it writes.
+    /// process does with the settings: <see cref="Retry{T}"/> normally recreates the key on
+    /// the next access, so once this runs a flag prevents late background threads from
+    /// recreating it during shutdown.
     /// </summary>
     internal static void DeleteAll()
     {
         lock (Gate)
         {
+            _deleted = true;
             _key?.Dispose();
             _key = null;
             try
@@ -139,6 +149,9 @@ internal static class HardwareSettings
     /// </summary>
     private static T Retry<T>(Func<RegistryKey, T> action)
     {
+        if (_deleted)
+            return default!;
+
         for (var attempt = 0; ; attempt++)
         {
             try
@@ -155,6 +168,9 @@ internal static class HardwareSettings
 
     private static void Retry(Action<RegistryKey> action)
     {
+        if (_deleted)
+            return;
+
         for (var attempt = 0; ; attempt++)
         {
             try

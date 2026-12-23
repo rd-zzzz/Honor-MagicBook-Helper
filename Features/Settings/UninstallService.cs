@@ -130,6 +130,10 @@ internal static class UninstallService
 
         _removeState = false;
         HardwareSettings.DeleteAll();
+        // Remove any .old/.new update files beside the exe and abandoned driver temp dirs
+        // before dropping the log directory so cleanup errors still have a log to write to.
+        ApplicationUpdateService.RemoveUpdateLeftovers();
+        DriverTransferService.CleanupTempStaging();
         // Written before the folder goes: the log lives in it, and writing after the
         // deletion would recreate the directory with this one line in it.
         AppLog.Info("Application state removed for the uninstall cleanup");

@@ -3123,3 +3123,21 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - 故意不跨重启记忆的会话态：`KeepAwakeService` 当前开启状态（`SetThreadExecutionState`，仅记住默认时长与拔电停止选项）；性能模式在电池/电量低于 20%/HUNTER 模式下按策略不恢复。
   - 小隐患备忘：Windows 10/11 下 `CM_Disable_DevNode(CM_DISABLE_PERSIST)` 作用在已处于临时禁用状态的节点上时是否会补写 `ConfigFlags = 1` 需真机确认；`TouchpadPressureController.Reapply()` / `TouchpadHapticsController.Reapply()` 仅在失败时写日志，成功无日志，重启恢复需靠体感确认；`Touchscreen` 开关切换的「先开再关」与真机重启仍待用户验证。
 - **未验证**：需替换运行版本后在真机将触摸屏开关切至开启再关闭（或直接关闭），确认 `HKLM\SYSTEM\CurrentControlSet\Enum\ACPI\FTSC1000\2\ConfigFlags` 变为 `1`，再重启验证仍保持关闭。
+
+## 94. 加固「清理并退出」残留清理与失败回报（2.23.6）
+
+- **问题**：排查卸载清理链路发现 4 处真实隐患与 1 处提示遗漏：
+  1. `DriverTransferService` 在驱动导出/导入崩溃或被强杀后，会在 `%TEMP%\HonorMagicBookHelper` 留下暂存目录，此前从未清理。
+  2. `ApplicationUpdateService.RemoveUpdateLeftovers()`（清理 exe 同目录的 `.old` / `.new` 残留）仅在下次启动执行，卸载退出时未调用。
+  3. `HardwareSettings.DeleteAll()` 后没有防重建闸门：退出的瞬间若仍有后台线程访问 `HardwareSettings`，`Retry()` 会再次调用 `CreateSubKey` 重建 `HKCU\Software\HonorMagicBookHelper`。
+  4. `Program.RevokePrivilegedGrantsBestEffort()` 吞掉了 `HonorAcpiDirect`、`CameraMuteController`、`TouchscreenController`、`DriverTransferService` 的失败与异常，提权子进程仍返回退出码 `0`，导致清理部分失败时界面仍报成功并删掉日志。
+  5. `SettingsPage.ConfirmCleanUp()` 只提到充电上限保存在硬件里，未提到新增的「开盖开机」（BIOS `0x1D06`）。
+- **改动**：
+  - `Features/Drivers/DriverTransferService.cs`：新增 `CleanupTempStaging()` 删除当前账户 `%TEMP%\HonorMagicBookHelper`；`CleanupProgramData()` 返回 `bool` 并一并清理提权账户的 temp 暂存目录。
+  - `Features/Settings/UninstallService.cs`：`RemoveApplicationState()` 在删除日志目录前依次调用 `HardwareSettings.DeleteAll()`、`ApplicationUpdateService.RemoveUpdateLeftovers()` 与 `DriverTransferService.CleanupTempStaging()`。
+  - `State/HardwareSettings.cs`：增加由 `Gate` 保护的 `_deleted` 标志，`DeleteAll()` 置位后 `Retry<T>`、`Retry` 与 `OpenForNotification()` 立即短路返回默认/空值，防止退出期间迟到的后台线程重建注册表键。
+  - `Features/Touchpad/TouchscreenController.cs`：`CleanupMachineState()` 改为返回 `bool`（重启用失败或异常时返回 `false`）。
+  - `App/Program.cs`：`RevokePrivilegedGrantsBestEffort()` 改为无短路跑完全部四步并返回汇总 `bool`，由 `UninstallPrivilegedTasks` / `RemovePrivilegedTask` 直接返回；任意一步失败都会返回非零退出码并保留日志。
+  - `Features/Settings/SettingsPage.cs`：`ConfirmCleanUp()` 三语补上「临时文件」与「开盖开机保存在硬件里」。
+- **调用链与并发自审**：`_deleted` 与 `_key` 均在 `Gate` 内访问；`ReadTooltipState()` 短路返回 `default`（各字段可空/布尔，无空引用）；`RevokePrivilegedGrantsBestEffort()` 无短路且各步幂等，重试安全；`RemoveUpdateLeftovers()` 与 `CleanupTempStaging()` 都在删除日志目录前执行，报错仍可写入日志。
+- **未验证**：未在真机执行「清理并退出」（避免清除用户当前配置与计划任务）；建议后续需要彻底卸载时复核上述路径均无残留。

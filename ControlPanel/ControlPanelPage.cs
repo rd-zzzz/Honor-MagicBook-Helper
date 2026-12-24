@@ -38,6 +38,8 @@ internal abstract class ControlPanelPage : Panel
             MinimumChildWidth = Metrics.MinStackWidth
         };
         Controls.Add(_stack);
+        if (!Owner.IsDocked)
+            Owner.AttachFloatingDrag(this);
     }
 
     internal ControlPanelForm Owner { get; }
@@ -132,6 +134,9 @@ internal abstract class ControlPanelPage : Panel
             header.Resize += (_, _) =>
                 subtitleLabel.Width = Math.Max(Owner.Scale(Metrics.MinDescriptionWidth), header.ClientSize.Width - Owner.Scale(Metrics.Space4));
         }
+
+        if (!Owner.IsDocked)
+            Owner.AttachFloatingDrag(header, allowTopResize: false);
 
         AddToStack(header);
     }

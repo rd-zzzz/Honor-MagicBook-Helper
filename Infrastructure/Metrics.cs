@@ -172,13 +172,15 @@ internal static class Metrics
     // shorter, which is what lets the 470-point floating window show every icon.
     internal const int PanelMinHeight = 430;
     internal const int PanelMargin = 12;
+    /// <summary>Gap kept between the bottom edge of a docked panel and the top of the taskbar, matching the Windows 11 Start menu.</summary>
+    internal const int DockBottomMargin = 12;
     internal const int WorkAreaMargin = 24;
-    // Seamless top strip of the frameless panel: it carries everything that acts on the
-    // window itself - the available update, the always-on-top pin and the quiet close button -
-    // on one line, with no system caption bar or window title.
+    // Compact window-action cluster floating in the top-right corner of the frameless panel:
+    // the available update link, always-on-top pin and close button, without reserving a
+    // full-width empty strip above the sidebar and page header.
     internal const int TopBarHeight = 28;
     internal const int TopBarPadding = 4;
-    /// <summary>Blank run that keeps the three strip items apart; a Margin would be ignored on a docked control.</summary>
+    /// <summary>Blank run that keeps the window-action items apart; a Margin would be ignored on a docked control.</summary>
     internal const int TopBarItemGap = 4;
     /// <summary>Width of the always-on-top pin. Deliberately separate from <see cref="CloseButtonWidth"/>, which is the same size today.</summary>
     internal const int TopBarPinWidth = 32;

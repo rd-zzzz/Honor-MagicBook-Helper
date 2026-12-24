@@ -87,7 +87,9 @@ internal sealed class ControlPanelForm : Form
     private readonly List<NavItem> _navButtons = [];
     private readonly List<ControlPanelPage?> _pages = [];
     private readonly Dictionary<PanelPageKind, int> _pageIndices = [];
+    private readonly Panel _windowActions = new();
     private readonly FlatActionButton _updateLink = new();
+    private Panel? _updateGap;
     private readonly FlatActionButton _topMostToggle = new();
     // The rail shows icons only, so the name of a page has to come from somewhere:
     // a tooltip is the smallest place that still says it in all three languages.
@@ -172,6 +174,7 @@ internal sealed class ControlPanelForm : Form
         // On a small screen with a high scale, the design size of 760×470 may not
         // fit in physical pixels: the window must not open past the edge. A docked panel
         // may use the whole working area - it does not need a gap to be dragged by.
+        var dockGap = _docked ? Scale(Metrics.DockBottomMargin) : 0;
         var edge = _docked ? 0 : Scale(Metrics.WorkAreaMargin);
         var workingArea = screen.WorkingArea;
         // The centered panel is the Start-menu shape: a narrow column against the bottom edge,
@@ -179,7 +182,7 @@ internal sealed class ControlPanelForm : Form
         var designWidth = _docked ? Metrics.PanelWidth : Metrics.FloatingPanelWidth;
         var designHeight = _docked ? Metrics.PanelHeight : Metrics.FloatingPanelHeight;
         var width = Math.Min(Scale(designWidth), workingArea.Width - edge);
-        var height = Math.Min(Scale(designHeight), workingArea.Height - edge);
+        var height = Math.Min(Scale(designHeight), workingArea.Height - edge - dockGap);
         MinimumSize = new Size(Math.Min(Scale(Metrics.PanelMinWidth), width), Math.Min(Scale(Metrics.PanelMinHeight), height));
         // A docked panel is a fixed piece of the screen edge. The resize frame would offer
         // a size the panel ignores, and the title bar would offer a drag that ends where it
@@ -220,7 +223,7 @@ internal sealed class ControlPanelForm : Form
             // is already out of sight, so nothing jumps into place before the movement starts.
             StartPosition = FormStartPosition.Manual;
             Size = new Size(width, height);
-            _dockBounds = DockBounds(workingArea, Size);
+            _dockBounds = DockBounds(workingArea, Size, dockGap);
             Location = new Point(_dockBounds.Left, workingArea.Bottom);
         }
         else if (saved is { } restored)
@@ -331,14 +334,17 @@ internal sealed class ControlPanelForm : Form
     }
 
     /// <summary>
-    /// Where a docked panel sits: horizontally centred, its bottom edge on the bottom of the
-    /// working area - the place the Start menu opens in, and the edge it comes out of.
+    /// Where a docked panel sits: horizontally centred above the bottom of the working area
+    /// with a Start-menu-like gap above the taskbar.
     /// </summary>
-    private static Rectangle DockBounds(Rectangle workingArea, Size size) => new(
+    private static Rectangle DockBounds(Rectangle workingArea, Size size, int bottomMargin) => new(
         workingArea.Left + (workingArea.Width - size.Width) / 2,
-        workingArea.Bottom - size.Height,
+        workingArea.Bottom - size.Height - bottomMargin,
         size.Width,
         size.Height);
+
+    /// <summary>True when the panel is docked above the bottom edge rather than floating.</summary>
+    internal bool IsDocked => _docked;
 
     /// <summary>True while the panel is on its way in or out.</summary>
     internal bool IsSliding => _slide != SlidePhase.Idle;
@@ -1023,38 +1029,44 @@ internal sealed class ControlPanelForm : Form
         };
 
         // The order of addition sets the docking: Fill is added first and takes
-        // the remainder after the side panels; the top strip is added last so it
-        // spans the full width of the window.
+        // the remainder after the side panels. Window-level actions float compactly
+        // in the top-right corner instead of reserving a full-width empty strip above
+        // the sidebar and page title.
         Controls.Add(_host);
         Controls.Add(separator);
         Controls.Add(sidebarPanel);
-        Controls.Add(BuildTopBar());
+        Controls.Add(BuildWindowActions());
+        PositionWindowActions();
+        _windowActions.BringToFront();
+        if (!_docked)
+        {
+            AttachFloatingDrag(_sidebar);
+            AttachFloatingDrag(sidebarPanel);
+            AttachFloatingDrag(separator);
+        }
+    }
+
+    protected override void OnClientSizeChanged(EventArgs eventArgs)
+    {
+        base.OnClientSizeChanged(eventArgs);
+        PositionWindowActions();
     }
 
     /// <summary>
-    /// Seamless top strip replacing the system caption bar: continues the sidebar surface
-    /// and divider to the top edge, omits the window title and icon, and carries everything
-    /// that acts on the window itself - the available update, the always-on-top pin and the
-    /// quiet close button - in its top-right corner. In floating mode the blank part of the
-    /// strip also acts as the drag handle and top resize edge.
+    /// Compact top-right cluster carrying everything that acts on the window itself - the
+    /// available update, the always-on-top pin and the close button - anchored directly
+    /// over the empty right side of the page header so the sidebar and page content start
+    /// at the top edge without a blank strip.
     /// </summary>
-    private Panel BuildTopBar()
+    private Panel BuildWindowActions()
     {
-        var topBar = new Panel
-        {
-            Dock = DockStyle.Top,
-            Height = Scale(Metrics.TopBarHeight),
-            BackColor = AppTheme.Background
-        };
+        _windowActions.Height = Scale(Metrics.TopBarHeight);
+        _windowActions.BackColor = AppTheme.Background;
+        _windowActions.Padding = new Padding(0, Scale(Metrics.TopBarPadding), Scale(Metrics.TopBarPadding), 0);
+        _windowActions.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _windowActions.Margin = Padding.Empty;
 
-        var topRight = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = AppTheme.Background,
-            Padding = new Padding(0, Scale(Metrics.TopBarPadding), Scale(Metrics.TopBarPadding), 0)
-        };
-
-        // The strip belongs to the window rather than to a page, so the pin that decides
+        // The cluster belongs to the window rather than to a page, so the pin that decides
         // whether the window stays above others lives here: it stays findable whatever page
         // is open, and the popup it describes is one surface.
         //
@@ -1106,53 +1118,39 @@ internal sealed class ControlPanelForm : Form
         };
 
         // The spacers are controls rather than Margins: a Margin is ignored on a docked
-        // control, and the three items are docked so that the strip's blank part stays one
-        // slab the pointer can drag the window by.
-        var updateGap = TopBarSpacer();
+        // control.
+        _updateGap = TopBarSpacer();
         var pinGap = TopBarSpacer();
 
         // Docking is resolved from the last added control backwards, so the close button is
         // added last and sits against the right padding, the pin to its left and the update
         // link left of that.
-        topRight.Controls.Add(_updateLink);
-        topRight.Controls.Add(updateGap);
-        topRight.Controls.Add(_topMostToggle);
-        topRight.Controls.Add(pinGap);
-        topRight.Controls.Add(closeButton);
-
-        var topSeparator = new Panel
-        {
-            Dock = DockStyle.Left,
-            Width = 1,
-            BackColor = AppTheme.Separator
-        };
-
-        var topRail = new Panel
-        {
-            Dock = DockStyle.Left,
-            Width = Scale(Metrics.RailWidth),
-            BackColor = AppTheme.Sidebar
-        };
+        _windowActions.Controls.Add(_updateLink);
+        _windowActions.Controls.Add(_updateGap);
+        _windowActions.Controls.Add(_topMostToggle);
+        _windowActions.Controls.Add(pinGap);
+        _windowActions.Controls.Add(closeButton);
 
         if (!_docked)
         {
-            AttachFloatingDrag(topRight);
-            AttachFloatingDrag(topSeparator);
-            AttachFloatingDrag(topRail);
-            // The gaps between the three items are window surface too; without this a drag
-            // that starts on one of them would do nothing.
-            AttachFloatingDrag(updateGap);
+            AttachFloatingDrag(_windowActions);
+            AttachFloatingDrag(_updateGap);
             AttachFloatingDrag(pinGap);
         }
 
-        topBar.Controls.Add(topRight);
-        topBar.Controls.Add(topSeparator);
-        topBar.Controls.Add(topRail);
         RefreshUpdateLink();
-        return topBar;
+        return _windowActions;
     }
 
-    /// <summary>A blank run of the top strip that keeps two items apart.</summary>
+    private void PositionWindowActions()
+    {
+        if (_windowActions.IsDisposed || _windowActions.Parent is null)
+            return;
+
+        _windowActions.Location = new Point(Math.Max(0, ClientSize.Width - _windowActions.Width), 0);
+    }
+
+    /// <summary>A blank run of the window-action cluster that keeps two items apart.</summary>
     private Panel TopBarSpacer()
         => new()
         {
@@ -1161,12 +1159,12 @@ internal sealed class ControlPanelForm : Form
             BackColor = AppTheme.Background
         };
 
-    private void AttachFloatingDrag(Control surface)
+    internal void AttachFloatingDrag(Control surface, bool allowTopResize = true)
     {
         var resizeGrip = Scale(Metrics.FloatingResizeGrip);
         surface.MouseMove += (_, eventArgs) =>
         {
-            var target = eventArgs.Y < resizeGrip ? Cursors.SizeNS : Cursors.Default;
+            var target = allowTopResize && eventArgs.Y < resizeGrip ? Cursors.SizeNS : Cursors.Default;
             if (surface.Cursor != target)
                 surface.Cursor = target;
         };
@@ -1181,7 +1179,7 @@ internal sealed class ControlPanelForm : Form
                 return;
 
             ReleaseCapture();
-            var hitTest = eventArgs.Y < resizeGrip ? HtTop : HtCaption;
+            var hitTest = allowTopResize && eventArgs.Y < resizeGrip ? HtTop : HtCaption;
             NativeMethods.SendMessage(Handle, WmNcLButtonDown, new IntPtr(hitTest), IntPtr.Zero);
         };
     }
@@ -1370,7 +1368,7 @@ internal sealed class ControlPanelForm : Form
         if (ApplicationUpdateWatcher.Available is not { } update)
         {
             _updateLink.Visible = false;
-            _updateLink.Parent?.PerformLayout();
+            UpdateWindowActionsLayout(showUpdateLink: false);
             return;
         }
 
@@ -1392,8 +1390,25 @@ internal sealed class ControlPanelForm : Form
         // A running download makes the same link pointless - the settings card owns the
         // progress now - and pressing it twice must not start the transfer twice.
         _updateLink.Enabled = !ApplicationUpdateService.IsApplying;
-        // A docked control that appears only now reflows the strip on the next layout pass.
-        _updateLink.Parent?.PerformLayout();
+        UpdateWindowActionsLayout(showUpdateLink: true);
+    }
+
+    private void UpdateWindowActionsLayout(bool showUpdateLink)
+    {
+        if (_updateGap is not null)
+            _updateGap.Visible = showUpdateLink;
+
+        var width = Scale(Metrics.TopBarPinWidth)
+            + Scale(Metrics.TopBarItemGap)
+            + Scale(Metrics.CloseButtonWidth)
+            + Scale(Metrics.TopBarPadding);
+        if (showUpdateLink)
+            width += _updateLink.Width + Scale(Metrics.TopBarItemGap);
+
+        _windowActions.Width = width;
+        PositionWindowActions();
+        _windowActions.PerformLayout();
+        _windowActions.BringToFront();
     }
 
     private void RequestUpdateLinkRefresh()

@@ -3272,3 +3272,16 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `App/HelperApplicationContext.cs`：`ShowControlPanel()` 在 `Update()` 后调用 `form.StartPendingSlide()`，并与 `ActivateControlPanel()` 一致地调用 `NativeMethods.SetForegroundWindow(form.Handle)`；`ToggleControlPanel()` 未置顶唤醒分支也补上 `SetForegroundWindow`。
 - **调用链与并发自审**：所有新增逻辑均运行于 UI 线程；`ReverseSlide()` / `SlideOutAndClose()` 在句柄已创建后直接进入 `StartSlide()` 并清零 `_slideStartPending`，不会与 `StartPendingSlide()` 重复启动动画；重建路径 `SlideIn(animate: false)` 保持 `_slide == SlidePhase.Idle` 与 `_topMostSuspended == false`，不会被 `OnShown` 误降为非置顶；无新增锁、定时器或非托管句柄。
 - **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过，已执行 `build.ps1` 并替换重启 `D:\Portable Software\HonorMagicBookHelper.exe`（`dist\` 与目标路径 `FileVersion` 均为 `2.23.8.0`）。由于原问题为偶发竞态，仍需用户后续日常使用继续观察。
+
+## 103. 停靠面板底边距对齐开始菜单并移除顶部整行留白（2.23.8）
+
+- **问题**：居中滑出模式下，面板底边紧贴任务栏顶边（`workingArea.Bottom - size.Height`）；窗口顶部保留了一条 28 pt 的整行空条（`topBar`），导致侧边栏图标和页面标题整体偏下。
+- **改动**：
+  - `Infrastructure/Metrics.cs`：新增 `DockBottomMargin = 12`（对齐 Windows 11 开始菜单与任务栏间距，225% DPI 下 27 px）；更新 `TopBar*` 注释说明其现在是右上角紧凑操作区。
+  - `ControlPanel/ControlPanelForm.cs`：
+    - 构造时从停靠最大高度中扣除 `dockGap`（`Scale(Metrics.DockBottomMargin)`），`DockBounds` 上移 `bottomMargin`，入场起点与退场终点仍为 `workingArea.Bottom`（继续从任务栏后滑出/收回）。
+    - 将整行 `BuildTopBar()` 替换为右上角浮动的紧凑 `_windowActions` 面板（`Anchor = Top | Right`、`Location = (ClientSize.Width - Width, 0)`、`BringToFront()`），内含 `[更新链接] [置顶] [关闭]`，宽度随更新链接显隐实时重算（`UpdateWindowActionsLayout(showUpdateLink)` 不依赖 `Control.Visible`）。
+    - 暴露 `IsDocked` 与 `AttachFloatingDrag(Control surface, bool allowTopResize = true)`，在 `OnClientSizeChanged` 中通过 `PositionWindowActions()` 维持右上角贴边。
+    - 浮动模式下将拖动与顶部缩放挂在 `_sidebar`、`sidebarPanel`、`separator`、`_windowActions` 及其间距上。
+  - `ControlPanel/ControlPanelPage.cs`：浮动模式下在页面本身（覆盖顶部 `PagePaddingY` 区域，含 4 pt 缩放边）及 `header` 空白区（`allowTopResize: false`）挂接 `AttachFloatingDrag`。
+- **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过，已执行 `build.ps1` 并替换重启 `D:\Portable Software\HonorMagicBookHelper.exe`（`dist\` 与目标路径 `FileVersion` 均为 `2.23.8.0`）。实际与任务栏间距、滚动时右上角按钮及更新链接排布需用户在真机目视确认。

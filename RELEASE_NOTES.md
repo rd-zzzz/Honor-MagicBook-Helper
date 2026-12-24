@@ -1,5 +1,10 @@
 ## Honor MagicBook Helper 2.23.8
 
+Changed:
+
+- Docked control panels now float `12 pt` (`Metrics.DockBottomMargin`) above the taskbar to match the Windows 11 Start menu spacing, while still sliding out from behind and back beneath the taskbar edge.
+- Removed the empty full-width top strip from the control panel so the sidebar icons and page titles start directly at the top edge; the update link, always-on-top pin, and close button now float as a compact top-right cluster above the header row.
+
 Fixed:
 
 - Fixed docked control panels occasionally failing to appear on screen after F10 or the two-finger touchpad Control Center swipe (showing only the taskbar icon) until the next toggle caused them to pop in and slide away: explicitly raise non-topmost docked panels to `HWND_NOTOPMOST` on first show and slide start (instead of skipping when `TopMost` starts `false`), flush DWM frame metrics with `SWP_FRAMECHANGED` in `OnLoad` after `WM_NCCALCSIZE` and rounded-corner setup, start the slide clock after `Show()` and the initial `Update()` paint while keeping `IsSliding` active to defer hardware refreshes, and call `SetForegroundWindow` consistently in `ShowControlPanel` and `ToggleControlPanel`.

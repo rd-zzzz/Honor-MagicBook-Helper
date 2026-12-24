@@ -34,8 +34,11 @@ internal static partial class NativeMethods
     internal const int CwUseDefault = unchecked((int)0x80000000);
     internal const uint SwpNoSize = 0x0001;
     internal const uint SwpNoMove = 0x0002;
+    internal const uint SwpNoZOrder = 0x0004;
     internal const uint SwpNoActivate = 0x0010;
+    internal const uint SwpFrameChanged = 0x0020;
     internal static readonly IntPtr HwndTopmost = new(-1);
+    internal static readonly IntPtr HwndNoTopmost = new(-2);
 
     internal const uint DigcfPresent = 0x00000002;
     internal const uint DigcfAllClasses = 0x00000004;

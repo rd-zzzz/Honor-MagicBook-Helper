@@ -784,6 +784,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
             form.Show();
             form.RestorePageScroll(scrollOffset);
             form.Update();
+            form.StartPendingSlide();
+            if (!form.IsDisposed && form.IsHandleCreated)
+            {
+                NativeMethods.SetForegroundWindow(form.Handle);
+                form.Activate();
+            }
         }
         else
         {
@@ -794,11 +800,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
             if (form.WindowState == FormWindowState.Minimized)
                 form.WindowState = FormWindowState.Normal;
+            if (!form.IsDisposed && form.IsHandleCreated)
+                NativeMethods.SetForegroundWindow(form.Handle);
             form.Activate();
             form.BringToFront();
             form.SelectPage(pageIndex);
         }
-        form.Activate();
         return form;
     }
 
@@ -846,6 +853,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
         }
 
+        if (form.IsHandleCreated)
+            NativeMethods.SetForegroundWindow(form.Handle);
         form.Activate();
         form.BringToFront();
     }

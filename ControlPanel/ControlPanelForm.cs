@@ -115,6 +115,9 @@ internal sealed class ControlPanelForm : Form
     private long _slideLast;
     private int _slideFrom;
     private int _slideTo;
+    // True when SlideIn ran before the handle existed so the animator waits until after
+    // Show and the first Update paint while IsSliding already defers hardware refreshes.
+    private bool _slideStartPending;
     // Work that arrived while the panel was still moving: reading the hardware during the
     // slide costs frames, and nobody can read a value on a window that is halfway up.
     private bool _refreshWhenSettled;
@@ -465,6 +468,35 @@ internal sealed class ControlPanelForm : Form
         _slideOrigin = -1;
         _slideDrift = 0;
         _slideLast = 0;
+        if (IsHandleCreated)
+        {
+            _slideStartPending = false;
+            _slideAnimator.Start();
+        }
+        else
+        {
+            _slideStartPending = true;
+        }
+    }
+
+    /// <summary>
+    /// Starts the slide clock after a new window has been shown and painted its first frame.
+    /// Keeping <see cref="IsSliding"/> true from <see cref="SlideIn"/> until here prevents
+    /// <see cref="OnShown"/> and <see cref="OnActivated"/> from reading hardware before the
+    /// entrance completes.
+    /// </summary>
+    internal void StartPendingSlide()
+    {
+        if (IsDisposed || !IsHandleCreated || !_slideStartPending || _slide == SlidePhase.Idle)
+            return;
+
+        _slideStartPending = false;
+        _slideFrom = Top;
+        _slideOrigin = -1;
+        _slideDrift = 0;
+        _slideLast = 0;
+        if (_docked && _topMostSuspended && Visible)
+            ApplyNonTopMostZOrder();
         _slideAnimator.Start();
     }
 
@@ -533,18 +565,12 @@ internal sealed class ControlPanelForm : Form
     /// below drop the size and the z-order, not the horizontal position.
     /// </summary>
     private void MoveTo(int top)
-        => SetWindowPos(Handle, IntPtr.Zero, Left, top, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetWindowPos(
-        IntPtr window, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+        => NativeMethods.SetWindowPos(
+            Handle, IntPtr.Zero, Left, top, 0, 0,
+            NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
-
-    private const uint SwpNoSize = 0x0001;
-    private const uint SwpNoZOrder = 0x0004;
-    private const uint SwpNoActivate = 0x0010;
 
     private void FinishSlide()
     {
@@ -589,6 +615,25 @@ internal sealed class ControlPanelForm : Form
         _topMostSuspended = true;
         if (TopMost)
             TopMost = false;
+        else if (IsHandleCreated && Visible)
+            ApplyNonTopMostZOrder();
+    }
+
+    /// <summary>
+    /// Places a visible non-topmost docked panel at the top of the ordinary window band so
+    /// it still sits above active work windows (and below the taskbar) even when Windows
+    /// denies foreground activation on initial show.
+    /// </summary>
+    private void ApplyNonTopMostZOrder()
+    {
+        if (!NativeMethods.SetWindowPos(
+                Handle,
+                NativeMethods.HwndNoTopmost,
+                0, 0, 0, 0,
+                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate))
+        {
+            AppLog.Error($"Could not raise docked control panel in Z-order (error {Marshal.GetLastWin32Error()})");
+        }
     }
 
     /// <summary>
@@ -604,6 +649,29 @@ internal sealed class ControlPanelForm : Form
             TopMost = _topMost;
     }
 
+    protected override void OnLoad(EventArgs eventArgs)
+    {
+        base.OnLoad(eventArgs);
+        if (!IsHandleCreated)
+            return;
+
+        // Flush DWM's cached non-client frame metrics after WM_NCCALCSIZE and rounded-corner
+        // attributes are applied, preventing first-show surfaces from staying uncomposed until
+        // a later Z-order change.
+        if (!NativeMethods.SetWindowPos(
+                Handle,
+                IntPtr.Zero,
+                0, 0, 0, 0,
+                NativeMethods.SwpNoMove
+                | NativeMethods.SwpNoSize
+                | NativeMethods.SwpNoZOrder
+                | NativeMethods.SwpNoActivate
+                | NativeMethods.SwpFrameChanged))
+        {
+            AppLog.Error($"Could not refresh control panel frame metrics (error {Marshal.GetLastWin32Error()})");
+        }
+    }
+
     private void OnShown(object? sender, EventArgs eventArgs)
     {
         // A panel that is still rising has nothing to show yet, and reading the hardware now
@@ -611,6 +679,8 @@ internal sealed class ControlPanelForm : Form
         if (IsSliding)
         {
             _refreshWhenSettled = true;
+            if (_docked && _topMostSuspended)
+                ApplyNonTopMostZOrder();
             return;
         }
 

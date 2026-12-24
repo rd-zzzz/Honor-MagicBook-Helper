@@ -3254,3 +3254,21 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - 去除内部术语与过长描述：`DisplayPage`（外接屏亮度说明去掉 `DDC/CI`、精简联动说明及外接屏提示）、`Battery/Page`（EN/RU 将 `DPS` 改为 `Diagnostic Policy Service` / 服务全称，删去 RU 多余说教与 ZH 多余「且用电池更省电」）、`SettingsPage`（「仅切换系统深浅色」、「检测本机支持的硬件功能并生成脱敏报告」、「清理权限与设置后退出」、「已超时。」）、`TouchpadPage`（「关闭后触摸屏停止响应。」）、`EyeCarePage`（精简显示模式说明）。
   - 统一术语与标点：`ServicesPage` 统一 `电脑管家` / `HONOR PC Manager`、`奇安信防护`、`荣耀服务`、`禁用` 及「未安装」提示；`DriverManagerForm` 提示语对齐按钮名「刷新列表」；消除 `DisplayPage`、`KeyboardPage`（EN）、`Battery/Page`（EN/RU）、`EyeCarePage`（EN/RU）、`SettingsPage` 中的冒号与分号串句。
 - **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过；未在 225% DPI / 俄语环境下逐页目视确认换行与留白。
+
+## 102. 修复停靠面板首次呼出偶发仅显示任务栏图标（2.23.8）
+
+- **现象**：控制面板关闭时按下 F10 或双指从边缘滑动触控板，底部任务栏已出现本程序图标，但屏幕上没有看到面板；再次触发时面板会突然完整闪现并立即播放向下滑出的退场动画（非 100% 复现）。
+- **排查结论**：
+  - 本机默认 `ControlPanelPlacement = Docked` 且 `ControlPanelTopMost = true`；日志显示 `10:36`–`10:37` 的触发事件全部正常到达、无 `[ERROR]`，且成对触发间隔为 `831–1940 ms`（大于 `Motion.LimitMilliseconds = 600 ms`）。第二次触发能播放下滑退场说明面板 `Top` 已经在 `_dockBounds.Top` 附近，并非卡死在 `workingArea.Bottom`。
+  - 构造期 `TopMost` 被设为 `false`，导致 `SuspendTopMost()` 里的 `if (TopMost) TopMost = false;` 在首次滑入时从不执行，注释里期望的 `HWND_NOTOPMOST` 抬升从未发生；入场 `MoveTo()` 全程带 `SWP_NOZORDER | SWP_NOACTIVATE`，而 F10（WMI 线程）与触控板（HID 线程）经 `BeginInvoke` 唤起时 `ShowControlPanel()` 仅调用了 `Activate()`（未调用 `SetForegroundWindow`），系统拒绝前台切换后窗口可能在入场及 `ResumeTopMost()`（`HWND_TOPMOST | SWP_NOACTIVATE`）阶段仍未被 DWM 抬到前台可见，直到第二次触发时 `SuspendTopMost()` 第一次执行 `TopMost = false`（`HWND_NOTOPMOST`）才刷出画面并开始退场。
+  - 同时发现两处叠加隐患：`WM_NCCALCSIZE` + `DWMWA_WINDOW_CORNER_PREFERENCE` 设置后未补 `SWP_FRAMECHANGED`；且 `ShowControlPanel()` 实际先调 `SlideIn()` 再调 `Show()` / `Update()`，与 §41.2 的「先绘制再计时」顺序不一致。
+- **改动**：
+  - `Hardware/NativeMethods.cs`：补充 `SwpNoZOrder`、`SwpFrameChanged`、`HwndNoTopmost` 常量，复用 `NativeMethods.SetWindowPos`（移除 `ControlPanelForm` 内重复的 P/Invoke 与常量）。
+  - `ControlPanel/ControlPanelForm.cs`：
+    - `OnLoad` 中对已创建句柄补一次 `SetWindowPos(..., SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)`，刷新 DWM 非客户区帧缓存。
+    - `SuspendTopMost()` 在 `TopMost` 已为 `false` 且窗口已创建并可见时显式调用 `ApplyNonTopMostZOrder()`（`HWND_NOTOPMOST | SWP_NOACTIVATE`），失败时记 `[ERROR]` 日志。
+    - 新增 `_slideStartPending` 与 `StartPendingSlide()`：句柄创建前调用 `SlideIn()` 仍立即置位 `_slide = SlidePhase.Showing`（保证 `OnShown` / `OnActivated` 延后硬件刷新），但将 `_slideAnimator.Start()` 推迟到 `Show()` 与首次 `Update()` 之后，并在启动前重采 `Top` 及再次确认 `ApplyNonTopMostZOrder()`。
+    - `OnShown` 在 `IsSliding && _docked && _topMostSuspended` 时执行 `ApplyNonTopMostZOrder()`。
+  - `App/HelperApplicationContext.cs`：`ShowControlPanel()` 在 `Update()` 后调用 `form.StartPendingSlide()`，并与 `ActivateControlPanel()` 一致地调用 `NativeMethods.SetForegroundWindow(form.Handle)`；`ToggleControlPanel()` 未置顶唤醒分支也补上 `SetForegroundWindow`。
+- **调用链与并发自审**：所有新增逻辑均运行于 UI 线程；`ReverseSlide()` / `SlideOutAndClose()` 在句柄已创建后直接进入 `StartSlide()` 并清零 `_slideStartPending`，不会与 `StartPendingSlide()` 重复启动动画；重建路径 `SlideIn(animate: false)` 保持 `_slide == SlidePhase.Idle` 与 `_topMostSuspended == false`，不会被 `OnShown` 误降为非置顶；无新增锁、定时器或非托管句柄。
+- **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过，已执行 `build.ps1` 并替换重启 `D:\Portable Software\HonorMagicBookHelper.exe`（`dist\` 与目标路径 `FileVersion` 均为 `2.23.8.0`）。由于原问题为偶发竞态，仍需用户后续日常使用继续观察。

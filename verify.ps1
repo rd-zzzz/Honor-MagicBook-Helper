@@ -50,6 +50,7 @@ internal static class VerifyMain
         WindowsFormsSynchronizationContext.AutoInstall = false;
 
         Run("ControlPanelForm.TryResolvePageShortcut", VerifyPageShortcuts);
+        Run("ControlPanelForm.ShouldSaveBounds", VerifyShouldSaveBounds);
         Run("Controls.Accessibility", VerifyControlAccessibility);
         Run("WinKeyHookFilter", VerifyWinKeyHookFilter);
         Run("BrightnessRhythm.Scheduling", VerifyBrightnessRhythm);
@@ -966,6 +967,36 @@ internal static class VerifyMain
         AssertEqual(HardwareSelfTestService.FormatBytePreview([]), "len=0", "Empty byte preview");
         AssertEqual(HardwareSelfTestService.FormatBytePreview([0x01, 0x28, 0x5A, 0x00, 0x02, 0x03, 0xFF]),
             "len=7, bytes=[01 28 5A 00 02 03]", "Byte preview truncates to 6 bytes");
+    }
+
+    private static void VerifyShouldSaveBounds()
+    {
+        var original = new Rectangle(120, 80, 760, 470);
+        var moved = new Rectangle(240, 120, 760, 470);
+        var resized = new Rectangle(120, 80, 820, 520);
+
+        Assert(ControlPanelForm.ShouldSaveBounds(false, FormWindowState.Normal, original, null),
+            "Normal floating close saves bounds");
+        Assert(!ControlPanelForm.ShouldSaveBounds(true, FormWindowState.Normal, original, null),
+            "Docked panel never overwrites floating bounds");
+        Assert(!ControlPanelForm.ShouldSaveBounds(false, FormWindowState.Minimized, original, null),
+            "Minimized floating panel skips saving bounds");
+        Assert(!ControlPanelForm.ShouldSaveBounds(false, FormWindowState.Maximized, original, null),
+            "Maximized floating panel skips saving bounds");
+        Assert(!ControlPanelForm.ShouldSaveBounds(false, FormWindowState.Normal, original, original),
+            "Unchanged floating panel after reset skips saving bounds");
+        Assert(ControlPanelForm.ShouldSaveBounds(false, FormWindowState.Normal, moved, original),
+            "Moved floating panel after reset saves new bounds");
+        Assert(ControlPanelForm.ShouldSaveBounds(false, FormWindowState.Normal, resized, original),
+            "Resized floating panel after reset saves new bounds");
+
+        var defaultBounds = ControlPanelForm.DefaultFloatingBounds(new Rectangle(0, 0, 3120, 1972), 2.25f);
+        AssertEqual(defaultBounds, new Rectangle(1383, 887, 1710, 1058),
+            "Default floating bounds sit at bottom-right at 225% DPI");
+
+        var smallBounds = ControlPanelForm.DefaultFloatingBounds(new Rectangle(0, 0, 800, 600), 1.5f);
+        AssertEqual(smallBounds.Width, 800 - (int)Math.Round(Metrics.WorkAreaMargin * 1.5f),
+            "Small working area clamps default floating width");
     }
 }
 '@

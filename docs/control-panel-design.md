@@ -3337,3 +3337,13 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `verify.ps1`：补充 `0x2A5`/`0x2A6`/`0x2B4`/`0x2E0`–`0x2E3` 的 `ClassifyEvent` 与 `TryMapChargerEvent` 断言。
   - `HonorMagicBookHelper.csproj` / `RELEASE_NOTES.md`：`v2.23.9` 已打 tag 发布，新建 `2.23.10` 版本号与发布节。
 - **验证与说明**：本机 `ZQC-P` 实测存在 `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus`（值 `0`），日志中未见 `0x2A5`/`0x2A6`/`0x2B4`/`0x2E0`–`0x2E3`，对本机使用无可见差异。非 `ZQC-P` 机型路径未在真机复测，待后续机型反馈验证。
+
+## 108. 修复浮动窗口「重置窗口位置」关闭时被回写覆盖（2.23.11）
+
+- **原因**：`SettingsPage.ResetPanelPosition()` 只把 `HardwareSettings.ControlPanelBounds` 置 `null`，但窗口关闭或因切换语言/主题/放置模式触发 `CloseWithoutAnimation()` 时，`ControlPanelForm.OnFormClosing` 无条件调用 `SaveBounds()`，立即把当前窗口矩形重新写回 `ControlPanelBounds`，导致下次打开浮动窗口仍在旧位置。
+- **改动**：
+  - `ControlPanel/ControlPanelForm.cs`：新增 `_boundsAtReset`、`ResetSavedBounds()`、`DefaultFloatingBounds(workingArea, scale)` 与纯静态函数 `ShouldSaveBounds(docked, windowState, currentBounds, boundsAtReset)`，并在构造时订阅 `ResizeEnd` 清空 `_boundsAtReset`。点击重置时立刻将当前浮动窗口移回当前屏右下角默认尺寸，并清 `ControlPanelBounds`（覆盖 §29.6 旧设计「不移动当前窗口」）；`SaveBounds()` 经 `ShouldSaveBounds` 判断，重置后未移动/缩放直接关窗或重建时跳过回写；主动拖拽/缩放（触发 `ResizeEnd`）或 Snap 导致 `Bounds != reset` 后仍会保存新位置。
+  - `Features/Settings/SettingsPage.cs`：`ResetPanelPosition()` 改为调用 `Owner.ResetSavedBounds()`，并更新三语提示文案为「已重置并移至右下角」。
+  - `verify.ps1`：新增 `ControlPanelForm.ShouldSaveBounds` 回归套件（含 `DefaultFloatingBounds` 225% 缩放与小屏幕裁剪断言）。
+  - `HonorMagicBookHelper.csproj` / `RELEASE_NOTES.md`：`v2.23.10` 已打 tag，升至 `2.23.11` 并新建顶部发布节。
+- **自审与说明**：全程 UI 线程同步操作，无并发、取消或额外句柄生命周期变化；`ResizeEnd` 随 `Form` 销毁自动解绑。构造与重置共用 `DefaultFloatingBounds` 保证单一计算来源。

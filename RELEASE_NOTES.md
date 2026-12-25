@@ -1,3 +1,9 @@
+## Honor MagicBook Helper 2.23.11
+
+Fixed:
+
+- Clicking **Reset the position** in **Settings → Window** now immediately moves the floating control panel back to its default bottom-right position and size, and keeps `ControlPanelBounds` cleared on close or rebuild (after a theme, language, or placement change). Previously it neither moved the live window nor prevented `OnFormClosing` from unconditionally writing the old bounds back over the cleared setting. Moving or resizing the window after clicking reset still saves the new bounds.
+
 ## Honor MagicBook Helper 2.23.10
 
 Fixed:

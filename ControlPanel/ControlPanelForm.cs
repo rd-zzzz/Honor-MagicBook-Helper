@@ -126,6 +126,9 @@ internal sealed class ControlPanelForm : Form
     // Set only right before the close that must happen without the slide: the animation
     // itself closes the window at the end, and the rebuild path replaces it at once.
     private bool _closeAllowed;
+    // Bounds captured when the user resets the floating window position, so closing the
+    // panel without moving or resizing it afterwards does not write the old bounds back.
+    private Rectangle? _boundsAtReset;
 
     internal ControlPanelForm(
         BacklightScheduleService schedule,
@@ -242,10 +245,7 @@ internal sealed class ControlPanelForm : Form
             // the first open puts it in the bottom-right corner of the working area,
             // where the icon that summoned it is.
             StartPosition = FormStartPosition.Manual;
-            Location = new Point(
-                workingArea.Right - width - Scale(Metrics.PanelMargin),
-                workingArea.Bottom - height - Scale(Metrics.PanelMargin));
-            Size = new Size(width, height);
+            Bounds = DefaultFloatingBounds(workingArea, _scale);
         }
 
         AddNavigation();
@@ -256,6 +256,7 @@ internal sealed class ControlPanelForm : Form
         Shown += OnShown;
         Activated += OnActivated;
         _slideAnimator = new PanelSlideAnimator(this, OnSlideFrame);
+        ResizeEnd += (_, _) => _boundsAtReset = null;
         FormClosing += OnFormClosing;
         FormClosed += (_, _) =>
         {
@@ -316,17 +317,59 @@ internal sealed class ControlPanelForm : Form
         return bounds;
     }
 
-    private void SaveBounds()
+    internal static Rectangle DefaultFloatingBounds(Rectangle workingArea, float scale)
+    {
+        static int Scaled(float factor, int value) => (int)Math.Round(value * factor);
+        var edge = Scaled(scale, Metrics.WorkAreaMargin);
+        var margin = Scaled(scale, Metrics.PanelMargin);
+        var width = Math.Min(Scaled(scale, Metrics.FloatingPanelWidth), workingArea.Width - edge);
+        var height = Math.Min(Scaled(scale, Metrics.FloatingPanelHeight), workingArea.Height - edge);
+        return new Rectangle(
+            workingArea.Right - width - margin,
+            workingArea.Bottom - height - margin,
+            width,
+            height);
+    }
+
+    internal void ResetSavedBounds()
+    {
+        if (!_docked)
+        {
+            var workingArea = Screen.FromControl(this).WorkingArea;
+            if (WindowState != FormWindowState.Normal)
+                WindowState = FormWindowState.Normal;
+            Bounds = DefaultFloatingBounds(workingArea, _scale);
+        }
+
+        _boundsAtReset = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        HardwareSettings.ControlPanelBounds = null;
+    }
+
+    internal static bool ShouldSaveBounds(
+        bool docked,
+        FormWindowState windowState,
+        Rectangle currentBounds,
+        Rectangle? boundsAtReset)
     {
         // A docked panel has no position of its own to remember: the next open puts it back
         // against the screen edge. The stored rectangle is left alone, so a switch back to a
         // floating window returns it to where it used to be.
-        if (_docked)
-            return;
+        if (docked)
+            return false;
 
         // A maximized or minimized window would restore into the wrong state, and
         // the normal bounds are still the ones worth remembering.
-        if (WindowState != FormWindowState.Normal)
+        if (windowState != FormWindowState.Normal)
+            return false;
+
+        // If the position was reset and the window was not moved or resized afterwards,
+        // writing the current rectangle back would immediately undo the reset.
+        return boundsAtReset is not { } reset || currentBounds != reset;
+    }
+
+    private void SaveBounds()
+    {
+        if (!ShouldSaveBounds(_docked, WindowState, Bounds, _boundsAtReset))
             return;
 
         HardwareSettings.ControlPanelBounds = FormattableString.Invariant(

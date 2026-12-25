@@ -1614,10 +1614,10 @@ internal sealed class SettingsPage : ControlPanelPage
 
     private void ResetPanelPosition()
     {
-        HardwareSettings.ControlPanelBounds = null;
+        Owner.ResetSavedBounds();
         SetStatus(_windowStatus, L.T(
-            "Положение сброшено. Свободное окно откроется в правом нижнем углу.",
-            "Position reset. A floating window opens in the bottom-right corner.",
-            "已重置，浮动窗口将在右下角打开。"));
+            "Положение сброшено. Окно перемещено в правый нижний угол.",
+            "Reset and moved to the bottom-right corner.",
+            "已重置并移至右下角。"));
     }
 }

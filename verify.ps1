@@ -673,14 +673,14 @@ internal static class VerifyMain
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2C0, true), PowerModeEventService.HotkeyEventAction.Handle, "Legacy Fn+R handled when hotkeys enabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2C0, false), PowerModeEventService.HotkeyEventAction.Ignore, "Legacy Fn+R ignored when hotkeys disabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x296, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Weak charger event bypasses hotkey switch");
-        AssertEqual(PowerModeEventService.ClassifyEvent(0x293, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "USB-C power error bypasses hotkey switch");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x293, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Ambiguous 0x293 bypasses hotkey switch as log-only");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2C2, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Thunderbolt power error bypasses hotkey switch");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2E0, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot event stays SyncOnly");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2E1, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot detach stays SyncOnly");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2E5, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "EC notice 0x2E5 stays SyncOnly");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2E8, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "EC notice 0x2E8 stays SyncOnly");
         AssertEqual(PowerModeEventService.TryMapChargerEvent(0x296), ChargerEventKind.WeakCharger, "0x296 maps to WeakCharger");
-        AssertEqual(PowerModeEventService.TryMapChargerEvent(0x293), ChargerEventKind.UsbCPowerError, "0x293 maps to UsbCPowerError");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x293) is null, "0x293 is log-only due to KEY_KBDILLUMTOGGLE/ALS collision");
         AssertEqual(PowerModeEventService.TryMapChargerEvent(0x2C2), ChargerEventKind.ThunderboltPowerError, "0x2C2 maps to ThunderboltPowerError");
         Assert(PowerModeEventService.TryMapChargerEvent(0x2A7) is null, "0x2A7 is not a charger event");
 

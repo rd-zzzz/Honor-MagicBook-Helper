@@ -32,10 +32,13 @@ internal sealed class PowerModeEventService : IDisposable
     // on legacy firmware.
     private const uint LegacyRefreshRateKeyCode = 0x2C0;
 
-    // Power and USB-C / Thunderbolt alerts reported by firmware on some models; pending
+    // Power and Thunderbolt alerts reported by firmware on some models; pending
     // live confirmation across models other than ZQC-P.
     private const uint WeakChargerEventCode = 0x296;
-    private const uint UsbCPowerErrorEventCode = 0x293;
+    // 0x293 is claimed as USB-C power error by some Honor utilities, but mainline Linux
+    // huawei-wmi maps 0x293 to KEY_KBDILLUMTOGGLE (KE_IGNORE for ALS spam). Log once
+    // instead of alerting until confirmed per model.
+    private const uint AmbiguousUsbCOrBacklightEventCode = 0x293;
     private const uint ThunderboltPowerErrorEventCode = 0x2C2;
 
     // Magnetic camera slot events seen on MagicBook Art 14 (MRA/MRB); logged with a clear
@@ -171,7 +174,7 @@ internal sealed class PowerModeEventService : IDisposable
     internal static HotkeyEventAction ClassifyEvent(uint code, bool hotkeysEnabled)
     {
         if (code is 0x2A8
-            or WeakChargerEventCode or UsbCPowerErrorEventCode or ThunderboltPowerErrorEventCode
+            or WeakChargerEventCode or AmbiguousUsbCOrBacklightEventCode or ThunderboltPowerErrorEventCode
             or CameraSlotAttachedEventCode or CameraSlotDetachedEventCode
             or 0x2E5 or 0x2E6 or 0x2E7 or 0x2E8)
             return HotkeyEventAction.SyncOnly;
@@ -185,7 +188,6 @@ internal sealed class PowerModeEventService : IDisposable
     internal static ChargerEventKind? TryMapChargerEvent(uint code) => code switch
     {
         WeakChargerEventCode => ChargerEventKind.WeakCharger,
-        UsbCPowerErrorEventCode => ChargerEventKind.UsbCPowerError,
         ThunderboltPowerErrorEventCode => ChargerEventKind.ThunderboltPowerError,
         _ => null
     };
@@ -248,6 +250,13 @@ internal sealed class PowerModeEventService : IDisposable
         {
             AppLog.Info($"HONOR WMI power event 0x{code:X} ({chargerEvent})");
             _onChargerEvent?.Invoke(chargerEvent);
+            return;
+        }
+
+        if (code == AmbiguousUsbCOrBacklightEventCode)
+        {
+            if (_reportedUnknownCodes.TryAdd(code, 0))
+                AppLog.Info($"HONOR WMI event 0x{code:X} (ambiguous USB-C power error vs KEY_KBDILLUMTOGGLE/ALS, log-only)");
             return;
         }
 

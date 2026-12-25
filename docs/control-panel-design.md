@@ -3316,3 +3316,11 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `.github/ISSUE_TEMPLATE/model-compatibility.yml`：新增机型兼容性反馈 Issue 表单模板。
   - `verify.ps1`：补充 `ParseBatteryStatusRate` 与 `HardwareSelfTestService.SanitizedIds`（`ExtractHardwareIdTokens`、`FormatBytePreview`）回归断言。
 - **验证与说明**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 25 组通过；`v2.23.9` 尚未打 tag，故并入顶部未发布节。
+
+## 106. 将存在跨机型冲突的 `0x293` 降级为仅记录一次日志（2.23.9）
+
+- **原因**：核查主线 Linux 内核 `drivers/platform/x86/huawei-wmi.c` 发现 `0x293` 为 `{ KE_IGNORE, 0x293, { KEY_KBDILLUMTOGGLE } }`（原背光切换键，后改为忽略以屏蔽环境光 ALS 刷屏），继续弹「USB-C 供电异常」会在相关机型上误报。
+- **改动**：
+  - `Features/Performance/PowerModeEventService.cs`：从 `TryMapChargerEvent` 移除 `0x293`（保留 `0x296` 与 `0x2C2` 告警），改按会话记录一次具名日志（`ClassifyEvent` 仍保持 `SyncOnly`，不受 `FunctionHotkeysEnabled` 影响）。
+  - `verify.ps1`：更新 `TryMapChargerEvent(0x293)` 断言为 `null`。
+  - `RELEASE_NOTES.md`：直接更新尚未发布的 `2.23.9` 条目。

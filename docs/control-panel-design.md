@@ -3347,3 +3347,15 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `verify.ps1`：新增 `ControlPanelForm.ShouldSaveBounds` 回归套件（含 `DefaultFloatingBounds` 225% 缩放与小屏幕裁剪断言）。
   - `HonorMagicBookHelper.csproj` / `RELEASE_NOTES.md`：`v2.23.10` 已打 tag，升至 `2.23.11` 并新建顶部发布节。
 - **自审与说明**：全程 UI 线程同步操作，无并发、取消或额外句柄生命周期变化；`ResizeEnd` 随 `Form` 销毁自动解绑。构造与重置共用 `DefaultFloatingBounds` 保证单一计算来源。
+
+## 109. 增强跨机型兼容性自检报告（2.23.11）
+
+- **动机**：Issue #1（`MagicBook 14 2026 / BCC-N`）的自检报告缺少 Fan 1、双口 PD 电流/副口契约、非 `HonorNative.icc` 的荣耀色彩文件名以及 `DeviceTypeEx`/`CVersion` 缺失时的 `SystemSKU` 回退线索。
+- **改动**：
+  - `Features/Settings/HardwareSelfTestService.cs`：
+    - `ProbeReadOnlyWmiCommands` 增补只读探测 `Fan 1 speed (0x010802)` 与双口充电契约 `0x0902` / `0x100902` / `0x010902` / `0x110902`。
+    - `HonorNative.icc` 缺失时，经纯静态函数 `FilterHonorIccNames` 仅输出含 `honor`/`huawei`/`magic`/`native` 的 `.icc`/`.icm` 文件名（最多 8 个），防止带用户名或序列号的自定义校准文件名进入报告。
+    - `DeviceTypeEx` 或 `CVersion` 为 `Unknown` 时，读取 `Win32_ComputerSystem.SystemSKUNumber`（回退 `HKLM\HARDWARE\DESCRIPTION\System\BIOS\SystemSKU`）并经 `FormatFallbackSku` 脱敏输出短区域/SKU 码（如 `C233`），过长或含 6 位以上连续数字的字符串仅输出 `present (redacted)`。
+  - `verify.ps1`：扩展 `HardwareSelfTestService.SanitizedIds` 回归覆盖 `FilterHonorIccNames` 与 `FormatFallbackSku`。
+  - `RELEASE_NOTES.md`：并入顶部未发布节 `2.23.11`（`Added`）。
+- **验证与说明**：只读探测，无任何硬件写入；已在本机运行 `dotnet build`、`verify.ps1` 验证。

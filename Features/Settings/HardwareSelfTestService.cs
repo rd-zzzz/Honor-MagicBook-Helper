@@ -78,7 +78,10 @@ internal static class HardwareSelfTestService
         AddNote($"OS: Windows {Environment.OSVersion.Version} ({(Environment.Is64BitOperatingSystem ? "x64" : "x86")})");
         AddNote($"Model: {sanitizedMachineInfo.Vendor} / {sanitizedMachineInfo.Model}");
         AddNote($"BaseBoard: {sanitizedMachineInfo.BaseBoard}");
-        AddNote($"HONOR ID: DeviceTypeEx={sanitizedMachineInfo.DeviceTypeEx}, CVersion={sanitizedMachineInfo.CVersion}");
+        var honorIdDetail = $"DeviceTypeEx={sanitizedMachineInfo.DeviceTypeEx}, CVersion={sanitizedMachineInfo.CVersion}";
+        if (sanitizedMachineInfo.DeviceTypeEx == "Unknown" || sanitizedMachineInfo.CVersion == "Unknown")
+            honorIdDetail += $", fallbackSku={sanitizedMachineInfo.SystemSku}";
+        AddNote($"HONOR ID: {honorIdDetail}");
         AddNote($"BIOS: {sanitizedMachineInfo.BiosVersion}");
         AddNote($"Language: {L.Language}, System theme: {(SystemTheme.IsDark ? "Dark" : "Light")}");
 
@@ -471,9 +474,15 @@ internal static class HardwareSelfTestService
         var hasIcc = File.Exists(DisplayColorProfile.NativeProfilePath);
         var hasPrimaries = DisplayColorProfile.IsAvailable();
         if (hasIcc && hasPrimaries)
+        {
             addOk("Panel colour profile (ICC)", $"HonorNative.icc readable; associated={DisplayColorProfile.GetAssociated() ?? "none"}");
+        }
         else
-            addUnsupported("Panel colour profile (ICC)", $"fileExists={hasIcc}, primariesParsed={hasPrimaries}");
+        {
+            var candidates = SafeCall(() => ListHonorColorProfileNames(DisplayColorProfile.ColorDirectoryPath), out _) ?? [];
+            var extra = candidates.Count > 0 ? $"; honorProfiles=[{string.Join(", ", candidates)}]" : string.Empty;
+            addUnsupported("Panel colour profile (ICC)", $"fileExists={hasIcc}, primariesParsed={hasPrimaries}{extra}");
+        }
 
         if (SafeCall(PixelTransformation.IsAvailable, out _))
         {
@@ -504,8 +513,12 @@ internal static class HardwareSelfTestService
             ("Charge thresholds (0x1103)", 0x00001103),
             ("Performance mode (0x0E04)", 0x00000E04),
             ("Fan 0 speed (0x0802)", 0x00000802),
+            ("Fan 1 speed (0x010802)", 0x00010802),
             ("CPU temp zone 0 (0x0202)", 0x00000202),
-            ("Charger contract port 0 (0x0902)", 0x00000902),
+            ("Charger contract port 0 mV (0x0902)", 0x00000902),
+            ("Charger contract port 0 mA (0x100902)", 0x00100902),
+            ("Charger contract port 1 mV (0x010902)", 0x00010902),
+            ("Charger contract port 1 mA (0x110902)", 0x00110902),
             ("dGPU probe (0x2B06)", 0x00002B06)
         };
 
@@ -666,13 +679,61 @@ internal static class HardwareSelfTestService
         return $"len={output.Length}, bytes=[{hex}]";
     }
 
-    private static (string Vendor, string Model, string BaseBoard, string DeviceTypeEx, string CVersion, string BiosVersion) ReadSystemIdentity()
+    private static IReadOnlyList<string> ListHonorColorProfileNames(string colorDirectory)
+        => Directory.Exists(colorDirectory)
+            ? FilterHonorIccNames(Directory.EnumerateFiles(colorDirectory))
+            : [];
+
+    /// <summary>
+    /// Returns only OEM-named ICC/ICM basenames so personal monitor calibration filenames
+    /// (which often carry user names or monitor serials) never enter shared reports.
+    /// </summary>
+    internal static IReadOnlyList<string> FilterHonorIccNames(IEnumerable<string> paths)
+        => paths
+            .Select(Path.GetFileName)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .Where(name =>
+            {
+                var ext = Path.GetExtension(name);
+                if (!ext.Equals(".icc", StringComparison.OrdinalIgnoreCase)
+                    && !ext.Equals(".icm", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                return name.Contains("honor", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("huawei", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("magic", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("native", StringComparison.OrdinalIgnoreCase);
+            })
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .Take(8)
+            .ToArray();
+
+    /// <summary>
+    /// Keeps short region/SKU codes (such as C233) visible when HONOR's registry CVersion is
+    /// absent, while redacting longer unexpected strings that could carry device identifiers.
+    /// </summary>
+    internal static string FormatFallbackSku(string? raw)
+    {
+        var cleaned = CleanIdentityValue(raw);
+        if (cleaned is null)
+            return "absent";
+
+        if (System.Text.RegularExpressions.Regex.IsMatch(cleaned, @"^C\d{2,4}[A-Za-z0-9_-]{0,8}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            || (cleaned.Length <= 12 && !System.Text.RegularExpressions.Regex.IsMatch(cleaned, @"\d{6,}")))
+            return cleaned;
+
+        return "present (redacted)";
+    }
+
+    private static (string Vendor, string Model, string BaseBoard, string DeviceTypeEx, string CVersion, string SystemSku, string BiosVersion) ReadSystemIdentity()
     {
         var vendor = "Unknown";
         var model = "Unknown";
         var baseBoard = "Unknown";
         var deviceTypeEx = "Unknown";
         var cVersion = "Unknown";
+        string? rawSystemSku = null;
         var bios = "Unknown";
 
         try
@@ -687,7 +748,7 @@ internal static class HardwareSelfTestService
 
         try
         {
-            using var csSearcher = new ManagementObjectSearcher("SELECT Manufacturer, Model, SystemFamily FROM Win32_ComputerSystem");
+            using var csSearcher = new ManagementObjectSearcher("SELECT Manufacturer, Model, SystemFamily, SystemSKUNumber FROM Win32_ComputerSystem");
             using var csResults = csSearcher.Get();
             var cs = csResults.Cast<ManagementObject>().FirstOrDefault();
             if (cs is not null)
@@ -696,11 +757,24 @@ internal static class HardwareSelfTestService
                 model = CleanIdentityValue(cs["Model"]?.ToString())
                     ?? CleanIdentityValue(cs["SystemFamily"]?.ToString())
                     ?? model;
+                rawSystemSku = cs["SystemSKUNumber"]?.ToString();
                 cs.Dispose();
             }
         }
         catch (Exception)
         {
+        }
+
+        if (CleanIdentityValue(rawSystemSku) is null)
+        {
+            try
+            {
+                rawSystemSku = Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS", "SystemSKU", null)?.ToString();
+            }
+            catch (Exception)
+            {
+            }
         }
 
         try
@@ -733,7 +807,7 @@ internal static class HardwareSelfTestService
         {
         }
 
-        return (vendor, model, baseBoard, deviceTypeEx, cVersion, bios);
+        return (vendor, model, baseBoard, deviceTypeEx, cVersion, FormatFallbackSku(rawSystemSku), bios);
     }
 
     private static string? CleanIdentityValue(string? value)

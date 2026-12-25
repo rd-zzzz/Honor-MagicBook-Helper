@@ -1,5 +1,9 @@
 ## Honor MagicBook Helper 2.23.11
 
+Added:
+
+- The **Hardware compatibility self-test** report now also probes **Fan 1** (`0x010802`), **Charger contract** voltage and current on both ports (`0x0902` / `0x100902` / `0x010902` / `0x110902`), lists matching OEM ICC/ICM basenames (excluding personal calibration profiles) when `HonorNative.icc` is missing, and includes a sanitized fallback `SystemSKU` when `DeviceTypeEx` or `CVersion` is absent.
+
 Fixed:
 
 - Clicking **Reset the position** in **Settings → Window** now immediately moves the floating control panel back to its default bottom-right position and size, and keeps `ControlPanelBounds` cleared on close or rebuild (after a theme, language, or placement change). Previously it neither moved the live window nor prevented `OnFormClosing` from unconditionally writing the old bounds back over the cleared setting. Moving or resizing the window after clicking reset still saves the new bounds.

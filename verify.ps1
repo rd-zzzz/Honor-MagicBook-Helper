@@ -967,6 +967,24 @@ internal static class VerifyMain
         AssertEqual(HardwareSelfTestService.FormatBytePreview([]), "len=0", "Empty byte preview");
         AssertEqual(HardwareSelfTestService.FormatBytePreview([0x01, 0x28, 0x5A, 0x00, 0x02, 0x03, 0xFF]),
             "len=7, bytes=[01 28 5A 00 02 03]", "Byte preview truncates to 6 bytes");
+
+        var iccNames = HardwareSelfTestService.FilterHonorIccNames([
+            @"C:\Windows\System32\spool\drivers\color\HonorNative.icc",
+            @"C:\Windows\System32\spool\drivers\color\MagicBook_sRGB.icm",
+            @"C:\Windows\System32\spool\drivers\color\MyMonitor_SN123456.icc",
+            @"C:\Windows\System32\spool\drivers\color\honor_notes.txt",
+            @"C:\Windows\System32\spool\drivers\color\honornative.icc"
+        ]);
+        AssertEqual(iccNames.Count, 2, "Only deduplicated OEM ICC/ICM filenames kept");
+        Assert(iccNames.Contains("HonorNative.icc") && iccNames.Contains("MagicBook_sRGB.icm"),
+            "Personal calibration and non-ICC files excluded");
+
+        AssertEqual(HardwareSelfTestService.FormatFallbackSku(null), "absent", "Null SKU is absent");
+        AssertEqual(HardwareSelfTestService.FormatFallbackSku("Default string"), "absent", "Placeholder SKU is absent");
+        AssertEqual(HardwareSelfTestService.FormatFallbackSku("C233"), "C233", "Region code SKU kept");
+        AssertEqual(HardwareSelfTestService.FormatFallbackSku("C233_CN"), "C233_CN", "Extended region code kept");
+        AssertEqual(HardwareSelfTestService.FormatFallbackSku("ABCDEF1234567890"), "present (redacted)", "Long SKU redacted");
+        AssertEqual(HardwareSelfTestService.FormatFallbackSku("SN123456"), "present (redacted)", "Long numeric SKU redacted");
     }
 
     private static void VerifyShouldSaveBounds()

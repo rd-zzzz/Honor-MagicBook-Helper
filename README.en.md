@@ -256,7 +256,7 @@ Not needed for everyday use.
 | `--export-drivers <archive.zip>` | Exports third-party drivers (requires admin) |
 | `--import-drivers <archive.zip\|folder\|file.inf>` | Imports and installs drivers |
 
-`--set-*` arguments require administrator rights and create the scheduled task if needed. Other arguments (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`) are for internal use. Exit codes: `0` success, `1` failure, `2` invalid arguments.
+`--set-*` arguments require administrator rights and create the scheduled task if needed. Other arguments (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--set-bios-color-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`) are for internal use. Exit codes: `0` success, `1` failure, `2` invalid arguments.
 
 </details>
 

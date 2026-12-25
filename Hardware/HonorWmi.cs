@@ -81,13 +81,15 @@ internal sealed class HonorWmiSession : IDisposable
     }
 
     /// <summary>
-    /// Invokes <c>OemWMIfun</c> with a caller-sized input buffer (for example 4128-byte BIOS
-    /// calibration flash reads such as <c>0xBBAA2306</c>). Retries never run once
-    /// <c>InvokeMethod</c> has been entered.
+    /// Invokes <paramref name="methodName"/> (default <c>OemWMIfun</c>; use <c>OemWMIfunEx</c>
+    /// for 4128-byte BIOS calibration flash reads such as <c>0xBBAA2306</c>) with a caller-sized
+    /// input buffer. Retries never run once <c>InvokeMethod</c> has been entered.
     /// </summary>
-    internal byte[] CallBuffer(byte[] input, ulong logCommand, bool logFailure = true)
+    internal byte[] CallBuffer(
+        byte[] input, ulong logCommand, bool logFailure = true, string methodName = "OemWMIfun")
     {
         ArgumentNullException.ThrowIfNull(input);
+        ArgumentException.ThrowIfNullOrWhiteSpace(methodName);
         if (input.Length == 0)
             throw new ArgumentException("WMI input buffer must not be empty.", nameof(input));
 
@@ -99,11 +101,11 @@ internal sealed class HonorWmiSession : IDisposable
             try
             {
                 var instance = GetInstance();
-                using var parameters = instance.GetMethodParameters("OemWMIfun");
+                using var parameters = instance.GetMethodParameters(methodName);
                 parameters["u8Input"] = input;
                 invoked = true;
                 using var result = instance.InvokeMethod(
-                    "OemWMIfun",
+                    methodName,
                     parameters,
                     new InvokeMethodOptions { Timeout = CallTimeout });
                 var output = (byte[]?)result?["u8Output"]

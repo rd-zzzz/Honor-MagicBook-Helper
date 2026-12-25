@@ -256,7 +256,7 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 | `--export-drivers <архив.zip>` | Выгружает сторонние драйверы (нужны права администратора) |
 | `--import-drivers <архив.zip\|папка\|файл.inf>` | Импортирует и устанавливает драйверы |
 
-Параметрам `--set-*` нужны права администратора (заодно создаётся задача планировщика). Остальные параметры (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`) используются внутри приложения. Коды выхода: `0` — успех, `1` — ошибка, `2` — ошибка разбора параметров.
+Параметрам `--set-*` нужны права администратора (заодно создаётся задача планировщика). Остальные параметры (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--set-bios-color-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`) используются внутри приложения. Коды выхода: `0` — успех, `1` — ошибка, `2` — ошибка разбора параметров.
 
 </details>
 

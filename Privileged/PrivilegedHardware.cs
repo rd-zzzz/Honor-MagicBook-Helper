@@ -564,6 +564,14 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunMicrophoneSceneTaskAsync(MicrophoneScene scene)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-microphone-scene", scene.ToString()));
 
+    /// <summary>
+    /// Reads the factory <c>HonorNative.icc</c> profile from BIOS flash via <c>OemWMIfunEx</c>
+    /// and writes it into Windows' colour directory. Only called on explicit user action.
+    /// </summary>
+    internal static Task<bool> TryRunBiosColorProfileRestoreTaskAsync()
+        => Task.Run(() => TryRunTask(Elevation.Interactive, BiosColorCalibration.RestoreArgument, "restore",
+            LongRunningResultTimeoutMilliseconds));
+
     internal static Task<bool> TryReadSensorsTaskAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.Never));
 
@@ -934,6 +942,9 @@ internal static class PrivilegedHardware
                         "Драйвер не принял режим микрофона.",
                         "The driver did not accept the microphone mode.",
                         "驱动没有接受麦克风拾音模式。"));
+                return true;
+            case BiosColorCalibration.RestoreArgument:
+                BiosColorCalibration.ReadAndRestoreNativeProfile();
                 return true;
             case "--grant-brightness-access":
                 HonorAcpiDirect.GrantAccess();

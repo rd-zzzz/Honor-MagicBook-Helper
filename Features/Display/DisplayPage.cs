@@ -865,6 +865,9 @@ internal sealed class DisplayPage : ControlPanelPage
                 button.Checked = rate == ac;
         }
 
+        if (_colorSection is null)
+            BuildColorSection();
+
         if (_colorButtons.Count > 0)
         {
             var space = HardwareSettings.EyeCareColorSpace;

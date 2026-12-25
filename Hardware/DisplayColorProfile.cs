@@ -56,6 +56,16 @@ internal static class DisplayColorProfile
         }
     }
 
+    /// <summary>Clears the cached panel primaries so a newly restored profile takes effect immediately.</summary>
+    internal static void InvalidateCache()
+    {
+        lock (Gate)
+        {
+            _primaries = null;
+            _primariesRead = false;
+        }
+    }
+
     private static void EnsurePrimariesLocked()
     {
         if (_primariesRead)
@@ -76,12 +86,12 @@ internal static class DisplayColorProfile
     /// rXYZ / gXYZ / bXYZ out of a matrix/TRC profile. ICC is big-endian throughout: the tag
     /// count, the tag table and the s15Fixed16 numbers.
     /// </summary>
-    internal static double[,]? ReadPrimaries(string path)
-    {
-        if (!File.Exists(path))
-            return null;
+    internal static double[,]? ReadPrimaries(string path) =>
+        File.Exists(path) ? ReadPrimaries(File.ReadAllBytes(path)) : null;
 
-        var bytes = File.ReadAllBytes(path);
+    /// <summary>Parses rXYZ / gXYZ / bXYZ (and optional chad) from an in-memory ICC profile.</summary>
+    internal static double[,]? ReadPrimaries(byte[] bytes)
+    {
         if (bytes.Length < 132)
             return null;
 

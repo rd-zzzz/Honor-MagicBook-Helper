@@ -3407,3 +3407,19 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `DTS:X Ultra`（`DtsApo4Service`）因 `ProcNum` 与 NDR 参数布局尚未解码、脱离电脑管家清单的 WinRT 激活亦未验证，暂缓实现。
   - `HonorHpAPO` 耳机形态、外放空间音频（`11`）、BIOS 闪存校色恢复与 AMD ADL 色彩管线留待后续独立提交。
 - **验证边界**：本机可验证 `dotnet build`（0 警告 0 错误）、`verify.ps1` 全套回归、`ZQC-P` 下 `HWID` 发现与 `Nahimic` / `Realtek` 无回归；ForteMedia 与 Histen/Awinic 真机切换效果待对应机型实测。
+
+## 112. BIOS 出厂校色 ICC 恢复（2.23.12）
+
+- **背景**：重装纯净 Windows 后 `C:\Windows\System32\spool\drivers\color\HonorNative.icc` 丢失，导致色彩模式入口隐藏。此前在 `ZQC-P` 实测确认 BIOS 闪存可通过 `OemWMIMethod::OemWMIfunEx`（4128/4128）命令 `0xBBAA2306` 读取出厂归档，其中 `block 0` 为 `00 CC DD <dataBlocks> <lastBlockBytesBE16>`，数据块为 `1 .. dataBlocks`，拼接后是标准 ZIP，内含 `xml\icc.zip` → `HonorNative.icc`（与系统已装文件 SHA-256 逐字节一致）。`0x2C06` 在 `ZQC-P` 返回 `[01 00]`，不能单独用来判定无校色数据。
+- **改动**：
+  - `Hardware/HonorWmi.cs`：`HonorWmiSession.CallBuffer` 增加可选 `string methodName = "OemWMIfun"` 参数（默认不变，保留 `invoked` 后不重试语义），供 `OemWMIfunEx` 4128 字节调用。
+  - `Hardware/DisplayColorProfile.cs`：新增 `InvalidateCache()` 与 `ReadPrimaries(byte[])` 重载，供内存校验与恢复后免重启刷新缓存。
+  - `Hardware/BiosColorCalibration.cs`（新增）：实现纯逻辑 `BuildReadBlockRequest`、`TryParseBlock0Header`、`PayloadLengthForBlock`、`EntryBaseName`（阻断路径穿越与绝对路径）、`HasAcspSignature` 与 `TryExtractNativeIcc`（外/内层 ZIP 有界流读取防炸弹，校 `acsp` 签名与 `ReadPrimaries`）；特权端 `ReadAndRestoreNativeProfile` 读取 `block 0` 与 `1..dataBlocks` 后立即释放 WMI 会话，提取 `HonorNative.icc` 后以临时文件 + `flushToDisk` + SHA-256 校验 + `File.Move(overwrite: true)` + 回读校验原子写入。
+  - `Privileged/PrivilegedHardware.cs` & `App/Program.cs`：新增 `--apply-bios-color-profile` / `--set-bios-color-profile` 与 `TryRunBiosColorProfileRestoreTaskAsync`（沿用 120 秒长超时，失败/无数据抛 `PrivilegedCommandException` 不二次弹 UAC）。
+  - `Features/EyeCare/EyeCarePage.cs`：按用户指定放在护眼页。仅当 `PixelTransformation.IsAvailable() && !DisplayColorProfile.IsAvailable()` 时显示「出厂校色文件」卡片与「从 BIOS 恢复」按钮，绝不在打开页面时自动起特权任务探测 WMI；点击后走 `HardwareCommand.ApplyInlineAsync`，成功返回后调 `DisplayColorProfile.InvalidateCache()` 并再次校验 `DisplayColorProfile.IsAvailable()` 后才提示成功。
+  - `Features/Display/DisplayPage.cs`：`RefreshState()` 在 `_colorSection is null` 时调用 `BuildColorSection()`，使护眼页恢复校色文件后切回显示页即可立即看到色彩模式卡片。
+  - `verify.ps1`：新增 `BiosColorCalibration` 纯逻辑套件覆盖请求报文、`ZQC-P` `block 0` 头与边界值、末块长度、路径穿越拦截、嵌套 ZIP 提取、损坏/缺签名/缺原色/超限拒绝及缓存失效。
+  - `README*.md` / `RELEASE_NOTES.md`：补充内部参数说明并将改动并入尚未打 tag 的 `2.23.12` 顶部节。
+- **验证边界**：
+  - `ZQC-P` 当前已安装 `HonorNative.icc`，卡片按设计不显示；完整端到端写入流程与真机 UI 视觉效果（缺失 ICC 的纯净系统场景、其他缩放比例与键盘焦点）待缺失 `HonorNative.icc` 的校色机型实测。
+  - 外层归档中的 13 份 `*_display_factory_calibration_*.xml` 暂不提取，维持本轮最小改动范围。

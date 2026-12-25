@@ -25,6 +25,9 @@ internal sealed class EyeCarePage : ControlPanelPage
     private Label _status = null!;
     private Label _scheduleStatus = null!;
     private Label? _modeStatus;
+    private FlatActionButton? _restoreProfileButton;
+    private Label? _restoreProfileStatus;
+    private bool _restoreProfileBusy;
     private bool _updating;
     private int _eyeCareGeneration;
     private int _colorModeGeneration;
@@ -233,9 +236,86 @@ internal sealed class EyeCarePage : ControlPanelPage
             // width from three labels that are not short in Russian.
             modes.Controls.Add(CreateChoiceGroup(modeChoices));
             modes.Controls.Add(_modeStatus);
+
+            // Shown only when the Intel 3D LUT is available but the panel measurement profile
+            // is missing (for example after a clean Windows reinstall). Reading BIOS flash
+            // requires elevation, so it runs only when the person clicks this button.
+            if (!DisplayColorProfile.IsAvailable())
+                BuildBiosColorRestoreSection();
         }
 
         RefreshState();
+    }
+
+    private void BuildBiosColorRestoreSection()
+    {
+        var buttonText = L.T("Восстановить из BIOS", "Restore from BIOS", "从 BIOS 恢复");
+        var button = CreateActionButton(
+            buttonText,
+            ActionButtonWidth(buttonText),
+            variant: ActionButtonVariant.Secondary,
+            icon: PanelIcon.Restore);
+        button.Click += async (_, _) => await RestoreBiosColorProfileAsync();
+        _restoreProfileButton = button;
+
+        var card = CreateSectionWithAction(
+            L.T("Заводской профиль цвета", "Factory colour profile", "出厂校色文件"),
+            L.T("Без него цветовые режимы скрыты. Можно восстановить из BIOS.",
+                "Colour modes are hidden without it. Try restoring from BIOS.",
+                "缺失时色彩模式不可用，可尝试从 BIOS 恢复。"),
+            button,
+            PanelIcon.Restore,
+            bottomMargin: Owner.Scale(Metrics.Space4));
+
+        _restoreProfileStatus = CreateStatusLabel();
+        card.Controls.Add(_restoreProfileStatus);
+    }
+
+    private async Task RestoreBiosColorProfileAsync()
+    {
+        if (_restoreProfileBusy || _restoreProfileButton is null || _restoreProfileStatus is null)
+            return;
+
+        _restoreProfileBusy = true;
+        _restoreProfileButton.Enabled = false;
+        SetBusy(_restoreProfileStatus, L.T("Восстанавливается…", "Restoring…", "正在恢复…"));
+        try
+        {
+            var (outcome, error) = await HardwareCommand.ApplyInlineAsync(
+                PrivilegedHardware.TryRunBiosColorProfileRestoreTaskAsync,
+                BiosColorCalibration.RestoreArgument,
+                "restore");
+            if (IsDisposed)
+                return;
+
+            if (outcome == HardwareApplyOutcome.Applied)
+            {
+                DisplayColorProfile.InvalidateCache();
+                if (DisplayColorProfile.IsAvailable())
+                {
+                    SetStatus(_restoreProfileStatus, L.T(
+                        "Восстановлено. Цветовые режимы теперь доступны.",
+                        "Restored. Colour modes are now available.",
+                        "已恢复，色彩模式现已可用。"), AppTheme.Accent);
+                    return;
+                }
+
+                SetStatus(_restoreProfileStatus, L.T(
+                    "Файл восстановлен, но не прошёл проверку. Подробности в журнале.",
+                    "The file was restored but could not be verified. See the log for details.",
+                    "文件已写入但校验未通过，详情见日志。"), AppTheme.Danger);
+                _restoreProfileButton.Enabled = true;
+                return;
+            }
+
+            SetStatus(_restoreProfileStatus, DescribeOutcome(outcome, error),
+                outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+            _restoreProfileButton.Enabled = true;
+        }
+        finally
+        {
+            _restoreProfileBusy = false;
+        }
     }
 
     internal override void RefreshState()

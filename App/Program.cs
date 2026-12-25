@@ -62,6 +62,7 @@ internal static class Program
             "--set-honor-security-sdk" => Interactive(AlsoRegister(SetHonorSecuritySdk), value),
             "--set-audio-profile" => Interactive(AlsoRegister(SetAudioProfile), value),
             "--set-microphone-scene" => Interactive(AlsoRegister(SetMicrophoneScene), value),
+            BiosColorCalibration.RestoreInteractiveArgument => Interactive(AlsoRegister(RestoreBiosColorProfile), value),
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
             "--apply-battery-mode" => Silent(ApplyBatteryMode, value),
@@ -88,6 +89,7 @@ internal static class Program
             // one needs administrator rights, so the speaker presets go through the task.
             "--apply-audio-profile" => Silent(SetAudioProfile, value),
             "--apply-microphone-scene" => Silent(SetMicrophoneScene, value),
+            BiosColorCalibration.RestoreArgument => Silent(RestoreBiosColorProfile, value),
 
             // It arrives both with a value (through the background task) and without one,
             // when the task is not installed yet and the application is raised through UAC.
@@ -434,6 +436,12 @@ internal static class Program
                 "Драйвер не принял режим микрофона.",
                 "The driver did not accept the microphone mode.",
                 "驱动没有接受麦克风拾音模式。"));
+        return true;
+    }
+
+    private static bool RestoreBiosColorProfile(string? _)
+    {
+        BiosColorCalibration.ReadAndRestoreNativeProfile();
         return true;
     }
 

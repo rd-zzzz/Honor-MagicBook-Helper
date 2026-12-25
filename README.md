@@ -256,7 +256,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 | `--export-drivers <存档.zip>` | 导出第三方驱动（需管理员权限） |
 | `--import-drivers <存档.zip\|文件夹\|文件.inf>` | 导入并安装驱动 |
 
-`--set-*` 参数需要管理员权限，执行时会顺带创建计划任务。其余参数（`--set-honor-services`、`--set-honor-security-sdk`、`--set-audio-profile`、`--set-microphone-scene`、`--apply-*`、`--grant-*`、`--read-sensors`、`--write-battery-report`、`--enable-diagnostic-policy`、`--remove-privileged-task`、`--run-pending-hardware-command`、`--restart-after`）供程序内部使用。退出码：`0` 成功，`1` 失败，`2` 参数无法解析。
+`--set-*` 参数需要管理员权限，执行时会顺带创建计划任务。其余参数（`--set-honor-services`、`--set-honor-security-sdk`、`--set-audio-profile`、`--set-microphone-scene`、`--set-bios-color-profile`、`--apply-*`、`--grant-*`、`--read-sensors`、`--write-battery-report`、`--enable-diagnostic-policy`、`--remove-privileged-task`、`--run-pending-hardware-command`、`--restart-after`）供程序内部使用。退出码：`0` 成功，`1` 失败，`2` 参数无法解析。
 
 </details>
 

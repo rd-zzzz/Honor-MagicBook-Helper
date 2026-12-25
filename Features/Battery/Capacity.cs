@@ -32,6 +32,9 @@ internal static class BatteryCapacityReader
 {
     private const int BatteryInformationSize = 36;
     private const int BatteryQueryInformationSize = 12;
+    private const int BatteryWaitStatusSize = 20;
+    private const int BatteryStatusSize = 16;
+    private const long MaxPlausibleMilliwatts = 500_000L;
 
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(1);
     private static readonly Lock CacheLock = new();
@@ -80,6 +83,47 @@ internal static class BatteryCapacityReader
         return new BatteryCapacity(design, full, cycleCount);
     }
 
+    /// <summary>
+    /// Parses a raw 16-byte BATTERY_STATUS buffer into charge/discharge watts (positive
+    /// while charging, negative while discharging). Rejects BATTERY_UNKNOWN_RATE
+    /// (int.MinValue / 0x80000000) and implausible readings above 500 W.
+    /// </summary>
+    internal static double? ParseBatteryStatusRate(ReadOnlySpan<byte> buffer)
+    {
+        if (buffer.Length < BatteryStatusSize)
+            return null;
+
+        var rate = BinaryPrimitives.ReadInt32LittleEndian(buffer.Slice(12, 4));
+        if (rate == int.MinValue || Math.Abs((long)rate) > MaxPlausibleMilliwatts)
+            return null;
+
+        return rate / 1000.0;
+    }
+
+    /// <summary>
+    /// Reads live battery charge/discharge power in watts via IOCTL_BATTERY_QUERY_STATUS
+    /// without initializing WMI or requiring elevation.
+    /// </summary>
+    internal static double? ReadBatteryWattsIoctl()
+    {
+        return QueryFirstBattery((handle, tag) =>
+        {
+            var waitStatus = new byte[BatteryWaitStatusSize];
+            BinaryPrimitives.WriteUInt32LittleEndian(waitStatus.AsSpan(0, 4), tag);
+            var statusOutput = new byte[BatteryStatusSize];
+            if (!NativeMethods.DeviceIoControl(
+                    handle,
+                    NativeMethods.IoctlBatteryQueryStatus,
+                    waitStatus, (uint)waitStatus.Length,
+                    statusOutput, (uint)statusOutput.Length,
+                    out var statusBytes, IntPtr.Zero)
+                || statusBytes < BatteryStatusSize)
+                return null;
+
+            return ParseBatteryStatusRate(statusOutput.AsSpan(0, (int)statusBytes));
+        }, "Could not read battery power via IOCTL");
+    }
+
     private static BatteryCapacity? Query()
     {
         var ioctl = QueryIoctl();
@@ -90,6 +134,29 @@ internal static class BatteryCapacityReader
     }
 
     private static BatteryCapacity? QueryIoctl()
+    {
+        return QueryFirstBattery((handle, tag) =>
+        {
+            var queryInput = new byte[BatteryQueryInformationSize];
+            BinaryPrimitives.WriteUInt32LittleEndian(queryInput.AsSpan(0, 4), tag);
+            BinaryPrimitives.WriteInt32LittleEndian(queryInput.AsSpan(4, 4), NativeMethods.BatteryInformationLevel);
+            var infoOutput = new byte[BatteryInformationSize];
+            if (!NativeMethods.DeviceIoControl(
+                    handle,
+                    NativeMethods.IoctlBatteryQueryInformation,
+                    queryInput, (uint)queryInput.Length,
+                    infoOutput, (uint)infoOutput.Length,
+                    out var infoBytes, IntPtr.Zero)
+                || infoBytes < BatteryInformationSize)
+                return null;
+
+            return ParseBatteryInformation(infoOutput.AsSpan(0, (int)infoBytes));
+        }, "Could not read the battery capacity via IOCTL");
+    }
+
+    private static T? QueryFirstBattery<T>(
+        Func<Microsoft.Win32.SafeHandles.SafeFileHandle, uint, T?> query,
+        string errorContext) where T : struct
     {
         var batteryGuid = NativeMethods.GuidDeviceBattery;
         var set = NativeMethods.SetupDiGetClassDevsW(
@@ -149,26 +216,13 @@ internal static class BatteryCapacityReader
                 if (tag == 0)
                     continue;
 
-                var queryInput = new byte[BatteryQueryInformationSize];
-                BinaryPrimitives.WriteUInt32LittleEndian(queryInput.AsSpan(0, 4), tag);
-                BinaryPrimitives.WriteInt32LittleEndian(queryInput.AsSpan(4, 4), NativeMethods.BatteryInformationLevel);
-                var infoOutput = new byte[BatteryInformationSize];
-                if (!NativeMethods.DeviceIoControl(
-                        handle,
-                        NativeMethods.IoctlBatteryQueryInformation,
-                        queryInput, (uint)queryInput.Length,
-                        infoOutput, (uint)infoOutput.Length,
-                        out var infoBytes, IntPtr.Zero)
-                    || infoBytes < BatteryInformationSize)
-                    continue;
-
-                if (ParseBatteryInformation(infoOutput.AsSpan(0, (int)infoBytes)) is { } parsed)
-                    return parsed;
+                if (query(handle, tag) is { } result)
+                    return result;
             }
         }
         catch (Exception exception)
         {
-            AppLog.Error("Could not read the battery capacity via IOCTL", exception);
+            AppLog.Error(errorContext, exception);
         }
         finally
         {

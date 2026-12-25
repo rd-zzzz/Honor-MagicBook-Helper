@@ -3300,3 +3300,19 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `State/HardwareSensors.cs`、`Features/Keyboard/KeyboardBacklightController.cs` 与 `verify.ps1`：抽离 `NormalizeFanRpm`、`FallbackForError`，新增 4 组纯函数回归套件（电池 IOCTL 解析、风扇撕裂值过滤、背光回退映射、供电告警去重与重置）及新 WMI 事件码分类断言。
 - **调用链与并发自审**：`HandleChargerEvent` 经 `_gate` 串行化去重后调用 `HelperApplicationContext.ShowNotification`（内部已切回 UI 线程）；`_lowChargerNotifiedByEvent` 防止 WMI 线程 `0x296` 与线程池 `CheckLowPowerCharger` 的竞态重复通知；`Offline` 时同步 `ResetChargerState()` 清空三个去重标志并递增 `_chargerCheckGeneration` 取消飞行中的 `GCVA` 检查；`Suspend` 继续仅调用 `CancelPendingChargerCheck()`。
 - **验证与限制**：新增 `0x2C0`/`0x296`/`0x293`/`0x2C2`/`0x2E0`/`0x2E1`/`0x2E5`–`0x2E8` 事件码尚未在 `ZQC-P` 以外机型实机捕获验证。
+
+## 105. 电池实时功率迁移 IOCTL、自检报告升级与机型反馈模板（2.23.9）
+
+- **标准接口审计结论**：
+  - 全仓 WMI 调用清点后，用户态电池容量（`BatteryCapacityReader`）已于 §104 迁至 `IOCTL_BATTERY_QUERY_INFORMATION`；`PowerSensors.BatteryWatts()` 原先查 `root\wmi BatteryStatus`，本轮迁至 `IOCTL_BATTERY_QUERY_STATUS` 优先（保留 `BatteryStatus` WMI 降级），避免初始化 WMI 且无需提权。
+  - `HardwareSensorController`（风扇、温度、充电阈值、背光、性能模式、Fn 锁、开盖开机、USB-PD 协议功率）均无可靠的跨机型 Windows 标准替代 API，继续保留在特权 `OemWMIMethod`。
+  - `BrightnessController` 已采用标准 Windows `WmiMonitorBrightness`；`SystemStateReader` 已纯用 PDH/P-Invoke。
+- **改动**：
+  - `Hardware/NativeMethods.cs`：补充 `IoctlBatteryQueryStatus = 0x0029404C`。
+  - `Features/Battery/Capacity.cs`：抽离共享 `QueryFirstBattery<T>` 复用枚举与 `IOCTL_BATTERY_QUERY_TAG`，新增 `ParseBatteryStatusRate`（拒绝 `int.MinValue` 未知哨兵值与超过 `500 W` 异常值）和 `ReadBatteryWattsIoctl`。
+  - `State/PowerSensors.cs`：`RefreshBatteryWatts` 优先调用 `BatteryCapacityReader.ReadBatteryWattsIoctl()`，返回 `null` 时回退原 `ReadBatteryWatts()`。
+  - `Features/Performance/PowerModeEventService.cs` & `App/HelperApplicationContext.cs`：新增 `GetObservedUnknownCodes()` 并通过 `HardwareSelfTestService.UnknownEventCodesProvider` 挂载，在退出/早退时清零引用避免悬垂。
+  - `Features/Settings/HardwareSelfTestService.cs`：增补 `BaseBoard.Product`、`HKLM\SOFTWARE\HONOR\BIOS` 的 `DeviceTypeEx`/`CVersion`（过滤 `To be filled by O.E.M.` 与 `Default string`）；未命中私有触控板协议时输出候选 `VID/PID` + `UP/U`；补充触屏、摄像头（含 `ASvidDMFT`）与音频硬件 ID（经纯函数 `ExtractHardwareIdTokens` 仅提取 `VID`/`PID`/`VEN`/`DEV`/`SUBSYS`，绝不输出序列号或完整实例路径）；直接可访问 WMI 时只读探测 `0x1103`/`0x0E04`/`0x0802`/`0x0202`/`0x0902`/`0x2B06` 返回前 6 字节，否则输出缓存传感器快照摘要；附带本会话观测到的未知 `OemWMIEvent` 列表。
+  - `.github/ISSUE_TEMPLATE/model-compatibility.yml`：新增机型兼容性反馈 Issue 表单模板。
+  - `verify.ps1`：补充 `ParseBatteryStatusRate` 与 `HardwareSelfTestService.SanitizedIds`（`ExtractHardwareIdTokens`、`FormatBytePreview`）回归断言。
+- **验证与说明**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 25 组通过；`v2.23.9` 尚未打 tag，故并入顶部未发布节。

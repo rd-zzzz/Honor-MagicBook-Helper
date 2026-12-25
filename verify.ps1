@@ -73,6 +73,7 @@ internal static class VerifyMain
         Run("HardwareSensors.NormalizeFanRpm", VerifyFanRpmFilter);
         Run("KeyboardBacklightController.FallbackForError", VerifyBacklightFallback);
         Run("PowerAlertService.ChargerEvents", VerifyChargerEventAlerts);
+        Run("HardwareSelfTestService.SanitizedIds", VerifySelfTestHelpers);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -886,6 +887,20 @@ internal static class VerifyMain
         var normal = BatteryCapacityReader.ParseBatteryInformation(BuildInfo(0, 60000, 54000, 87));
         Assert(normal is { } nc && nc.CycleCount == 87 && nc.HealthPercent == 90,
             "Normal battery info parses cycle count and health");
+
+        static byte[] BuildStatus(int rate)
+        {
+            var buf = new byte[16];
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(12, 4), rate);
+            return buf;
+        }
+
+        Assert(BatteryCapacityReader.ParseBatteryStatusRate(new byte[15]) is null, "Short BATTERY_STATUS rejected");
+        Assert(BatteryCapacityReader.ParseBatteryStatusRate(BuildStatus(int.MinValue)) is null, "BATTERY_UNKNOWN_RATE rejected");
+        Assert(BatteryCapacityReader.ParseBatteryStatusRate(BuildStatus(600_000)) is null, ">500 W rejected");
+        AssertEqual(BatteryCapacityReader.ParseBatteryStatusRate(BuildStatus(45_500)), 45.5, "Positive charge rate parsed");
+        AssertEqual(BatteryCapacityReader.ParseBatteryStatusRate(BuildStatus(-12_300)), -12.3, "Negative discharge rate parsed");
+        AssertEqual(BatteryCapacityReader.ParseBatteryStatusRate(BuildStatus(0)), 0.0, "Zero rate parsed");
     }
 
     private static void VerifyFanRpmFilter()
@@ -922,6 +937,25 @@ internal static class VerifyMain
         Assert(service.TryClaimChargerAlert(ChargerEventKind.WeakCharger), "Weak charger resets after unplug");
         Assert(service.TryClaimChargerAlert(ChargerEventKind.UsbCPowerError), "USB-C alert resets after unplug");
         Assert(service.TryClaimChargerAlert(ChargerEventKind.ThunderboltPowerError), "Thunderbolt alert resets after unplug");
+    }
+
+    private static void VerifySelfTestHelpers()
+    {
+        var cameraTokens = HardwareSelfTestService.ExtractHardwareIdTokens(
+            @"USB\VID_04f2&PID_b75c&MI_00\6&12345678&0&0000_SERIALXYZ");
+        AssertEqual(cameraTokens.Count, 1, "Camera extracts only VID/PID");
+        AssertEqual(cameraTokens[0], "VID_04F2&PID_B75C", "Camera VID/PID uppercased without serial");
+
+        var audioTokens = HardwareSelfTestService.ExtractHardwareIdTokens(
+            @"HDAUDIO\FUNC_01&VEN_10ec&DEV_0256&SUBSYS_1ee7209d&REV_1000\4&11223344");
+        AssertEqual(audioTokens.Count, 2, "Audio extracts VEN/DEV and SUBSYS");
+        Assert(audioTokens.Contains("VEN_10EC&DEV_0256") && audioTokens.Contains("SUBSYS_1EE7209D"),
+            "Audio tokens exclude instance suffix");
+
+        AssertEqual(HardwareSelfTestService.ExtractHardwareIdTokens(null).Count, 0, "Null PnP ID returns empty");
+        AssertEqual(HardwareSelfTestService.FormatBytePreview([]), "len=0", "Empty byte preview");
+        AssertEqual(HardwareSelfTestService.FormatBytePreview([0x01, 0x28, 0x5A, 0x00, 0x02, 0x03, 0xFF]),
+            "len=7, bytes=[01 28 5A 00 02 03]", "Byte preview truncates to 6 bytes");
     }
 }
 '@

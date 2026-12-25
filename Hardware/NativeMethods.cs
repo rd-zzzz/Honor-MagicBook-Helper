@@ -413,6 +413,7 @@ internal static partial class NativeMethods
     internal static readonly Guid GuidDeviceBattery = new("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
     internal const uint IoctlBatteryQueryTag = 0x00294040;
     internal const uint IoctlBatteryQueryInformation = 0x00294044;
+    internal const uint IoctlBatteryQueryStatus = 0x0029404C;
     internal const uint BatteryCapacityRelative = 0x40000000;
     internal const int BatteryInformationLevel = 0;
 

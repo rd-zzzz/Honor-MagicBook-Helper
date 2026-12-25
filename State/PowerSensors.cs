@@ -108,7 +108,7 @@ internal static class PowerSensors
     {
         double? value;
         lock (BatteryWmiGate)
-            value = ReadBatteryWatts();
+            value = BatteryCapacityReader.ReadBatteryWattsIoctl() ?? ReadBatteryWatts();
 
         lock (Gate)
         {

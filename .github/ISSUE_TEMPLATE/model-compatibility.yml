@@ -1,0 +1,61 @@
+name: 机型兼容性反馈 / Model compatibility report
+description: 上报不同荣耀 MagicBook 机型的功能支持情况与脱敏自检报告。
+title: "[Model] "
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈机型兼容性！请先在控制面板「设置 → 硬件兼容性自检」运行一次只读检测并粘贴生成的脱敏报告（`hardware-self-test.txt`）。
+        提交前请确认不包含序列号、用户名、主机名或其他个人信息。
+  - type: input
+    id: model
+    attributes:
+      label: 笔记本型号 / Model
+      description: 例如 MagicBook Pro 14 2026（ZQC-P）、MagicBook Art 14（MRA-XXX）
+      placeholder: MagicBook ...
+    validations:
+      required: true
+  - type: input
+    id: bios
+    attributes:
+      label: BIOS 版本 / BIOS version
+      placeholder: 例如 1.12
+    validations:
+      required: true
+  - type: checkboxes
+    id: status
+    attributes:
+      label: 功能表现（可多选，勾选正常项）/ Working features
+      options:
+        - label: 充电上限（40–70% / 70–90% / 95–100%）
+        - label: 电池健康与循环次数
+        - label: 键盘背光与熄灭时间
+        - label: 高性能模式 / Fn+P
+        - label: F1–F12 快捷键模式（Fn 锁）
+        - label: 开盖开机
+        - label: F3 / F7 / F8 / F10 / F12 / YOYO / Fn+R 功能键
+        - label: 触控板压感、振动与边缘手势
+        - label: 触摸屏开关
+        - label: 扬声器音效 / 麦克风拾音
+  - type: textarea
+    id: issues
+    attributes:
+      label: 异常或不支持的功能说明 / Issues or unsupported features
+      description: 请说明具体现象（如按键无反应、开关不生效、报错或误报），以及是否已停用/卸载荣耀电脑管家。
+    validations:
+      required: true
+  - type: textarea
+    id: selftest
+    attributes:
+      label: 硬件兼容性自检报告 / Self-test report
+      description: 粘贴 hardware-self-test.txt 内容。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志片段（可选）/ Relevant log lines (optional)
+      description: 例如 `Unhandled HONOR WMI event 0x...`、`HONOR WMI power event 0x...` 或 `[ERROR]` 行。
+      render: text

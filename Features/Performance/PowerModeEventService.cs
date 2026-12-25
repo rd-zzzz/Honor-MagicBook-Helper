@@ -131,6 +131,9 @@ internal sealed class PowerModeEventService : IDisposable
             OnEventArrived);
     }
 
+    internal IReadOnlyList<uint> GetObservedUnknownCodes()
+        => _reportedUnknownCodes.Keys.OrderBy(code => code).ToArray();
+
     internal void Start()
     {
         if (!_disposed)

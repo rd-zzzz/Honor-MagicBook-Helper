@@ -275,9 +275,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _powerAlerts.HandleChargerEvent);
             events.Start();
             _powerModeEvents = events;
+            HardwareSelfTestService.UnknownEventCodesProvider = events.GetObservedUnknownCodes;
             // The application could have closed while the service was starting up.
             if (_disposed)
             {
+                HardwareSelfTestService.UnknownEventCodesProvider = null;
                 events.Dispose();
                 return;
             }
@@ -598,7 +600,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             HideNativeTooltip();
             if (_tooltipHandle != IntPtr.Zero)
                 NativeMethods.DestroyWindow(_tooltipHandle);
-            Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
+            HardwareSelfTestService.UnknownEventCodesProvider = null;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             if (_displayNotification != IntPtr.Zero)
             {

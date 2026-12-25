@@ -27,6 +27,13 @@ internal static class HardwareSelfTestService
 
     internal static string ReportPath => Path.Combine(Path.GetDirectoryName(AppLog.FilePath)!, ReportFileName);
 
+    /// <summary>
+    /// Optional provider wired by the tray context to include observed unknown/diagnostic
+    /// OemWMIEvent codes from the current session without holding a hard reference to the
+    /// watcher service.
+    /// </summary>
+    internal static Func<IReadOnlyList<uint>>? UnknownEventCodesProvider { get; set; }
+
     internal static Task<SelfTestReport> RunAsync() => Task.Run(Execute);
 
     private static SelfTestReport Execute()
@@ -70,6 +77,8 @@ internal static class HardwareSelfTestService
         AddNote($"Timestamp (UTC): {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}Z");
         AddNote($"OS: Windows {Environment.OSVersion.Version} ({(Environment.Is64BitOperatingSystem ? "x64" : "x86")})");
         AddNote($"Model: {sanitizedMachineInfo.Vendor} / {sanitizedMachineInfo.Model}");
+        AddNote($"BaseBoard: {sanitizedMachineInfo.BaseBoard}");
+        AddNote($"HONOR ID: DeviceTypeEx={sanitizedMachineInfo.DeviceTypeEx}, CVersion={sanitizedMachineInfo.CVersion}");
         AddNote($"BIOS: {sanitizedMachineInfo.BiosVersion}");
         AddNote($"Language: {L.Language}, System theme: {(SystemTheme.IsDark ? "Dark" : "Light")}");
 
@@ -120,9 +129,9 @@ internal static class HardwareSelfTestService
 
         var batteryWatts = SafeCall(() => PowerSensors.BatteryWatts(allowBlocking: true), out _);
         if (batteryWatts is { } watts)
-            AddOk("Battery telemetry (WMI)", $"{watts:0.0} W");
+            AddOk("Battery telemetry", $"{watts:0.0} W");
         else
-            AddUnsupported("Battery telemetry (WMI)", "unavailable");
+            AddUnsupported("Battery telemetry", "unavailable");
 
         if (SafeCall(PowerSensors.ProcessorAvailable, out _))
         {
@@ -287,7 +296,15 @@ internal static class HardwareSelfTestService
             {
                 addAttention("Lid-open power-on (0x1E06)", $"call error ({exception.Message})");
             }
+
+            ProbeReadOnlyWmiCommands(addOk, addUnsupported, addAttention);
         }
+        else
+        {
+            AppendCachedSnapshotSummary(addOk, addUnsupported);
+        }
+
+        AppendUnknownEventCodes(addOk, addUnsupported);
 
         if (HardwareSettings.FnLockSupported is { } fnLockKnown)
         {
@@ -349,9 +366,22 @@ internal static class HardwareSelfTestService
                 .ToList();
 
             if (touchpadMatches.Count > 0)
+            {
                 addOk("Touchpad vendor HID", string.Join(", ", touchpadMatches));
+            }
             else
-                addUnsupported("Touchpad vendor HID", $"not found (total HID interfaces scanned: {hidDevices.Count})");
+            {
+                var candidates = hidDevices
+                    .Where(dev => (dev.UsagePage == 0x000D && dev.Usage == 0x0005)
+                        || (dev.UsagePage == 0xFF00 && dev.VendorId != 0))
+                    .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4} (UP=0x{dev.UsagePage:X4}/U=0x{dev.Usage:X4})")
+                    .Distinct()
+                    .Take(8)
+                    .ToList();
+                var candidateNote = candidates.Count > 0 ? $"; candidates: {string.Join(", ", candidates)}" : string.Empty;
+                addUnsupported("Touchpad vendor HID",
+                    $"not matched (total HID interfaces scanned: {hidDevices.Count}{candidateNote})");
+            }
         }
         catch (Exception exception)
         {
@@ -364,7 +394,14 @@ internal static class HardwareSelfTestService
             if (hasTouchscreen)
             {
                 var enabled = TouchscreenController.IsEnabled();
-                addOk("HID Touchscreen", $"present (enabled={enabled?.ToString() ?? "unknown"})");
+                var touchIds = HidDevice.Enumerate()
+                    .Where(dev => dev.UsagePage == 0x000D && dev.Usage == 0x0004)
+                    .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4}")
+                    .Distinct()
+                    .Take(4)
+                    .ToList();
+                var idNote = touchIds.Count > 0 ? $", ids={string.Join("/", touchIds)}" : string.Empty;
+                addOk("HID Touchscreen", $"present (enabled={enabled?.ToString() ?? "unknown"}{idNote})");
             }
             else
             {
@@ -375,6 +412,8 @@ internal static class HardwareSelfTestService
         {
             addAttention("HID Touchscreen", $"probe failed ({exception.Message})");
         }
+
+        ProbeCameraAndAudioIds(addOk, addUnsupported, addAttention);
     }
 
     private static void ProbeDisplaySubsystems(
@@ -455,11 +494,196 @@ internal static class HardwareSelfTestService
             addUnsupported("Display GammaRamp", "no desktop screens found");
     }
 
-    private static (string Vendor, string Model, string BiosVersion) ReadSystemIdentity()
+    private static void ProbeReadOnlyWmiCommands(
+        Action<string, string> addOk,
+        Action<string, string> addUnsupported,
+        Action<string, string> addAttention)
+    {
+        var probes = new (string Label, ulong Command)[]
+        {
+            ("Charge thresholds (0x1103)", 0x00001103),
+            ("Performance mode (0x0E04)", 0x00000E04),
+            ("Fan 0 speed (0x0802)", 0x00000802),
+            ("CPU temp zone 0 (0x0202)", 0x00000202),
+            ("Charger contract port 0 (0x0902)", 0x00000902),
+            ("dGPU probe (0x2B06)", 0x00002B06)
+        };
+
+        try
+        {
+            using var session = new HonorWmiSession();
+            foreach (var (label, command) in probes)
+            {
+                try
+                {
+                    var output = session.Call(command, logFailure: false);
+                    var preview = FormatBytePreview(output, maxBytes: 6);
+                    addOk($"WMI read {label}", preview);
+                }
+                catch (HonorWmiCommandException exception)
+                {
+                    addUnsupported($"WMI read {label}", $"unsupported (code {exception.ErrorCode})");
+                }
+                catch (Exception exception)
+                {
+                    addAttention($"WMI read {label}", $"call error ({exception.Message})");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            addAttention("WMI read-only snapshot", $"session failed ({exception.Message})");
+        }
+    }
+
+    private static void AppendCachedSnapshotSummary(
+        Action<string, string> addOk,
+        Action<string, string> addUnsupported)
+    {
+        var raw = HardwareSettings.ReadTooltipState().SensorSnapshot;
+        if (!HardwareSensorSnapshot.TryParse(raw, out var snapshot))
+        {
+            addUnsupported("Cached WMI sensor snapshot", "none recorded yet");
+            return;
+        }
+
+        var age = snapshot.IsFresh ? "fresh" : "stale";
+        addOk("Cached WMI sensor snapshot",
+            $"{age}, cpu={snapshot.CpuTemperature?.ToString() ?? "n/a"} C, bat={snapshot.BatteryTemperature?.ToString() ?? "n/a"} C, "
+            + $"fan1={snapshot.Fan1Rpm?.ToString() ?? "n/a"}, fan2={snapshot.Fan2Rpm?.ToString() ?? "n/a"}, "
+            + $"backlight={snapshot.KeyboardBacklightMode?.ToString() ?? "n/a"}, "
+            + $"limits={snapshot.ChargeStart?.ToString() ?? "n/a"}/{snapshot.ChargeEnd?.ToString() ?? "n/a"}, "
+            + $"perf={snapshot.PerformanceMode?.ToString() ?? "n/a"}, "
+            + $"fnLock={snapshot.FnLockMode?.ToString() ?? "n/a"}, "
+            + $"lidOpen={snapshot.LidOpenPowerOn?.ToString() ?? "n/a"}, "
+            + $"chargerW={snapshot.ChargerWatts?.ToString() ?? "n/a"}");
+    }
+
+    private static void AppendUnknownEventCodes(
+        Action<string, string> addOk,
+        Action<string, string> addUnsupported)
+    {
+        try
+        {
+            var codes = UnknownEventCodesProvider?.Invoke() ?? [];
+            if (codes.Count == 0)
+            {
+                addUnsupported("Observed unknown OemWMIEvent", "none this session");
+                return;
+            }
+
+            addOk("Observed unknown OemWMIEvent", string.Join(", ", codes.Select(code => $"0x{code:X}")));
+        }
+        catch (Exception exception)
+        {
+            addUnsupported("Observed unknown OemWMIEvent", $"unavailable ({exception.Message})");
+        }
+    }
+
+    private static void ProbeCameraAndAudioIds(
+        Action<string, string> addOk,
+        Action<string, string> addUnsupported,
+        Action<string, string> addAttention)
+    {
+        try
+        {
+            var cameraIds = QueryPnpHardwareIdTokens("SELECT PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass='Camera' OR PNPClass='Image'");
+            bool hasAsvid;
+            using (var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\HONOR\ASvidDMFT\Settings"))
+                hasAsvid = key is not null;
+
+            if (cameraIds.Count > 0 || hasAsvid)
+                addOk("Camera IDs & ASvidDMFT",
+                    $"ids={(cameraIds.Count > 0 ? string.Join(", ", cameraIds) : "none")}, ASvidDMFT={(hasAsvid ? "present" : "absent")}");
+            else
+                addUnsupported("Camera IDs & ASvidDMFT", "none detected");
+        }
+        catch (Exception exception)
+        {
+            addAttention("Camera IDs & ASvidDMFT", $"probe failed ({exception.Message})");
+        }
+
+        try
+        {
+            var audioIds = QueryPnpHardwareIdTokens("SELECT PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass='MEDIA'");
+            if (audioIds.Count > 0)
+                addOk("Audio hardware IDs", string.Join(", ", audioIds));
+            else
+                addUnsupported("Audio hardware IDs", "none detected");
+        }
+        catch (Exception exception)
+        {
+            addAttention("Audio hardware IDs", $"probe failed ({exception.Message})");
+        }
+    }
+
+    private static List<string> QueryPnpHardwareIdTokens(string query)
+    {
+        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var searcher = new ManagementObjectSearcher(query);
+        using var results = searcher.Get();
+        foreach (ManagementBaseObject item in results)
+        {
+            using (item)
+            {
+                foreach (var token in ExtractHardwareIdTokens(item["PNPDeviceID"]?.ToString()))
+                    tokens.Add(token);
+            }
+        }
+
+        return tokens.OrderBy(item => item, StringComparer.OrdinalIgnoreCase).Take(12).ToList();
+    }
+
+    /// <summary>
+    /// Extracts only vendor/product/subsystem identifiers (VID/PID, VEN/DEV, SUBSYS) from a
+    /// PnP device instance ID so serial numbers and path segments never enter reports.
+    /// </summary>
+    internal static IReadOnlyList<string> ExtractHardwareIdTokens(string? pnpDeviceId)
+    {
+        if (string.IsNullOrWhiteSpace(pnpDeviceId))
+            return [];
+
+        var matches = System.Text.RegularExpressions.Regex.Matches(
+            pnpDeviceId,
+            @"(?:VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}|VEN_[0-9A-Fa-f]{4}&DEV_[0-9A-Fa-f]{4}|SUBSYS_[0-9A-Fa-f]{8})",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (matches.Count == 0)
+            return [];
+
+        return matches
+            .Select(match => match.Value.ToUpperInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    internal static string FormatBytePreview(byte[] output, int maxBytes = 6)
+    {
+        if (output.Length == 0)
+            return "len=0";
+
+        var count = Math.Min(output.Length, Math.Max(0, maxBytes));
+        var hex = string.Join(' ', output.Take(count).Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
+        return $"len={output.Length}, bytes=[{hex}]";
+    }
+
+    private static (string Vendor, string Model, string BaseBoard, string DeviceTypeEx, string CVersion, string BiosVersion) ReadSystemIdentity()
     {
         var vendor = "Unknown";
         var model = "Unknown";
+        var baseBoard = "Unknown";
+        var deviceTypeEx = "Unknown";
+        var cVersion = "Unknown";
         var bios = "Unknown";
+
+        try
+        {
+            using var honorKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\HONOR\BIOS");
+            deviceTypeEx = CleanIdentityValue(honorKey?.GetValue("DeviceTypeEx")?.ToString()) ?? deviceTypeEx;
+            cVersion = CleanIdentityValue(honorKey?.GetValue("CVersion")?.ToString()) ?? cVersion;
+        }
+        catch (Exception)
+        {
+        }
 
         try
         {
@@ -468,9 +692,26 @@ internal static class HardwareSelfTestService
             var cs = csResults.Cast<ManagementObject>().FirstOrDefault();
             if (cs is not null)
             {
-                vendor = (cs["Manufacturer"]?.ToString() ?? vendor).Trim();
-                model = (cs["Model"]?.ToString() ?? cs["SystemFamily"]?.ToString() ?? model).Trim();
+                vendor = CleanIdentityValue(cs["Manufacturer"]?.ToString()) ?? vendor;
+                model = CleanIdentityValue(cs["Model"]?.ToString())
+                    ?? CleanIdentityValue(cs["SystemFamily"]?.ToString())
+                    ?? model;
                 cs.Dispose();
+            }
+        }
+        catch (Exception)
+        {
+        }
+
+        try
+        {
+            using var boardSearcher = new ManagementObjectSearcher("SELECT Product FROM Win32_BaseBoard");
+            using var boardResults = boardSearcher.Get();
+            var board = boardResults.Cast<ManagementObject>().FirstOrDefault();
+            if (board is not null)
+            {
+                baseBoard = CleanIdentityValue(board["Product"]?.ToString()) ?? baseBoard;
+                board.Dispose();
             }
         }
         catch (Exception)
@@ -484,7 +725,7 @@ internal static class HardwareSelfTestService
             var b = biosResults.Cast<ManagementObject>().FirstOrDefault();
             if (b is not null)
             {
-                bios = (b["SMBIOSBIOSVersion"]?.ToString() ?? bios).Trim();
+                bios = CleanIdentityValue(b["SMBIOSBIOSVersion"]?.ToString()) ?? bios;
                 b.Dispose();
             }
         }
@@ -492,7 +733,20 @@ internal static class HardwareSelfTestService
         {
         }
 
-        return (vendor, model, bios);
+        return (vendor, model, baseBoard, deviceTypeEx, cVersion, bios);
+    }
+
+    private static string? CleanIdentityValue(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+
+        var trimmed = value.Trim();
+        if (trimmed.Equals("To be filled by O.E.M.", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("Default string", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return trimmed;
     }
 
     internal static string Sanitize(string text)

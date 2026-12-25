@@ -2,9 +2,10 @@
 
 Added:
 
-- Battery condition now reads design capacity, full-charge capacity, and cycle count directly via Windows battery class IOCTLs (no elevation required), falling back to WMI `BatteryStaticData`/`BatteryFullChargedCapacity` if needed. Cycle count is displayed on the **Battery condition** card (when greater than zero) and included in the hardware self-test report.
+- Battery condition now reads design capacity, full-charge capacity, and cycle count directly via Windows battery class IOCTLs (no elevation required), falling back to WMI `BatteryStaticData`/`BatteryFullChargedCapacity` if needed. Cycle count is displayed on the **Battery condition** card (when greater than zero) and included in the hardware self-test report. Live battery wattage (`PowerSensors.BatteryWatts`) now also uses `IOCTL_BATTERY_QUERY_STATUS` first with WMI `BatteryStatus` as fallback.
+- Upgraded the **Hardware compatibility self-test** report to include `BaseBoard.Product`, HONOR `DeviceTypeEx`/`CVersion`, candidate touchpad/touchscreen/camera/audio hardware IDs (strictly stripped to `VID`/`PID`/`VEN`/`DEV`/`SUBSYS` tokens with no serial numbers), `ASvidDMFT` presence, read-only WMI command snapshots when directly accessible (or cached sensor summaries when unelevated), and observed unknown `OemWMIEvent` codes from the current session. Added `.github/ISSUE_TEMPLATE/model-compatibility.yml` to streamline multi-model feedback.
 - Added firmware `OemWMIEvent` handling for legacy `Fn+R` (`0x2C0`), weak charger (`0x296`), USB-C power error (`0x293`), and Thunderbolt power error (`0x2C2`) alerts, plus one-time diagnostic logging for camera slot events (`0x2E0`/`0x2E1`) and candidate EC status notices (`0x2E5`–`0x2E8`). These additional firmware event codes are pending live verification on models other than `ZQC-P`.
-- Expanded `verify.ps1` regression coverage with pure-helper assertions for battery IOCTL parsing, fan RPM plausibility filtering, keyboard backlight fallback mapping, charger/port alert deduplication, and the new WMI event codes.
+- Expanded `verify.ps1` regression coverage with pure-helper assertions for battery IOCTL capacity/status parsing, fan RPM plausibility filtering, keyboard backlight fallback mapping, charger/port alert deduplication, sanitized self-test ID extraction, and the new WMI event codes.
 
 ## Honor MagicBook Helper 2.23.8
 

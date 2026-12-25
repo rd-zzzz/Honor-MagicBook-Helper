@@ -668,20 +668,30 @@ internal static class VerifyMain
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2A3, false), PowerModeEventService.HotkeyEventAction.Ignore, "F3 touchpad bubble ignored when hotkeys disabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2B2, true), PowerModeEventService.HotkeyEventAction.Handle, "Fn+Space notifies when hotkeys enabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2B2, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Fn+Space syncs silently when hotkeys disabled");
-        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A6, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Fn+P syncs silently when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A5, true), PowerModeEventService.HotkeyEventAction.SyncOnly, "Performance failure event 0x2A5 stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A5, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Performance failure event 0x2A5 stays SyncOnly when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A6, true), PowerModeEventService.HotkeyEventAction.SyncOnly, "0x2A6 requests readback instead of blind hotkey toggle");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2A6, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "0x2A6 syncs silently when hotkeys disabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2A8, true), PowerModeEventService.HotkeyEventAction.SyncOnly, "HUNTER always syncs silently");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2B4, true), PowerModeEventService.HotkeyEventAction.SyncOnly, "Keyboard backlight Auto 0x2B4 stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2B4, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Keyboard backlight Auto 0x2B4 stays SyncOnly when hotkeys disabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2C0, true), PowerModeEventService.HotkeyEventAction.Handle, "Legacy Fn+R handled when hotkeys enabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2C0, false), PowerModeEventService.HotkeyEventAction.Ignore, "Legacy Fn+R ignored when hotkeys disabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x296, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Weak charger event bypasses hotkey switch");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x293, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Ambiguous 0x293 bypasses hotkey switch as log-only");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2C2, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Thunderbolt power error bypasses hotkey switch");
-        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E0, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot event stays SyncOnly");
-        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E1, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot detach stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E0, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot removed event stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E1, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot stored event stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E2, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera orientation event 0x2E2 stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E3, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera orientation event 0x2E3 stays SyncOnly");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2E5, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "EC notice 0x2E5 stays SyncOnly");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2E8, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "EC notice 0x2E8 stays SyncOnly");
         AssertEqual(PowerModeEventService.TryMapChargerEvent(0x296), ChargerEventKind.WeakCharger, "0x296 maps to WeakCharger");
         Assert(PowerModeEventService.TryMapChargerEvent(0x293) is null, "0x293 is log-only due to KEY_KBDILLUMTOGGLE/ALS collision");
         AssertEqual(PowerModeEventService.TryMapChargerEvent(0x2C2), ChargerEventKind.ThunderboltPowerError, "0x2C2 maps to ThunderboltPowerError");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2A5) is null, "0x2A5 is not a charger event");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2A6) is null, "0x2A6 is not a charger event");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2B4) is null, "0x2B4 is not a charger event");
         Assert(PowerModeEventService.TryMapChargerEvent(0x2A7) is null, "0x2A7 is not a charger event");
 
         // #6: Short username sanitization must not corrupt technical words.

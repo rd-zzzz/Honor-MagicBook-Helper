@@ -30,7 +30,7 @@ internal sealed class CameraMuteService
     {
         lock (_gate)
         {
-            if (_accessRequested || CameraMuteController.IsWriteAllowed())
+            if (_accessRequested || !CameraMuteController.IsSupported() || CameraMuteController.IsWriteAllowed())
                 return;
 
             if (!PrivilegedHardware.AreTasksAvailable())
@@ -59,6 +59,12 @@ internal sealed class CameraMuteService
     {
         lock (_gate)
         {
+            if (!CameraMuteController.IsSupported())
+            {
+                AppLog.Info("Camera switch skipped: ASvidDMFT settings key is missing");
+                return null;
+            }
+
             var target = !CameraMuteController.IsCameraOff();
             if (!Apply(target))
                 return null;

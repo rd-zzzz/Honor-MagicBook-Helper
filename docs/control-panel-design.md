@@ -3324,3 +3324,16 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `Features/Performance/PowerModeEventService.cs`：从 `TryMapChargerEvent` 移除 `0x293`（保留 `0x296` 与 `0x2C2` 告警），改按会话记录一次具名日志（`ClassifyEvent` 仍保持 `SyncOnly`，不受 `FunctionHotkeysEnabled` 影响）。
   - `verify.ps1`：更新 `TryMapChargerEvent(0x293)` 断言为 `null`。
   - `RELEASE_NOTES.md`：直接更新尚未发布的 `2.23.9` 条目。
+
+## 107. 跨机型 WMI 事件码冲突与 `ASvidDMFT` 摄像头开关守卫（2.23.10）
+
+- **调研来源**：对照 `Wintego/Honor-PC-Helper`（#7/#11/#15/#19）、`hrach-gevorgyan/art14-helper`（#29/#30/#36/#37）、`gregsuper/H-Super`（`docs/HARDWARE.md`）、`aymanbagabas/Huawei-WMI`（#102/#107/#111/#118/#120）及主线 Linux `huawei-wmi.c`。
+- **改动**：
+  - `Features/Performance/PowerModeEventService.cs` & `App/HelperApplicationContext.cs`：
+    - `0x2A6` 改为 `SyncOnly`；保留 `0x2A0`/`0x2A1` 之后 1500 ms 的尾随抑制，未抑制时不再盲目取反写 `PerformanceModeActive` / `PreferredPerformanceMode`，改为回调 `onModeRefreshRequested` 在存在特权任务且未释放时复用 `RefreshSensorsAsync(force: true)` 读回真实 EC/BIOS 状态（不改用户偏好，不弹假卡片）。
+    - 新增 `0x2A5`（性能切换失败/状态通知）、`0x2B4`（背光 Auto 档，无对应 UI 暂不写枚举）与 `0x2E2`/`0x2E3`（磁吸摄像头朝向事件）为 `SyncOnly`，按会话记录一次具名日志；将 `0x2E0`/`0x2E1` 日志语义修正为 `removed from slot` / `stored in slot`。
+    - 修正 `0x288` 注释（主线 `huawei-wmi` 中 `0x288` 为 `KEY_CAMERA_ACCESS_TOGGLE`，`0x289` 才是 `KEY_WLAN`）。
+  - `Features/MediaKeys/CameraMuteController.cs`、`CameraMuteService.cs` & `App/HelperApplicationContext.cs`：新增只读 `CameraMuteController.IsSupported()` 检查 `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings` 是否存在；缺失时 `Prepare()` 静默跳过、`Toggle()` 拒绝授权与写入，`ToggleCamera()` 提示当前驱动不支持摄像头开关。
+  - `verify.ps1`：补充 `0x2A5`/`0x2A6`/`0x2B4`/`0x2E0`–`0x2E3` 的 `ClassifyEvent` 与 `TryMapChargerEvent` 断言。
+  - `HonorMagicBookHelper.csproj` / `RELEASE_NOTES.md`：`v2.23.9` 已打 tag 发布，新建 `2.23.10` 版本号与发布节。
+- **验证与说明**：本机 `ZQC-P` 实测存在 `HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings\CameraStatus`（值 `0`），日志中未见 `0x2A5`/`0x2A6`/`0x2B4`/`0x2E0`–`0x2E3`，对本机使用无可见差异。非 `ZQC-P` 机型路径未在真机复测，待后续机型反馈验证。

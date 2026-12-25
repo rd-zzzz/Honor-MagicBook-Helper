@@ -8,8 +8,8 @@ internal sealed class PowerModeEventService : IDisposable
     // Microphone key; the code matches KEY_MICMUTE from huawei-wmi.
     private const uint MicMuteKeyCode = 0x287;
 
-    // Camera key. The code was captured from a MagicBook Pro 14: huawei-wmi reports it
-    // as KEY_WLAN, but on this keyboard F8 is exactly the camera.
+    // Camera key. Mainline Linux huawei-wmi maps 0x288 to KEY_CAMERA_ACCESS_TOGGLE
+    // (0x289 is KEY_WLAN); on MagicBook keyboards F8 is the camera privacy key.
     private const uint CameraKeyCode = 0x288;
 
     // Screenshot key on F12. The code was captured from a MagicBook Pro 14. Along with the event
@@ -41,10 +41,20 @@ internal sealed class PowerModeEventService : IDisposable
     private const uint AmbiguousUsbCOrBacklightEventCode = 0x293;
     private const uint ThunderboltPowerErrorEventCode = 0x2C2;
 
-    // Magnetic camera slot events seen on MagicBook Art 14 (MRA/MRB); logged with a clear
-    // name for diagnostics without binding any action.
-    private const uint CameraSlotAttachedEventCode = 0x2E0;
-    private const uint CameraSlotDetachedEventCode = 0x2E1;
+    // Performance mode failure / fallback event reported by some models (H-Super logs it as
+    // PowerFail; Huawei-WMI #118 uses it alongside 0x2A0/0x2A1/0x2A6/0x2A8 to re-read GTUB).
+    private const uint PerformanceModeFailedEventCode = 0x2A5;
+    // Fn+Space keyboard backlight Auto mode on models with an ambient light sensor
+    // (Art 14 MRA-XXX, Pro 16 DRA-XX/DRB-P); logged only until Auto UI exists.
+    private const uint KeyboardBacklightAutoEventCode = 0x2B4;
+
+    // Magnetic camera events seen on MagicBook Art 14 (MRA/MRB): 0x2E0/0x2E1 fire when the
+    // module leaves/enters its storage slot (confirmed by art14-helper #36), and 0x2E2/0x2E3
+    // report orientation changes / top-mount events. Logged with clear names without binding actions.
+    private const uint CameraSlotRemovedEventCode = 0x2E0;
+    private const uint CameraSlotStoredEventCode = 0x2E1;
+    private const uint CameraOrientationFaceUserEventCode = 0x2E2;
+    private const uint CameraOrientationFaceAwayEventCode = 0x2E3;
 
     // F10 opens HONOR PC Manager while it is installed. The firmware reports the
     // key with the same code huawei-wmi maps to KEY_CONFIG (the Huawei M button
@@ -77,6 +87,7 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action _onControlPanelKey;
     private readonly Action? _onYoyoKey;
     private readonly Action<ChargerEventKind>? _onChargerEvent;
+    private readonly Action? _onModeRefreshRequested;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private readonly Func<bool>? _areHotkeysEnabled;
     private readonly ResilientWmiWatcher _watcher;
@@ -112,7 +123,8 @@ internal sealed class PowerModeEventService : IDisposable
         Action<bool>? onModeChangedSilent = null,
         Action? onYoyoKey = null,
         Func<bool>? areHotkeysEnabled = null,
-        Action<ChargerEventKind>? onChargerEvent = null)
+        Action<ChargerEventKind>? onChargerEvent = null,
+        Action? onModeRefreshRequested = null)
     {
         _onModeChanged = onModeChanged;
         _onModeChangedSilent = onModeChangedSilent;
@@ -125,6 +137,7 @@ internal sealed class PowerModeEventService : IDisposable
         _onControlPanelKey = onControlPanelKey;
         _onYoyoKey = onYoyoKey;
         _onChargerEvent = onChargerEvent;
+        _onModeRefreshRequested = onModeRefreshRequested;
         _shouldIgnoreBacklightEvent = shouldIgnoreBacklightEvent;
         _areHotkeysEnabled = areHotkeysEnabled;
         _watcher = new ResilientWmiWatcher(
@@ -173,13 +186,15 @@ internal sealed class PowerModeEventService : IDisposable
 
     internal static HotkeyEventAction ClassifyEvent(uint code, bool hotkeysEnabled)
     {
-        if (code is 0x2A8
+        if (code is 0x2A5 or 0x2A6 or 0x2A8
             or WeakChargerEventCode or AmbiguousUsbCOrBacklightEventCode or ThunderboltPowerErrorEventCode
-            or CameraSlotAttachedEventCode or CameraSlotDetachedEventCode
+            or KeyboardBacklightAutoEventCode
+            or CameraSlotRemovedEventCode or CameraSlotStoredEventCode
+            or CameraOrientationFaceUserEventCode or CameraOrientationFaceAwayEventCode
             or 0x2E5 or 0x2E6 or 0x2E7 or 0x2E8)
             return HotkeyEventAction.SyncOnly;
 
-        if (code is 0x2B1 or 0x2B2 or 0x2B3 or 0x2A0 or 0x2A1 or 0x2A6)
+        if (code is 0x2B1 or 0x2B2 or 0x2B3 or 0x2A0 or 0x2A1)
             return hotkeysEnabled ? HotkeyEventAction.Handle : HotkeyEventAction.SyncOnly;
 
         return hotkeysEnabled ? HotkeyEventAction.Handle : HotkeyEventAction.Ignore;
@@ -260,13 +275,37 @@ internal sealed class PowerModeEventService : IDisposable
             return;
         }
 
-        if (code is CameraSlotAttachedEventCode or CameraSlotDetachedEventCode)
+        if (code is CameraSlotRemovedEventCode or CameraSlotStoredEventCode)
         {
             if (_reportedUnknownCodes.TryAdd(code, 0))
             {
-                var state = code == CameraSlotAttachedEventCode ? "attached" : "detached";
+                var state = code == CameraSlotRemovedEventCode ? "removed from slot" : "stored in slot";
                 AppLog.Info($"HONOR WMI camera slot event 0x{code:X} ({state})");
             }
+            return;
+        }
+
+        if (code is CameraOrientationFaceUserEventCode or CameraOrientationFaceAwayEventCode)
+        {
+            if (_reportedUnknownCodes.TryAdd(code, 0))
+            {
+                var state = code == CameraOrientationFaceUserEventCode ? "facing user" : "facing away";
+                AppLog.Info($"HONOR WMI magnetic camera event 0x{code:X} ({state})");
+            }
+            return;
+        }
+
+        if (code == KeyboardBacklightAutoEventCode)
+        {
+            if (_reportedUnknownCodes.TryAdd(code, 0))
+                AppLog.Info($"HONOR WMI event 0x{code:X} (keyboard backlight auto mode, log-only)");
+            return;
+        }
+
+        if (code == PerformanceModeFailedEventCode)
+        {
+            if (_reportedUnknownCodes.TryAdd(code, 0))
+                AppLog.Info($"HONOR WMI event 0x{code:X} (performance mode failure or status notice, log-only)");
             return;
         }
 
@@ -349,21 +388,21 @@ internal sealed class PowerModeEventService : IDisposable
         }
         else if (now - Interlocked.Read(ref _lastExplicitPowerModeTime) < ToggleAfterExplicitSuppressMilliseconds)
         {
-            // Some BIOS builds emit both an explicit 0x2A0/0x2A1 state code and a stateless
-            // 0x2A6 toggle for the same Fn+P press; ignore the trailing toggle.
+            // Some BIOS builds emit both an explicit 0x2A0/0x2A1 state code and a trailing
+            // 0x2A6 event for the same Fn+P press; ignore the trailing event.
+            return;
+        }
+        else
+        {
+            // Other models (e.g. DRB-P / HBB-WX9) emit 0x2A6 on mode-switch failures or
+            // non-standard charger warnings rather than as an Fn+P toggle. Never invert
+            // PerformanceModeActive blindly: request a real EC/BIOS readback instead.
+            AppLog.Info($"HONOR WMI event 0x{code:X}; requesting performance mode readback");
+            _onModeRefreshRequested?.Invoke();
             return;
         }
 
-        // 0x2A6 reports only the fact of a toggle, so the new state
-        // is taken from the actual value in the registry: the copy read when the
-        // service was created went stale after a mode change from the menu or a sensor
-        // poll, and the toggle started from the wrong state.
-        var newState = code switch
-        {
-            0x2A0 => false,
-            0x2A1 => true,
-            _ => !HardwareSettings.PerformanceModeActive
-        };
+        var newState = code == 0x2A1;
         HardwareSettings.HunterModeActive = false;
         HardwareSettings.PerformanceModeActive = newState;
         HardwareSettings.PreferredPerformanceMode = newState;

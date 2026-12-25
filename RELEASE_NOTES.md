@@ -1,3 +1,11 @@
+## Honor MagicBook Helper 2.23.10
+
+Fixed:
+
+- `OemWMIEvent` `0x2A6` no longer blindly inverts `PerformanceModeActive` or overwrites `PreferredPerformanceMode` (some models such as `DRB-P` and `HBB-WX9` emit `0x2A6` on mode-switch failures or non-standard charger warnings). When not suppressed as a trailing event after `0x2A0`/`0x2A1`, it now requests a real sensor/BIOS readback instead.
+- Pressing `F8` on machines without HONOR's `ASvidDMFT` camera privacy filter registry key (`HKLM\SOFTWARE\HONOR\ASvidDMFT\Settings`) no longer prompts for elevation, creates an unused key, or falsely reports the camera as disabled; startup access preparation is skipped and pressing `F8` notifies that the camera switch is unavailable.
+- Corrected cross-model `OemWMIEvent` diagnostics: `0x2E0`/`0x2E1` are now logged as `removed from slot` / `stored in slot` (matching MagicBook Art 14), added one-time `SyncOnly` logging for `0x2A5` (performance failure/status notice), `0x2B4` (keyboard backlight Auto mode), and `0x2E2`/`0x2E3` (magnetic camera orientation events), and updated the stale `0x288` comment (`KEY_CAMERA_ACCESS_TOGGLE` in mainline `huawei-wmi`).
+
 ## Honor MagicBook Helper 2.23.9
 
 Added:

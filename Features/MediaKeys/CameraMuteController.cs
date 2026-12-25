@@ -28,6 +28,25 @@ internal static class CameraMuteController
     private const string CameraStatusValue = "CameraStatus";
 
     /// <summary>
+    /// true when HONOR's camera privacy filter registry key is present. Without ASvidDMFT
+    /// installed, writing CameraStatus would leave the live video feed untouched while
+    /// falsely reporting the camera as disabled.
+    /// </summary>
+    internal static bool IsSupported()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(SettingsPath);
+            return key is not null;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not probe the camera switch", exception);
+            return false;
+        }
+    }
+
+    /// <summary>
     /// true - the camera is currently off. If the value is absent (a driver with this MFT
     /// is not installed) - the camera is considered on.
     /// </summary>

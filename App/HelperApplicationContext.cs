@@ -272,7 +272,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 HandlePowerModeChanged,
                 () => RunHotkey(HotkeyKey.Yoyo),
                 () => HardwareSettings.FunctionHotkeysEnabled,
-                _powerAlerts.HandleChargerEvent);
+                _powerAlerts.HandleChargerEvent,
+                () =>
+                {
+                    if (!_disposed && PrivilegedHardware.AreTasksAvailable())
+                        _ = RefreshSensorsAsync(force: true);
+                });
             events.Start();
             _powerModeEvents = events;
             HardwareSelfTestService.UnknownEventCodesProvider = events.GetObservedUnknownCodes;
@@ -1589,6 +1594,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         _ = Task.Run(() =>
         {
+            if (!CameraMuteController.IsSupported())
+            {
+                AppLog.Info("Camera switch unavailable: ASvidDMFT filter is not installed");
+                ShowNotification(
+                    L.T("Переключатель камеры недоступен",
+                        "Camera switch is unavailable",
+                        "当前驱动不支持摄像头开关"),
+                    PanelIcon.CameraOff);
+                return;
+            }
+
             if (_cameraMute.Toggle() is { } off)
                 ShowCameraNotification(off);
         });

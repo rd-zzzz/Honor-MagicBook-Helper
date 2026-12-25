@@ -160,10 +160,22 @@ internal static class CoreAudio
         }
     }
 
+    internal static PropertyKey KeyAudioEndpointFormFactor => new()
+    {
+        FormatId = new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"),
+        PropertyId = 0
+    };
+
     internal static PropertyKey KeyAudioEndpointGuid => new()
     {
         FormatId = new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"),
         PropertyId = 4
+    };
+
+    internal static PropertyKey KeyDeviceEnumeratorName => new()
+    {
+        FormatId = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"),
+        PropertyId = 24
     };
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

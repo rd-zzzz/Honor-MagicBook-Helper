@@ -25,6 +25,8 @@ internal sealed class EyeCarePage : ControlPanelPage
     private Label _status = null!;
     private Label _scheduleStatus = null!;
     private Label? _modeStatus;
+    private Card? _restoreProfileCard;
+    private Label? _restoreProfileDescription;
     private FlatActionButton? _restoreProfileButton;
     private Label? _restoreProfileStatus;
     private bool _restoreProfileBusy;
@@ -258,17 +260,18 @@ internal sealed class EyeCarePage : ControlPanelPage
         button.Click += async (_, _) => await RestoreBiosColorProfileAsync();
         _restoreProfileButton = button;
 
-        var card = CreateSectionWithAction(
+        _restoreProfileCard = CreateSectionWithAction(
             L.T("Заводской профиль цвета", "Factory colour profile", "出厂校色文件"),
             L.T("Без него цветовые режимы скрыты. Можно восстановить из BIOS.",
                 "Colour modes are hidden without it. Try restoring from BIOS.",
                 "缺失时色彩模式不可用，可尝试从 BIOS 恢复。"),
             button,
+            out _restoreProfileDescription,
             PanelIcon.Restore,
             bottomMargin: Owner.Scale(Metrics.Space4));
 
         _restoreProfileStatus = CreateStatusLabel();
-        card.Controls.Add(_restoreProfileStatus);
+        _restoreProfileCard.Controls.Add(_restoreProfileStatus);
     }
 
     private async Task RestoreBiosColorProfileAsync()
@@ -293,10 +296,24 @@ internal sealed class EyeCarePage : ControlPanelPage
                 DisplayColorProfile.InvalidateCache();
                 if (DisplayColorProfile.IsAvailable())
                 {
-                    SetStatus(_restoreProfileStatus, L.T(
-                        "Восстановлено. Цветовые режимы теперь доступны.",
-                        "Restored. Colour modes are now available.",
-                        "已恢复，色彩模式现已可用。"), AppTheme.Accent);
+                    _restoreProfileButton.Visible = false;
+                    if (_restoreProfileDescription is not null)
+                    {
+                        _restoreProfileDescription.Text = L.T(
+                            "Восстановлено. Цветовые режимы теперь доступны.",
+                            "Restored. Colour modes are now available.",
+                            "已恢复，色彩模式现已可用。");
+                        _restoreProfileDescription.ForeColor = AppTheme.Accent;
+                        SetStatus(_restoreProfileStatus, string.Empty);
+                    }
+                    else
+                    {
+                        SetStatus(_restoreProfileStatus, L.T(
+                            "Восстановлено. Цветовые режимы теперь доступны.",
+                            "Restored. Colour modes are now available.",
+                            "已恢复，色彩模式现已可用。"), AppTheme.Accent);
+                    }
+                    _restoreProfileCard?.PerformLayout();
                     return;
                 }
 

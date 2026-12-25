@@ -66,6 +66,7 @@ internal sealed class DisplayPage : ControlPanelPage
     private Label? _colorHdrNotice;
     private Label? _colorStatus;
     private Label? _colorTitleStatus;
+    private bool _colorBuiltWithProfile;
     private bool _updating;
     private bool _rateBusy;
     private int _rateGeneration;
@@ -308,6 +309,7 @@ internal sealed class DisplayPage : ControlPanelPage
 
     private void BuildColorSection()
     {
+        _colorBuiltWithProfile = DisplayColorProfile.IsAvailable();
         // Both halves, as the tray menu asks: the tables only reach the screen through the
         // Intel 3D LUT, so on another GPU every button would answer with an error.
         if (!ColorModeController.IsSupported() || !ColorModeController.IsColorSpaceAvailable())
@@ -865,8 +867,20 @@ internal sealed class DisplayPage : ControlPanelPage
                 button.Checked = rate == ac;
         }
 
-        if (_colorSection is null)
+        var profileAvailable = DisplayColorProfile.IsAvailable();
+        if (_colorSection is null ? profileAvailable : profileAvailable != _colorBuiltWithProfile)
+        {
+            if (_colorSection is not null)
+            {
+                RemoveFromStack(_colorSection);
+                _colorSection = null;
+                _colorButtons.Clear();
+                _colorHdrNotice = null;
+                _colorStatus = null;
+                _colorTitleStatus = null;
+            }
             BuildColorSection();
+        }
 
         if (_colorButtons.Count > 0)
         {

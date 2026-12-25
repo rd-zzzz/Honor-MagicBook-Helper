@@ -125,6 +125,26 @@ internal static class ForteMediaRpc
         return false;
     }
 
+    private static readonly string[] ExternalEnumerators = ["USB", "BTHENUM", "BTHHFENUM"];
+    private const uint FormFactorHeadset = 5;
+
+    internal static bool IsBuiltInCaptureEndpoint(bool isHeadset35mm, uint? formFactor, string? enumeratorName)
+    {
+        if (isHeadset35mm || formFactor == FormFactorHeadset)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(enumeratorName))
+        {
+            foreach (var external in ExternalEnumerators)
+            {
+                if (string.Equals(enumeratorName, external, StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
     internal static (bool Supported, string Summary) ProbeDiagnostics()
     {
         try
@@ -136,20 +156,25 @@ internal static class ForteMediaRpc
             if (!IsServiceRunning(out var serviceState))
                 return (false, $"service={serviceState}");
 
-            var endpointGuid = ReadDefaultCaptureEndpointGuid();
-            if (endpointGuid is null)
-                return (false, "no default capture GUID");
+            var candidates = CandidateEndpointGuids();
+            if (candidates.Count == 0)
+                return (false, "no built-in capture endpoint");
 
             if (!TryOpenSession(out var binding, out var context, out var status))
                 return (false, $"connect failed (status {status})");
 
             try
             {
-                if (!TryReadFlags(binding, context, endpointGuid, out var bf, out var nr, out var bypass, out status))
-                    return (false, $"query failed (status {status})");
+                foreach (var endpointGuid in candidates)
+                {
+                    if (TryReadFlags(binding, context, endpointGuid, out var bf, out var nr, out var bypass, out status))
+                    {
+                        var scene = DecodeScene(bf, nr, bypass);
+                        return (true, $"ready (bf={bf}, nr={nr}, bypass={bypass}, scene={scene?.ToString() ?? "custom"})");
+                    }
+                }
 
-                var scene = DecodeScene(bf, nr, bypass);
-                return (true, $"ready (bf={bf}, nr={nr}, bypass={bypass}, scene={scene?.ToString() ?? "custom"})");
+                return (false, $"query failed (status {status})");
             }
             finally
             {
@@ -171,8 +196,8 @@ internal static class ForteMediaRpc
             if (!IsServiceRunning(out _))
                 return null;
 
-            var endpointGuid = ReadDefaultCaptureEndpointGuid();
-            if (endpointGuid is null)
+            var candidates = CandidateEndpointGuids();
+            if (candidates.Count == 0)
                 return null;
 
             if (!TryOpenSession(out var binding, out var context, out _))
@@ -180,10 +205,13 @@ internal static class ForteMediaRpc
 
             try
             {
-                if (!TryReadFlags(binding, context, endpointGuid, out var bf, out var nr, out var bypass, out _))
-                    return null;
+                foreach (var endpointGuid in candidates)
+                {
+                    if (TryReadFlags(binding, context, endpointGuid, out var bf, out var nr, out var bypass, out _))
+                        return DecodeScene(bf, nr, bypass);
+                }
 
-                return DecodeScene(bf, nr, bypass);
+                return null;
             }
             finally
             {
@@ -212,8 +240,8 @@ internal static class ForteMediaRpc
             if (!IsServiceRunning(out _))
                 return MicrophoneWriteStatus.Failed;
 
-            var endpointGuid = ReadDefaultCaptureEndpointGuid();
-            if (endpointGuid is null)
+            var candidates = CandidateEndpointGuids();
+            if (candidates.Count == 0)
                 return MicrophoneWriteStatus.Unsupported;
 
             if (!TryOpenSession(out var binding, out var context, out var openStatus))
@@ -224,9 +252,22 @@ internal static class ForteMediaRpc
 
             try
             {
+                string? targetGuid = null;
+                foreach (var candidate in candidates)
+                {
+                    if (TryReadFlags(binding, context, candidate, out _, out _, out _, out _))
+                    {
+                        targetGuid = candidate;
+                        break;
+                    }
+                }
+
+                if (targetGuid is null)
+                    return MicrophoneWriteStatus.Unsupported;
+
                 foreach (var (funcId, enable) in calls)
                 {
-                    var req = EncodeSetStatusRequest(context, endpointGuid, funcId, enable);
+                    var req = EncodeSetStatusRequest(context, targetGuid, funcId, enable);
                     if (!LocalRpcClient.TryCall(
                             binding, InterfaceUuid, InterfaceMajorVersion, InterfaceMinorVersion,
                             ProcSetFunctionStatus, req, MaxResponseBytes, out var resp, out var rpcStatus)
@@ -238,7 +279,7 @@ internal static class ForteMediaRpc
                     }
                 }
 
-                if (!TryReadFlags(binding, context, endpointGuid, out var bf, out var nr, out var bypass, out var readStatus))
+                if (!TryReadFlags(binding, context, targetGuid, out var bf, out var nr, out var bypass, out var readStatus))
                 {
                     AppLog.Error($"ForteMedia readback failed (rpcStatus {readStatus})");
                     return MicrophoneWriteStatus.Failed;
@@ -380,46 +421,128 @@ internal static class ForteMediaRpc
         }
     }
 
-    private static string? ReadDefaultCaptureEndpointGuid()
+    private static List<string> CandidateEndpointGuids()
     {
+        var results = new List<(string Guid, bool IsDefault)>();
         var enumerator = CoreAudio.CreateEnumerator();
         try
         {
-            if (enumerator.GetDefaultAudioEndpoint(CoreAudio.DataFlowCapture, CoreAudio.RoleMultimedia, out var device) != 0
-                || device is null)
-                return null;
-
-            try
+            string? defaultId = null;
+            if (enumerator.GetDefaultAudioEndpoint(CoreAudio.DataFlowCapture, CoreAudio.RoleMultimedia, out var defaultDevice) == 0
+                && defaultDevice is not null)
             {
-                if (device.OpenPropertyStore(CoreAudio.StgmRead, out var storePtr) != 0 || storePtr == IntPtr.Zero)
-                    return null;
-
-                CoreAudio.IPropertyStore? store = null;
-                var variant = default(CoreAudio.PropVariant);
                 try
                 {
-                    store = (CoreAudio.IPropertyStore)Marshal.GetObjectForIUnknown(storePtr);
-                    var key = CoreAudio.KeyAudioEndpointGuid;
-                    if (store.GetValue(ref key, out variant) == 0 && variant.TryGetString(out var guid))
-                        return guid;
-                    return null;
+                    _ = defaultDevice.GetId(out defaultId);
                 }
                 finally
                 {
-                    _ = CoreAudio.PropVariantClear(ref variant);
-                    if (store is not null)
-                        Marshal.ReleaseComObject(store);
-                    Marshal.Release(storePtr);
+                    Marshal.ReleaseComObject(defaultDevice);
+                }
+            }
+
+            if (enumerator.EnumAudioEndpoints(CoreAudio.DataFlowCapture, CoreAudio.DeviceStateActive, out var collectionPtr) != 0
+                || collectionPtr == IntPtr.Zero)
+                return [];
+
+            CoreAudio.IMMDeviceCollection? collection = null;
+            try
+            {
+                collection = (CoreAudio.IMMDeviceCollection)Marshal.GetObjectForIUnknown(collectionPtr);
+                if (collection.GetCount(out var count) != 0)
+                    return [];
+
+                for (var index = 0; index < count; index++)
+                {
+                    if (collection.Item(index, out var device) != 0 || device is null)
+                        continue;
+
+                    try
+                    {
+                        string? deviceId = null;
+                        _ = device.GetId(out deviceId);
+                        if (device.OpenPropertyStore(CoreAudio.StgmRead, out var storePtr) != 0 || storePtr == IntPtr.Zero)
+                            continue;
+
+                        CoreAudio.IPropertyStore? store = null;
+                        try
+                        {
+                            store = (CoreAudio.IPropertyStore)Marshal.GetObjectForIUnknown(storePtr);
+                            var guid = ReadPropertyString(store, CoreAudio.KeyAudioEndpointGuid);
+                            if (string.IsNullOrWhiteSpace(guid))
+                                continue;
+
+                            var endpointType = ReadPropertyUInt32(store, SenaryPropertyStore.KeyEndpointType);
+                            var formFactor = ReadPropertyUInt32(store, CoreAudio.KeyAudioEndpointFormFactor);
+                            var enumeratorName = ReadPropertyString(store, CoreAudio.KeyDeviceEnumeratorName);
+                            var isHeadset35mm = endpointType == SenaryPropertyStore.EndpointTypeHeadset35mm;
+
+                            if (!IsBuiltInCaptureEndpoint(isHeadset35mm, formFactor, enumeratorName))
+                                continue;
+
+                            var isDefault = defaultId is not null
+                                && string.Equals(deviceId, defaultId, StringComparison.OrdinalIgnoreCase);
+                            if (!results.Any(r => string.Equals(r.Guid, guid, StringComparison.OrdinalIgnoreCase)))
+                                results.Add((guid, isDefault));
+                        }
+                        finally
+                        {
+                            if (store is not null)
+                                Marshal.ReleaseComObject(store);
+                            Marshal.Release(storePtr);
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(device);
+                    }
                 }
             }
             finally
             {
-                Marshal.ReleaseComObject(device);
+                if (collection is not null)
+                    Marshal.ReleaseComObject(collection);
+                Marshal.Release(collectionPtr);
             }
         }
         finally
         {
             Marshal.ReleaseComObject(enumerator);
+        }
+
+        return results
+            .OrderByDescending(item => item.IsDefault)
+            .Select(item => item.Guid)
+            .ToList();
+    }
+
+    private static string? ReadPropertyString(CoreAudio.IPropertyStore store, CoreAudio.PropertyKey key)
+    {
+        var variant = default(CoreAudio.PropVariant);
+        try
+        {
+            return store.GetValue(ref key, out variant) == 0 && variant.TryGetString(out var text)
+                ? text
+                : null;
+        }
+        finally
+        {
+            _ = CoreAudio.PropVariantClear(ref variant);
+        }
+    }
+
+    private static uint? ReadPropertyUInt32(CoreAudio.IPropertyStore store, CoreAudio.PropertyKey key)
+    {
+        var variant = default(CoreAudio.PropVariant);
+        try
+        {
+            return store.GetValue(ref key, out variant) == 0 && variant.TryGetUInt32(out var value)
+                ? value
+                : null;
+        }
+        finally
+        {
+            _ = CoreAudio.PropVariantClear(ref variant);
         }
     }
 }

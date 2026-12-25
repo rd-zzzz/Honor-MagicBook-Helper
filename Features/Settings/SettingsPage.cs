@@ -1615,9 +1615,14 @@ internal sealed class SettingsPage : ControlPanelPage
     private void ResetPanelPosition()
     {
         Owner.ResetSavedBounds();
-        SetStatus(_windowStatus, L.T(
-            "Положение сброшено. Окно перемещено в правый нижний угол.",
-            "Reset and moved to the bottom-right corner.",
-            "已重置并移至右下角。"));
+        SetStatus(_windowStatus, Owner.IsDocked
+            ? L.T(
+                "Положение сброшено. Оно применится при переходе к плавающему окну.",
+                "Floating position reset. It applies when switching to floating mode.",
+                "已重置浮动窗口位置，切换到浮动窗口后生效。")
+            : L.T(
+                "Положение сброшено. Окно перемещено в правый нижний угол.",
+                "Reset and moved to the bottom-right corner.",
+                "已重置并移至右下角。"));
     }
 }

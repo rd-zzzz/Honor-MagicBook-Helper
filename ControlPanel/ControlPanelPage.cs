@@ -333,6 +333,10 @@ internal abstract class ControlPanelPage : Panel
     /// </summary>
     protected Card CreateSectionWithAction(
         string title, string? description, Button action, PanelIcon? icon = null, int bottomMargin = 0)
+        => CreateSectionWithAction(title, description, action, out _, icon, bottomMargin);
+
+    protected Card CreateSectionWithAction(
+        string title, string? description, Button action, out Label? descriptionLabel, PanelIcon? icon = null, int bottomMargin = 0)
     {
         var section = CreateCardContainer();
         AddToStack(section);
@@ -390,6 +394,7 @@ internal abstract class ControlPanelPage : Panel
             };
             header.Controls.Add(descLabel);
         }
+        descriptionLabel = descLabel;
 
         header.Controls.Add(action);
 

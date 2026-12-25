@@ -267,42 +267,49 @@ internal static class SenaryElevocRpc
 
     internal static (bool Supported, string Summary) ProbeDiagnostics()
     {
-        var algoType = ReadApoAlgoType();
-        if (algoType != 1)
-            return (false, $"APOAlgoType={algoType?.ToString() ?? "absent"}");
-
-        if (!TryOpenBinding(out var binding, out var bindStatus))
-            return (false, $"APOAlgoType=1, bind failed (status {bindStatus})");
-
         try
         {
-            var listenStatus = LocalRpcClient.CheckServerListening(binding);
-            if (listenStatus != LocalRpcClient.RpcSuccess && listenStatus != LocalRpcClient.RpcAccessDenied)
-                return (false, $"APOAlgoType=1, server offline (status {listenStatus})");
+            var algoType = ReadApoAlgoType();
+            if (algoType != 1)
+                return (false, $"APOAlgoType={algoType?.ToString() ?? "absent"}");
 
-            var endpoints = CandidateEndpoints();
-            if (endpoints.Count == 0)
-                return (false, "APOAlgoType=1, no active capture endpoint");
+            if (!TryOpenBinding(out var binding, out var bindStatus))
+                return (false, $"APOAlgoType=1, bind failed (status {bindStatus})");
 
-            foreach (var (endpointId, _) in endpoints)
+            try
             {
-                if (TryCallJson(binding, BuildGetFunctionsRequest(endpointId), out var fnJson, out var rpcStatus)
-                    && TryParseSupportsUplink(fnJson)
-                    && TryCallJson(binding, BuildGetModeRequest(endpointId), out var modeJson, out _)
-                    && TryParseKnownMode(modeJson, out var currentMode))
+                var listenStatus = LocalRpcClient.CheckServerListening(binding);
+                if (listenStatus != LocalRpcClient.RpcSuccess && listenStatus != LocalRpcClient.RpcAccessDenied)
+                    return (false, $"APOAlgoType=1, server offline (status {listenStatus})");
+
+                var endpoints = CandidateEndpoints();
+                if (endpoints.Count == 0)
+                    return (false, "APOAlgoType=1, no active capture endpoint");
+
+                foreach (var (endpointId, _) in endpoints)
                 {
-                    return (true, $"APOAlgoType=1, uplink ready (mode={currentMode})");
+                    if (TryCallJson(binding, BuildGetFunctionsRequest(endpointId), out var fnJson, out var rpcStatus)
+                        && TryParseSupportsUplink(fnJson)
+                        && TryCallJson(binding, BuildGetModeRequest(endpointId), out var modeJson, out _)
+                        && TryParseKnownMode(modeJson, out var currentMode))
+                    {
+                        return (true, $"APOAlgoType=1, uplink ready (mode={currentMode})");
+                    }
+
+                    if (rpcStatus != LocalRpcClient.RpcSuccess)
+                        return (false, $"APOAlgoType=1, RPC status {rpcStatus}");
                 }
 
-                if (rpcStatus != LocalRpcClient.RpcSuccess)
-                    return (false, $"APOAlgoType=1, RPC status {rpcStatus}");
+                return (false, "APOAlgoType=1, no uplink endpoint");
             }
-
-            return (false, "APOAlgoType=1, no uplink endpoint");
+            finally
+            {
+                LocalRpcClient.FreeBinding(ref binding);
+            }
         }
-        finally
+        catch (Exception exception)
         {
-            LocalRpcClient.FreeBinding(ref binding);
+            return (false, $"probe error ({exception.Message})");
         }
     }
 

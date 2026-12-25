@@ -186,7 +186,7 @@ internal static class BiosColorCalibration
             iccBytes = candidate;
             return true;
         }
-        catch (InvalidDataException exception)
+        catch (Exception exception) when (exception is InvalidDataException or IOException)
         {
             error = $"Invalid BIOS calibration archive: {exception.Message}";
             return false;
@@ -292,6 +292,8 @@ internal static class BiosColorCalibration
 
         var expectedHash = SHA256.HashData(content);
         var tempPath = Path.Combine(directory, $"{NativeIccName}.{Guid.NewGuid():N}.tmp");
+        var backupPath = Path.Combine(directory, $"{NativeIccName}.{Guid.NewGuid():N}.bak");
+        var replacedExisting = false;
         try
         {
             using (var file = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -304,11 +306,23 @@ internal static class BiosColorCalibration
             if (!CryptographicOperations.FixedTimeEquals(expectedHash, tempHash))
                 throw new IOException("Temporary ICC profile checksum mismatch.");
 
-            File.Move(tempPath, targetPath, overwrite: true);
+            if (File.Exists(targetPath))
+            {
+                File.Replace(tempPath, targetPath, backupPath, ignoreMetadataErrors: true);
+                replacedExisting = true;
+            }
+            else
+            {
+                File.Move(tempPath, targetPath, overwrite: false);
+            }
 
             var installedHash = SHA256.HashData(File.ReadAllBytes(targetPath));
             if (!CryptographicOperations.FixedTimeEquals(expectedHash, installedHash))
+            {
+                if (replacedExisting && File.Exists(backupPath))
+                    File.Move(backupPath, targetPath, overwrite: true);
                 throw new IOException("Installed ICC profile checksum mismatch.");
+            }
 
             return Convert.ToHexString(expectedHash.AsSpan(0, 8));
         }
@@ -327,6 +341,16 @@ internal static class BiosColorCalibration
             catch (Exception exception)
             {
                 AppLog.Info($"Could not remove temporary file {tempPath}: {exception.Message}");
+            }
+
+            try
+            {
+                if (File.Exists(backupPath))
+                    File.Delete(backupPath);
+            }
+            catch (Exception exception)
+            {
+                AppLog.Info($"Could not remove backup file {backupPath}: {exception.Message}");
             }
         }
     }

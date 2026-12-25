@@ -155,7 +155,6 @@ internal static class LocalRpcClient
         if (status != RpcSuccess)
             return false;
 
-        var sendSucceeded = false;
         try
         {
             if (requestPayload.Length > 0)
@@ -173,7 +172,6 @@ internal static class LocalRpcClient
             if (status != RpcSuccess)
                 return false;
 
-            sendSucceeded = true;
             if (message.BufferLength == 0)
                 return true;
 
@@ -186,8 +184,11 @@ internal static class LocalRpcClient
         }
         finally
         {
-            if (sendSucceeded && message.Buffer != IntPtr.Zero)
+            if (message.Buffer != IntPtr.Zero)
+            {
                 _ = I_RpcFreeBuffer(ref message);
+                message.Buffer = IntPtr.Zero;
+            }
         }
     }
 

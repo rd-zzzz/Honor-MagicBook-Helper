@@ -3433,3 +3433,19 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `0x00050E03`（`ODVP5`）：`[00 00 00 00 ...]`（成功，默认值 `0`）。
 - **改动**：在 `HardwareSelfTestService.ProbeReadOnlyWmiCommands`（仅 `directAccessible` 下执行）新增 `0x00003C06`、`0x00010C03`（标注为 `CPU PL1 / 0x0C03 arg1 (0x10C03)`，只打原始字节预览不做瓦数误解）与 `0x00050E03`；`RELEASE_NOTES.md` 并入未打 tag 的 `2.23.12` 节。
 - **验证边界**：`ZQC-P` 实测以上四条只读命令返回值；独显 / HUNTER 机型上的真实返回值与语义待社区自检报告补充。
+
+## 114. 代码审阅修复：0x2A6 读回联动、ForteMedia 内建麦筛选与 RPC/UI 细节加固（2.23.12）
+
+- **背景**：对最近 6 个提交执行独立审阅后，确认并修复 2 项中风险行为回归与 7 项低风险缺陷。
+- **改动**：
+  - `App/HelperApplicationContext.cs`：`0x2A6` 触发的 `RefreshSensorsAsync(force: true)` 在轮询进行中改为置 `_sensorRefreshQueued` 排队补跑一次（不再吞掉事件）；并新增 `_modeRefreshCheckPending` 标记——仅当真实 EC/BIOS 读回确认 `PerformanceModeActive` 发生变化时才补走 `PerformanceModePolicy` 约束与通知卡片，既不盲目翻转（保持 `DRB-P`/`HBB-WX9` 修复），又不退化只发 `0x2A6` 的旧机型 Fn+P 体验。若读回期间触发了排队重跑且状态未变，保留标记供紧随其后的重跑核验。
+  - `Hardware/ForteMediaRpc.cs` & `Hardware/CoreAudio.cs`：补充 `KeyAudioEndpointFormFactor` 与 `KeyDeviceEnumeratorName`；将默认采集端点改为枚举活动采集端点并经纯函数 `IsBuiltInCaptureEndpoint` 排除 3.5 mm 耳机麦、`FormFactor == Headset (5)` 以及 `USB` / `BTHENUM` / `BTHHFENUM` 外设麦（若默认设备是内建麦则优先排在首位），逐个向 `FMAPOService` 探测命中目标，防止外接麦劫持。
+  - `Hardware/LocalRpcClient.cs`：`I_RpcGetBuffer` 成功后，无论 `I_RpcSendReceive` 成败，只要 `message.Buffer != IntPtr.Zero` 即在 `finally` 中调用 `I_RpcFreeBuffer` 并清零指针，防止失败路径缓冲泄漏。
+  - `Hardware/SenaryElevocRpc.cs`：`ProbeDiagnostics()` 整体包入 `try/catch`，防止 `CoreAudio.CreateEnumerator()` 等异常穿出 `MicrophoneSceneController.ResolveBackend()`。
+  - `Features/Display/DisplayPage.cs`：记录 `_colorBuiltWithProfile = DisplayColorProfile.IsAvailable()`；当护眼页恢复 `HonorNative.icc` 使可用性变化时，无论是无卡片还是部分 `FactoryCalibration` 卡片，均先移除旧卡片再重建完整色彩模式卡片。
+  - `ControlPanel/ControlPanelPage.cs` & `Features/EyeCare/EyeCarePage.cs`：`CreateSectionWithAction` 增加 `out Label? descriptionLabel` 重载；恢复校色文件成功后隐藏恢复按钮、将原描述文案替换为强调色「已恢复，色彩模式现已可用。」并清掉底部状态行，避免残留禁用按钮和过期文案。
+  - `Features/Settings/SettingsPage.cs`：停靠模式下点击「重置窗口位置」改为提示「已重置浮动窗口位置，切换到浮动窗口后生效。」（三语同步），不再误报「已移至右下角」。
+  - `Hardware/BiosColorCalibration.cs`：`TryExtractNativeIcc` 捕获 `InvalidDataException` 与 `IOException`；`WriteAtomicallyWithVerify` 在目标文件已存在时改用 `File.Replace` 保留临时备份并在回读 SHA-256 失败时回滚。
+  - `Features/Performance/PowerModeEventService.cs`：新增 `_loggedKnownCodes` 独立去重已知只记日志的事件码（`0x293`/`0x2A5`/`0x2B4`/`0x2E0`–`0x2E3`/`0x2E5`–`0x2E8`），使自检报告的 `Observed unknown OemWMIEvent` 只列真正未识别的事件码。
+  - `verify.ps1`：`ForteMediaMicrophoneBackend` 套件补充 `IsBuiltInCaptureEndpoint` 8 项边界断言。
+- **验证边界**：`dotnet build` 0 警告 0 错误、`verify.ps1` 全 31 套通过；ForteMedia 与只发 `0x2A6` 机型的真实表现仍待对应机型验证。

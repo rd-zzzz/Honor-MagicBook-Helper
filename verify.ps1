@@ -1224,6 +1224,16 @@ internal static class VerifyMain
         Assert(!ForteMediaRpc.TryDecodeGetStatusResponse(new byte[7], out _, out _), "Short Proc 6 response rejected");
         Assert(ForteMediaRpc.TryDecodeGetStatusResponse(new byte[] { 1, 0, 0, 0, 1, 0, 0, 0 }, out var flag, out var getRet)
             && flag && getRet == 1, "Proc 6 response decoded");
+
+        // Built-in capture endpoint filtering prevents USB/Bluetooth/3.5mm headset hijacking.
+        Assert(ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 4, "INTELAUDIO"), "Built-in Intel audio mic allowed");
+        Assert(ForteMediaRpc.IsBuiltInCaptureEndpoint(false, null, "HDAUDIO"), "Built-in HDAudio mic allowed");
+        Assert(ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 4, null), "Unknown enumerator non-headset allowed");
+        Assert(!ForteMediaRpc.IsBuiltInCaptureEndpoint(true, 4, "HDAUDIO"), "3.5mm headset mic excluded");
+        Assert(!ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 5, "INTELAUDIO"), "Headset form factor excluded");
+        Assert(!ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 4, "USB"), "USB mic excluded");
+        Assert(!ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 4, "BTHENUM"), "Bluetooth mic excluded");
+        Assert(!ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 4, "BTHHFENUM"), "Bluetooth HFP mic excluded");
     }
 
     private static void VerifySpeakerEffectBackends()

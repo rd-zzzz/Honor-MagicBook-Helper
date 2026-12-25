@@ -46,6 +46,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private volatile bool _disposed;
     private readonly Lock _sensorRefreshLock = new();
     private int _sensorRefreshInProgress;
+    private int _sensorRefreshQueued;
+    private int _modeRefreshCheckPending;
     private Task _activeSensorRefresh = Task.CompletedTask;
     // The Fn+P key shows the card only when the mode has been applied, so
     // the "this was a key press" flag survives the transition to the UI thread.
@@ -275,8 +277,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _powerAlerts.HandleChargerEvent,
                 () =>
                 {
-                    if (!_disposed && PrivilegedHardware.AreTasksAvailable())
+                    if (_disposed)
+                        return;
+                    Interlocked.Exchange(ref _modeRefreshCheckPending, 1);
+                    if (PrivilegedHardware.AreTasksAvailable())
                         _ = RefreshSensorsAsync(force: true);
+                    else
+                        Interlocked.Exchange(ref _modeRefreshCheckPending, 0);
                 });
             events.Start();
             _powerModeEvents = events;
@@ -1932,7 +1939,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
         lock (_sensorRefreshLock)
         {
             if (_sensorRefreshInProgress != 0)
+            {
+                if (force)
+                    Interlocked.Exchange(ref _sensorRefreshQueued, 1);
                 return _activeSensorRefresh;
+            }
 
             if (!force && Environment.TickCount64 - Interlocked.Read(ref _lastSensorRefresh) < SensorRefreshIntervalMilliseconds)
             {
@@ -1953,6 +1964,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     {
         var succeeded = false;
         var wasPerformanceActive = HardwareSettings.PerformanceModeActive;
+        var runAgain = false;
         try
         {
             succeeded = await PrivilegedHardware.TryReadSensorsTaskAsync();
@@ -1960,6 +1972,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 return;
 
             var isPerformanceActive = HardwareSettings.PerformanceModeActive;
+            var checkModeEvent = Volatile.Read(ref _modeRefreshCheckPending) == 1;
+            if (checkModeEvent && wasPerformanceActive != isPerformanceActive)
+                Interlocked.Exchange(ref _modeRefreshCheckPending, 0);
             // The poll also verifies the mode against the firmware, so the icon is updated as well.
             _uiDispatcher.BeginInvoke(() =>
             {
@@ -1967,9 +1982,23 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     return;
                 if (wasPerformanceActive != isPerformanceActive)
                 {
+                    if (checkModeEvent && isPerformanceActive && !PerformanceModePolicy.CanEnable(out _))
+                    {
+                        HandlePowerModeKey(true);
+                        return;
+                    }
+
                     if (isPerformanceActive)
                         WindowsPowerModeService.RememberCurrentBeforePerformance();
-                    WindowsPowerModeService.SyncForPerformanceMode(isPerformanceActive, "sensors");
+                    WindowsPowerModeService.SyncForPerformanceMode(
+                        isPerformanceActive, checkModeEvent ? "fn+p" : "sensors");
+                    if (checkModeEvent)
+                    {
+                        UpdateTrayTooltip(force: true);
+                        RefreshPerformanceUi(clearPendingAutoAc: false);
+                        ShowPerformanceModeNotification(isPerformanceActive);
+                        return;
+                    }
                 }
                 UpdateTrayTooltip(force: true);
                 RefreshPerformanceUi(clearPendingAutoAc: false);
@@ -1982,7 +2011,21 @@ internal sealed class HelperApplicationContext : ApplicationContext
         finally
         {
             lock (_sensorRefreshLock)
-                _sensorRefreshInProgress = 0;
+            {
+                if (!_disposed && Interlocked.Exchange(ref _sensorRefreshQueued, 0) == 1)
+                {
+                    _sensorRefreshInProgress = 1;
+                    Interlocked.Exchange(ref _lastSensorRefresh, Environment.TickCount64);
+                    _activeSensorRefresh = RunSensorRefreshAsync();
+                    runAgain = true;
+                }
+                else
+                {
+                    _sensorRefreshInProgress = 0;
+                }
+            }
+            if (!runAgain)
+                Interlocked.Exchange(ref _modeRefreshCheckPending, 0);
             NotifySensorsFinished(succeeded);
         }
     }

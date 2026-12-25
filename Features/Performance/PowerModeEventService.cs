@@ -109,6 +109,9 @@ internal sealed class PowerModeEventService : IDisposable
     // Codes that reach the application without a handler are written to the log once:
     // this is how a key that does nothing on a particular model can be reported.
     private readonly ConcurrentDictionary<uint, byte> _reportedUnknownCodes = new();
+    // Known diagnostic/log-only codes are deduplicated separately so the self-test report's
+    // "Observed unknown OemWMIEvent" line only lists genuinely unhandled firmware codes.
+    private readonly ConcurrentDictionary<uint, byte> _loggedKnownCodes = new();
 
     internal PowerModeEventService(
         Action<bool> onModeChanged,
@@ -270,14 +273,14 @@ internal sealed class PowerModeEventService : IDisposable
 
         if (code == AmbiguousUsbCOrBacklightEventCode)
         {
-            if (_reportedUnknownCodes.TryAdd(code, 0))
+            if (_loggedKnownCodes.TryAdd(code, 0))
                 AppLog.Info($"HONOR WMI event 0x{code:X} (ambiguous USB-C power error vs KEY_KBDILLUMTOGGLE/ALS, log-only)");
             return;
         }
 
         if (code is CameraSlotRemovedEventCode or CameraSlotStoredEventCode)
         {
-            if (_reportedUnknownCodes.TryAdd(code, 0))
+            if (_loggedKnownCodes.TryAdd(code, 0))
             {
                 var state = code == CameraSlotRemovedEventCode ? "removed from slot" : "stored in slot";
                 AppLog.Info($"HONOR WMI camera slot event 0x{code:X} ({state})");
@@ -287,7 +290,7 @@ internal sealed class PowerModeEventService : IDisposable
 
         if (code is CameraOrientationFaceUserEventCode or CameraOrientationFaceAwayEventCode)
         {
-            if (_reportedUnknownCodes.TryAdd(code, 0))
+            if (_loggedKnownCodes.TryAdd(code, 0))
             {
                 var state = code == CameraOrientationFaceUserEventCode ? "facing user" : "facing away";
                 AppLog.Info($"HONOR WMI magnetic camera event 0x{code:X} ({state})");
@@ -297,14 +300,14 @@ internal sealed class PowerModeEventService : IDisposable
 
         if (code == KeyboardBacklightAutoEventCode)
         {
-            if (_reportedUnknownCodes.TryAdd(code, 0))
+            if (_loggedKnownCodes.TryAdd(code, 0))
                 AppLog.Info($"HONOR WMI event 0x{code:X} (keyboard backlight auto mode, log-only)");
             return;
         }
 
         if (code == PerformanceModeFailedEventCode)
         {
-            if (_reportedUnknownCodes.TryAdd(code, 0))
+            if (_loggedKnownCodes.TryAdd(code, 0))
                 AppLog.Info($"HONOR WMI event 0x{code:X} (performance mode failure or status notice, log-only)");
             return;
         }
@@ -313,7 +316,7 @@ internal sealed class PowerModeEventService : IDisposable
         {
             // Candidate periodic EC status notifications: log once so real models reusing
             // these codes stay diagnosable instead of being silently swallowed.
-            if (_reportedUnknownCodes.TryAdd(code, 0))
+            if (_loggedKnownCodes.TryAdd(code, 0))
                 AppLog.Info($"HONOR WMI EC notification 0x{code:X} (ignored)");
             return;
         }

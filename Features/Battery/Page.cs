@@ -1009,12 +1009,21 @@ internal sealed class BatteryPage : ControlPanelPage
         if (capacity is { HealthPercent: { } health } data)
         {
             _healthValue.Text = $"{health}%";
-            _healthNote.Text = string.Format(
+            var summary = string.Format(
                 L.T("Полный заряд {0} Вт·ч · проектная ёмкость {1} Вт·ч",
                     "Full charge {0} Wh · design capacity {1} Wh",
                     "满充 {0} Wh · 设计容量 {1} Wh"),
                 WattHours(data.FullChargeMilliwattHours),
                 WattHours(data.DesignMilliwattHours));
+            if (data.CycleCount is > 0 and var cycles)
+            {
+                summary += string.Format(
+                    L.T(" · циклов {0}",
+                        " · {0} cycles",
+                        " · 循环 {0} 次"),
+                    cycles);
+            }
+            _healthNote.Text = summary;
             _batteryConditionSection?.Arrange();
             return;
         }

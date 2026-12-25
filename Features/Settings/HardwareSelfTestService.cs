@@ -136,9 +136,12 @@ internal static class HardwareSelfTestService
 
         var capacity = SafeCall(BatteryCapacityReader.Read, out _);
         if (capacity is { } cap)
-            AddOk("Battery capacity (WMI)", $"full={cap.FullChargeMilliwattHours} mWh, design={cap.DesignMilliwattHours} mWh, health={cap.HealthPercent}%");
+        {
+            var cycleText = cap.CycleCount is > 0 ? $", cycles={cap.CycleCount}" : string.Empty;
+            AddOk("Battery capacity", $"full={cap.FullChargeMilliwattHours} mWh, design={cap.DesignMilliwattHours} mWh, health={cap.HealthPercent}%{cycleText}");
+        }
         else
-            AddUnsupported("Battery capacity (WMI)", "unavailable");
+            AddUnsupported("Battery capacity", "unavailable");
 
         var scheme = WindowsPowerModeController.GetActiveScheme();
         var overlay = WindowsPowerModeController.IsOverlaySupported;

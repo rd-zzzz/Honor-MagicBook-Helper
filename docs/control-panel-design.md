@@ -3285,3 +3285,18 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
     - 浮动模式下将拖动与顶部缩放挂在 `_sidebar`、`sidebarPanel`、`separator`、`_windowActions` 及其间距上。
   - `ControlPanel/ControlPanelPage.cs`：浮动模式下在页面本身（覆盖顶部 `PagePaddingY` 区域，含 4 pt 缩放边）及 `header` 空白区（`allowTopResize: false`）挂接 `AttachFloatingDrag`。
 - **验证**：`dotnet build --nologo` 0 警告 0 错误，`verify.ps1` 全部 20 组通过，已执行 `build.ps1` 并替换重启 `D:\Portable Software\HonorMagicBookHelper.exe`（`dist\` 与目标路径 `FileVersion` 均为 `2.23.8.0`）。实际与任务栏间距、滚动时右上角按钮及更新链接排布需用户在真机目视确认。
+
+## 104. 电池 IOCTL 循环次数、WMI 供电与旧版 Fn+R 事件及回归测试补充（2.23.9）
+
+- **改动**：
+  - `Hardware/NativeMethods.cs`：复用已有 `SetupDi*` 与 `CreateFile` 补充 `DeviceIoControl`、`GuidDeviceBattery` 及电池 IOCTL 常量。
+  - `Features/Battery/Capacity.cs`：`BatteryCapacity` 新增可选字段 `CycleCount`；`Query()` 优先经 `IOCTL_BATTERY_QUERY_TAG` + `IOCTL_BATTERY_QUERY_INFORMATION` 直读容量与循环次数（免提权），抽离纯函数 `ParseBatteryInformation`（拒绝 `BATTERY_CAPACITY_RELATIVE` 相对单位及零容量，省略 `<= 0` 循环次数），IOCTL 失败时回退原 `root\WMI` 查询。保留既有 60 秒缓存与 0–100% 健康度钳位。
+  - `Features/Battery/Page.cs`：`ApplyCapacity` 在 `CycleCount > 0` 时于 `_healthNote` 行尾追加循环次数；`Features/Settings/HardwareSelfTestService.cs` 同步输出 `cycles` 并移除 `(WMI)` 限定词。
+  - `Features/Performance/PowerModeEventService.cs`：
+    - 合并 `LegacyRefreshRateKeyCode = 0x2C0` 至现有 `Fn+R` 刷新率路径与快捷键开关过滤；
+    - 新增 `WeakChargerEventCode = 0x296`、`UsbCPowerErrorEventCode = 0x293`、`ThunderboltPowerErrorEventCode = 0x2C2`（`ClassifyEvent` 均归为 `SyncOnly`，不受 `FunctionHotkeysEnabled` 影响）并新增 `TryMapChargerEvent`；
+    - `0x2E0`/`0x2E1`（磁吸摄像头插槽）与 `0x2E5`–`0x2E8`（候选 EC 通知）均归为 `SyncOnly` 并按会话记录一次具名日志，避免静默吞掉未知机型事件。
+  - `Features/Battery/PowerAlertService.cs` & `App/HelperApplicationContext.cs`：新增 `ChargerEventKind`、`TryClaimChargerAlert` 与 `HandleChargerEvent`（受 `LowPowerChargerAlertEnabled` 控制），弱充 `0x296` 与 `GCVA < 60W` 共享 `_lowChargerNotified`，USB-C/雷电异常各自独立去重；`Offline` 电源事件时同步调用 `ResetChargerState()` 立即重置状态，并增加 `_lowChargerNotifiedByEvent` 避免刚插电触发 `0x296` 后被异步 `!_wasOnline` 分支抹掉导致 `GCVA` 重复弹窗。
+  - `State/HardwareSensors.cs`、`Features/Keyboard/KeyboardBacklightController.cs` 与 `verify.ps1`：抽离 `NormalizeFanRpm`、`FallbackForError`，新增 4 组纯函数回归套件（电池 IOCTL 解析、风扇撕裂值过滤、背光回退映射、供电告警去重与重置）及新 WMI 事件码分类断言。
+- **调用链与并发自审**：`HandleChargerEvent` 经 `_gate` 串行化去重后调用 `HelperApplicationContext.ShowNotification`（内部已切回 UI 线程）；`_lowChargerNotifiedByEvent` 防止 WMI 线程 `0x296` 与线程池 `CheckLowPowerCharger` 的竞态重复通知；`Offline` 时同步 `ResetChargerState()` 清空三个去重标志并递增 `_chargerCheckGeneration` 取消飞行中的 `GCVA` 检查；`Suspend` 继续仅调用 `CancelPendingChargerCheck()`。
+- **验证与限制**：新增 `0x2C0`/`0x296`/`0x293`/`0x2C2`/`0x2E0`/`0x2E1`/`0x2E5`–`0x2E8` 事件码尚未在 `ZQC-P` 以外机型实机捕获验证。

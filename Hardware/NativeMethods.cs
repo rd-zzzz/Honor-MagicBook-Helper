@@ -399,6 +399,23 @@ internal static partial class NativeMethods
         SafeFileHandle file, [In] byte[] buffer, uint bytesToWrite,
         out uint bytesWritten, IntPtr overlapped);
 
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool DeviceIoControl(
+        SafeFileHandle device, uint ioControlCode,
+        [In] byte[]? inBuffer, uint inBufferSize,
+        [Out] byte[]? outBuffer, uint outBufferSize,
+        out uint bytesReturned, IntPtr overlapped);
+
+    // Battery device interface class (same GUID as GUID_DEVCLASS_BATTERY) and IOCTLs
+    // from batclass.h, used to read design/full-charge capacity and cycle count directly
+    // without elevation.
+    internal static readonly Guid GuidDeviceBattery = new("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
+    internal const uint IoctlBatteryQueryTag = 0x00294040;
+    internal const uint IoctlBatteryQueryInformation = 0x00294044;
+    internal const uint BatteryCapacityRelative = 0x40000000;
+    internal const int BatteryInformationLevel = 0;
+
     // --- Display ---
     //
     // DEVMODEW and DISPLAY_DEVICEW contain fixed-length strings, so DllImport

@@ -37,7 +37,7 @@
 
 | Area | What it does | Where |
 | --- | --- | --- |
-| Battery & performance | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%), one-time 100% charge, battery condition & Windows report export, power on when lid opens; performance mode, Windows power mode with AC/battery auto-switching; low-battery & low-power charger alerts | Panel, tray, Fn+P |
+| Battery & performance | Four charge limits (Off / Home 40–70% / Office 70–90% / Travel 95–100%), one-time 100% charge, battery condition/cycle count & Windows report export, power on when lid opens; performance mode, Windows power mode with AC/battery auto-switching; low-battery, low-power charger, and port power error alerts | Panel, tray, Fn+P |
 | Keyboard | Three backlight levels, auto-off timeout & schedule; F1–F12 hotkey mode; Windows key lock (Enabled / Keep combos / Block all); remap F7 / F8 / F10 / F12 / Fn+R / YOYO (HONOR's assistant key) to any of 23 actions | Panel, tray, Fn+Space, Ctrl+Win |
 | Display & colour | Discovers all supported refresh rates (AC/battery auto-switch, skip fullscreen, or manual); Keep awake (prevent sleep with timer); DDC/CI brightness sliders & sync for external monitors; 13 calibrated colour modes synced with Windows colour profiles | Panel, tray, Fn+R |
 | Eye comfort | Eye comfort with 3 colour temperatures, e-book / comfort display, natural light, hourly schedule; detects HDR & auto colour management | Panel, tray |

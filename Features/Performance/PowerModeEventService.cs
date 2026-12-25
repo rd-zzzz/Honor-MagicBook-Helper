@@ -28,6 +28,20 @@ internal sealed class PowerModeEventService : IDisposable
     // the panel refresh rate and showed its own card. The event only reveals
     // the fact of the press itself, so the application picks the refresh rate on its own.
     private const uint RefreshRateKeyCode = 0x2A7;
+    // Older Honor models report Fn+R with 0x2C0 instead of 0x2A7; pending live confirmation
+    // on legacy firmware.
+    private const uint LegacyRefreshRateKeyCode = 0x2C0;
+
+    // Power and USB-C / Thunderbolt alerts reported by firmware on some models; pending
+    // live confirmation across models other than ZQC-P.
+    private const uint WeakChargerEventCode = 0x296;
+    private const uint UsbCPowerErrorEventCode = 0x293;
+    private const uint ThunderboltPowerErrorEventCode = 0x2C2;
+
+    // Magnetic camera slot events seen on MagicBook Art 14 (MRA/MRB); logged with a clear
+    // name for diagnostics without binding any action.
+    private const uint CameraSlotAttachedEventCode = 0x2E0;
+    private const uint CameraSlotDetachedEventCode = 0x2E1;
 
     // F10 opens HONOR PC Manager while it is installed. The firmware reports the
     // key with the same code huawei-wmi maps to KEY_CONFIG (the Huawei M button
@@ -59,6 +73,7 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action _onRefreshRateKey;
     private readonly Action _onControlPanelKey;
     private readonly Action? _onYoyoKey;
+    private readonly Action<ChargerEventKind>? _onChargerEvent;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private readonly Func<bool>? _areHotkeysEnabled;
     private readonly ResilientWmiWatcher _watcher;
@@ -93,7 +108,8 @@ internal sealed class PowerModeEventService : IDisposable
         Func<bool>? shouldIgnoreBacklightEvent = null,
         Action<bool>? onModeChangedSilent = null,
         Action? onYoyoKey = null,
-        Func<bool>? areHotkeysEnabled = null)
+        Func<bool>? areHotkeysEnabled = null,
+        Action<ChargerEventKind>? onChargerEvent = null)
     {
         _onModeChanged = onModeChanged;
         _onModeChangedSilent = onModeChangedSilent;
@@ -105,6 +121,7 @@ internal sealed class PowerModeEventService : IDisposable
         _onRefreshRateKey = onRefreshRateKey;
         _onControlPanelKey = onControlPanelKey;
         _onYoyoKey = onYoyoKey;
+        _onChargerEvent = onChargerEvent;
         _shouldIgnoreBacklightEvent = shouldIgnoreBacklightEvent;
         _areHotkeysEnabled = areHotkeysEnabled;
         _watcher = new ResilientWmiWatcher(
@@ -150,7 +167,10 @@ internal sealed class PowerModeEventService : IDisposable
 
     internal static HotkeyEventAction ClassifyEvent(uint code, bool hotkeysEnabled)
     {
-        if (code is 0x2A8)
+        if (code is 0x2A8
+            or WeakChargerEventCode or UsbCPowerErrorEventCode or ThunderboltPowerErrorEventCode
+            or CameraSlotAttachedEventCode or CameraSlotDetachedEventCode
+            or 0x2E5 or 0x2E6 or 0x2E7 or 0x2E8)
             return HotkeyEventAction.SyncOnly;
 
         if (code is 0x2B1 or 0x2B2 or 0x2B3 or 0x2A0 or 0x2A1 or 0x2A6)
@@ -158,6 +178,14 @@ internal sealed class PowerModeEventService : IDisposable
 
         return hotkeysEnabled ? HotkeyEventAction.Handle : HotkeyEventAction.Ignore;
     }
+
+    internal static ChargerEventKind? TryMapChargerEvent(uint code) => code switch
+    {
+        WeakChargerEventCode => ChargerEventKind.WeakCharger,
+        UsbCPowerErrorEventCode => ChargerEventKind.UsbCPowerError,
+        ThunderboltPowerErrorEventCode => ChargerEventKind.ThunderboltPowerError,
+        _ => null
+    };
 
     private void ProcessEvent(EventArrivedEventArgs eventArgs)
     {
@@ -170,7 +198,8 @@ internal sealed class PowerModeEventService : IDisposable
         var hotkeysEnabled = _areHotkeysEnabled?.Invoke() ?? true;
         var eventAction = ClassifyEvent(code, hotkeysEnabled);
         if (code is MicMuteKeyCode or CameraKeyCode or ScreenshotKeyCode
-            or TouchpadOffKeyCode or TouchpadOnKeyCode or RefreshRateKeyCode
+            or TouchpadOffKeyCode or TouchpadOnKeyCode
+            or RefreshRateKeyCode or LegacyRefreshRateKeyCode
             or ControlPanelKeyCode or YoyoKeyCode
             && eventAction == HotkeyEventAction.Ignore)
         {
@@ -205,10 +234,36 @@ internal sealed class PowerModeEventService : IDisposable
             return;
         }
 
-        if (code == RefreshRateKeyCode)
+        if (code is RefreshRateKeyCode or LegacyRefreshRateKeyCode)
         {
             if (Accept(ref _lastRefreshRateKeyTime))
                 _onRefreshRateKey();
+            return;
+        }
+
+        if (TryMapChargerEvent(code) is { } chargerEvent)
+        {
+            AppLog.Info($"HONOR WMI power event 0x{code:X} ({chargerEvent})");
+            _onChargerEvent?.Invoke(chargerEvent);
+            return;
+        }
+
+        if (code is CameraSlotAttachedEventCode or CameraSlotDetachedEventCode)
+        {
+            if (_reportedUnknownCodes.TryAdd(code, 0))
+            {
+                var state = code == CameraSlotAttachedEventCode ? "attached" : "detached";
+                AppLog.Info($"HONOR WMI camera slot event 0x{code:X} ({state})");
+            }
+            return;
+        }
+
+        if (code is 0x2E5 or 0x2E6 or 0x2E7 or 0x2E8)
+        {
+            // Candidate periodic EC status notifications: log once so real models reusing
+            // these codes stay diagnosable instead of being silently swallowed.
+            if (_reportedUnknownCodes.TryAdd(code, 0))
+                AppLog.Info($"HONOR WMI EC notification 0x{code:X} (ignored)");
             return;
         }
 

@@ -1,3 +1,11 @@
+## Honor MagicBook Helper 2.23.9
+
+Added:
+
+- Battery condition now reads design capacity, full-charge capacity, and cycle count directly via Windows battery class IOCTLs (no elevation required), falling back to WMI `BatteryStaticData`/`BatteryFullChargedCapacity` if needed. Cycle count is displayed on the **Battery condition** card (when greater than zero) and included in the hardware self-test report.
+- Added firmware `OemWMIEvent` handling for legacy `Fn+R` (`0x2C0`), weak charger (`0x296`), USB-C power error (`0x293`), and Thunderbolt power error (`0x2C2`) alerts, plus one-time diagnostic logging for camera slot events (`0x2E0`/`0x2E1`) and candidate EC status notices (`0x2E5`–`0x2E8`). These additional firmware event codes are pending live verification on models other than `ZQC-P`.
+- Expanded `verify.ps1` regression coverage with pure-helper assertions for battery IOCTL parsing, fan RPM plausibility filtering, keyboard backlight fallback mapping, charger/port alert deduplication, and the new WMI event codes.
+
 ## Honor MagicBook Helper 2.23.8
 
 Changed:

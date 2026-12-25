@@ -271,7 +271,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 ShouldIgnoreBacklightEvent,
                 HandlePowerModeChanged,
                 () => RunHotkey(HotkeyKey.Yoyo),
-                () => HardwareSettings.FunctionHotkeysEnabled);
+                () => HardwareSettings.FunctionHotkeysEnabled,
+                _powerAlerts.HandleChargerEvent);
             events.Start();
             _powerModeEvents = events;
             // The application could have closed while the service was starting up.
@@ -2201,7 +2202,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             }
             _powerAlerts.Observe();
             if (currentPowerLine == PowerLineStatus.Offline)
-                _powerAlerts.CancelPendingChargerCheck();
+                _powerAlerts.ResetChargerState();
             else if (PowerAlertService.ShouldCheckChargerOnPowerChange(previousPowerLine, currentPowerLine))
                 _powerAlerts.SchedulePlugInChargerCheck(() => _disposed);
             return;

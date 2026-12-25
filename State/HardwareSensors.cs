@@ -217,6 +217,9 @@ internal static class HardwareSensorController
         });
     }
 
+    internal static int? NormalizeFanRpm(int? rpm)
+        => rpm is >= 0 and <= FanPlausibleMaxRpm ? rpm : null;
+
     // Response 02 08: bytes 1-2 are the actual speed, 3-4 the target the firmware is driving toward.
     private static (int? Actual, int? Target) ReadFan(HonorWmiSession session, byte index)
     {
@@ -224,7 +227,7 @@ internal static class HardwareSensorController
         {
             var output = session.Call(FanSpeedGetCommand | ((ulong)index << 16), logFailure: false);
             int? actual = output.Length >= 3 ? output[1] | (output[2] << 8) : null;
-            return (actual <= FanPlausibleMaxRpm ? actual : null,
+            return (NormalizeFanRpm(actual),
                 output.Length >= 5 ? output[3] | (output[4] << 8) : null);
         }
         catch (HonorWmiCommandException)

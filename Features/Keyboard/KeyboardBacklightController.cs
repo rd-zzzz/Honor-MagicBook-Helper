@@ -43,6 +43,17 @@ internal sealed class KeyboardBacklightController
         HardwareSensorController.NoteWrittenBacklight(level);
     }
 
+    internal static (byte Mode, byte Brightness)? FallbackForError(KeyboardBacklightLevel level, int errorCode)
+        => errorCode == 1
+            ? (ModeAuto, level switch
+            {
+                KeyboardBacklightLevel.Off => 0,
+                KeyboardBacklightLevel.Low => 50,
+                KeyboardBacklightLevel.High => 100,
+                _ => 0
+            })
+            : null;
+
     private static void SetLevel(HonorWmiSession session, KeyboardBacklightLevel level)
     {
         var mode = level switch
@@ -57,18 +68,12 @@ internal sealed class KeyboardBacklightController
         {
             session.Call(SetModeCommand | ((ulong)mode << 16));
         }
-        catch (HonorWmiCommandException exception) when (exception.ErrorCode == 1)
+        catch (HonorWmiCommandException exception)
+            when (FallbackForError(level, exception.ErrorCode) is { } fallback)
         {
-            var brightness = level switch
-            {
-                KeyboardBacklightLevel.Off => 0,
-                KeyboardBacklightLevel.Low => 50,
-                KeyboardBacklightLevel.High => 100,
-                _ => 0
-            };
-            session.Call(SetModeCommand | ((ulong)ModeAuto << 16));
+            session.Call(SetModeCommand | ((ulong)fallback.Mode << 16));
             Thread.Sleep(10);
-            session.Call(SetAutoLevelCommand | ((ulong)brightness << 16));
+            session.Call(SetAutoLevelCommand | ((ulong)fallback.Brightness << 16));
         }
     }
 

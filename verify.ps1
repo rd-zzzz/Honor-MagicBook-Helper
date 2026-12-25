@@ -69,6 +69,10 @@ internal static class VerifyMain
         Run("AuditFixes.PureHelpers", VerifyAuditFixes);
         Run("OverviewPage.SensorHint", VerifySensorHint);
         Run("DeviceState.BatteryPercent", VerifyBatteryPercent);
+        Run("BatteryCapacityReader.ParseBatteryInformation", VerifyBatteryCapacityIoctl);
+        Run("HardwareSensors.NormalizeFanRpm", VerifyFanRpmFilter);
+        Run("KeyboardBacklightController.FallbackForError", VerifyBacklightFallback);
+        Run("PowerAlertService.ChargerEvents", VerifyChargerEventAlerts);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -665,6 +669,19 @@ internal static class VerifyMain
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2B2, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Fn+Space syncs silently when hotkeys disabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2A6, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Fn+P syncs silently when hotkeys disabled");
         AssertEqual(PowerModeEventService.ClassifyEvent(0x2A8, true), PowerModeEventService.HotkeyEventAction.SyncOnly, "HUNTER always syncs silently");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2C0, true), PowerModeEventService.HotkeyEventAction.Handle, "Legacy Fn+R handled when hotkeys enabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2C0, false), PowerModeEventService.HotkeyEventAction.Ignore, "Legacy Fn+R ignored when hotkeys disabled");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x296, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Weak charger event bypasses hotkey switch");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x293, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "USB-C power error bypasses hotkey switch");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2C2, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Thunderbolt power error bypasses hotkey switch");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E0, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot event stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E1, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "Camera slot detach stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E5, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "EC notice 0x2E5 stays SyncOnly");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2E8, false), PowerModeEventService.HotkeyEventAction.SyncOnly, "EC notice 0x2E8 stays SyncOnly");
+        AssertEqual(PowerModeEventService.TryMapChargerEvent(0x296), ChargerEventKind.WeakCharger, "0x296 maps to WeakCharger");
+        AssertEqual(PowerModeEventService.TryMapChargerEvent(0x293), ChargerEventKind.UsbCPowerError, "0x293 maps to UsbCPowerError");
+        AssertEqual(PowerModeEventService.TryMapChargerEvent(0x2C2), ChargerEventKind.ThunderboltPowerError, "0x2C2 maps to ThunderboltPowerError");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2A7) is null, "0x2A7 is not a charger event");
 
         // #6: Short username sanitization must not corrupt technical words.
         var sanitizedShort = HardwareSelfTestService.SanitizeText(
@@ -842,6 +859,69 @@ internal static class VerifyMain
             "Negative life percent returns null");
         AssertEqual(DeviceState.BatteryPercent(0, 1.01f), null,
             "Out-of-range life percent returns null");
+    }
+
+    private static void VerifyBatteryCapacityIoctl()
+    {
+        static byte[] BuildInfo(uint capabilities, uint design, uint full, uint cycles)
+        {
+            var buf = new byte[36];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), capabilities);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(12, 4), design);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(16, 4), full);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(32, 4), cycles);
+            return buf;
+        }
+
+        Assert(BatteryCapacityReader.ParseBatteryInformation(new byte[35]) is null, "Short buffer rejected");
+        Assert(BatteryCapacityReader.ParseBatteryInformation(BuildInfo(NativeMethods.BatteryCapacityRelative, 60000, 58000, 12)) is null,
+            "Relative capacity unit rejected");
+        Assert(BatteryCapacityReader.ParseBatteryInformation(BuildInfo(0, 0, 58000, 12)) is null, "Zero design capacity rejected");
+        Assert(BatteryCapacityReader.ParseBatteryInformation(BuildInfo(0, 60000, 0, 12)) is null, "Zero full capacity rejected");
+
+        var zeroCycles = BatteryCapacityReader.ParseBatteryInformation(BuildInfo(0, 60000, 61500, 0));
+        Assert(zeroCycles is { } zc && zc.DesignMilliwattHours == 60000 && zc.FullChargeMilliwattHours == 61500 && zc.CycleCount is null && zc.HealthPercent == 100,
+            "Zero cycles omitted and health clamped to 100%");
+
+        var normal = BatteryCapacityReader.ParseBatteryInformation(BuildInfo(0, 60000, 54000, 87));
+        Assert(normal is { } nc && nc.CycleCount == 87 && nc.HealthPercent == 90,
+            "Normal battery info parses cycle count and health");
+    }
+
+    private static void VerifyFanRpmFilter()
+    {
+        AssertEqual(HardwareSensorController.NormalizeFanRpm(0), 0, "0 RPM (fan stopped) kept");
+        AssertEqual(HardwareSensorController.NormalizeFanRpm(2450), 2450, "Normal RPM kept");
+        AssertEqual(HardwareSensorController.NormalizeFanRpm(8000), 8000, "Boundary 8000 RPM kept");
+        Assert(HardwareSensorController.NormalizeFanRpm(8001) is null, "8001 RPM rejected");
+        Assert(HardwareSensorController.NormalizeFanRpm(12269) is null, "Torn reading 12269 rejected");
+        Assert(HardwareSensorController.NormalizeFanRpm(53645) is null, "Torn reading 53645 rejected");
+        Assert(HardwareSensorController.NormalizeFanRpm(-1) is null, "Negative RPM rejected");
+    }
+
+    private static void VerifyBacklightFallback()
+    {
+        AssertEqual(KeyboardBacklightController.FallbackForError(KeyboardBacklightLevel.Off, 1), ((byte)0x10, (byte)0), "Off fallback");
+        AssertEqual(KeyboardBacklightController.FallbackForError(KeyboardBacklightLevel.Low, 1), ((byte)0x10, (byte)50), "Low fallback");
+        AssertEqual(KeyboardBacklightController.FallbackForError(KeyboardBacklightLevel.High, 1), ((byte)0x10, (byte)100), "High fallback");
+        Assert(KeyboardBacklightController.FallbackForError(KeyboardBacklightLevel.High, 2) is null, "Non-1 error code does not fallback");
+        Assert(KeyboardBacklightController.FallbackForError(KeyboardBacklightLevel.Low, 0) is null, "Zero error code does not fallback");
+    }
+
+    private static void VerifyChargerEventAlerts()
+    {
+        var service = new PowerAlertService(_ => { });
+        Assert(service.TryClaimChargerAlert(ChargerEventKind.WeakCharger), "First weak charger alert claimed");
+        Assert(!service.TryClaimChargerAlert(ChargerEventKind.WeakCharger), "Second weak charger alert deduplicated");
+        Assert(service.TryClaimChargerAlert(ChargerEventKind.UsbCPowerError), "USB-C alert is independent of weak charger");
+        Assert(!service.TryClaimChargerAlert(ChargerEventKind.UsbCPowerError), "Second USB-C alert deduplicated");
+        Assert(service.TryClaimChargerAlert(ChargerEventKind.ThunderboltPowerError), "Thunderbolt alert is independent");
+        Assert(!service.TryClaimChargerAlert(ChargerEventKind.ThunderboltPowerError), "Second Thunderbolt alert deduplicated");
+
+        service.ResetChargerState();
+        Assert(service.TryClaimChargerAlert(ChargerEventKind.WeakCharger), "Weak charger resets after unplug");
+        Assert(service.TryClaimChargerAlert(ChargerEventKind.UsbCPowerError), "USB-C alert resets after unplug");
+        Assert(service.TryClaimChargerAlert(ChargerEventKind.ThunderboltPowerError), "Thunderbolt alert resets after unplug");
     }
 }
 '@

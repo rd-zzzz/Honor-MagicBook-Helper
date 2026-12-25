@@ -1,5 +1,12 @@
 namespace HonorMagicBookHelper;
 
+internal enum ChargerEventKind
+{
+    WeakCharger,
+    UsbCPowerError,
+    ThunderboltPowerError
+}
+
 /// <summary>
 /// Event-driven battery and charger alerts driven by Windows power-status notifications.
 /// Runs no periodic timer: it evaluates on startup and whenever Windows reports a power
@@ -23,6 +30,9 @@ internal sealed class PowerAlertService
     private int? _acBaselinePercent;
     private long _firstDrainTick;
     private bool _lowChargerNotified;
+    private bool _lowChargerNotifiedByEvent;
+    private bool _usbCPowerErrorNotified;
+    private bool _thunderboltPowerErrorNotified;
     private int _chargerCheckGeneration;
 
     internal static bool IsLowPowerCharger(int? chargerWatts)
@@ -192,7 +202,9 @@ internal sealed class PowerAlertService
                 _wasOnline = true;
                 _acBaselinePercent = percent;
                 _firstDrainTick = 0;
-                _lowChargerNotified = false;
+                if (!_lowChargerNotifiedByEvent)
+                    _lowChargerNotified = false;
+                _lowChargerNotifiedByEvent = false;
                 return;
             }
 
@@ -238,7 +250,64 @@ internal sealed class PowerAlertService
         }
     }
 
-    private void ResetChargerState()
+    internal bool TryClaimChargerAlert(ChargerEventKind kind)
+    {
+        lock (_gate)
+        {
+            switch (kind)
+            {
+                case ChargerEventKind.WeakCharger:
+                    if (_lowChargerNotified)
+                        return false;
+                    _lowChargerNotified = true;
+                    _lowChargerNotifiedByEvent = true;
+                    return true;
+
+                case ChargerEventKind.UsbCPowerError:
+                    if (_usbCPowerErrorNotified)
+                        return false;
+                    _usbCPowerErrorNotified = true;
+                    return true;
+
+                case ChargerEventKind.ThunderboltPowerError:
+                    if (_thunderboltPowerErrorNotified)
+                        return false;
+                    _thunderboltPowerErrorNotified = true;
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+    }
+
+    internal void HandleChargerEvent(ChargerEventKind kind)
+    {
+        if (!HardwareSettings.LowPowerChargerAlertEnabled || !TryClaimChargerAlert(kind))
+            return;
+
+        var message = kind switch
+        {
+            ChargerEventKind.WeakCharger => L.T(
+                "Мощность зарядного устройства недостаточна.",
+                "Charger power is too low.",
+                "当前充电器功率偏低。"),
+            ChargerEventKind.UsbCPowerError => L.T(
+                "Ошибка питания USB-C. Проверьте кабель или порт.",
+                "USB-C power error. Check the cable or port.",
+                "USB-C 供电异常，请检查线缆或接口。"),
+            ChargerEventKind.ThunderboltPowerError => L.T(
+                "Ошибка питания Thunderbolt. Проверьте кабель или порт.",
+                "Thunderbolt power error. Check the cable or port.",
+                "雷电接口供电异常，请检查线缆或接口。"),
+            _ => null
+        };
+
+        if (message is not null)
+            _notify(message);
+    }
+
+    internal void ResetChargerState()
     {
         Interlocked.Increment(ref _chargerCheckGeneration);
         lock (_gate)
@@ -247,6 +316,9 @@ internal sealed class PowerAlertService
             _acBaselinePercent = null;
             _firstDrainTick = 0;
             _lowChargerNotified = false;
+            _lowChargerNotifiedByEvent = false;
+            _usbCPowerErrorNotified = false;
+            _thunderboltPowerErrorNotified = false;
         }
     }
 }

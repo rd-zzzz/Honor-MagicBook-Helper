@@ -75,6 +75,7 @@ internal static class VerifyMain
         Run("KeyboardBacklightController.FallbackForError", VerifyBacklightFallback);
         Run("PowerAlertService.ChargerEvents", VerifyChargerEventAlerts);
         Run("HardwareSelfTestService.SanitizedIds", VerifySelfTestHelpers);
+        Run("SenaryMicrophoneBackends", VerifySenaryMicrophoneBackends);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -1015,6 +1016,131 @@ internal static class VerifyMain
         var smallBounds = ControlPanelForm.DefaultFloatingBounds(new Rectangle(0, 0, 800, 600), 1.5f);
         AssertEqual(smallBounds.Width, 800 - (int)Math.Round(Metrics.WorkAreaMargin * 1.5f),
             "Small working area clamps default floating width");
+    }
+
+    private static void VerifySenaryMicrophoneBackends()
+    {
+        // Senary IPropertyStore decode mapping.
+        AssertEqual(SenaryPropertyStore.DecodeScene(0, 0), MicrophoneScene.Ambient, "PID 11=0, PID 30=0 -> Ambient");
+        AssertEqual(SenaryPropertyStore.DecodeScene(0, 1), MicrophoneScene.Ambient, "PID 11=0, PID 30=1 -> Ambient");
+        AssertEqual(SenaryPropertyStore.DecodeScene(2, 0), MicrophoneScene.Group, "PID 11!=0, PID 30=0 -> Group");
+        AssertEqual(SenaryPropertyStore.DecodeScene(1, 1), MicrophoneScene.Single, "PID 11!=0, PID 30=1 -> Single");
+        Assert(SenaryPropertyStore.DecodeScene(2, 9) is null, "Unknown PID 30 value returns null");
+
+        // 3.5 mm headset microphone degrades Group -> Single.
+        AssertEqual(SenaryPropertyStore.EffectiveScene(MicrophoneScene.Group, isHeadset35mm: true),
+            MicrophoneScene.Single, "3.5mm headset maps Group -> Single");
+        AssertEqual(SenaryPropertyStore.EffectiveScene(MicrophoneScene.Single, isHeadset35mm: true),
+            MicrophoneScene.Single, "3.5mm headset keeps Single");
+        AssertEqual(SenaryPropertyStore.EffectiveScene(MicrophoneScene.Ambient, isHeadset35mm: true),
+            MicrophoneScene.Ambient, "3.5mm headset keeps Ambient");
+        AssertEqual(SenaryPropertyStore.EffectiveScene(MicrophoneScene.Group, isHeadset35mm: false),
+            MicrophoneScene.Group, "Built-in array keeps Group");
+
+        // Senary IPropertyStore write order and values.
+        static void AssertWrites(IReadOnlyList<(int PropertyId, uint Value)> actual, (int, uint)[] expected, string label)
+        {
+            AssertEqual(actual.Count, expected.Length, label + " count");
+            for (var i = 0; i < expected.Length; i++)
+                AssertEqual(actual[i], expected[i], $"{label}[{i}]");
+        }
+
+        AssertWrites(SenaryPropertyStore.EncodeValues(MicrophoneScene.Single, false),
+            [(11, 2u), (0, 1u), (10, 25u), (30, 1u)], "Single built-in");
+        AssertWrites(SenaryPropertyStore.EncodeValues(MicrophoneScene.Group, false),
+            [(11, 2u), (0, 1u), (10, 25u), (30, 0u)], "Group built-in");
+        AssertWrites(SenaryPropertyStore.EncodeValues(MicrophoneScene.Ambient, false),
+            [(11, 0u), (0, 0u), (10, 0u), (30, 0u)], "Ambient built-in");
+        AssertWrites(SenaryPropertyStore.EncodeValues(MicrophoneScene.Group, true),
+            [(11, 2u), (0, 1u), (10, 25u), (30, 1u)], "Group on 3.5mm headset");
+        Assert(SenaryPropertyStore.IsOptionalEnableKey(0) && SenaryPropertyStore.IsOptionalEnableKey(10),
+            "PID 0 and PID 10 are optional enable keys");
+        Assert(!SenaryPropertyStore.IsOptionalEnableKey(11) && !SenaryPropertyStore.IsOptionalEnableKey(30),
+            "PID 11 and PID 30 are required keys");
+
+        // Elevoc JSON request builders.
+        var ep = "{0.0.1.00000000}.{11111111-2222-3333-4444-555555555555}";
+        AssertEqual(SenaryElevocRpc.BuildGetFunctionsRequest(ep),
+            "{\"request\":\"GetFunctionsByEndpoint\",\"endpoint\":\"" + ep + "\"}", "GetFunctions JSON");
+        AssertEqual(SenaryElevocRpc.BuildGetModeRequest(ep),
+            "{\"request\":\"GetMode\",\"link\":\"app_uplink\",\"endpoint\":\"" + ep + "\"}", "GetMode JSON");
+        AssertEqual(SenaryElevocRpc.BuildSetModeRequest(ep, MicrophoneScene.Single),
+            "{\"request\":\"SetMode\",\"link\":\"uplink\",\"mode\":\"private\",\"CALLER\":\"SDK\",\"endpoint\":\"" + ep + "\"}",
+            "SetMode private JSON");
+        AssertEqual(SenaryElevocRpc.BuildSetModeRequest(ep, MicrophoneScene.Group),
+            "{\"request\":\"SetMode\",\"link\":\"uplink\",\"mode\":\"shared\",\"CALLER\":\"SDK\",\"endpoint\":\"" + ep + "\"}",
+            "SetMode shared JSON");
+        AssertEqual(SenaryElevocRpc.BuildSetModeRequest(ep, MicrophoneScene.Ambient),
+            "{\"request\":\"SetMode\",\"link\":\"uplink\",\"mode\":\"environmental\",\"CALLER\":\"SDK\",\"endpoint\":\"" + ep + "\"}",
+            "SetMode environmental JSON");
+        Assert(SenaryElevocRpc.BuildSetModeRequest(ep, (MicrophoneScene)999) is null, "Invalid scene rejected");
+
+        // Elevoc JSON response parsing.
+        Assert(SenaryElevocRpc.TryParseSupportsUplink("{\"Content\":{\"supported_functions\":[\"downlink\",\"uplink\"]}}"),
+            "uplink capability detected");
+        Assert(!SenaryElevocRpc.TryParseSupportsUplink("{\"Content\":{\"supported_functions\":[\"downlink\"]}}"),
+            "missing uplink rejected");
+        Assert(!SenaryElevocRpc.TryParseSupportsUplink("{\"Content\":{}}"), "missing array rejected");
+        Assert(!SenaryElevocRpc.TryParseSupportsUplink("{bad json"), "malformed JSON rejected");
+
+        Assert(SenaryElevocRpc.TryParseMode("{\"Content\":{\"mode\":\"private\"}}", out var m1) && m1 == MicrophoneScene.Single,
+            "private -> Single");
+        Assert(SenaryElevocRpc.TryParseMode("{\"Content\":{\"mode\":\"shared\"}}", out var m2) && m2 == MicrophoneScene.Group,
+            "shared -> Group");
+        Assert(SenaryElevocRpc.TryParseMode("{\"Content\":{\"mode\":\"environmental\"}}", out var m3) && m3 == MicrophoneScene.Ambient,
+            "environmental -> Ambient");
+        Assert(SenaryElevocRpc.TryParseKnownMode("{\"Content\":{\"mode\":\"voiceid\"}}", out var km1) && km1 == "voiceid",
+            "voiceid recognized as known Elevoc mode");
+        Assert(SenaryElevocRpc.TryParseKnownMode("{\"Content\":{\"mode\":\"special\"}}", out var km2) && km2 == "special",
+            "special recognized as known Elevoc mode");
+        Assert(!SenaryElevocRpc.TryParseMode("{\"Content\":{\"mode\":\"voiceid\"}}", out _),
+            "voiceid does not map to UI radio button");
+        Assert(!SenaryElevocRpc.TryParseMode("{\"Content\":{\"mode\":\"special\"}}", out _),
+            "special does not map to UI radio button");
+        Assert(!SenaryElevocRpc.TryParseKnownMode("{\"Content\":{\"mode\":\"cinema\"}}", out _), "unknown mode rejected");
+        Assert(!SenaryElevocRpc.TryParseMode("{}", out _), "missing Content rejected");
+        Assert(!SenaryElevocRpc.TryParseMode("{\"Content\":{\"mode\":42}}", out _), "non-string mode rejected");
+        AssertEqual(SenaryElevocRpc.FormatLogSnippet("  {\"a\":1}\r\n{\"b\":2}  "), "{\"a\":1}  {\"b\":2}",
+            "Log snippet collapses newlines");
+        AssertEqual(SenaryElevocRpc.FormatLogSnippet(null), "(empty)", "Null log snippet");
+
+        // NDR 2.0 FC_C_WSTRING round-trip, MaxCount == 0x5000 (20480), alignment, and malformed input checks.
+        var sample = "{\"Content\":{\"mode\":\"private\",\"note\":\"单人\"}}";
+        var encoded = SenaryElevocRpc.EncodeNdrConformantWString(sample);
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(encoded.AsSpan(0, 4)),
+            (uint)SenaryElevocRpc.MaxStringChars, "NDR MaxCount must equal 0x5000 (20480)");
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(encoded.AsSpan(4, 4)),
+            0u, "NDR Offset must be 0");
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(encoded.AsSpan(8, 4)),
+            (uint)(sample.Length + 1), "NDR ActualCount must match string length + NUL");
+        AssertEqual(encoded.Length % 4, 0, "NDR payload padded to 4-byte boundary");
+        Assert(SenaryElevocRpc.TryDecodeNdrConformantWString(encoded, out var decoded) && decoded == sample,
+            "NDR FC_C_WSTRING round-trip");
+
+        var oversizeThrown = false;
+        try
+        {
+            _ = SenaryElevocRpc.EncodeNdrConformantWString(new string('a', SenaryElevocRpc.MaxStringChars));
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            oversizeThrown = true;
+        }
+        Assert(oversizeThrown, "NDR encoder rejects strings >= 20480 chars");
+
+        var withReturnValue = encoded.Concat(new byte[] { 0, 0, 0, 0, 0, 0 }).ToArray();
+        Assert(SenaryElevocRpc.TryDecodeNdrConformantWString(withReturnValue, out var decodedRet) && decodedRet == sample,
+            "NDR FC_C_WSTRING tolerates trailing return value");
+
+        Assert(!SenaryElevocRpc.TryDecodeNdrConformantWString(encoded.AsSpan(0, 8), out _), "Short header rejected");
+        var unpaddedLength = 12 + (sample.Length + 1) * 2;
+        Assert(!SenaryElevocRpc.TryDecodeNdrConformantWString(encoded.AsSpan(0, unpaddedLength - 2), out _),
+            "Truncated payload rejected");
+        var badOffset = (byte[])encoded.Clone();
+        badOffset[4] = 1;
+        Assert(!SenaryElevocRpc.TryDecodeNdrConformantWString(badOffset, out _), "Non-zero offset rejected");
+        var zeroCount = new byte[12];
+        Assert(!SenaryElevocRpc.TryDecodeNdrConformantWString(zeroCount, out _), "Zero actualCount rejected");
     }
 }
 '@

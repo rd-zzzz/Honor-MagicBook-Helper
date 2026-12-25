@@ -206,7 +206,7 @@ Cleanup does not alter BIOS/EC hardware settings such as the charge limit. For s
 - **Eye comfort with HDR**: Eye comfort has no effect while HDR or Windows automatic colour management is on; the page shows the active state.
 - **E-book, comfort display & colour modes**: Require Intel graphics; e-book mode and comfort display are mutually exclusive. Colour modes use HONOR factory calibration files when present, falling back to approximate calculation from the screen's ICC profile, and are hidden if neither exists. Switching colour profiles in Windows Settings does not change the picture—use the Display & colour page.
 - **Screen care & AI defocus eye protection not included**: The first is not shown by PC Manager on the tested model; the second requires a permanent full-screen background process, which goes against this app's no-background-service design.
-- **Audio limits**: Speaker profiles may require restarting playback in some players to take effect; microphone modes require Realtek's audio service and are hidden on unsupported models.
+- **Audio limits**: Speaker profiles may require restarting playback in some players to take effect; microphone modes support Realtek's audio service as well as Senary (Elevoc local RPC / native `IPropertyStore`) and are hidden on unsupported models.
 - **Windows key lock scope**: The low-level keyboard hook runs in the unprivileged tray process (no kernel driver or resident elevated service), so Windows bypasses it while Task Manager or an elevated window has focus. `Fn + Win` emits no separate firmware event, so the built-in shortcut uses `Ctrl + Win`.
 
 ## Advanced
@@ -256,7 +256,7 @@ Not needed for everyday use.
 | `--export-drivers <archive.zip>` | Exports third-party drivers (requires admin) |
 | `--import-drivers <archive.zip\|folder\|file.inf>` | Imports and installs drivers |
 
-`--set-*` arguments require administrator rights and create the scheduled task if needed. Other arguments (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`) are for internal use. Exit codes: `0` success, `1` failure, `2` invalid arguments.
+`--set-*` arguments require administrator rights and create the scheduled task if needed. Other arguments (`--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`) are for internal use. Exit codes: `0` success, `1` failure, `2` invalid arguments.
 
 </details>
 

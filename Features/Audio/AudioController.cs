@@ -32,4 +32,72 @@ internal static class AudioController
             "--set-audio-profile",
             profile.ToString());
     }
+
+    /// <summary>
+    /// Writes the microphone pickup mode in user mode first. Escalates through the privileged
+    /// task only when the active backend reports <see cref="MicrophoneWriteStatus.NeedsElevation"/>
+    /// (for example <c>E_ACCESSDENIED</c> on Senary <c>IPropertyStore</c>).
+    /// </summary>
+    internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyMicrophoneAsync(MicrophoneScene scene)
+    {
+        AppLog.Info($"Microphone pickup scene requested: {scene}");
+        MicrophoneWriteStatus status;
+        try
+        {
+            status = await Task.Run(() => MicrophoneSceneController.WriteDirect(scene));
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Could not change microphone scene to {scene}", exception);
+            return (HardwareApplyOutcome.Failed, L.T(
+                "Драйвер не принял режим микрофона.",
+                "The driver did not accept the microphone mode.",
+                "驱动没有接受麦克风拾音模式。"));
+        }
+
+        return status switch
+        {
+            MicrophoneWriteStatus.Applied => (HardwareApplyOutcome.Applied, null),
+            MicrophoneWriteStatus.NeedsElevation => await HardwareCommand.ApplyInlineAsync(
+                () => PrivilegedHardware.TryRunMicrophoneSceneTaskAsync(scene),
+                "--set-microphone-scene",
+                scene.ToString()),
+            _ => (HardwareApplyOutcome.Failed, L.T(
+                "Драйвер не принял режим микрофона.",
+                "The driver did not accept the microphone mode.",
+                "驱动没有接受麦克风拾音模式。"))
+        };
+    }
+
+    internal static async Task ApplyMicrophoneFromMenuAsync(MicrophoneScene scene)
+    {
+        AppLog.Info($"Microphone pickup scene requested from menu: {scene}");
+        MicrophoneWriteStatus status;
+        try
+        {
+            status = await Task.Run(() => MicrophoneSceneController.WriteDirect(scene));
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error($"Could not switch microphone pickup mode to {scene}", exception);
+            return;
+        }
+
+        if (status == MicrophoneWriteStatus.NeedsElevation)
+        {
+            await HardwareCommand.ApplyAsync(
+                () => PrivilegedHardware.TryRunMicrophoneSceneTaskAsync(scene),
+                "--set-microphone-scene",
+                scene.ToString(),
+                L.T("Не удалось переключить режим микрофона.",
+                    "Could not switch the microphone pickup mode.",
+                    "无法切换麦克风拾音模式。"),
+                // Refresh tray-side cache from the driver after the elevated child process exits.
+                () => _ = Task.Run(MicrophoneSceneController.Read));
+        }
+        else if (status != MicrophoneWriteStatus.Applied)
+        {
+            AppLog.Error($"Could not switch microphone pickup mode to {scene} (status={status})");
+        }
+    }
 }

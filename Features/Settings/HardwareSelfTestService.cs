@@ -189,12 +189,15 @@ internal static class HardwareSelfTestService
 
         if (SafeCall(() => MicrophoneSceneController.IsAvailable, out _))
         {
+            var backend = MicrophoneSceneController.BackendDisplayName(MicrophoneSceneController.ActiveBackend);
             var scene = SafeCall(MicrophoneSceneController.Read, out _);
-            AddOk("Microphone pickup scenes", $"available, current={scene?.ToString() ?? "unknown"}");
+            AddOk("Microphone pickup scenes", $"available ({backend}), current={scene?.ToString() ?? "unknown"}");
         }
         else
         {
-            AddUnsupported("Microphone pickup scenes", "unavailable");
+            var detail = SafeCall(MicrophoneSceneController.ProbeDiagnosticsSummary, out var probeErr)
+                ?? $"unavailable ({probeErr})";
+            AddUnsupported("Microphone pickup scenes", detail);
         }
 
         // --- Summary footer ---

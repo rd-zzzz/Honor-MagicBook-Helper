@@ -16,20 +16,24 @@ internal enum MicrophoneScene
     Ambient = 19
 }
 
+internal enum MicrophoneBackendKind
+{
+    None,
+    RealtekCom,
+    SenaryElevocRpc,
+    SenaryPropertyStore
+}
+
 /// <summary>
-/// Switches microphone pickup zones through Realtek's built-in <c>RtkAudioUniversalService</c>
-/// COM server (<c>RtkAudUServiceCOMObject</c>), the same call chain HONOR PC Manager uses.
-///
-/// Writing only the <c>FxProperties</c> scene value directly leaves 11 companion APO state
-/// entries stale and causes Ambient mode to capture digital silence. Letting the Realtek
-/// service execute command <c>0x10000223</c> updates the APO state blocks atomically, works
-/// from a standard non-elevated user process without UAC, and takes effect immediately on
-/// active capture streams.
-///
-/// Because the command codes are Realtek private IDs, <see cref="IsAvailable"/> gates strictly
-/// on CLSID registration, COM activation, <c>AllowAccess</c>, capability probe
-/// (<c>0x10000220</c>), and a valid scene readback (<c>0x10000222</c>). Unsupported models hide
-/// the UI rather than falling back to direct property-store writes.
+/// Switches microphone pickup zones through whichever backend matches the machine's audio
+/// driver, strictly in this priority order:
+/// <list type="number">
+///   <item>Realtek <c>RtkAudioUniversalService</c> COM server (<c>0x10000220/222/223</c>), user mode.</item>
+///   <item>Senary Elevoc local RPC (<c>ElevocRpcEndpoint</c>), gated on <c>APOAlgoType == 1</c>, user mode.</item>
+///   <item>Senary native Core Audio <c>IPropertyStore</c> (<c>{0664584f-...}</c>), user mode with
+///         <c>E_ACCESSDENIED</c> escalation via the privileged task.</item>
+/// </list>
+/// If none of the three probes succeeds, the UI stays hidden instead of showing a dead control.
 /// </summary>
 internal static class MicrophoneSceneController
 {
@@ -49,7 +53,7 @@ internal static class MicrophoneSceneController
     private const string SceneValueName = "{16b04f29-43a8-4bf5-81e8-3a2c52be0913},0";
 
     private static readonly Lock Gate = new();
-    private static bool _cachedAvailable;
+    private static MicrophoneBackendKind _cachedBackend = MicrophoneBackendKind.None;
     private static long _lastFalseProbeTick;
     private static int _cachedScene = -1;
     private const long FalseProbeCooldownMilliseconds = 5_000;
@@ -63,6 +67,16 @@ internal static class MicrophoneSceneController
         }
     }
 
+    internal static MicrophoneBackendKind ActiveBackend => ResolveBackend();
+
+    internal static string BackendDisplayName(MicrophoneBackendKind backend) => backend switch
+    {
+        MicrophoneBackendKind.RealtekCom => "Realtek COM",
+        MicrophoneBackendKind.SenaryElevocRpc => "Senary Elevoc RPC",
+        MicrophoneBackendKind.SenaryPropertyStore => "Senary PropertyStore",
+        _ => "none"
+    };
+
     internal static string Name(MicrophoneScene scene) => scene switch
     {
         MicrophoneScene.Single => L.T("Один человек", "Single person", "单人场景"),
@@ -70,35 +84,103 @@ internal static class MicrophoneSceneController
         _ => L.T("Окружение", "Surroundings", "周围环境音")
     };
 
-    internal static bool IsAvailable
-    {
-        get
-        {
-            lock (Gate)
-            {
-                if (_cachedAvailable)
-                    return true;
-                if (_lastFalseProbeTick != 0
-                    && Environment.TickCount64 - _lastFalseProbeTick < FalseProbeCooldownMilliseconds)
-                    return false;
+    internal static bool IsAvailable => ResolveBackend() != MicrophoneBackendKind.None;
 
-                var supported = ProbeSupport();
-                if (supported)
-                {
-                    _cachedAvailable = true;
-                    _lastFalseProbeTick = 0;
-                }
-                else
-                {
-                    _lastFalseProbeTick = Environment.TickCount64;
-                }
-                return supported;
+    /// <summary>Returns a read-only summary of all three backend probes for the self-test report.</summary>
+    internal static string ProbeDiagnosticsSummary()
+    {
+        var realtek = ProbeRealtekSupport();
+        var (_, elevocSummary) = SenaryElevocRpc.ProbeDiagnostics();
+        var (_, propSummary) = SenaryPropertyStore.ProbeDiagnostics();
+        return $"realtek={(realtek ? "ok" : "no")}; elevoc=({elevocSummary}); senaryProps=({propSummary})";
+    }
+
+    /// <summary>The mode reported by the active microphone backend.</summary>
+    internal static MicrophoneScene? Read()
+    {
+        var backend = ResolveBackend();
+        var scene = backend switch
+        {
+            MicrophoneBackendKind.RealtekCom => ReadRealtek(),
+            MicrophoneBackendKind.SenaryElevocRpc => SenaryElevocRpc.Read(),
+            MicrophoneBackendKind.SenaryPropertyStore => SenaryPropertyStore.Read(),
+            _ => null
+        };
+
+        if (scene is { } resolved)
+            Volatile.Write(ref _cachedScene, (int)resolved);
+
+        return scene;
+    }
+
+    /// <summary>
+    /// Attempts a direct write in the current process security context. Returns
+    /// <see cref="MicrophoneWriteStatus.NeedsElevation"/> when the driver requires admin rights
+    /// (currently <c>E_ACCESSDENIED</c> on Senary <c>IPropertyStore</c>), so the caller can
+    /// escalate through <see cref="HardwareCommand"/> instead of failing or prompting twice.
+    /// </summary>
+    internal static MicrophoneWriteStatus WriteDirect(MicrophoneScene scene)
+    {
+        var backend = ResolveBackend();
+        var status = backend switch
+        {
+            MicrophoneBackendKind.RealtekCom => WriteRealtek(scene),
+            MicrophoneBackendKind.SenaryElevocRpc => SenaryElevocRpc.Write(scene),
+            MicrophoneBackendKind.SenaryPropertyStore => SenaryPropertyStore.Write(scene),
+            _ => MicrophoneWriteStatus.Unsupported
+        };
+
+        if (status == MicrophoneWriteStatus.Applied)
+            Volatile.Write(ref _cachedScene, (int)scene);
+
+        return status;
+    }
+
+    /// <summary>Convenience wrapper returning true only when the write was applied and verified.</summary>
+    internal static bool Write(MicrophoneScene scene) => WriteDirect(scene) == MicrophoneWriteStatus.Applied;
+
+    private static MicrophoneBackendKind ResolveBackend()
+    {
+        lock (Gate)
+        {
+            if (_cachedBackend != MicrophoneBackendKind.None)
+                return _cachedBackend;
+
+            if (_lastFalseProbeTick != 0
+                && Environment.TickCount64 - _lastFalseProbeTick < FalseProbeCooldownMilliseconds)
+                return MicrophoneBackendKind.None;
+
+            var detected = ProbeBackends();
+            if (detected != MicrophoneBackendKind.None)
+            {
+                _cachedBackend = detected;
+                _lastFalseProbeTick = 0;
+                AppLog.Info($"Microphone pickup backend selected: {BackendDisplayName(detected)}");
             }
+            else
+            {
+                _lastFalseProbeTick = Environment.TickCount64;
+            }
+
+            return detected;
         }
     }
 
-    /// <summary>The mode the Realtek service currently reports for the internal capture endpoint.</summary>
-    internal static MicrophoneScene? Read()
+    private static MicrophoneBackendKind ProbeBackends()
+    {
+        if (ProbeRealtekSupport())
+            return MicrophoneBackendKind.RealtekCom;
+
+        if (SenaryElevocRpc.IsSupported())
+            return MicrophoneBackendKind.SenaryElevocRpc;
+
+        if (SenaryPropertyStore.IsSupported())
+            return MicrophoneBackendKind.SenaryPropertyStore;
+
+        return MicrophoneBackendKind.None;
+    }
+
+    private static MicrophoneScene? ReadRealtek()
     {
         try
         {
@@ -106,38 +188,36 @@ internal static class MicrophoneSceneController
             if (client is null)
                 return null;
 
-            foreach (var endpointId in CandidateEndpointIds())
+            foreach (var endpointId in RealtekCandidateEndpointIds())
             {
                 if (client.TryGetScene(endpointId, out var scene))
-                {
-                    Volatile.Write(ref _cachedScene, (int)scene);
                     return scene;
-                }
             }
 
             return null;
         }
         catch (Exception exception)
         {
-            AppLog.Error("Could not read the microphone scene", exception);
+            AppLog.Error("Could not read the Realtek microphone scene", exception);
             return null;
         }
     }
 
-    /// <summary>Writes the mode through the Realtek service and verifies via readback.</summary>
-    internal static bool Write(MicrophoneScene scene)
+    private static MicrophoneWriteStatus WriteRealtek(MicrophoneScene scene)
     {
         try
         {
             using var client = ServiceClient.Open();
             if (client is null)
-                return false;
+                return MicrophoneWriteStatus.Failed;
 
-            foreach (var endpointId in CandidateEndpointIds())
+            var foundSupported = false;
+            foreach (var endpointId in RealtekCandidateEndpointIds())
             {
                 if (!client.SupportsMicAlgorithm(endpointId))
                     continue;
 
+                foundSupported = true;
                 if (!client.TrySetScene(endpointId, scene))
                     continue;
 
@@ -145,25 +225,24 @@ internal static class MicrophoneSceneController
                 if (!client.TryGetScene(endpointId, out var readback) || readback != scene)
                 {
                     AppLog.Error($"Microphone scene readback mismatch: expected {scene}, got {readback}");
-                    return false;
+                    return MicrophoneWriteStatus.Failed;
                 }
 
                 // Follow-up command issued by PC Manager after switching; failure is non-fatal.
-                Volatile.Write(ref _cachedScene, (int)scene);
                 client.SendPostSwitchBestEffort(endpointId, scene);
-                return true;
+                return MicrophoneWriteStatus.Applied;
             }
 
-            return false;
+            return foundSupported ? MicrophoneWriteStatus.Failed : MicrophoneWriteStatus.Unsupported;
         }
         catch (Exception exception)
         {
             AppLog.Error($"Could not set the microphone scene to {scene}", exception);
-            return false;
+            return MicrophoneWriteStatus.Failed;
         }
     }
 
-    private static bool ProbeSupport()
+    private static bool ProbeRealtekSupport()
     {
         try
         {
@@ -171,7 +250,7 @@ internal static class MicrophoneSceneController
             if (clsidKey is null)
                 return false;
 
-            var endpoints = CandidateEndpointIds();
+            var endpoints = RealtekCandidateEndpointIds();
             if (endpoints.Count == 0)
                 return false;
 
@@ -189,7 +268,7 @@ internal static class MicrophoneSceneController
         }
         catch (Exception exception)
         {
-            AppLog.Error("Microphone scene capability probe failed", exception);
+            AppLog.Error("Realtek microphone scene capability probe failed", exception);
             return false;
         }
     }
@@ -199,7 +278,7 @@ internal static class MicrophoneSceneController
     /// property. Passing this exact endpoint ID to the Realtek service prevents an external
     /// USB or Bluetooth default microphone from hijacking calls meant for the built-in array.
     /// </summary>
-    private static List<string> CandidateEndpointIds()
+    private static List<string> RealtekCandidateEndpointIds()
     {
         var ids = new List<string>();
         foreach (var (deviceId, registryId) in ActiveCaptureEndpoints())
@@ -241,14 +320,14 @@ internal static class MicrophoneSceneController
         var enumerator = CoreAudio.CreateEnumerator();
         try
         {
-            if (enumerator.EnumAudioEndpoints(CoreAudio.DataFlowCapture, 1, out var list) != 0 ||
-                list == IntPtr.Zero)
+            if (enumerator.EnumAudioEndpoints(CoreAudio.DataFlowCapture, CoreAudio.DeviceStateActive, out var list) != 0
+                || list == IntPtr.Zero)
                 return ids;
 
-            Collection? collection = null;
+            CoreAudio.IMMDeviceCollection? collection = null;
             try
             {
-                collection = (Collection)Marshal.GetObjectForIUnknown(list);
+                collection = (CoreAudio.IMMDeviceCollection)Marshal.GetObjectForIUnknown(list);
                 collection.GetCount(out var count);
                 for (var index = 0; index < count; index++)
                 {
@@ -401,12 +480,5 @@ internal static class MicrophoneSceneController
             int index,
             int inValue,
             out int outValue);
-    }
-
-    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface Collection
-    {
-        [PreserveSig] int GetCount(out int count);
-        [PreserveSig] int Item(int index, out CoreAudio.IMMDevice? device);
     }
 }

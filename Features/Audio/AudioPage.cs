@@ -155,16 +155,19 @@ internal sealed class AudioPage : ControlPanelPage
         foreach (var (_, button) in _scenes)
             button.Enabled = false;
 
-        bool applied;
+        HardwareApplyOutcome outcome = HardwareApplyOutcome.Failed;
+        string? error = null;
         try
         {
-            // No privileged task here: the effects store takes a user-mode COM write off the UI thread.
-            applied = await Task.Run(() => MicrophoneSceneController.Write(scene));
+            (outcome, error) = await AudioController.ApplyMicrophoneAsync(scene);
         }
         catch (Exception exception)
         {
-            AppLog.Error("Could not change microphone scene", exception);
-            applied = false;
+            AppLog.Error($"Unexpected microphone scene error for {scene}", exception);
+            error = L.T(
+                "Драйвер не принял режим микрофона.",
+                "The driver did not accept the microphone mode.",
+                "驱动没有接受麦克风拾音模式。");
         }
         finally
         {
@@ -177,17 +180,13 @@ internal sealed class AudioPage : ControlPanelPage
         foreach (var (_, button) in _scenes)
             button.Enabled = true;
 
-        if (applied)
+        if (_microphoneStatus is not null)
         {
-            if (_microphoneStatus is not null)
+            if (outcome == HardwareApplyOutcome.Applied)
                 SetApplied(_microphoneStatus);
-        }
-        else if (_microphoneStatus is not null)
-        {
-            SetStatus(_microphoneStatus, L.T(
-                "Драйвер не принял режим микрофона.",
-                "The driver did not accept the microphone mode.",
-                "驱动没有接受麦克风拾音模式。"), AppTheme.Danger);
+            else
+                SetStatus(_microphoneStatus, DescribeOutcome(outcome, error),
+                    outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
         }
 
         RefreshState();

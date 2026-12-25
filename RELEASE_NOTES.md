@@ -2,7 +2,8 @@
 
 Added:
 
-- The **Hardware compatibility self-test** report now also probes **Fan 1** (`0x010802`), **Charger contract** voltage and current on both ports (`0x0902` / `0x100902` / `0x010902` / `0x110902`), lists matching OEM ICC/ICM basenames (excluding personal calibration profiles) when `HonorNative.icc` is missing, and includes a sanitized fallback `SystemSKU` when `DeviceTypeEx` or `CVersion` is absent.
+- Added multi-backend microphone pickup support alongside Realtek COM (`RtkAudUServiceCOMObject`): **Senary Elevoc local RPC** (`ElevocRpcEndpoint`, gated on `APOAlgoType == 1`) and **Senary native Core Audio `IPropertyStore`** (`{0664584f-180d-7e4a-5a33-58e820ef7d3e}` with 3.5 mm headset `Group` → `Single` mapping and privileged task fallback only on `E_ACCESSDENIED`). Pending live verification on `BCC-N` and other Senary/Elevoc models.
+- The **Hardware compatibility self-test** report now prints the active microphone pickup backend (or probe diagnostics for Realtek, Elevoc, and Senary `IPropertyStore` when unavailable), plus **Fan 1** (`0x010802`), **Charger contract** voltage and current on both ports (`0x0902` / `0x100902` / `0x010902` / `0x110902`), matching OEM ICC/ICM basenames (excluding personal calibration profiles) when `HonorNative.icc` is missing, and a sanitized fallback `SystemSKU` when `DeviceTypeEx` or `CVersion` is absent.
 
 Fixed:
 

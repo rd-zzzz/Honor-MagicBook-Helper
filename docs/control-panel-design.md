@@ -3359,3 +3359,31 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `verify.ps1`：扩展 `HardwareSelfTestService.SanitizedIds` 回归覆盖 `FilterHonorIccNames` 与 `FormatFallbackSku`。
   - `RELEASE_NOTES.md`：并入顶部未发布节 `2.23.11`（`Added`）。
 - **验证与说明**：只读探测，无任何硬件写入；已在本机运行 `dotnet build`、`verify.ps1` 验证。
+
+## 110. 扩展麦克风拾音三后端自动探测架构（2.23.11）
+
+- **背景**：逆向荣耀电脑管家安装包确认所有机型共用同一套三后端麦克风拾音控制链路。此前仅支持 Realtek `RtkAudUServiceCOMObject`，`BCC-N`（`VEN_14F1&DEV_1F86`）等 Senary/Elevoc 机型自动隐藏了拾音卡片。
+- **改动**：
+  - `Hardware/CoreAudio.cs`：补充 `DeviceStateActive`、`StgmRead` / `StgmReadWrite`、`ErrorAccessDenied`、`PropVariant`（`VT_UI4` 读写与 `PropVariantClear`）、`IMMDeviceCollection` 与 `IPropertyStore`。
+  - `Hardware/SenaryElevocRpc.cs`（新增）：探测 `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}` 子项（深度 ≤ 2）的 `APOAlgoType == 1`，通过 `ncalrpc` 端点 `ElevocRpcEndpoint`、接口 `6f761170-1054-4339-a573-063dd08c7e16` v4.0 调用 `GetFunctionsByEndpoint` / `GetMode(link="app_uplink")` / `SetMode(link="uplink", CALLER="SDK")` 并回读校验。传输层采用 `I_RpcGetBuffer` / `I_RpcSendReceive` / `I_RpcFreeBuffer` 直接发送与 MIDL 相同的 NDR 2.0 `FC_C_WSTRING` 编码（`ProcNum = 0`），直接接收 `RPC_STATUS` 返回值，避免 `NdrClientCall3` 在服务端离线或未监听时抛出 .NET 无法捕获的原生 Win32 SEH 异常，也避免手写 `MIDL_STUB_DESC` / `midl_user_allocate` 回调。
+  - `Hardware/SenaryPropertyStore.cs`（新增）：要求活跃内置采集端点（排除 `PKEY({eae55ec0-b6b2-4066-afdc-9d1659cd0210}, 0) == 2` 的 3.5mm 耳机麦作为主探测目标）同时存在 `VT_UI4` 的 `PKEY({0664584f-180d-7e4a-5a33-58e820ef7d3e}, 11)` 与 `30`。写入时先以 `STGM_READWRITE` 打开全部目标端点（避免部分端点成功部分 `E_ACCESSDENIED`），3.5mm 耳机麦将 `Group` 降级为 `Single`，按 `PID 11, 0, 10, 30` 顺序写入并 `Commit()`，随后用 `STGM_READ` 对实际写入集合回读校验；任一 `OpenPropertyStore` / `SetValue` / `Commit` 返回 `E_ACCESSDENIED` 时返回 `MicrophoneWriteStatus.NeedsElevation`。
+  - `Hardware/MicrophoneSceneController.cs`：严格按 `RealtekCom` → `SenaryElevocRpc` → `SenaryPropertyStore` 优先级探测并缓存命中的 `MicrophoneBackendKind`（全未命中仍隐藏），新增 `WriteDirect`、`ActiveBackend` 与 `ProbeDiagnosticsSummary`。
+  - `Features/Audio/AudioController.cs` / `AudioPage.cs` / `AudioMenu.cs`：新增 `ApplyMicrophoneAsync` 与 `ApplyMicrophoneFromMenuAsync`，先走用户态直写，仅当返回 `NeedsElevation` 时经 `HardwareCommand` 走现有特权计划任务（`--set-microphone-scene` / `--apply-microphone-scene`）；控制面板按 `HardwareApplyOutcome` 显示结果，托盘菜单同步支持提权回退。
+  - `Privileged/PrivilegedHardware.cs` / `App/Program.cs`：新增 `--set-microphone-scene` / `--apply-microphone-scene` 与 `TryRunMicrophoneSceneTaskAsync`（硬件拒绝或未接受时抛 `PrivilegedCommandException` 返回退出码 1，不二次弹 UAC）。
+  - `Features/Settings/HardwareSelfTestService.cs`：`Audio` 节输出命中的拾音后端名称；不可用时输出 Realtek、Elevoc（`APOAlgoType` / 监听状态）与 Senary `IPropertyStore` 的只读探测摘要。
+  - `verify.ps1`：新增 `SenaryMicrophoneBackends` 套件覆盖 Senary `IPropertyStore` 编解码与 3.5mm 降级、Elevoc JSON 构造/解析与 NDR 2.0 `FC_C_WSTRING` 编解码及异常报文校验。
+  - `README.md` / `README.en.md` / `README.ru.md` / `RELEASE_NOTES.md`：更新音频已知限制说明、内部命令行参数列表与顶部未发布节 `2.23.11`。
+- **对抗自审**：
+  - 修复 `SenaryElevocRpc.TryOpenBinding` 误将接口 UUID 传入 `RpcStringBindingComposeW` 的 `ObjUuid` 参数（已改为 `null`）；`RpcBindingSetOption` 改用 `UIntPtr` 避免 x64 高 32 位未清零；`RpcMgmtIsServerListening` 仅在非 `0` 且非 `ERROR_ACCESS_DENIED (5)` 时短路，防止带安全回调的服务端拒绝 `mgmt` 查询时误判离线。
+  - 修复 `SenaryPropertyStore.Write` 写入后按原 `targets` 而非实际打开并写入的 `writtenTargets` 回读（防止写入途中拔出 3.5mm 耳机误报失败），并补齐 `Marshal.GetObjectForIUnknown` 异常路径的 `storePtr` / `device` 释放。
+  - `AudioPage.ApplyMicrophoneAsync` 维持 `_microphoneBusy` 与 `_microphoneGeneration` 守卫；`AudioMenu` 回调在 UI 线程 `await Task.Run(...)` 后回到 UI 线程调 `HardwareCommand.ApplyAsync`。
+- **验证边界**：
+  - 本机（`ZQC-P` / Realtek）可验证 `dotnet build`（0 警告 0 错误）、`verify.ps1` 全套回归、本地 `ncalrpc` 离线/回环调用无 SEH 崩溃以及 Realtek 路径无回归。
+  - `BCC-N`（`VEN_14F1&DEV_1F86`）及其他 Senary/Elevoc 机型的真机拾音切换效果与 `IPropertyStore` ACL 行为待真机验证（特别留意：若某 Elevoc 服务端仅注册 NDR64 传输语法或要求特定认证级别，日志将记录对应的 `RPC_STATUS`）。
+- **复查加固（同未发布版本 `2.23.11`）**：
+  - `SenaryElevocRpc.EncodeNdrConformantWString` 将 `MaxCount` 固定写入 `0x5000`（`20480`）以匹配 `[size_is(20480)]` 服务端 `ServerCorrCheck`，校验 `ActualCount <= 20480`，并补齐 4 字节对齐。
+  - `SenaryPropertyStore.Write` 对可选键 PID `0` / PID `10` 先查 `GetValue != VT_EMPTY`，缺失跳过，非 `E_ACCESSDENIED` 写入失败仅记日志不阻断主流程。
+  - `SenaryElevocRpc.ReadApoAlgoType` 优先直查 `<adapter>\Settings\OEM\APOAlgoType`，回退扫描不再因遇到非 `1` 值提前短路。
+  - `SenaryElevocRpc.ProbeDiagnostics` 通过 `TryParseKnownMode` 兼容 `"special"` / `"voiceid"` 五种已知模式（`Read()` 仍对非三档模式返回 `null`）。
+  - `SenaryElevocRpc.Write` 改为切换全部 `uplink` 活跃端点、对 3.5mm 耳机麦复用 `SenaryPropertyStore.EffectiveScene` 降级 `Group → Single`，并在失败/回读不一致时记录截断后的 `SetMode` / `GetMode` 响应 JSON。
+  - `AudioController.ApplyMicrophoneFromMenuAsync` 在提权切换成功回调中触发 `Task.Run(MicrophoneSceneController.Read)` 刷新托盘 `_cachedScene`；`AudioPage.ApplyMicrophoneAsync` 恢复 `try/finally` 保护 `_microphoneBusy`。

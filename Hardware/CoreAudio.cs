@@ -16,10 +16,15 @@ namespace HonorMagicBookHelper;
 internal static class CoreAudio
 {
     internal const int DataFlowCapture = 1;
+    internal const int DeviceStateActive = 1;
     // eConsole - the very "default device" that the sound settings display.
     internal const int RoleConsole = 0;
     internal const int ClsCtxInprocServer = 1;
 
+    internal const int StgmRead = 0;
+    internal const int StgmReadWrite = 2;
+
+    internal const int ErrorAccessDenied = unchecked((int)0x80070005);
     internal const int ErrorNotFound = unchecked((int)0x80070490);
 
     private static readonly Guid DeviceEnumeratorClass = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
@@ -103,4 +108,57 @@ internal static class CoreAudio
         public Guid FormatId;
         public int PropertyId;
     }
+
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    internal struct PropVariant
+    {
+        internal const ushort VtEmpty = 0;
+        internal const ushort VtUInt4 = 0x0013;
+
+        [FieldOffset(0)] public ushort Vt;
+        [FieldOffset(2)] public ushort Reserved1;
+        [FieldOffset(4)] public ushort Reserved2;
+        [FieldOffset(6)] public ushort Reserved3;
+        [FieldOffset(8)] public uint UIntValue;
+        [FieldOffset(8)] public int IntValue;
+        [FieldOffset(8)] public IntPtr PointerValue;
+
+        internal static PropVariant FromUInt32(uint value) => new()
+        {
+            Vt = VtUInt4,
+            UIntValue = value
+        };
+
+        internal readonly bool TryGetUInt32(out uint value)
+        {
+            if (Vt == VtUInt4)
+            {
+                value = UIntValue;
+                return true;
+            }
+
+            value = 0;
+            return false;
+        }
+    }
+
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IMMDeviceCollection
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int Item(int index, out IMMDevice? device);
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int GetAt(uint index, out PropertyKey key);
+        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
+        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
+        [PreserveSig] int Commit();
+    }
+
+    [DllImport("ole32.dll")]
+    internal static extern int PropVariantClear(ref PropVariant variant);
 }

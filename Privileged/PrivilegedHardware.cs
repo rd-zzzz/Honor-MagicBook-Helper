@@ -557,6 +557,13 @@ internal static class PrivilegedHardware
     internal static Task<bool> TryRunAudioProfileTaskAsync(AudioProfile profile)
         => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-audio-profile", profile.ToString()));
 
+    /// <summary>
+    /// Escalates a microphone pickup scene write only when the active backend returned
+    /// <see cref="MicrophoneWriteStatus.NeedsElevation"/> from a standard user process.
+    /// </summary>
+    internal static Task<bool> TryRunMicrophoneSceneTaskAsync(MicrophoneScene scene)
+        => Task.Run(() => TryRunTask(Elevation.Interactive, "--apply-microphone-scene", scene.ToString()));
+
     internal static Task<bool> TryReadSensorsTaskAsync()
         => Task.Run(() => TryReadSensorsTask(Elevation.Never));
 
@@ -920,6 +927,13 @@ internal static class PrivilegedHardware
                 return true;
             case "--apply-audio-profile" when Enum.TryParse<AudioProfile>(value, true, out var audioProfile):
                 NahimicAudio.Write(audioProfile);
+                return true;
+            case "--apply-microphone-scene" when Enum.TryParse<MicrophoneScene>(value, true, out var microphoneScene) && Enum.IsDefined(microphoneScene):
+                if (!MicrophoneSceneController.Write(microphoneScene))
+                    throw new PrivilegedCommandException(L.T(
+                        "Драйвер не принял режим микрофона.",
+                        "The driver did not accept the microphone mode.",
+                        "驱动没有接受麦克风拾音模式。"));
                 return true;
             case "--grant-brightness-access":
                 HonorAcpiDirect.GrantAccess();

@@ -61,6 +61,7 @@ internal static class Program
             "--set-honor-services" => Interactive(AlsoRegister(SetHonorServices), value),
             "--set-honor-security-sdk" => Interactive(AlsoRegister(SetHonorSecuritySdk), value),
             "--set-audio-profile" => Interactive(AlsoRegister(SetAudioProfile), value),
+            "--set-microphone-scene" => Interactive(AlsoRegister(SetMicrophoneScene), value),
             "--read-sensors" => Interactive(AlsoRegister(ReadSensors), value),
 
             "--apply-battery-mode" => Silent(ApplyBatteryMode, value),
@@ -86,6 +87,7 @@ internal static class Program
             // The Nahimic settings live under HKLM: the tray reads them by itself, but writing
             // one needs administrator rights, so the speaker presets go through the task.
             "--apply-audio-profile" => Silent(SetAudioProfile, value),
+            "--apply-microphone-scene" => Silent(SetMicrophoneScene, value),
 
             // It arrives both with a value (through the background task) and without one,
             // when the task is not installed yet and the application is raised through UAC.
@@ -419,6 +421,19 @@ internal static class Program
             return false;
 
         NahimicAudio.Write(profile);
+        return true;
+    }
+
+    private static bool SetMicrophoneScene(string? value)
+    {
+        if (!Enum.TryParse<MicrophoneScene>(value, true, out var scene) || !Enum.IsDefined(scene))
+            return false;
+
+        if (!MicrophoneSceneController.Write(scene))
+            throw new PrivilegedCommandException(L.T(
+                "Драйвер не принял режим микрофона.",
+                "The driver did not accept the microphone mode.",
+                "驱动没有接受麦克风拾音模式。"));
         return true;
     }
 

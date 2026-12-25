@@ -206,7 +206,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 - **护眼与 HDR**：开启 HDR 或 Windows 自动色彩管理时护眼模式不生效，页面会提示当前实际状态。
 - **电子书、舒视显示与色彩模式**：需要 Intel 显卡；电子书与舒视显示互斥。色彩模式优先读取荣耀出厂校准文件，缺失时按屏幕 ICC 配置文件近似计算，两者皆无则隐藏；在 Windows 设置里切色彩配置不会改变画面，请在「显示与色彩」页操作。
 - **不包含「好屏养护」与「AI 离焦护眼」**：前者在测试机型上电脑管家本身亦未提供，后者需常驻全屏进程，不符合本程序无常驻后台的定位。
-- **音频限制**：扬声器音效对部分正在播放的音频需重新开始播放才生效；麦克风拾音需 Realtek 音频服务支持，不支持的机型自动隐藏。
+- **音频限制**：扬声器音效对部分正在播放的音频需重新开始播放才生效；麦克风拾音支持 Realtek 音频服务以及 Senary（Elevoc 本地 RPC / 原生 `IPropertyStore`），不支持的机型自动隐藏。
 - **Windows 键禁用边界**：低级键盘钩子运行在普通权限托盘进程中（无内核驱动、无常驻提权服务），因此前台为任务管理器等管理员窗口时不拦截；另外固件层面 `Fn + Win` 不发独立事件，故内置切换键采用 `Ctrl + Win`。
 
 ## 进阶
@@ -256,7 +256,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 | `--export-drivers <存档.zip>` | 导出第三方驱动（需管理员权限） |
 | `--import-drivers <存档.zip\|文件夹\|文件.inf>` | 导入并安装驱动 |
 
-`--set-*` 参数需要管理员权限，执行时会顺带创建计划任务。其余参数（`--set-honor-services`、`--set-honor-security-sdk`、`--set-audio-profile`、`--apply-*`、`--grant-*`、`--read-sensors`、`--write-battery-report`、`--enable-diagnostic-policy`、`--remove-privileged-task`、`--run-pending-hardware-command`、`--restart-after`）供程序内部使用。退出码：`0` 成功，`1` 失败，`2` 参数无法解析。
+`--set-*` 参数需要管理员权限，执行时会顺带创建计划任务。其余参数（`--set-honor-services`、`--set-honor-security-sdk`、`--set-audio-profile`、`--set-microphone-scene`、`--apply-*`、`--grant-*`、`--read-sensors`、`--write-battery-report`、`--enable-diagnostic-policy`、`--remove-privileged-task`、`--run-pending-hardware-command`、`--restart-after`）供程序内部使用。退出码：`0` 成功，`1` 失败，`2` 参数无法解析。
 
 </details>
 

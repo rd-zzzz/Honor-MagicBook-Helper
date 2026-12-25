@@ -19,3 +19,6 @@ media_production_guide.md
 
 # Local media-production workspace (video, subtitles, scripts, backups); kept inside the repo folder on request, never committed.
 media_work/
+
+# Local cross-model hardware compatibility RE plan; kept inside the repo folder on request, never committed.
+compatibility-plan.md

@@ -37,7 +37,10 @@ body:
         - label: F3 / F7 / F8 / F10 / F12 / YOYO / Fn+R 功能键
         - label: 触控板压感、振动与边缘手势
         - label: 触摸屏开关
-        - label: 扬声器音效 / 麦克风拾音
+        - label: 扬声器音效（Nahimic / Histen / Awinic）
+        - label: 麦克风拾音（Realtek / Senary / ForteMedia）
+        - label: 护眼模式 / 电子书 / 舒视显示
+        - label: 色彩模式 / BIOS 出厂校色恢复
   - type: textarea
     id: issues
     attributes:

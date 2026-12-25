@@ -926,7 +926,7 @@ internal static class PrivilegedHardware
                             "无法禁用奇安信防护。"));
                 return true;
             case "--apply-audio-profile" when Enum.TryParse<AudioProfile>(value, true, out var audioProfile):
-                NahimicAudio.Write(audioProfile);
+                SpeakerEffectController.Write(audioProfile);
                 return true;
             case "--apply-microphone-scene" when Enum.TryParse<MicrophoneScene>(value, true, out var microphoneScene) && Enum.IsDefined(microphoneScene):
                 if (!MicrophoneSceneController.Write(microphoneScene))

@@ -76,6 +76,9 @@ internal static class VerifyMain
         Run("PowerAlertService.ChargerEvents", VerifyChargerEventAlerts);
         Run("HardwareSelfTestService.SanitizedIds", VerifySelfTestHelpers);
         Run("SenaryMicrophoneBackends", VerifySenaryMicrophoneBackends);
+        Run("TouchpadVendorLink.Discovery", VerifyTouchpadDiscovery);
+        Run("ForteMediaMicrophoneBackend", VerifyForteMediaMicrophoneBackend);
+        Run("SpeakerEffectBackends", VerifySpeakerEffectBackends);
 
         Console.WriteLine($"ALL {_passed} VERIFICATION SUITES PASSED.");
         return 0;
@@ -1141,6 +1144,109 @@ internal static class VerifyMain
         Assert(!SenaryElevocRpc.TryDecodeNdrConformantWString(badOffset, out _), "Non-zero offset rejected");
         var zeroCount = new byte[12];
         Assert(!SenaryElevocRpc.TryDecodeNdrConformantWString(zeroCount, out _), "Zero actualCount rejected");
+    }
+
+    private static void VerifyTouchpadDiscovery()
+    {
+        var parsed = TouchpadVendorLink.ParseHardwareIds(
+        [
+            ("1006GoodixForcePad", @"HID\VID_27C6&PID_0F9A"),
+            ("1007goodixforcepad_alt", @"HID\VID_35cc&PID_0104;HID\VID_27C6&PID_0F9A"),
+            ("1008GoodixForcePad_pair", @"HID\VID_1234&REV_01;HID\PID_5678"),
+            ("18GoodixFingerPrint", @"USB\VID_27C6&PID_6F94"),
+            ("1009Touchpad", @"HID\VID_347D&PID_7853"),
+            ("1010GoodixForcePad_zero", @"HID\VID_0000&PID_1234")
+        ]);
+        AssertEqual(parsed.Length, 2, "Only valid GoodixForcePad pairs extracted and deduplicated");
+        AssertEqual(parsed[0], ((ushort)0x27C6, (ushort)0x0F9A), "First parsed VID/PID");
+        AssertEqual(parsed[1], ((ushort)0x35CC, (ushort)0x0104), "Second parsed VID/PID");
+
+        var merged = TouchpadVendorLink.MergeCandidates(
+            [((ushort)0x1111, (ushort)0x2222), ((ushort)0x27C6, (ushort)0x0F9A)],
+            [((ushort)0x27C6, (ushort)0x0F9A), ((ushort)0x35CC, (ushort)0x0104)]);
+        AssertEqual(merged.Length, 3, "MergeCandidates preserves order and deduplicates");
+        AssertEqual(merged[0], ((ushort)0x1111, (ushort)0x2222), "Registry candidate stays ahead of fallback");
+    }
+
+    private static void VerifyForteMediaMicrophoneBackend()
+    {
+        AssertEqual(LocalRpcClient.RpcOptCallTimeout, 12u, "RPC_C_OPT_CALL_TIMEOUT must equal 12");
+
+        // Truth table across all 8 (beamforming, noiseReduction, bypass) combinations.
+        AssertEqual(ForteMediaRpc.DecodeScene(false, false, true), MicrophoneScene.Ambient, "bypass -> Ambient");
+        AssertEqual(ForteMediaRpc.DecodeScene(true, false, true), MicrophoneScene.Ambient, "bypass wins over bf");
+        AssertEqual(ForteMediaRpc.DecodeScene(false, true, true), MicrophoneScene.Ambient, "bypass wins over nr");
+        AssertEqual(ForteMediaRpc.DecodeScene(true, true, true), MicrophoneScene.Ambient, "bypass wins over bf+nr");
+        AssertEqual(ForteMediaRpc.DecodeScene(true, true, false), MicrophoneScene.Single, "bf+nr -> Single");
+        AssertEqual(ForteMediaRpc.DecodeScene(false, true, false), MicrophoneScene.Group, "!bf+nr -> Group");
+        Assert(ForteMediaRpc.DecodeScene(true, false, false) is null, "bf without nr -> null");
+        Assert(ForteMediaRpc.DecodeScene(false, false, false) is null, "all off -> null");
+
+        // Ordered write sequences.
+        var singleCalls = ForteMediaRpc.EncodeSetCalls(MicrophoneScene.Single);
+        AssertEqual(singleCalls.Count, 3, "Single writes 3 flags");
+        AssertEqual(singleCalls[0], (ForteMediaRpc.FuncByPass, 0u), "Single clears bypass first");
+        AssertEqual(singleCalls[1], (ForteMediaRpc.FuncBeamforming, 1u), "Single enables beamforming");
+        AssertEqual(singleCalls[2], (ForteMediaRpc.FuncNoiseReduction, 1u), "Single enables NR");
+
+        var groupCalls = ForteMediaRpc.EncodeSetCalls(MicrophoneScene.Group);
+        AssertEqual(groupCalls.Count, 3, "Group writes 3 flags");
+        AssertEqual(groupCalls[1], (ForteMediaRpc.FuncBeamforming, 0u), "Group disables beamforming");
+
+        var ambientCalls = ForteMediaRpc.EncodeSetCalls(MicrophoneScene.Ambient);
+        AssertEqual(ambientCalls.Count, 1, "Ambient writes bypass only");
+        AssertEqual(ambientCalls[0], (ForteMediaRpc.FuncByPass, 1u), "Ambient enables bypass");
+
+        // Context handle validation.
+        Assert(!ForteMediaRpc.IsValidContextHandle(new byte[19]), "Short context handle rejected");
+        Assert(!ForteMediaRpc.IsValidContextHandle(new byte[20]), "All-zero context handle rejected");
+        var ctx = Enumerable.Range(1, 20).Select(i => (byte)i).ToArray();
+        Assert(ForteMediaRpc.IsValidContextHandle(ctx), "Non-zero 20-byte context handle accepted");
+
+        // NDR 2.0 alignment for both odd-length and even-length device GUID strings.
+        var oddGuid = "{123}"; // length=5 -> actualCount=6 -> 12+12=24 (already 4-byte aligned)
+        var evenGuid = "{1234}"; // length=6 -> actualCount=7 -> 12+14=26 -> padded to 28
+        var setOdd = ForteMediaRpc.EncodeSetStatusRequest(ctx, oddGuid, 6, 1);
+        AssertEqual(setOdd.Length, 20 + 24 + 8, "Odd-length Proc 5 size");
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(setOdd.AsSpan(20, 4)), 6u, "Standard MaxCount == actualCount");
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(setOdd.AsSpan(setOdd.Length - 8, 4)), 6u, "Proc 5 funcId");
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(setOdd.AsSpan(setOdd.Length - 4, 4)), 1u, "Proc 5 enable");
+
+        var getEven = ForteMediaRpc.EncodeGetStatusRequest(ctx, evenGuid, 1);
+        AssertEqual(getEven.Length, 20 + 28 + 4, "Even-length Proc 6 padded to 4-byte boundary");
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(getEven.AsSpan(20, 4)), 7u, "Even MaxCount == actualCount");
+        AssertEqual(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(getEven.AsSpan(getEven.Length - 4, 4)), 1u, "Proc 6 funcId");
+
+        // Response decoding and truncation guards.
+        Assert(!ForteMediaRpc.TryDecodeSetStatusResponse(new byte[3], out _), "Short Proc 5 response rejected");
+        Assert(ForteMediaRpc.TryDecodeSetStatusResponse(new byte[] { 1, 0, 0, 0 }, out var setRet) && setRet == 1, "Proc 5 response decoded");
+        Assert(!ForteMediaRpc.TryDecodeGetStatusResponse(new byte[7], out _, out _), "Short Proc 6 response rejected");
+        Assert(ForteMediaRpc.TryDecodeGetStatusResponse(new byte[] { 1, 0, 0, 0, 1, 0, 0, 0 }, out var flag, out var getRet)
+            && flag && getRet == 1, "Proc 6 response decoded");
+    }
+
+    private static void VerifySpeakerEffectBackends()
+    {
+        AssertEqual(SpeakerEffectController.ResolveBackendKind(true, true, true), SpeakerBackendKind.Nahimic, "Nahimic priority 1");
+        AssertEqual(SpeakerEffectController.ResolveBackendKind(false, true, true), SpeakerBackendKind.HonorHisten, "Histen priority 2");
+        AssertEqual(SpeakerEffectController.ResolveBackendKind(false, false, true), SpeakerBackendKind.Awinic, "Awinic priority 3");
+        AssertEqual(SpeakerEffectController.ResolveBackendKind(false, false, false), SpeakerBackendKind.None, "None when all absent");
+
+        AssertEqual(SpeakerEffectController.HistenValueFor(AudioProfile.Music), 1, "Music -> 1");
+        AssertEqual(SpeakerEffectController.HistenValueFor(AudioProfile.Game), 2, "Game -> 2");
+        AssertEqual(SpeakerEffectController.HistenValueFor(AudioProfile.Movie), 3, "Movie -> 3");
+        AssertEqual(SpeakerEffectController.HistenValueFor(AudioProfile.Call), 4, "Call -> 4");
+        AssertEqual(SpeakerEffectController.HistenValueFor(AudioProfile.Smart), 5, "Smart/Standard -> 5");
+
+        foreach (var profile in SpeakerEffectController.Profiles)
+            AssertEqual(SpeakerEffectController.ProfileFromHistenValue(SpeakerEffectController.HistenValueFor(profile)), profile, $"Histen round-trip {profile}");
+        Assert(SpeakerEffectController.ProfileFromHistenValue(8) is null, "OS Turbo mode 8 is not a preset");
+        Assert(SpeakerEffectController.ProfileFromHistenValue(11) is null, "Spatial audio 11 is not a preset");
+
+        Assert(SpeakerEffectController.IsValidHistenMode(0) && SpeakerEffectController.IsValidHistenMode(18), "Histen bounds 0..18");
+        Assert(!SpeakerEffectController.IsValidHistenMode(-1) && !SpeakerEffectController.IsValidHistenMode(19), "Histen out-of-range rejected");
+        Assert(SpeakerEffectController.IsValidAwinicMode(0) && SpeakerEffectController.IsValidAwinicMode(15), "Awinic bounds 0..15");
+        Assert(!SpeakerEffectController.IsValidAwinicMode(-1) && !SpeakerEffectController.IsValidAwinicMode(16), "Awinic out-of-range rejected");
     }
 }
 '@

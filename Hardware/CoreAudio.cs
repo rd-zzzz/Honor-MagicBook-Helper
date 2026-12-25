@@ -19,6 +19,7 @@ internal static class CoreAudio
     internal const int DeviceStateActive = 1;
     // eConsole - the very "default device" that the sound settings display.
     internal const int RoleConsole = 0;
+    internal const int RoleMultimedia = 1;
     internal const int ClsCtxInprocServer = 1;
 
     internal const int StgmRead = 0;
@@ -114,6 +115,7 @@ internal static class CoreAudio
     {
         internal const ushort VtEmpty = 0;
         internal const ushort VtUInt4 = 0x0013;
+        internal const ushort VtLpWstr = 0x001F;
 
         [FieldOffset(0)] public ushort Vt;
         [FieldOffset(2)] public ushort Reserved1;
@@ -140,7 +142,29 @@ internal static class CoreAudio
             value = 0;
             return false;
         }
+
+        internal readonly bool TryGetString(out string value)
+        {
+            if (Vt == VtLpWstr && PointerValue != IntPtr.Zero)
+            {
+                var text = Marshal.PtrToStringUni(PointerValue);
+                if (!string.IsNullOrEmpty(text))
+                {
+                    value = text;
+                    return true;
+                }
+            }
+
+            value = string.Empty;
+            return false;
+        }
     }
+
+    internal static PropertyKey KeyAudioEndpointGuid => new()
+    {
+        FormatId = new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"),
+        PropertyId = 4
+    };
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IMMDeviceCollection

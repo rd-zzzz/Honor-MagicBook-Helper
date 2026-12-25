@@ -26,7 +26,7 @@ internal sealed class AudioPage : ControlPanelPage
         BuildHeader(
             L.T("Звук", "Audio", "音频"));
 
-        if (NahimicAudio.IsAvailable)
+        if (SpeakerEffectController.IsAvailable)
             BuildSpeakerCard();
 
         if (MicrophoneSceneController.IsAvailable)
@@ -35,20 +35,25 @@ internal sealed class AudioPage : ControlPanelPage
 
     private void BuildSpeakerCard()
     {
+        var isNahimic = SpeakerEffectController.ActiveBackend == SpeakerBackendKind.Nahimic;
         var card = CreateSection(
             L.T("Воспроизведение", "Speaker playback", "扬声器播放效果"),
-            L.T("«Динамический» подстраивается под звук. Некоторым плеерам нужен перезапуск воспроизведения.",
-                "Dynamic adapts to audio. Some players need playback restarted to take effect.",
-                "「动态」随内容自动调整，部分播放器需重新开始播放生效。"),
+            isNahimic
+                ? L.T("«Динамический» подстраивается под звук. Некоторым плеерам нужен перезапуск воспроизведения.",
+                    "Dynamic adapts to audio. Some players need playback restarted to take effect.",
+                    "「动态」随内容自动调整，部分播放器需重新开始播放生效。")
+                : L.T("Некоторым плеерам нужен перезапуск воспроизведения.",
+                    "Some players need playback restarted to take effect.",
+                    "部分播放器需重新开始播放生效。"),
             PanelIcon.Speaker);
 
         var choices = new List<RadioButton>();
-        foreach (var profile in NahimicAudio.Profiles)
+        foreach (var profile in SpeakerEffectController.Profiles)
         {
             var value = profile;
             // No per-option icon: the profile is a name, and the icons this page used to
             // borrow (display, bolt, gear) described a different page's subject.
-            var button = CreateChoice(NahimicAudio.Name(value));
+            var button = CreateChoice(SpeakerEffectController.Name(value));
             button.CheckedChanged += (_, _) =>
             {
                 if (!_updating && button.Checked)

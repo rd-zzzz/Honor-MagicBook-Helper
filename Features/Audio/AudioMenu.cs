@@ -9,14 +9,14 @@ internal static class AudioMenu
     /// </summary>
     internal static void Build(NativePopupMenu menu)
     {
-        if (NahimicAudio.IsAvailable)
+        if (SpeakerEffectController.IsAvailable)
         {
             var current = AudioController.Current;
-            foreach (var profile in NahimicAudio.Profiles)
+            foreach (var profile in SpeakerEffectController.Profiles)
             {
                 var value = profile;
                 menu.AddItem(
-                    NahimicAudio.Name(value),
+                    SpeakerEffectController.Name(value),
                     () => _ = HardwareCommand.ApplyAsync(
                         () => PrivilegedHardware.TryRunAudioProfileTaskAsync(value),
                         "--set-audio-profile",

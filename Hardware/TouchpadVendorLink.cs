@@ -1,5 +1,8 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 namespace HonorMagicBookHelper;
@@ -73,7 +76,10 @@ internal static class TouchpadVendorLink
     private const ushort VendorUsagePage = 0xFF00;
     private const ushort VendorUsage = 0x0001;
 
-    /// <summary>VID/PID of the Honor touchpads that the vendor protocol works with.</summary>
+    private const string HonorHwidKeyPath = @"SOFTWARE\HONOR\HWID";
+    private const string GoodixForcePadMarker = "GoodixForcePad";
+
+    /// <summary>Fallback VID/PID whitelist when <c>HKLM\SOFTWARE\HONOR\HWID</c> has no GoodixForcePad entry.</summary>
     internal static readonly (ushort Vendor, ushort Product)[] SupportedDevices =
     [
         (0x27C6, 0x0F9A),
@@ -87,21 +93,138 @@ internal static class TouchpadVendorLink
     private static readonly Lock CacheGate = new();
     private static HidDeviceInfo? _cachedDevice;
     private static bool _cacheValid;
+    private static (ushort Vendor, ushort Product)[]? _cachedCandidates;
+    private static (ushort Vendor, ushort Product)[]? _cachedRegistryDevices;
     // Enumerating every HID device costs tens of milliseconds, and a persistent
     // failure would repeat it on every tray menu opening: failed attempts wait a
     // little before trying again.
     private const int EnumerationRetryDelayMilliseconds = 5_000;
     private static long _nextEnumeration;
 
+    /// <summary>
+    /// Extracts unique <c>(Vendor, Product)</c> pairs from <c>HKLM\SOFTWARE\HONOR\HWID</c> entries
+    /// whose value name contains <c>GoodixForcePad</c>. Each semicolon-delimited segment is parsed
+    /// independently so a VID from one token can never pair with a PID from another.
+    /// </summary>
+    internal static (ushort Vendor, ushort Product)[] ParseHardwareIds(
+        IEnumerable<(string Name, string Value)> entries)
+    {
+        var result = new List<(ushort Vendor, ushort Product)>();
+        var seen = new HashSet<(ushort Vendor, ushort Product)>();
+
+        foreach (var (name, value) in entries)
+        {
+            if (string.IsNullOrWhiteSpace(name)
+                || !name.Contains(GoodixForcePadMarker, StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(value))
+                continue;
+
+            foreach (var segment in value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var vidMatch = Regex.Match(segment, @"VID_([0-9A-Fa-f]{4})", RegexOptions.IgnoreCase);
+                var pidMatch = Regex.Match(segment, @"PID_([0-9A-Fa-f]{4})", RegexOptions.IgnoreCase);
+                if (!vidMatch.Success || !pidMatch.Success)
+                    continue;
+
+                if (!ushort.TryParse(vidMatch.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var vendor)
+                    || !ushort.TryParse(pidMatch.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var product))
+                    continue;
+
+                if (vendor == 0 || product == 0)
+                    continue;
+
+                if (seen.Add((vendor, product)))
+                    result.Add((vendor, product));
+            }
+        }
+
+        return [.. result];
+    }
+
+    internal static (ushort Vendor, ushort Product)[] GetCandidateDevices()
+    {
+        lock (CacheGate)
+        {
+            if (_cachedCandidates is not null)
+                return _cachedCandidates;
+
+            var registryDevices = ReadRegistryForcePadDevices();
+            _cachedRegistryDevices = registryDevices;
+            _cachedCandidates = MergeCandidates(registryDevices, SupportedDevices);
+            return _cachedCandidates;
+        }
+    }
+
+    internal static (ushort Vendor, ushort Product)[] MergeCandidates(
+        IEnumerable<(ushort Vendor, ushort Product)> primary,
+        IEnumerable<(ushort Vendor, ushort Product)> fallback)
+    {
+        var merged = new List<(ushort Vendor, ushort Product)>();
+        var seen = new HashSet<(ushort Vendor, ushort Product)>();
+        foreach (var pair in primary.Concat(fallback))
+        {
+            if (seen.Add(pair))
+                merged.Add(pair);
+        }
+
+        return [.. merged];
+    }
+
+    /// <summary>Sanitized discovery summary for the self-test report (VID/PID tokens only).</summary>
+    internal static string DescribeDiscovery()
+    {
+        var candidates = GetCandidateDevices();
+        (ushort Vendor, ushort Product)[] registryDevices;
+        lock (CacheGate)
+            registryDevices = _cachedRegistryDevices ?? [];
+
+        var matched = FindDevice();
+        var source = matched is null
+            ? "none"
+            : registryDevices.Contains((matched.VendorId, matched.ProductId)) ? "HWID" : "whitelist";
+        var hwidText = registryDevices.Length > 0
+            ? string.Join(", ", registryDevices.Select(pair => $"VID_{pair.Vendor:X4}&PID_{pair.Product:X4}"))
+            : "absent";
+        return matched is not null
+            ? $"source={source}, hwid=[{hwidText}], candidates={candidates.Length}"
+            : $"source=none, hwid=[{hwidText}], candidates={candidates.Length}";
+    }
+
+    private static (ushort Vendor, ushort Product)[] ReadRegistryForcePadDevices()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(HonorHwidKeyPath);
+            if (key is null)
+                return [];
+
+            var entries = new List<(string Name, string Value)>();
+            foreach (var name in key.GetValueNames())
+            {
+                if (key.GetValue(name) is string value)
+                    entries.Add((name, value));
+            }
+
+            return ParseHardwareIds(entries);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Info($"Could not inspect {HonorHwidKeyPath}: {exception.Message}");
+            return [];
+        }
+    }
+
     internal static bool IsSupported() => FindDevice() is not null;
 
-    /// <summary>Resets the device cache: called when a HID device is connected/disconnected.</summary>
+    /// <summary>Resets the device and HWID candidate caches: called when a HID device changes.</summary>
     internal static void InvalidateCache()
     {
         lock (CacheGate)
         {
             _cachedDevice = null;
             _cacheValid = false;
+            _cachedCandidates = null;
+            _cachedRegistryDevices = null;
             _nextEnumeration = 0;
         }
     }
@@ -204,9 +327,12 @@ internal static class TouchpadVendorLink
     }
 
     private static HidDeviceInfo? FindDeviceCore()
-        => HidDevice.Enumerate().FirstOrDefault(device =>
-            SupportedDevices.Contains((device.VendorId, device.ProductId))
+    {
+        var candidates = GetCandidateDevices();
+        return HidDevice.Enumerate().FirstOrDefault(device =>
+            candidates.Contains((device.VendorId, device.ProductId))
             && device.UsagePage == VendorUsagePage
             && device.Usage == VendorUsage
             && device.OutputReportLength >= 3);
+    }
 }

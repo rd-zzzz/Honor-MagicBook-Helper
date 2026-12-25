@@ -55,7 +55,7 @@ internal sealed class TouchpadBrightnessService : IDisposable
     // at startup are matched as well.
     internal static bool IsSupportedDevicePath(string devicePath)
     {
-        if (TouchpadVendorLink.SupportedDevices.Any(device =>
+        if (TouchpadVendorLink.GetCandidateDevices().Any(device =>
                 devicePath.Contains($"vid_{device.Vendor:x4}", StringComparison.OrdinalIgnoreCase)
                 && devicePath.Contains($"pid_{device.Product:x4}", StringComparison.OrdinalIgnoreCase)))
             return true;
@@ -132,8 +132,9 @@ internal sealed class TouchpadBrightnessService : IDisposable
     {
         try
         {
+            var allowed = TouchpadVendorLink.GetCandidateDevices();
             var candidates = HidDevice.Enumerate()
-                .Where(device => TouchpadVendorLink.SupportedDevices.Contains((device.VendorId, device.ProductId)))
+                .Where(device => allowed.Contains((device.VendorId, device.ProductId)))
                 .Where(device => device.UsagePage >= 0xFF00)
                 .ToArray();
 

@@ -21,7 +21,8 @@ internal enum MicrophoneBackendKind
     None,
     RealtekCom,
     SenaryElevocRpc,
-    SenaryPropertyStore
+    SenaryPropertyStore,
+    ForteMediaRpc
 }
 
 /// <summary>
@@ -32,8 +33,9 @@ internal enum MicrophoneBackendKind
 ///   <item>Senary Elevoc local RPC (<c>ElevocRpcEndpoint</c>), gated on <c>APOAlgoType == 1</c>, user mode.</item>
 ///   <item>Senary native Core Audio <c>IPropertyStore</c> (<c>{0664584f-...}</c>), user mode with
 ///         <c>E_ACCESSDENIED</c> escalation via the privileged task.</item>
+///   <item>ForteMedia <c>FMAPOService</c> dynamic local RPC, user mode.</item>
 /// </list>
-/// If none of the three probes succeeds, the UI stays hidden instead of showing a dead control.
+/// If none of the four probes succeeds, the UI stays hidden instead of showing a dead control.
 /// </summary>
 internal static class MicrophoneSceneController
 {
@@ -74,6 +76,7 @@ internal static class MicrophoneSceneController
         MicrophoneBackendKind.RealtekCom => "Realtek COM",
         MicrophoneBackendKind.SenaryElevocRpc => "Senary Elevoc RPC",
         MicrophoneBackendKind.SenaryPropertyStore => "Senary PropertyStore",
+        MicrophoneBackendKind.ForteMediaRpc => "ForteMedia RPC",
         _ => "none"
     };
 
@@ -86,13 +89,14 @@ internal static class MicrophoneSceneController
 
     internal static bool IsAvailable => ResolveBackend() != MicrophoneBackendKind.None;
 
-    /// <summary>Returns a read-only summary of all three backend probes for the self-test report.</summary>
+    /// <summary>Returns a read-only summary of all four backend probes for the self-test report.</summary>
     internal static string ProbeDiagnosticsSummary()
     {
         var realtek = ProbeRealtekSupport();
         var (_, elevocSummary) = SenaryElevocRpc.ProbeDiagnostics();
         var (_, propSummary) = SenaryPropertyStore.ProbeDiagnostics();
-        return $"realtek={(realtek ? "ok" : "no")}; elevoc=({elevocSummary}); senaryProps=({propSummary})";
+        var (_, forteSummary) = ForteMediaRpc.ProbeDiagnostics();
+        return $"realtek={(realtek ? "ok" : "no")}; elevoc=({elevocSummary}); senaryProps=({propSummary}); fortemedia=({forteSummary})";
     }
 
     /// <summary>The mode reported by the active microphone backend.</summary>
@@ -104,6 +108,7 @@ internal static class MicrophoneSceneController
             MicrophoneBackendKind.RealtekCom => ReadRealtek(),
             MicrophoneBackendKind.SenaryElevocRpc => SenaryElevocRpc.Read(),
             MicrophoneBackendKind.SenaryPropertyStore => SenaryPropertyStore.Read(),
+            MicrophoneBackendKind.ForteMediaRpc => ForteMediaRpc.Read(),
             _ => null
         };
 
@@ -127,6 +132,7 @@ internal static class MicrophoneSceneController
             MicrophoneBackendKind.RealtekCom => WriteRealtek(scene),
             MicrophoneBackendKind.SenaryElevocRpc => SenaryElevocRpc.Write(scene),
             MicrophoneBackendKind.SenaryPropertyStore => SenaryPropertyStore.Write(scene),
+            MicrophoneBackendKind.ForteMediaRpc => ForteMediaRpc.Write(scene),
             _ => MicrophoneWriteStatus.Unsupported
         };
 
@@ -176,6 +182,9 @@ internal static class MicrophoneSceneController
 
         if (SenaryPropertyStore.IsSupported())
             return MicrophoneBackendKind.SenaryPropertyStore;
+
+        if (ForteMediaRpc.IsSupported())
+            return MicrophoneBackendKind.ForteMediaRpc;
 
         return MicrophoneBackendKind.None;
     }

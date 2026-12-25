@@ -414,13 +414,13 @@ internal static class Program
         return true;
     }
 
-    /// <summary>The speaker preset: one string in the Nahimic settings, hence the elevation.</summary>
+    /// <summary>The speaker preset: written under HKLM by the active audio backend, hence the elevation.</summary>
     private static bool SetAudioProfile(string? value)
     {
         if (!Enum.TryParse<AudioProfile>(value, true, out var profile))
             return false;
 
-        NahimicAudio.Write(profile);
+        SpeakerEffectController.Write(profile);
         return true;
     }
 

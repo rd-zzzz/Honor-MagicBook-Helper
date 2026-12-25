@@ -10,34 +10,25 @@ namespace HonorMagicBookHelper;
 /// (<c>ncalrpc</c> endpoint <c>ElevocRpcEndpoint</c>, interface
 /// <c>6f761170-1054-4339-a573-063dd08c7e16</c> v4.0, ProcNum 0).
 ///
-/// The transport uses <c>I_RpcGetBuffer</c> / <c>I_RpcSendReceive</c> / <c>I_RpcFreeBuffer</c>
-/// with the exact NDR 2.0 <c>FC_C_WSTRING</c> wire encoding produced by MIDL for an
-/// <c>[in, out, string] wchar_t*</c> parameter, rather than <c>NdrClientCall3</c>. That avoids
-/// uncatchable Win32 SEH exceptions in .NET when the Elevoc service is unavailable or stopped,
-/// and eliminates fragile <c>MIDL_STUB_DESC</c> / <c>midl_user_allocate</c> callbacks while
-/// speaking the same local RPC protocol strictly in user mode.
+/// The transport uses <see cref="LocalRpcClient"/> (<c>I_RpcGetBuffer</c> /
+/// <c>I_RpcSendReceive</c> / <c>I_RpcFreeBuffer</c>) with the exact NDR 2.0
+/// <c>FC_C_WSTRING</c> wire encoding produced by MIDL for an <c>[in, out, string] wchar_t*</c>
+/// parameter, rather than <c>NdrClientCall3</c>. That avoids uncatchable Win32 SEH exceptions
+/// in .NET when the Elevoc service is unavailable or stopped, and eliminates fragile
+/// <c>MIDL_STUB_DESC</c> / <c>midl_user_allocate</c> callbacks while speaking the same local
+/// RPC protocol strictly in user mode.
 /// </summary>
 internal static class SenaryElevocRpc
 {
     private const string SoundClassKeyPath = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}";
-    private const string ProtocolSequence = "ncalrpc";
     private const string EndpointName = "ElevocRpcEndpoint";
     private static readonly Guid InterfaceUuid = new("6f761170-1054-4339-a573-063dd08c7e16");
     private const ushort InterfaceMajorVersion = 4;
     private const ushort InterfaceMinorVersion = 0;
 
-    // Standard DCE NDR 2.0 transfer syntax.
-    private static readonly Guid Ndr20TransferSyntaxUuid = new("8A885D04-1CEB-11C9-9FE8-08002B104860");
-    private const ushort Ndr20MajorVersion = 2;
-    private const ushort Ndr20MinorVersion = 0;
-
-    private const uint NdrLocalDataRepresentation = 0x00000010;
-    private const uint RpcOptCallTimeout = 5;
     private const int CallTimeoutMilliseconds = 2_000;
     internal const int MaxStringChars = 0x5000; // 20480 wchar_t: [size_is(20480)] ServerCorrCheck requirement.
-    private const int MaxResponseBytes = 1024 * 1024;
-    private const int RpcSuccess = 0;
-    private const int RpcAccessDenied = 5;
+    private const int MaxResponseBytes = LocalRpcClient.DefaultMaxResponseBytes;
 
     internal static string BuildGetFunctionsRequest(string endpointId)
         => JsonSerializer.Serialize(new { request = "GetFunctionsByEndpoint", endpoint = endpointId });
@@ -165,20 +156,7 @@ internal static class SenaryElevocRpc
     /// server's <c>ServerCorrCheck</c> constant (<c>0x5000</c>) or the call fails with error 1783.
     /// </summary>
     internal static byte[] EncodeNdrConformantWString(string text)
-    {
-        var actualCount = text.Length + 1;
-        if (actualCount > MaxStringChars)
-            throw new ArgumentOutOfRangeException(nameof(text), $"Elevoc RPC string exceeds {MaxStringChars} UTF-16 characters.");
-
-        var unpaddedLength = 12 + actualCount * 2;
-        var paddedLength = (unpaddedLength + 3) & ~3;
-        var buffer = new byte[paddedLength];
-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(0, 4), MaxStringChars);
-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(4, 4), 0);
-        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(8, 4), (uint)actualCount);
-        Encoding.Unicode.GetBytes(text.AsSpan(), buffer.AsSpan(12, text.Length * 2));
-        return buffer;
-    }
+        => LocalRpcClient.EncodeConformantWString(text, MaxStringChars);
 
     internal static string FormatLogSnippet(string? json, int maxLength = 240)
     {
@@ -191,25 +169,7 @@ internal static class SenaryElevocRpc
 
     /// <summary>Decodes an NDR 2.0 conformant varying wide string (<c>FC_C_WSTRING</c>) response payload.</summary>
     internal static bool TryDecodeNdrConformantWString(ReadOnlySpan<byte> payload, out string text)
-    {
-        text = string.Empty;
-        if (payload.Length < 12)
-            return false;
-
-        var offset = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(4, 4));
-        var actualCount = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(8, 4));
-        if (offset != 0 || actualCount == 0)
-            return false;
-
-        var byteLength = (long)actualCount * 2;
-        if (byteLength > MaxResponseBytes || 12L + byteLength > payload.Length)
-            return false;
-
-        var raw = Encoding.Unicode.GetString(payload.Slice(12, (int)byteLength));
-        var nullIndex = raw.IndexOf('\0');
-        text = nullIndex >= 0 ? raw[..nullIndex] : raw;
-        return true;
-    }
+        => LocalRpcClient.TryDecodeConformantWString(payload, MaxResponseBytes, out text);
 
     /// <summary>
     /// Reads <c>APOAlgoType</c> under the Windows sound driver class key. Returns <c>1</c> when
@@ -316,8 +276,8 @@ internal static class SenaryElevocRpc
 
         try
         {
-            var listenStatus = RpcMgmtIsServerListening(binding);
-            if (listenStatus != RpcSuccess && listenStatus != RpcAccessDenied)
+            var listenStatus = LocalRpcClient.CheckServerListening(binding);
+            if (listenStatus != LocalRpcClient.RpcSuccess && listenStatus != LocalRpcClient.RpcAccessDenied)
                 return (false, $"APOAlgoType=1, server offline (status {listenStatus})");
 
             var endpoints = CandidateEndpoints();
@@ -334,7 +294,7 @@ internal static class SenaryElevocRpc
                     return (true, $"APOAlgoType=1, uplink ready (mode={currentMode})");
                 }
 
-                if (rpcStatus != RpcSuccess)
+                if (rpcStatus != LocalRpcClient.RpcSuccess)
                     return (false, $"APOAlgoType=1, RPC status {rpcStatus}");
             }
 
@@ -342,7 +302,7 @@ internal static class SenaryElevocRpc
         }
         finally
         {
-            _ = RpcBindingFree(ref binding);
+            LocalRpcClient.FreeBinding(ref binding);
         }
     }
 
@@ -358,8 +318,8 @@ internal static class SenaryElevocRpc
 
         try
         {
-            var listenStatus = RpcMgmtIsServerListening(binding);
-            if (listenStatus != RpcSuccess && listenStatus != RpcAccessDenied)
+            var listenStatus = LocalRpcClient.CheckServerListening(binding);
+            if (listenStatus != LocalRpcClient.RpcSuccess && listenStatus != LocalRpcClient.RpcAccessDenied)
                 return null;
 
             foreach (var (endpointId, _) in CandidateEndpoints())
@@ -382,7 +342,7 @@ internal static class SenaryElevocRpc
         }
         finally
         {
-            _ = RpcBindingFree(ref binding);
+            LocalRpcClient.FreeBinding(ref binding);
         }
     }
 
@@ -399,8 +359,8 @@ internal static class SenaryElevocRpc
 
         try
         {
-            var listenStatus = RpcMgmtIsServerListening(binding);
-            if (listenStatus != RpcSuccess && listenStatus != RpcAccessDenied)
+            var listenStatus = LocalRpcClient.CheckServerListening(binding);
+            if (listenStatus != LocalRpcClient.RpcSuccess && listenStatus != LocalRpcClient.RpcAccessDenied)
             {
                 AppLog.Error($"Elevoc RPC server is not listening (status {listenStatus})");
                 return MicrophoneWriteStatus.Failed;
@@ -455,7 +415,7 @@ internal static class SenaryElevocRpc
         }
         finally
         {
-            _ = RpcBindingFree(ref binding);
+            LocalRpcClient.FreeBinding(ref binding);
         }
     }
 
@@ -537,169 +497,31 @@ internal static class SenaryElevocRpc
     }
 
     private static bool TryOpenBinding(out IntPtr binding, out int status)
-    {
-        binding = IntPtr.Zero;
-        IntPtr stringBinding = IntPtr.Zero;
-        status = RpcStringBindingComposeW(null, ProtocolSequence, null, EndpointName, null, out stringBinding);
-        if (status != RpcSuccess)
-            return false;
+        => LocalRpcClient.TryOpenBinding(
+            EndpointName,
+            InterfaceUuid,
+            InterfaceMajorVersion,
+            InterfaceMinorVersion,
+            CallTimeoutMilliseconds,
+            out binding,
+            out status);
 
-        try
-        {
-            status = RpcBindingFromStringBindingW(stringBinding, out binding);
-            if (status != RpcSuccess)
-            {
-                binding = IntPtr.Zero;
-                return false;
-            }
-
-            _ = RpcBindingSetOption(binding, RpcOptCallTimeout, (UIntPtr)CallTimeoutMilliseconds);
-            return true;
-        }
-        finally
-        {
-            if (stringBinding != IntPtr.Zero)
-                _ = RpcStringFreeW(ref stringBinding);
-        }
-    }
-
-    private static unsafe bool TryCallJson(IntPtr binding, string requestJson, out string responseJson, out int status)
+    private static bool TryCallJson(IntPtr binding, string requestJson, out string responseJson, out int status)
     {
         responseJson = string.Empty;
         var payload = EncodeNdrConformantWString(requestJson);
-        var transferSyntax = new RpcSyntaxIdentifier
-        {
-            SyntaxGuid = Ndr20TransferSyntaxUuid,
-            MajorVersion = Ndr20MajorVersion,
-            MinorVersion = Ndr20MinorVersion
-        };
-        var clientInterface = new RpcClientInterface
-        {
-            Length = (uint)Marshal.SizeOf<RpcClientInterface>(),
-            InterfaceId = new RpcSyntaxIdentifier
-            {
-                SyntaxGuid = InterfaceUuid,
-                MajorVersion = InterfaceMajorVersion,
-                MinorVersion = InterfaceMinorVersion
-            },
-            TransferSyntax = transferSyntax
-        };
-
-        var message = new RpcMessage
-        {
-            Handle = binding,
-            DataRepresentation = NdrLocalDataRepresentation,
-            BufferLength = (uint)payload.Length,
-            ProcNum = 0,
-            TransferSyntax = (IntPtr)(&transferSyntax),
-            RpcInterfaceInformation = (IntPtr)(&clientInterface)
-        };
-
-        status = I_RpcGetBuffer(ref message);
-        if (status != RpcSuccess)
+        if (!LocalRpcClient.TryCall(
+                binding,
+                InterfaceUuid,
+                InterfaceMajorVersion,
+                InterfaceMinorVersion,
+                procNum: 0,
+                payload,
+                MaxResponseBytes,
+                out var responsePayload,
+                out status))
             return false;
 
-        var sendSucceeded = false;
-        try
-        {
-            if (message.Buffer == IntPtr.Zero)
-            {
-                status = 14; // ERROR_OUTOFMEMORY
-                return false;
-            }
-
-            Marshal.Copy(payload, 0, message.Buffer, payload.Length);
-            status = I_RpcSendReceive(ref message);
-            if (status != RpcSuccess)
-                return false;
-
-            sendSucceeded = true;
-            if (message.Buffer == IntPtr.Zero || message.BufferLength == 0 || message.BufferLength > MaxResponseBytes)
-                return false;
-
-            var responseSpan = new ReadOnlySpan<byte>((void*)message.Buffer, (int)message.BufferLength);
-            return TryDecodeNdrConformantWString(responseSpan, out responseJson);
-        }
-        finally
-        {
-            if (sendSucceeded && message.Buffer != IntPtr.Zero)
-                _ = I_RpcFreeBuffer(ref message);
-        }
+        return TryDecodeNdrConformantWString(responsePayload, out responseJson);
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RpcSyntaxIdentifier
-    {
-        public Guid SyntaxGuid;
-        public ushort MajorVersion;
-        public ushort MinorVersion;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RpcClientInterface
-    {
-        public uint Length;
-        public RpcSyntaxIdentifier InterfaceId;
-        public RpcSyntaxIdentifier TransferSyntax;
-        public IntPtr DispatchTable;
-        public uint RpcProtseqEndpointCount;
-        public IntPtr RpcProtseqEndpoint;
-        public UIntPtr Reserved;
-        public IntPtr InterpreterInfo;
-        public uint Flags;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RpcMessage
-    {
-        public IntPtr Handle;
-        public uint DataRepresentation;
-        public IntPtr Buffer;
-        public uint BufferLength;
-        public uint ProcNum;
-        public IntPtr TransferSyntax;
-        public IntPtr RpcInterfaceInformation;
-        public IntPtr ReservedForRuntime;
-        public IntPtr ManagerEpv;
-        public IntPtr ImportContext;
-        public uint RpcFlags;
-    }
-
-    [DllImport("rpcrt4.dll", CharSet = CharSet.Unicode)]
-    private static extern int RpcStringBindingComposeW(
-        string? objUuid,
-        string protseq,
-        string? networkAddr,
-        string? endpoint,
-        string? options,
-        out IntPtr stringBinding);
-
-    [DllImport("rpcrt4.dll", CharSet = CharSet.Unicode)]
-    private static extern int RpcBindingFromStringBindingW(
-        IntPtr stringBinding,
-        out IntPtr binding);
-
-    [DllImport("rpcrt4.dll")]
-    private static extern int RpcBindingSetOption(
-        IntPtr binding,
-        uint option,
-        UIntPtr optionValue);
-
-    [DllImport("rpcrt4.dll")]
-    private static extern int RpcMgmtIsServerListening(IntPtr binding);
-
-    [DllImport("rpcrt4.dll")]
-    private static extern int RpcStringFreeW(ref IntPtr stringPtr);
-
-    [DllImport("rpcrt4.dll")]
-    private static extern int RpcBindingFree(ref IntPtr binding);
-
-    [DllImport("rpcrt4.dll")]
-    private static extern int I_RpcGetBuffer(ref RpcMessage message);
-
-    [DllImport("rpcrt4.dll")]
-    private static extern int I_RpcSendReceive(ref RpcMessage message);
-
-    [DllImport("rpcrt4.dll")]
-    private static extern int I_RpcFreeBuffer(ref RpcMessage message);
 }

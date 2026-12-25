@@ -75,6 +75,22 @@ internal sealed class HonorWmiSession : IDisposable
 
     internal byte[] Call(ulong command, bool logFailure = true)
     {
+        var input = new byte[64];
+        BitConverter.GetBytes(command).CopyTo(input, 0);
+        return CallBuffer(input, command, logFailure);
+    }
+
+    /// <summary>
+    /// Invokes <c>OemWMIfun</c> with a caller-sized input buffer (for example 4128-byte BIOS
+    /// calibration flash reads such as <c>0xBBAA2306</c>). Retries never run once
+    /// <c>InvokeMethod</c> has been entered.
+    /// </summary>
+    internal byte[] CallBuffer(byte[] input, ulong logCommand, bool logFailure = true)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (input.Length == 0)
+            throw new ArgumentException("WMI input buffer must not be empty.", nameof(input));
+
         Exception? lastError = null;
 
         for (var attempt = 0; attempt < 2; attempt++)
@@ -84,8 +100,6 @@ internal sealed class HonorWmiSession : IDisposable
             {
                 var instance = GetInstance();
                 using var parameters = instance.GetMethodParameters("OemWMIfun");
-                var input = new byte[64];
-                BitConverter.GetBytes(command).CopyTo(input, 0);
                 parameters["u8Input"] = input;
                 invoked = true;
                 using var result = instance.InvokeMethod(
@@ -141,7 +155,7 @@ internal sealed class HonorWmiSession : IDisposable
         // entry repeats on every sensor poll until it pushes the real failure out of
         // the rotating log.
         if (logFailure)
-            AppLog.Error($"HONOR WMI command 0x{command:X} failed", finalError);
+            AppLog.Error($"HONOR WMI command 0x{logCommand:X} failed", finalError);
         throw finalError;
     }
 

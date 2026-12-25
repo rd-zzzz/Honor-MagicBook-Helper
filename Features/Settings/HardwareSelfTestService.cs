@@ -177,14 +177,17 @@ internal static class HardwareSelfTestService
 
         // --- Audio ---
         AddSection("Audio");
-        if (SafeCall(() => NahimicAudio.IsAvailable, out _))
+        if (SafeCall(() => SpeakerEffectController.IsAvailable, out _))
         {
-            var profile = SafeCall(() => NahimicAudio.Current, out _);
-            AddOk("Nahimic speaker presets", $"available, current={profile?.ToString() ?? "default"}");
+            var backend = SpeakerEffectController.BackendDisplayName(SpeakerEffectController.ActiveBackend);
+            var profile = SafeCall(() => SpeakerEffectController.Current, out _);
+            AddOk("Speaker effect presets", $"available ({backend}), current={profile?.ToString() ?? "default"}");
         }
         else
         {
-            AddUnsupported("Nahimic speaker presets", "unavailable");
+            var detail = SafeCall(SpeakerEffectController.ProbeDiagnosticsSummary, out var probeErr)
+                ?? $"unavailable ({probeErr})";
+            AddUnsupported("Speaker effect presets", detail);
         }
 
         if (SafeCall(() => MicrophoneSceneController.IsAvailable, out _))
@@ -362,18 +365,20 @@ internal static class HardwareSelfTestService
         try
         {
             var hidDevices = HidDevice.Enumerate();
+            var allowedTouchpads = TouchpadVendorLink.GetCandidateDevices();
             var touchpadMatches = hidDevices
                 .Where(dev => dev.UsagePage == 0xFF00
                     && dev.Usage == 0x0001
-                    && TouchpadVendorLink.SupportedDevices.Any(pair =>
+                    && allowedTouchpads.Any(pair =>
                         pair.Vendor == dev.VendorId && pair.Product == dev.ProductId))
                 .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4} (In={dev.InputReportLength}/Out={dev.OutputReportLength})")
                 .Distinct()
                 .ToList();
+            var discoveryNote = SafeCall(TouchpadVendorLink.DescribeDiscovery, out _) ?? "discovery unavailable";
 
             if (touchpadMatches.Count > 0)
             {
-                addOk("Touchpad vendor HID", string.Join(", ", touchpadMatches));
+                addOk("Touchpad vendor HID", $"{string.Join(", ", touchpadMatches)}; {discoveryNote}");
             }
             else
             {
@@ -386,7 +391,7 @@ internal static class HardwareSelfTestService
                     .ToList();
                 var candidateNote = candidates.Count > 0 ? $"; candidates: {string.Join(", ", candidates)}" : string.Empty;
                 addUnsupported("Touchpad vendor HID",
-                    $"not matched (total HID interfaces scanned: {hidDevices.Count}{candidateNote})");
+                    $"not matched (total HID interfaces scanned: {hidDevices.Count}; {discoveryNote}{candidateNote})");
             }
         }
         catch (Exception exception)
@@ -489,12 +494,15 @@ internal static class HardwareSelfTestService
 
         if (SafeCall(PixelTransformation.IsAvailable, out _))
         {
+            var has1d = SafeCall(PixelTransformation.IsOneDLutAvailable, out _);
             var modeCount = Enum.GetValues<EyeCareColorSpace>().Count(ColorModeController.IsModeAvailable);
-            addOk("Intel 3D LUT (ControlLib)", $"available, supported colour modes={modeCount}/{Enum.GetValues<EyeCareColorSpace>().Length}");
+            addOk("Intel 3D LUT (ControlLib)",
+                $"available (1D LUT={(has1d ? "yes" : "no")}), supported colour modes={modeCount}/{Enum.GetValues<EyeCareColorSpace>().Length}");
         }
         else
         {
-            addUnsupported("Intel 3D LUT (ControlLib)", "unavailable");
+            var has1d = SafeCall(PixelTransformation.IsOneDLutAvailable, out _);
+            addUnsupported("Intel 3D LUT (ControlLib)", has1d ? "3D LUT unavailable (1D LUT available)" : "unavailable (GDI Gamma fallback)");
         }
 
         var (gammaTotal, gammaReadable) = GammaRamp.ProbeReadSupport();
@@ -522,7 +530,13 @@ internal static class HardwareSelfTestService
             ("Charger contract port 0 mA (0x100902)", 0x00100902),
             ("Charger contract port 1 mV (0x010902)", 0x00010902),
             ("Charger contract port 1 mA (0x110902)", 0x00110902),
-            ("dGPU probe (0x2B06)", 0x00002B06)
+            ("dGPU probe (0x2B06)", 0x00002B06),
+            ("CPU type (0x0C03)", 0x00000C03),
+            ("BIOS switch 0 (0x240105)", 0x00240105),
+            ("BIOS switch 1 (0x250105)", 0x00250105),
+            ("BIOS switch 2 (0x260105)", 0x00260105),
+            ("BIOS switch 3 (0x270105)", 0x00270105),
+            ("BIOS color calibration (0x2C06)", 0x00002C06)
         };
 
         try

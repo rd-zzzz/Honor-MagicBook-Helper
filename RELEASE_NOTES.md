@@ -1,3 +1,16 @@
+## Honor MagicBook Helper 2.23.12
+
+Added:
+
+- **Touchpad dynamic VID/PID discovery**: reads `GoodixForcePad*` entries under `HKLM\SOFTWARE\HONOR\HWID` before falling back to the built-in `(0x27C6, 0x0F9A)` / `(0x35CC, 0x0104)` whitelist, keeping non-ForcePad touchpads untouched while supporting other ForcePad batches automatically.
+- **ForteMedia microphone pickup backend**: added `ForteMediaRpc` (`FMAPOService`, dynamic `ncalrpc` endpoint resolved via `RpcEpResolveBinding`, `PKEY_AudioEndpoint_GUID`) as the 4th pickup backend after Realtek COM, Senary Elevoc RPC, and Senary `IPropertyStore`. Pending live verification on ForteMedia models.
+- **HONOR Histen & Awinic speaker effect backends**: replaced direct `NahimicAudio` calls with `SpeakerEffectController` (`Nahimic` → `HONOR Histen` with paired `Awinic` sync → `Awinic` standalone), using the existing privileged `--set-audio-profile` task and readback verification. DTS:X Ultra (`DtsApo4Service`) remains deferred until its RPC layout is decoded or verified on real hardware. Pending live verification on Histen/Awinic models.
+- **Hardware self-test & WMI buffer helper**: extended the self-test report with speaker backend diagnostics, ForteMedia probe summary, sanitized touchpad HWID discovery info, Intel 1D/3D LUT status, and read-only WMI probes for `CPU type (0x0C03)`, `BIOS switches (0x240105..0x270105)`, and `BIOS color calibration (0x2C06)` when directly accessible; added `HonorWmiSession.CallBuffer` for variable-size WMI requests such as 4128-byte calibration flash reads.
+
+Fixed:
+
+- Extracted shared `LocalRpcClient` for `SenaryElevocRpc` and `ForteMediaRpc`, fixing `RpcBindingSetOption` to pass `RPC_C_OPT_CALL_TIMEOUT = 12` (previously `5`) and logging non-zero return codes instead of discarding them.
+
 ## Honor MagicBook Helper 2.23.11
 
 Added:

@@ -2,19 +2,19 @@ namespace HonorMagicBookHelper;
 
 /// <summary>
 /// The speaker presets, from the point of view of the window and the tray menu. The state is
-/// read from Nahimic every time instead of being remembered, because PC Manager writes the same
-/// value and whichever tool changed it last is the truth.
+/// read from the active speaker backend every time instead of being remembered, because PC
+/// Manager writes the same value and whichever tool changed it last is the truth.
 /// </summary>
 internal static class AudioController
 {
     /// <summary>
-    /// Either half is enough for the page to exist: the speaker presets need Nahimic, the
-    /// pickup modes need the effects store of the capture endpoint, and a machine may have one
+    /// Either half is enough for the page to exist: speaker presets need Nahimic, HONOR Histen,
+    /// or Awinic; pickup modes need a supported microphone backend; a machine may have one
     /// without the other.
     /// </summary>
-    internal static bool IsSupported => NahimicAudio.IsAvailable || MicrophoneSceneController.IsAvailable;
+    internal static bool IsSupported => SpeakerEffectController.IsAvailable || MicrophoneSceneController.IsAvailable;
 
-    internal static AudioProfile? Current => NahimicAudio.Current;
+    internal static AudioProfile? Current => SpeakerEffectController.Current;
 
     internal static MicrophoneScene? Microphone => MicrophoneSceneController.Read();
 

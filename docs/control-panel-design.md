@@ -3387,3 +3387,23 @@ SystemAware 的含义是：进程按主显示器（登录时）的缩放排版�
   - `SenaryElevocRpc.ProbeDiagnostics` 通过 `TryParseKnownMode` 兼容 `"special"` / `"voiceid"` 五种已知模式（`Read()` 仍对非三档模式返回 `null`）。
   - `SenaryElevocRpc.Write` 改为切换全部 `uplink` 活跃端点、对 3.5mm 耳机麦复用 `SenaryPropertyStore.EffectiveScene` 降级 `Group → Single`，并在失败/回读不一致时记录截断后的 `SetMode` / `GetMode` 响应 JSON。
   - `AudioController.ApplyMicrophoneFromMenuAsync` 在提权切换成功回调中触发 `Task.Run(MicrophoneSceneController.Read)` 刷新托盘 `_cachedScene`；`AudioPage.ApplyMicrophoneAsync` 恢复 `try/finally` 保护 `_microphoneBusy`。
+
+## 111. 跨机型兼容性补齐：RPC 超时修复、ForteMedia 拾音、触控板动态发现、Histen/Awinic 音效与自检增强（2.23.12）
+
+- **背景**：对照荣耀电脑管家 `20.0.0.60` 逆向规划书（本地 `.gitignore` 文件 `compatibility-plan.md`）逐项核对仓库源码后，先修复已确认的缺陷并落地规格完整且不依赖猜测的兼容性改进。
+- **改动**：
+  - `Hardware/LocalRpcClient.cs`（新增）& `Hardware/SenaryElevocRpc.cs`：抽取共享 `ncalrpc` 传输层与 NDR 2.0 `FC_C_WSTRING` 编解码器。修复此前 `SenaryElevocRpc` 误传 `RPC_C_OPT_CALL_TIMEOUT = 5`（应为 `12`）且丢弃 `RpcBindingSetOption` 返回值的问题；同时注明微软文档明确 `RPC_C_OPT_CALL_TIMEOUT` 在 `ncalrpc` 上不保证取消服务端死锁。支持 `endpoint == null` 动态端点时先调用 `RpcEpResolveBinding`。
+  - `Hardware/CoreAudio.cs`：补充 `RoleMultimedia = 1`、`PropVariant.VtLpWstr = 0x001F`、`TryGetString()` 与 `KeyAudioEndpointGuid`（`{1da5d803-d492-4edd-8c23-e0c0ffee7f0e}`, PID `4`）。
+  - `Hardware/ForteMediaRpc.cs`（新增）& `Hardware/MicrophoneSceneController.cs`：新增第 4 优先级麦克风拾音后端 `ForteMedia RPC`（`HKLM\SOFTWARE\Fortemedia` + 运行中的 `FMAPOService` + 动态 `ncalrpc` 接口 `944be8cf-bd2b-46e4-90a9-2b947b152a6d` v1.0，Proc 0/1/5/6），使用默认采集端点的 `PKEY_AudioEndpoint_GUID`，`finally` 中调用 `Disconnect` 并回读校验，严禁重启系统服务。
+  - `Hardware/TouchpadVendorLink.cs` & `Features/Touchpad/TouchpadBrightnessService.cs`：新增 `ParseHardwareIds` / `GetCandidateDevices()` / `DescribeDiscovery()`，优先读取 `HKLM\SOFTWARE\HONOR\HWID` 下包含 `GoodixForcePad` 的值（按分号/逗号分段解析防跨段拼接 VID/PID），再合并现有白名单 `(0x27C6, 0x0F9A)` / `(0x35CC, 0x0104)`。
+  - `Hardware/SpeakerEffectController.cs`（新增）与 6 处调用点（`AudioController` / `AudioPage` / `AudioMenu` / `Program` / `PrivilegedHardware` / `HardwareSelfTestService`）：按 `Nahimic → HONOR Histen（联动 Awinic）→ Awinic` 调度扬声器音效；`Histen`/`Awinic` 下将 `AudioProfile.Smart` 文案映射为「标准」，所有 `HKLM` 写入仍经 `--set-audio-profile` 特权任务并回读校验。
+  - `Hardware/HonorWmi.cs`：新增 `HonorWmiSession.CallBuffer(byte[] input, ulong logCommand, bool logFailure = true)` 支持 4128 字节等可变缓冲请求（保留 `invoked` 后不重试语义）；暂不引入跨进程 `MutexWMI`，避免权限或遗弃互斥体导致的槽位阻塞。
+  - `Features/Settings/HardwareSelfTestService.cs`：更新 `Audio` 节为 `SpeakerEffectController` 与含 `fortemedia` 的 `MicrophoneSceneController` 探测摘要；`Touchpad` 节改用 `GetCandidateDevices()` 并附脱敏 `DescribeDiscovery()`；`Display` 节补充 `1D LUT` / `GDI Gamma` 管线状态；仅在 `directAccessible` 下新增只读 WMI 探测 `CPU type (0x0C03)`、`BIOS switch 0..3 (0x240105..0x270105)` 与 `BIOS color calibration (0x2C06)`。
+  - `verify.ps1`：新增 `TouchpadVendorLink.Discovery`、`ForteMediaMicrophoneBackend` 与 `SpeakerEffectBackends` 三套纯逻辑回归套件。
+  - `HonorMagicBookHelper.csproj` / `RELEASE_NOTES.md`：版本升至 `2.23.12`。
+- **实机探测与暂缓项**：
+  - 本机 `ZQC-P` 实测 `HKLM\SOFTWARE\HONOR\HWID` 含 `1006GoodixForcePad = HID\VID_27C6&PID_0F9A`；`HonorAPO` / `AwinicAPO` / `HonorHpAPO` / `Fortemedia` / `DtsApo4Service` / `FMAPOService` 均不存在。
+  - 本机 `ZQC-P` 暂停托盘后实测发送 `0E 0E 00` 到 `COL07`：`WriteFile` 返回成功（9 字节），但全部三个 `0xFF00` 集合（`0x0001`/`0x0002`/`0x0005`）均未收到输入报告；`HidD_GetInputReport(0x0E)` 在 9–65 字节缓冲下均返回错误 `122`，`HidD_GetFeature(0x0E)` 返回错误 `1`。因此本轮**暂不启用 `0E 0E 00` 运行时能力查询与手势门控**，避免误隐藏已有功能。
+  - `DTS:X Ultra`（`DtsApo4Service`）因 `ProcNum` 与 NDR 参数布局尚未解码、脱离电脑管家清单的 WinRT 激活亦未验证，暂缓实现。
+  - `HonorHpAPO` 耳机形态、外放空间音频（`11`）、BIOS 闪存校色恢复与 AMD ADL 色彩管线留待后续独立提交。
+- **验证边界**：本机可验证 `dotnet build`（0 警告 0 错误）、`verify.ps1` 全套回归、`ZQC-P` 下 `HWID` 发现与 `Nahimic` / `Realtek` 无回归；ForteMedia 与 Histen/Awinic 真机切换效果待对应机型实测。

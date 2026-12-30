@@ -19,6 +19,9 @@ internal static class PowerUnlockMenu
             return;
         }
 
+        if (!PowerUnlockController.ShouldShowEntry())
+            return;
+
         menu.AddItem(
             L.T("Производительный режим", "Performance mode", "高性能模式"),
             async () => await ApplyModeAsync(modeChanged, requestReadback),
@@ -35,6 +38,16 @@ internal static class PowerUnlockMenu
         // The menu may have stayed open while PC Manager was enabling HUNTER.
         if (HardwareSettings.HunterModeActive)
             return;
+
+        if (!PowerUnlockController.CanWrite(DeviceState.Read().Capabilities))
+        {
+            MessageBox.Show(
+                PowerUnlockController.UnverifiedWriteError(),
+                "Honor MagicBook Helper",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+            return;
+        }
 
         var target = !HardwareSettings.PerformanceModeActive;
         if (target && !PerformanceModePolicy.CanEnable(out var reason))

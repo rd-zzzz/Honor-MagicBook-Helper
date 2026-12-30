@@ -42,10 +42,10 @@ internal sealed class BatteryPage : ControlPanelPage
     private Label _reportStatus = null!;
     private Button _reportButton = null!;
     private Button _enableDiagnosticsButton = null!;
-    private Label _performanceHint = null!;
-    private Label _performanceStatus = null!;
-    private Label _performanceTitleStatus = null!;
-    private CheckBox _performanceSwitch = null!;
+    private Label? _performanceHint;
+    private Label? _performanceStatus;
+    private Label? _performanceTitleStatus;
+    private CheckBox? _performanceSwitch;
     private readonly List<(WindowsPowerMode Mode, RadioButton Button)> _powerModeButtons = [];
     private readonly List<(WindowsPowerMode Mode, RadioButton Button)> _batteryPowerModeButtons = [];
     private readonly List<(WindowsPowerMode Mode, RadioButton Button)> _acPowerModeButtons = [];
@@ -121,7 +121,9 @@ internal sealed class BatteryPage : ControlPanelPage
         section.Controls.Add(_status);
 
         BuildPowerAlertsCard();
-        BuildPerformanceCard();
+        var initialState = DeviceState.Read();
+        if (initialState.HunterModeActive || PowerUnlockController.ShouldShowEntry(initialState.Capabilities))
+            BuildPerformanceCard();
         if (WindowsPowerModeController.IsOverlaySupported)
             BuildWindowsPowerModeCard();
         if (LidOpenPowerOnController.IsSupported())
@@ -345,15 +347,23 @@ internal sealed class BatteryPage : ControlPanelPage
 
         _performanceStatus = CreateStatusLabel();
         section.Controls.Add(_performanceStatus);
+
+        if (_batteryConditionSection is not null)
+            PlaceBefore(section, _batteryConditionSection);
     }
 
     private void BuildWindowsPowerModeCard()
     {
+        var canWriteBios = PowerUnlockController.CanWrite();
         var section = CreateSection(
             L.T("Режим питания Windows", "Windows power mode", "Windows 电源模式"),
-            L.T("Выбор «Производительности» включает высокую производительность.",
-                "Controls the Windows power mode. Best performance also turns on high performance.",
-                "调节 Windows 电源模式。选择最佳性能会同步开启高性能模式。"),
+            canWriteBios
+                ? L.T("Выбор «Производительности» включает высокую производительность.",
+                    "Controls the Windows power mode. Best performance also turns on high performance.",
+                    "调节 Windows 电源模式。选择最佳性能会同步开启高性能模式。")
+                : L.T("Управляет режимом питания Windows отдельно от режима BIOS.",
+                    "Controls the Windows power mode independently of BIOS performance mode.",
+                    "独立调节 Windows 电源模式，不改变 BIOS 性能模式。"),
             out var titleStatus,
             PanelIcon.Power);
         _powerModeTitleStatus = titleStatus;
@@ -730,6 +740,16 @@ internal sealed class BatteryPage : ControlPanelPage
     /// </summary>
     private void RefreshPerformance(DeviceState state)
     {
+        var shouldShow = state.HunterModeActive || PowerUnlockController.ShouldShowEntry(state.Capabilities);
+        if (!shouldShow)
+            return;
+
+        if (_performanceSwitch is null)
+            BuildPerformanceCard();
+
+        if (_performanceSwitch is null || _performanceTitleStatus is null || _performanceHint is null)
+            return;
+
         _updating = true;
         if (state.HunterModeActive)
         {
@@ -743,24 +763,39 @@ internal sealed class BatteryPage : ControlPanelPage
         }
         else
         {
-            _performanceSwitch.Enabled = !_performanceBusy;
+            var canWrite = PowerUnlockController.CanWrite(state.Capabilities);
+            _performanceSwitch.Enabled = !_performanceBusy && canWrite;
             if (!_performanceBusy)
                 _performanceSwitch.Checked = state.PerformanceModeActive;
             _performanceTitleStatus.Text = state.PerformanceModeActive
                 ? L.T("Высокая", "High", "高性能")
                 : L.T("Обычный", "Standard", "标准");
-            _performanceHint.Text = L.T(
-                "Также переключается клавишами Fn+P.",
-                "Also toggled with Fn+P.",
-                "也可按 Fn+P 切换。");
+            _performanceHint.Text = canWrite
+                ? L.T(
+                    "Также переключается клавишами Fn+P.",
+                    "Also toggled with Fn+P.",
+                    "也可按 Fn+P 切换。")
+                : L.T(
+                    "Запись режима производительности BIOS временно недоступна.",
+                    "BIOS performance mode switching is temporarily unavailable.",
+                    "BIOS 高性能模式切换暂不可用，稍后重试。");
         }
         _updating = false;
     }
 
     private async Task ApplyPerformanceAsync(bool enabled)
     {
-        if (_performanceBusy)
+        if (_performanceBusy || _performanceSwitch is null || _performanceStatus is null)
             return;
+
+        if (!PowerUnlockController.CanWrite(DeviceState.Read().Capabilities))
+        {
+            _updating = true;
+            _performanceSwitch.Checked = HardwareSettings.PerformanceModeActive;
+            _updating = false;
+            SetStatus(_performanceStatus, PowerUnlockController.UnverifiedWriteError(), AppTheme.Danger);
+            return;
+        }
 
         if (enabled && !PerformanceModePolicy.CanEnable(out var reason))
         {
@@ -798,7 +833,7 @@ internal sealed class BatteryPage : ControlPanelPage
                 return;
             }
 
-            if (!HardwareSettings.PerformanceModeActive)
+            if (PowerUnlockController.CanWrite() && !HardwareSettings.PerformanceModeActive)
             {
                 if (!PerformanceModePolicy.CanEnable(out var reason))
                 {
@@ -820,7 +855,9 @@ internal sealed class BatteryPage : ControlPanelPage
                 return;
             }
         }
-        else if (HardwareSettings.PerformanceModeActive)
+        else if (target != WindowsPowerMode.BestPerformance
+            && HardwareSettings.PerformanceModeActive
+            && PowerUnlockController.CanWrite())
         {
             await ApplyPerformanceBindingAsync(
                 enablePerformance: false,
@@ -837,7 +874,8 @@ internal sealed class BatteryPage : ControlPanelPage
         if (applied)
         {
             SetApplied(_powerModeStatus);
-            SetStatus(_performanceStatus, string.Empty);
+            if (_performanceStatus is not null)
+                SetStatus(_performanceStatus, string.Empty);
         }
         else
         {

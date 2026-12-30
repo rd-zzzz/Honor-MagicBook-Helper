@@ -66,6 +66,7 @@ internal static class HardwareSettings
     private const string HonorCoreServicesChangedValue = "HonorCoreServicesChanged";
     private const string HonorSecurityServicesChangedValue = "HonorSecurityServicesChanged";
     private const string SensorSnapshotValue = "SensorSnapshot";
+    private const string HardwareCapabilityCacheValue = "HardwareCapabilityCache";
     private const string OverviewTilesValue = "OverviewTiles";
     private const string ControlPanelBoundsValue = "ControlPanelBounds";
     private const string ControlPanelTopMostValue = "ControlPanelTopMost";
@@ -249,6 +250,27 @@ internal static class HardwareSettings
     {
         get => ReadString(SensorSnapshotValue);
         set => WriteString(SensorSnapshotValue, value);
+    }
+
+    internal static string? HardwareCapabilityCache
+    {
+        get => ReadString(HardwareCapabilityCacheValue);
+        set => WriteString(HardwareCapabilityCacheValue, value);
+    }
+
+    internal static void RewriteHardwareCapabilityCache(Func<string?, string?> update)
+    {
+        lock (Gate)
+        {
+            Retry(key =>
+            {
+                var current = key.GetValue(HardwareCapabilityCacheValue) as string;
+                var next = update(current);
+                if (next is null || string.Equals(next, current, StringComparison.Ordinal))
+                    return;
+                key.SetValue(HardwareCapabilityCacheValue, next, RegistryValueKind.String);
+            });
+        }
     }
 
     internal static string? OverviewTilesRaw

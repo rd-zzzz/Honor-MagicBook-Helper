@@ -804,7 +804,6 @@ internal sealed class OverviewPage : ControlPanelPage
         OverviewTileKind.Battery
             or OverviewTileKind.Backlight
             or OverviewTileKind.RefreshRate
-            or OverviewTileKind.Performance
             or OverviewTileKind.KeepAwake
             or OverviewTileKind.EyeCare
             or OverviewTileKind.WinKeyLock
@@ -820,6 +819,7 @@ internal sealed class OverviewPage : ControlPanelPage
             or OverviewTileKind.MicMute
             or OverviewTileKind.OneTimeFullCharge => true,
         OverviewTileKind.CameraMute => _cameraSupported,
+        OverviewTileKind.Performance => _state.HunterModeActive || PowerUnlockController.ShouldShowEntry(_state.Capabilities),
         OverviewTileKind.WindowsPowerMode => WindowsPowerModeController.IsOverlaySupported,
         OverviewTileKind.FnLock => FnLockController.IsSupported(),
         OverviewTileKind.LidOpenPowerOn => LidOpenPowerOnController.IsSupported(),
@@ -2568,6 +2568,11 @@ internal sealed class OverviewPage : ControlPanelPage
             SetStatus(statusLabel, L.T("управляется HONOR PC Manager", "controlled by HONOR PC Manager", "由电脑管家控制"), null);
             return;
         }
+        if (!PowerUnlockController.CanWrite(_state.Capabilities))
+        {
+            SetStatus(statusLabel, PowerUnlockController.UnverifiedWriteError(), AppTheme.Danger);
+            return;
+        }
 
         var kind = OverviewTileKind.Performance;
         if (_busyTiles.Contains(kind))
@@ -3522,11 +3527,12 @@ internal sealed class OverviewPage : ControlPanelPage
         }
 
         var current = WindowsPowerModeController.GetCurrentMode();
+        var canWriteBios = PowerUnlockController.CanWrite(_state.Capabilities);
         var includeBest = !_state.HunterModeActive
-            && (HardwareSettings.PerformanceModeActive || PerformanceModePolicy.CanEnable(out _));
+            && (!canWriteBios || HardwareSettings.PerformanceModeActive || PerformanceModePolicy.CanEnable(out _));
         var next = OverviewTileLayout.NextWindowsPowerMode(current, includeBest);
 
-        if (next == WindowsPowerMode.BestPerformance && !HardwareSettings.PerformanceModeActive)
+        if (canWriteBios && next == WindowsPowerMode.BestPerformance && !HardwareSettings.PerformanceModeActive)
         {
             if (_state.HunterModeActive)
             {
@@ -3560,7 +3566,7 @@ internal sealed class OverviewPage : ControlPanelPage
             return;
         }
 
-        if (next != WindowsPowerMode.BestPerformance && HardwareSettings.PerformanceModeActive)
+        if (canWriteBios && next != WindowsPowerMode.BestPerformance && HardwareSettings.PerformanceModeActive)
         {
             _busyTiles.Add(kind);
             _batterySwitchBusy = true;

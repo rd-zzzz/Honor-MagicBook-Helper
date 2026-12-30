@@ -112,21 +112,22 @@ internal static class HardwareSensorController
         // that fires while this read is in flight is not overwritten by stale samples.
         var startRevision = HardwareSettings.CurrentStateRevision;
         using var session = new HonorWmiSession();
-        var backlightMode = ReadValue(session, KeyboardBacklightModeGetCommand, 1, "keyboard backlight mode");
-        var backlightTimeout = ReadKeyboardBacklightTimeout(session);
-        var (chargeStart, chargeEnd) = ReadBatteryThresholds(session);
+        var sampledAt = DateTime.UtcNow;
+        var backlightMode = ReadValue(session, KeyboardBacklightModeGetCommand, 1, "keyboard backlight mode", out var backlightOutcome);
+        var backlightTimeout = ReadKeyboardBacklightTimeout(session, out var timeoutOutcome);
+        var (chargeStart, chargeEnd, batteryOutcome) = ReadBatteryThresholds(session);
         var (fan1, fan1Target) = ReadFan(session, 0);
         var (fan2, fan2Target) = ReadFan(session, 1);
-        var performanceMode = ReadPerformanceMode(session);
-        var fnLockMode = ReadFnLockMode(session, out var fnLockKnown);
-        if (fnLockKnown)
+        var performanceMode = ReadPerformanceMode(session, out var performanceOutcome);
+        var fnLockMode = ReadFnLockMode(session, out var fnLockOutcome);
+        if (fnLockOutcome is HardwareProbeOutcome.Supported or HardwareProbeOutcome.Unsupported)
             HardwareSettings.FnLockSupported = fnLockMode.HasValue;
-        var lidOpenPowerOn = ReadLidOpenPowerOn(session, out var lidOpenKnown);
-        if (lidOpenKnown)
+        var lidOpenPowerOn = ReadLidOpenPowerOn(session, out var lidOpenOutcome);
+        if (lidOpenOutcome is HardwareProbeOutcome.Supported or HardwareProbeOutcome.Unsupported)
             HardwareSettings.LidOpenPowerOnSupported = lidOpenPowerOn.HasValue;
 
         var snapshot = new HardwareSensorSnapshot(
-            DateTime.UtcNow, fan1, fan2,
+            sampledAt, fan1, fan2,
             ReadCpuTemperature(session), ReadTemperature(session, 0x0E),
             backlightMode, chargeStart, chargeEnd,
             fan1Target, fan2Target, performanceMode, fnLockMode, lidOpenPowerOn,
@@ -149,6 +150,15 @@ internal static class HardwareSensorController
         }
 
         HardwareSettings.SensorSnapshot = snapshot.Serialize(requestId);
+        HardwareCapabilitiesReader.StoreProbeSnapshot(
+            sampledAt,
+            batteryOutcome,
+            backlightOutcome,
+            timeoutOutcome,
+            performanceOutcome,
+            fnLockOutcome,
+            lidOpenOutcome,
+            performanceMode == HunterMode);
         if (!updateFallbacks || keep is not null)
             return;
 
@@ -314,65 +324,73 @@ internal static class HardwareSensorController
         }
     }
 
-    private static int? ReadPerformanceMode(HonorWmiSession session)
+    private static int? ReadPerformanceMode(HonorWmiSession session, out HardwareProbeOutcome outcome)
     {
         try
         {
             var output = session.Call(PerformanceModeGetCommand, logFailure: false);
-            return output.Length > 1 ? output[1] : null;
+            if (output.Length > 1)
+            {
+                outcome = HardwareProbeOutcome.Supported;
+                return output[1];
+            }
+            outcome = HardwareProbeOutcome.Unavailable;
+            return null;
         }
         catch (HonorWmiCommandException)
         {
             // A model without this command: the failure would repeat on every sensor poll.
+            outcome = HardwareProbeOutcome.Unsupported;
             return null;
         }
         catch (Exception exception)
         {
             AppLog.Error("Could not read performance mode", exception);
+            outcome = HardwareProbeOutcome.Unavailable;
             return null;
         }
     }
 
-    private static int? ReadFnLockMode(HonorWmiSession session, out bool known)
+    private static int? ReadFnLockMode(HonorWmiSession session, out HardwareProbeOutcome outcome)
     {
         try
         {
             var output = session.Call(FnLockController.GetCommand, logFailure: false);
             var parsed = output.Length > 1 ? FnLockController.FromRaw(output[1]) : null;
-            known = parsed.HasValue;
+            outcome = parsed.HasValue ? HardwareProbeOutcome.Supported : HardwareProbeOutcome.Unavailable;
             return parsed is { } mode ? FnLockController.ToRaw(mode) : null;
         }
         catch (HonorWmiCommandException)
         {
-            known = true;
+            outcome = HardwareProbeOutcome.Unsupported;
             return null;
         }
         catch (Exception exception)
         {
             AppLog.Error("Could not read Fn Lock state", exception);
-            known = false;
+            outcome = HardwareProbeOutcome.Unavailable;
             return null;
         }
     }
 
-    private static int? ReadLidOpenPowerOn(HonorWmiSession session, out bool known)
+    private static int? ReadLidOpenPowerOn(HonorWmiSession session, out HardwareProbeOutcome outcome)
     {
         try
         {
             var output = session.Call(LidOpenPowerOnController.GetCommand, logFailure: false);
             var parsed = output.Length > 1 ? LidOpenPowerOnController.FromRaw(output[1]) : null;
-            known = parsed.HasValue;
+            outcome = parsed.HasValue ? HardwareProbeOutcome.Supported : HardwareProbeOutcome.Unavailable;
             return parsed is { } enabled ? LidOpenPowerOnController.ToRaw(enabled) : null;
         }
         catch (HonorWmiCommandException)
         {
-            known = true;
+            outcome = HardwareProbeOutcome.Unsupported;
             return null;
         }
         catch (Exception exception)
         {
             AppLog.Error("Could not read lid-open power-on state", exception);
-            known = false;
+            outcome = HardwareProbeOutcome.Unavailable;
             return null;
         }
     }
@@ -490,7 +508,8 @@ internal static class HardwareSensorController
     internal static (int? Start, int? End) ReadBatteryThresholds()
     {
         using var session = new HonorWmiSession();
-        return ReadBatteryThresholds(session);
+        var (start, end, _) = ReadBatteryThresholds(session);
+        return (start, end);
     }
 
     internal static FnLockMode? ReadFnLockMode()
@@ -500,23 +519,26 @@ internal static class HardwareSensorController
     }
 
     // Both charge thresholds come back in a single response, so read them together.
-    private static (int? Start, int? End) ReadBatteryThresholds(HonorWmiSession session)
+    private static (int? Start, int? End, HardwareProbeOutcome Outcome) ReadBatteryThresholds(HonorWmiSession session)
     {
         try
         {
             var output = session.Call(BatteryThresholdsGetCommand, logFailure: false);
             var start = output.Length > 1 ? (int?)output[1] : null;
             var end = output.Length > 2 ? (int?)output[2] : null;
-            return (start, end);
+            var outcome = start.HasValue && end.HasValue
+                ? HardwareProbeOutcome.Supported
+                : HardwareProbeOutcome.Unavailable;
+            return (start, end, outcome);
         }
         catch (HonorWmiCommandException)
         {
-            return (null, null);
+            return (null, null, HardwareProbeOutcome.Unsupported);
         }
         catch (Exception exception)
         {
             AppLog.Error("Could not read battery charge thresholds", exception);
-            return (null, null);
+            return (null, null, HardwareProbeOutcome.Unavailable);
         }
     }
 
@@ -532,38 +554,55 @@ internal static class HardwareSensorController
         return (ushort)(output[1] | (output[2] << 8));
     }
 
-    private static int? ReadKeyboardBacklightTimeout(HonorWmiSession session)
+    private static int? ReadKeyboardBacklightTimeout(HonorWmiSession session, out HardwareProbeOutcome outcome)
     {
         try
         {
             var output = session.Call(KeyboardBacklightTimeoutGetCommand, logFailure: false);
-            return ParseKeyboardBacklightTimeout(output);
+            var parsed = ParseKeyboardBacklightTimeout(output);
+            outcome = parsed.HasValue ? HardwareProbeOutcome.Supported : HardwareProbeOutcome.Unavailable;
+            return parsed;
         }
         catch (HonorWmiCommandException)
         {
+            outcome = HardwareProbeOutcome.Unsupported;
             return null;
         }
         catch (Exception exception)
         {
             AppLog.Error("Could not read keyboard backlight timeout", exception);
+            outcome = HardwareProbeOutcome.Unavailable;
             return null;
         }
     }
 
-    private static int? ReadValue(HonorWmiSession session, ulong command, int offset, string name)
+    private static int? ReadValue(
+        HonorWmiSession session,
+        ulong command,
+        int offset,
+        string name,
+        out HardwareProbeOutcome outcome)
     {
         try
         {
             var output = session.Call(command, logFailure: false);
-            return output.Length > offset ? output[offset] : null;
+            if (output.Length > offset)
+            {
+                outcome = HardwareProbeOutcome.Supported;
+                return output[offset];
+            }
+            outcome = HardwareProbeOutcome.Unavailable;
+            return null;
         }
         catch (HonorWmiCommandException)
         {
+            outcome = HardwareProbeOutcome.Unsupported;
             return null;
         }
         catch (Exception exception)
         {
             AppLog.Error($"Could not read {name}", exception);
+            outcome = HardwareProbeOutcome.Unavailable;
             return null;
         }
     }

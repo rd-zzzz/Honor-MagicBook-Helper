@@ -30,7 +30,8 @@ internal readonly record struct DeviceState(
     int? Fan2TargetRpm,
     FnLockMode? FnLock,
     bool? LidOpenPowerOn = null,
-    ushort? KeyboardBacklightTimeout = null)
+    ushort? KeyboardBacklightTimeout = null,
+    HardwareCapabilities? Capabilities = null)
 {
     internal static DeviceState Read()
     {
@@ -68,6 +69,11 @@ internal readonly record struct DeviceState(
             ? LidOpenPowerOnController.FromRaw(hardware.LidOpenPowerOn) ?? HardwareSettings.LidOpenPowerOn
             : HardwareSettings.LidOpenPowerOn;
 
+        var capabilities = HardwareCapabilitiesReader.ReadCurrent(
+            fresh,
+            fresh ? hardware.SampledAt : null,
+            settings.HunterModeActive);
+
         return new DeviceState(
             fresh,
             fresh ? hardware.SampledAt : null,
@@ -86,7 +92,8 @@ internal readonly record struct DeviceState(
             fresh && hardware.Fan2TargetRpm is > 0 ? hardware.Fan2TargetRpm : null,
             fnLock,
             lidOpenPowerOn,
-            backlightTimeout);
+            backlightTimeout,
+            capabilities);
     }
 
     /// <summary>

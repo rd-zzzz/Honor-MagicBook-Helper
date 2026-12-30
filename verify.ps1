@@ -126,7 +126,9 @@ internal static class VerifyMain
         Run("DriverUpdateService.BrnH56CatalogAndOutcomes", VerifyBrnH56CatalogAndOutcomes);
         Run("DriverTransferService.ProgressAndState", VerifyDriverTransferProgressAndState);
         Run("DriverTransferService.ZipLimitsAndRoundTrip", VerifyDriverZipLimitsAndRoundTrip);
+        Run("HardwareCapabilities.PolicyAndPersistence", VerifyHardwareCapabilities);
         Run("DriverUpdateService.MraCatalogAndBoundaries", VerifyMraCatalogAndBoundaries);
+        Run("Performance.CapabilityGating", VerifyPerformanceCapabilityGating);
     }
 
     private static void Run(string name, Action body)
@@ -6173,6 +6175,160 @@ internal static class VerifyMain
         }
     }
 
+    private static void VerifyHardwareCapabilities()
+    {
+        var zqcIdentity = new HardwareIdentityInfo("HONOR", "ZQC-P", "1.12", "ZhuqueC", "C233");
+        var zqcBiosNext = new HardwareIdentityInfo("HONOR", "ZQC-P", "1.13", "ZhuqueC", "C233");
+        var mraIdentity = new HardwareIdentityInfo("HONOR", "MRA-XXX", "3.05", "MRA-XXX", "C233");
+        var dirtyIdentity = new HardwareIdentityInfo("Honor|Co", "MRA~W5651", "Default string", " ", "C233\nX");
+
+        Assert(HardwareCapabilityPolicy.IsVerifiedPerformanceWriteModel(zqcIdentity), "ZQC-P is verified for 0x0F04");
+        Assert(!HardwareCapabilityPolicy.IsVerifiedPerformanceWriteModel(mraIdentity), "MRA-XXX is unverified for 0x0F04");
+        Assert(!dirtyIdentity.Fingerprint.Contains('|'), "fingerprint strips pipe delimiter");
+        Assert(dirtyIdentity.Fingerprint.Contains("UNKNOWN", StringComparison.Ordinal), "placeholder BIOS normalizes to UNKNOWN");
+
+        // 1. Fresh install (no cached record, no legacy flags).
+        var freshMra = HardwareCapabilitiesReader.Evaluate(
+            mraIdentity, null, snapshotFresh: false, sampledAtUtc: null,
+            legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false);
+        AssertEqual(freshMra.Get(HardwareFeature.BatteryThresholds).Read, HardwareCapabilityState.Unknown,
+            "fresh install battery read starts Unknown");
+        Assert(freshMra.ShouldExpose(HardwareFeature.BatteryThresholds),
+            "existing core feature stays visible when Unknown");
+        Assert(!freshMra.ShouldExpose(HardwareFeature.FnLock), "FnLock hidden until probed");
+        Assert(!freshMra.ShouldExpose(HardwareFeature.KeyboardBacklightAuto), "Auto backlight hidden when Unverified");
+        Assert(!freshMra.ShouldExpose(HardwareFeature.MagneticCamera), "Magnetic camera hidden when Unknown");
+        Assert(!freshMra.ShouldExpose(HardwareFeature.PerformanceMode), "MRA performance mode hidden before confirmation");
+        Assert(!freshMra.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: false),
+            "MRA performance mode cannot authorize write");
+
+        // 2. Legacy v3.2.5 upgrade (null capability cache, legacy FnLock/LidOpen flags present).
+        var upgradedZqc = HardwareCapabilitiesReader.Evaluate(
+            zqcIdentity, null, snapshotFresh: false, sampledAtUtc: null,
+            legacyFnLockSupported: true, legacyLidOpenSupported: false, hunterModeActive: false);
+        AssertEqual(upgradedZqc.Get(HardwareFeature.FnLock).Read, HardwareCapabilityState.Supported,
+            "legacy FnLockSupported=true preserved on upgrade");
+        Assert(upgradedZqc.ShouldExpose(HardwareFeature.FnLock), "legacy FnLock remains visible");
+        AssertEqual(upgradedZqc.Get(HardwareFeature.LidOpenPowerOn).Read, HardwareCapabilityState.Unsupported,
+            "legacy LidOpenPowerOnSupported=false preserved on upgrade");
+        Assert(!upgradedZqc.ShouldExpose(HardwareFeature.LidOpenPowerOn), "legacy unsupported LidOpen remains hidden");
+        Assert(upgradedZqc.ShouldExpose(HardwareFeature.PerformanceMode), "ZQC-P performance mode remains visible on upgrade");
+
+        // 3. MRA read success MUST NOT unlock 0x0F04 write.
+        var t0 = new DateTime(2026, 12, 30, 8, 0, 0, DateTimeKind.Utc);
+        var mraReadOnly = HardwareCapabilityRecord.Create(
+            mraIdentity.Fingerprint, t0,
+            HardwareProbeOutcome.Supported,
+            HardwareProbeOutcome.Supported,
+            HardwareProbeOutcome.Supported,
+            HardwareProbeOutcome.Supported,
+            PerformanceWriteEvidence.None,
+            HardwareProbeOutcome.Supported,
+            HardwareProbeOutcome.Unsupported,
+            hunterModeObserved: false);
+        var mraEvaluated = HardwareCapabilitiesReader.Evaluate(
+            mraIdentity, mraReadOnly, snapshotFresh: true, sampledAtUtc: t0,
+            legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false, utcNow: t0);
+        AssertEqual(mraEvaluated.Get(HardwareFeature.PerformanceMode).Read, HardwareCapabilityState.Supported,
+            "MRA 0x0E04 read reports Supported");
+        AssertEqual(mraEvaluated.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Unverified,
+            "MRA read success does not open 0x0F04 write");
+        Assert(!mraEvaluated.ShouldExpose(HardwareFeature.PerformanceMode), "MRA write-unverified toggle stays hidden");
+        Assert(!mraEvaluated.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+            "MRA write-unverified blocks write authorization");
+        Assert(mraEvaluated.CanAuthorizeWrite(HardwareFeature.BatteryThresholds, requireFresh: true),
+            "fresh supported core battery read allows existing write path");
+
+        // 4. Transient failure (Unavailable) -> retryable, blocks new write authorization, then recovers.
+        var zqcUnavailableRecord = HardwareCapabilityRecord.Create(
+            zqcIdentity.Fingerprint, t0,
+            HardwareProbeOutcome.Unavailable,
+            HardwareProbeOutcome.Unavailable,
+            HardwareProbeOutcome.Unavailable,
+            HardwareProbeOutcome.Unavailable,
+            PerformanceWriteEvidence.ConfirmedWrite,
+            HardwareProbeOutcome.Unavailable,
+            HardwareProbeOutcome.Unavailable,
+            hunterModeObserved: false);
+        var zqcUnavailable = HardwareCapabilitiesReader.Evaluate(
+            zqcIdentity, zqcUnavailableRecord, snapshotFresh: true, sampledAtUtc: t0,
+            legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false, utcNow: t0);
+        AssertEqual(zqcUnavailable.Get(HardwareFeature.BatteryThresholds).Read, HardwareCapabilityState.Unavailable,
+            "transient battery failure maps to Unavailable");
+        Assert(zqcUnavailable.ShouldExpose(HardwareFeature.BatteryThresholds),
+            "single transient failure does not permanently hide battery protection");
+        Assert(zqcUnavailable.ShouldExpose(HardwareFeature.PerformanceMode),
+            "verified ZQC-P keeps performance entry visible across transient failure");
+        Assert(!zqcUnavailable.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+            "Unavailable blocks performance write authorization");
+        Assert(!zqcUnavailable.CanAuthorizeWrite(HardwareFeature.BatteryThresholds, requireFresh: true),
+            "Unavailable blocks battery write authorization");
+        AssertEqual(zqcUnavailable.Get(HardwareFeature.FnLock).Read, HardwareCapabilityState.Unavailable,
+            "fresh Unavailable probe overrides legacy FnLock flag");
+
+        var zqcRecoveredRecord = zqcUnavailableRecord with
+        {
+            SampledAtUtc = t0.AddSeconds(10),
+            BatteryThresholdsRead = HardwareProbeOutcome.Supported,
+            BacklightFixedRead = HardwareProbeOutcome.Supported,
+            PerformanceModeRead = HardwareProbeOutcome.Supported,
+            FnLockRead = HardwareProbeOutcome.Supported
+        };
+        var zqcRecovered = HardwareCapabilitiesReader.Evaluate(
+            zqcIdentity, zqcRecoveredRecord, snapshotFresh: true, sampledAtUtc: t0.AddSeconds(10),
+            legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false, utcNow: t0.AddSeconds(11));
+        Assert(zqcRecovered.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+            "recovery after transient failure restores write authorization");
+        AssertEqual(zqcRecovered.Get(HardwareFeature.FnLock).Read, HardwareCapabilityState.Supported,
+            "recovery restores FnLock read");
+
+        // 5. Stale snapshot must not authorize fresh-required writes.
+        var zqcStale = HardwareCapabilitiesReader.Evaluate(
+            zqcIdentity, zqcRecoveredRecord, snapshotFresh: false, sampledAtUtc: t0,
+            legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false);
+        Assert(!zqcStale.IsFresh, "stale snapshot clears IsFresh");
+        Assert(!zqcStale.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+            "stale snapshot cannot authorize fresh-required write");
+        Assert(zqcStale.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: false),
+            "verified ZQC-P remains interactively actionable when poll is merely aged");
+
+        // 6. ExplicitlyRejected overrides even verified models; BIOS update invalidates record.
+        var rejectedRecord = zqcRecoveredRecord with { PerformanceModeWrite = PerformanceWriteEvidence.ExplicitlyRejected };
+        var zqcRejected = HardwareCapabilitiesReader.Evaluate(
+            zqcIdentity, rejectedRecord, snapshotFresh: true, sampledAtUtc: t0,
+            legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false, utcNow: t0);
+        AssertEqual(zqcRejected.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Unsupported,
+            "explicit BIOS rejection overrides verified model list");
+        Assert(!zqcRejected.ShouldExpose(HardwareFeature.PerformanceMode), "rejected performance write hides entry");
+
+        var afterBiosUpdate = HardwareCapabilitiesReader.Evaluate(
+            zqcBiosNext, rejectedRecord, snapshotFresh: true, sampledAtUtc: t0,
+            legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false, utcNow: t0);
+        AssertEqual(afterBiosUpdate.Get(HardwareFeature.PerformanceMode).Read, HardwareCapabilityState.Unknown,
+            "BIOS version change invalidates cached probe results");
+        AssertEqual(afterBiosUpdate.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Supported,
+            "BIOS version change clears stale rejection and falls back to model policy");
+        Assert(!afterBiosUpdate.IsFresh, "mismatched fingerprint cannot produce a fresh capability view");
+
+        // 7. Serialization round-trip + corrupt/mixed external overwrite matrix.
+        var serialized = mraReadOnly.Serialize();
+        Assert(HardwareCapabilityRecord.TryParse(serialized, out var parsed), "valid capability record parses");
+        AssertEqual(parsed, mraReadOnly, "capability record round-trips exactly");
+        Assert(!HardwareCapabilityRecord.TryParse(null, out _), "null rejected");
+        Assert(!HardwareCapabilityRecord.TryParse("99|" + serialized[2..], out _), "unknown schema rejected");
+        Assert(!HardwareCapabilityRecord.TryParse("1||1|Supported|Supported|Supported|Supported|None|Supported|Supported|0", out _),
+            "empty fingerprint rejected");
+        Assert(!HardwareCapabilityRecord.TryParse("1|FP|999999999999999999999|Supported|Supported|Supported|Supported|None|Supported|Supported|0", out _),
+            "out-of-range ticks rejected");
+        Assert(!HardwareCapabilityRecord.TryParse("1|FP|1|Bogus|Supported|Supported|Supported|None|Supported|Supported|0", out _),
+            "invalid enum rejected");
+        AssertEqual(HardwareCapabilityPolicy.MergeProbeOutcome(HardwareProbeOutcome.Supported, HardwareProbeOutcome.Unknown),
+            HardwareProbeOutcome.Supported, "Unknown does not overwrite prior probe outcome");
+        AssertEqual(HardwareCapabilityPolicy.MergeProbeOutcome(HardwareProbeOutcome.Supported, HardwareProbeOutcome.Unavailable),
+            HardwareProbeOutcome.Unavailable, "Unavailable replaces stale success until retry succeeds");
+        Assert(mraEvaluated.FormatSummaryLines().Count == 10, "summary formats all 10 hardware features");
+    }
+
     private static void VerifyMraCatalogAndBoundaries()
     {
         var catalog = new DriverUpdateService.SupportProduct[]
@@ -6304,6 +6460,78 @@ internal static class VerifyMain
                 new Dictionary<int, string> { [23] = "1.12" }
             ]),
             "tied offerings disagreeing on BIOS (id 23) are strictly rejected");
+    }
+
+    private static void VerifyPerformanceCapabilityGating()
+    {
+        var t0 = new DateTime(2026, 12, 30, 9, 0, 0, DateTimeKind.Utc);
+        var mra = new HardwareIdentityInfo("HONOR", "MRA-XXX", "3.05", "MRA-XXX", "C233");
+        var zqc = new HardwareIdentityInfo("HONOR", "ZQC-P", "1.12", "ZhuqueC", "C233");
+
+        // MRA with working 0x0E04 read still stays read-only for BIOS 0x0F04, and does not block Windows mode.
+        var mraRecord = HardwareCapabilityRecord.Create(
+            mra.Fingerprint, t0,
+            HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported,
+            HardwareProbeOutcome.Supported, PerformanceWriteEvidence.None,
+            HardwareProbeOutcome.Supported, HardwareProbeOutcome.Unsupported, hunterModeObserved: false);
+        var mraCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, false);
+        Assert(!PowerUnlockController.ShouldShowEntry(mraCaps), "MRA unverified toggle stays hidden");
+        Assert(!PowerUnlockController.CanWrite(mraCaps), "MRA unverified write is refused");
+        Assert(!PowerUnlockController.CanAutoSwitchBios(mraCaps), "MRA auto policy does not write 0x0F04");
+        Assert(!PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
+            PowerUnlockController.CanWrite(mraCaps), hunterModeActive: false),
+            "Windows power mode runs independently of unverified BIOS write");
+
+        // ZQC-P healthy snapshot enables UI, write, and auto BIOS sync.
+        var zqcRecord = HardwareCapabilityRecord.Create(
+            zqc.Fingerprint, t0,
+            HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported,
+            HardwareProbeOutcome.Supported, PerformanceWriteEvidence.VerifiedModel,
+            HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported, hunterModeObserved: false);
+        var zqcFresh = HardwareCapabilitiesReader.Evaluate(zqc, zqcRecord, true, t0, true, true, false, t0);
+        foreach (var (sensorTime, now) in new[] { (t0.AddTicks(1), t0.AddSeconds(1)), (t0, t0.AddSeconds(30)), (t0, t0.AddTicks(-1)) })
+        {
+            var stale = HardwareCapabilitiesReader.Evaluate(zqc, zqcRecord, true, sensorTime, true, true, false, now);
+            Assert(!stale.IsFresh && !PowerUnlockController.CanAutoSwitchBios(stale),
+                "mismatched, expired or future capability samples never authorize automatic writes");
+        }
+        Assert(PowerUnlockController.ShouldShowEntry(zqcFresh), "ZQC-P toggle shown");
+        Assert(PowerUnlockController.CanWrite(zqcFresh), "ZQC-P write allowed");
+        Assert(PowerUnlockController.CanAutoSwitchBios(zqcFresh), "ZQC-P fresh snapshot allows auto BIOS sync");
+        Assert(PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
+            PowerUnlockController.CanWrite(zqcFresh), hunterModeActive: false),
+            "ZQC-P syncs BIOS with Windows power mode");
+        Assert(!PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
+            PowerUnlockController.CanWrite(zqcFresh), hunterModeActive: true),
+            "HUNTER mode prevents BIOS sync override");
+
+        // Stale snapshot blocks auto-switch enable while keeping ZQC-P UI/disable reachable.
+        var zqcStale = HardwareCapabilitiesReader.Evaluate(zqc, zqcRecord, false, t0, true, true, false);
+        Assert(!PowerUnlockController.CanAutoSwitchBios(zqcStale), "stale snapshot blocks auto BIOS enable");
+        Assert(PowerUnlockController.CanWrite(zqcStale), "verified ZQC-P remains able to exit performance on unplug");
+
+        // Transient Unavailable probe blocks writes while keeping verified ZQC-P entry visible for retry.
+        var zqcDown = HardwareCapabilitiesReader.Evaluate(
+            zqc, zqcRecord with { PerformanceModeRead = HardwareProbeOutcome.Unavailable },
+            true, t0, true, true, false);
+        Assert(PowerUnlockController.ShouldShowEntry(zqcDown), "transient failure does not hide ZQC-P entry");
+        Assert(!PowerUnlockController.CanWrite(zqcDown), "transient failure blocks write until retry succeeds");
+        Assert(!PowerUnlockController.CanAutoSwitchBios(zqcDown), "transient failure blocks auto write");
+
+        // Explicit 0x0E04/0x0F04 rejection hides entry and disables writes completely.
+        var zqcRejected = HardwareCapabilitiesReader.Evaluate(
+            zqc, zqcRecord with { PerformanceModeWrite = PerformanceWriteEvidence.ExplicitlyRejected },
+            true, t0, true, true, false);
+        Assert(!PowerUnlockController.ShouldShowEntry(zqcRejected), "explicit rejection hides entry");
+        Assert(!PowerUnlockController.CanWrite(zqcRejected), "explicit rejection disables write");
+
+        // Privileged runner uses the exact same gate: unverified model does not reach WMI.
+        Assert(mraCaps.Get(HardwareFeature.SpecialPerformance).Write == HardwareCapabilityState.Unsupported,
+            "special performance extension (HUNTER) is always read-only");
+        var hunterCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, hunterModeActive: true);
+        AssertEqual(hunterCaps.Get(HardwareFeature.SpecialPerformance).Read, HardwareCapabilityState.Supported,
+            "active HUNTER is observable independently");
+        Assert(hunterCaps.ShouldExpose(HardwareFeature.SpecialPerformance), "read-only HUNTER indicator can display");
     }
 
 }

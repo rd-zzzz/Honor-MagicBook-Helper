@@ -536,6 +536,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed || !PrivilegedHardware.AreTasksAvailable())
             return;
 
+        if (!PowerUnlockController.CanAutoSwitchBios())
+            return;
+
         var canEnable = PerformanceModePolicy.CanEnable(out _);
         if (!PerformanceModePolicy.ShouldRestoreManualAtStartup(
                 HardwareSettings.WindowsPowerModeAutoSwitch,
@@ -2599,6 +2602,18 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (HardwareSettings.HunterModeActive)
                     return;
 
+                var syncBios = PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
+                    PowerUnlockController.CanAutoSwitchBios(),
+                    HardwareSettings.HunterModeActive);
+                if (!syncBios)
+                {
+                    // Keep Windows power mode working independently when BIOS 0x0F04 is unverified or stale.
+                    Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+                    if (WindowsPowerModeService.TrySetOverlayIfBalanced(target, trigger))
+                        RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+                    return;
+                }
+
                 if (!PerformanceModePolicy.CanEnable(out _))
                 {
                     if (currentPowerLine == PowerLineStatus.Online)
@@ -2656,7 +2671,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             }
 
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
-            if (HardwareSettings.PerformanceModeActive)
+            if (HardwareSettings.PerformanceModeActive && PowerUnlockController.CanWrite())
             {
                 if (!await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, elevation))
                     return;
@@ -2824,7 +2839,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     /// </summary>
     private async Task DisablePerformanceModeAsync(Elevation elevation)
     {
-        if (!HardwareSettings.PerformanceModeActive)
+        if (!HardwareSettings.PerformanceModeActive || !PowerUnlockController.CanWrite())
             return;
 
         try

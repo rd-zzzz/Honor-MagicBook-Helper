@@ -30,6 +30,12 @@ internal static class PerformanceApplyService
 
         try
         {
+            if (!PowerUnlockController.CanWrite(DeviceState.Read().Capabilities))
+                return new PerformanceApplyResult(
+                    PerformanceApplyKind.Rejected,
+                    HardwareApplyOutcome.Failed,
+                    PowerUnlockController.UnverifiedWriteError());
+
             var startPerformanceGen = HardwareSettings.PerformancePreferenceGeneration;
             var startAutoGen = HardwareSettings.AutoPowerModeGeneration;
             if (enablePerformance)

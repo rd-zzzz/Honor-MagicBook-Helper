@@ -42,4 +42,11 @@ internal static class PerformanceModePolicy
             && !currentPerformance
             && !hunterActive
             && canEnable;
+
+    internal static bool CanWriteBiosPerformance(HardwareCapabilities? capabilities, bool requireFresh)
+        => capabilities is not null
+            && capabilities.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh);
+
+    internal static bool ShouldSyncBiosWithWindowsPowerMode(bool canWriteBios, bool hunterModeActive)
+        => canWriteBios && !hunterModeActive;
 }

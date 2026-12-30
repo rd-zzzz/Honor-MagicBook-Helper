@@ -302,10 +302,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
             events.Start();
             _powerModeEvents = events;
             HardwareSelfTestService.UnknownEventCodesProvider = events.GetObservedUnknownCodes;
+            HardwareSelfTestService.DiagnosticEventCodesProvider = events.GetObservedDiagnosticCodes;
             // The application could have closed while the service was starting up.
             if (_disposed)
             {
                 HardwareSelfTestService.UnknownEventCodesProvider = null;
+                HardwareSelfTestService.DiagnosticEventCodesProvider = null;
                 events.Dispose();
                 return;
             }
@@ -664,6 +666,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             if (_tooltipHandle != IntPtr.Zero)
                 NativeMethods.DestroyWindow(_tooltipHandle);
             HardwareSelfTestService.UnknownEventCodesProvider = null;
+            HardwareSelfTestService.DiagnosticEventCodesProvider = null;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
             Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             if (_displayNotification != IntPtr.Zero)

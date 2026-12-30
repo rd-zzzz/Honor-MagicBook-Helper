@@ -690,12 +690,7 @@ internal sealed class SettingsPage : ControlPanelPage
                 return;
 
             _selfTestReport = report;
-            SetStatus(_selfTestStatus, string.Format(
-                L.T("Готово · поддерживается {0} · не поддерживается {1} · внимание {2}",
-                    "Done · supported {0} · unsupported {1} · attention {2}",
-                    "已完成 · 支持 {0} 项 · 不支持 {1} 项 · 需关注 {2} 项"),
-                report.SupportedCount, report.UnsupportedCount, report.AttentionCount),
-                AppTheme.Accent);
+            SetStatus(_selfTestStatus, FormatSelfTestSummary(report), AppTheme.Accent);
         }
         catch (TimeoutException)
         {
@@ -730,6 +725,24 @@ internal sealed class SettingsPage : ControlPanelPage
                 _selfTestOpen.Enabled = hasReport;
             }
         }
+    }
+
+    private static string FormatSelfTestSummary(SelfTestReport report)
+    {
+        var parts = new List<string>
+        {
+            L.T("Готово", "Done", "已完成"),
+            string.Format(L.T("поддерживается {0}", "supported {0}", "支持 {0}"), report.SupportedCount),
+            string.Format(L.T("не поддерживается {0}", "unsupported {0}", "不支持 {0}"), report.UnsupportedCount)
+        };
+        if (report.NotPresentCount > 0)
+            parts.Add(string.Format(L.T("отсутствует {0}", "not present {0}", "未检测到 {0}"), report.NotPresentCount));
+        if (report.UnavailableCount > 0)
+            parts.Add(string.Format(L.T("недоступно {0}", "unavailable {0}", "暂不可用 {0}"), report.UnavailableCount));
+        if (report.UnverifiedCount > 0)
+            parts.Add(string.Format(L.T("не подтверждено {0}", "unverified {0}", "待验证 {0}"), report.UnverifiedCount));
+        parts.Add(string.Format(L.T("внимание {0}", "attention {0}", "需关注 {0}"), report.AttentionCount));
+        return string.Join(" · ", parts);
     }
 
     private void CopySelfTestReport()

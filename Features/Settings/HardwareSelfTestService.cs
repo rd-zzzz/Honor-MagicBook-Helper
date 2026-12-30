@@ -6,12 +6,40 @@ using Microsoft.Win32;
 
 namespace HonorMagicBookHelper;
 
+internal enum SelfTestStatus
+{
+    Supported,
+    Unsupported,
+    NotPresent,
+    Unavailable,
+    Unverified,
+    Attention
+}
+
+internal readonly record struct SelfTestCounts(
+    int Supported,
+    int Unsupported,
+    int NotPresent,
+    int Unavailable,
+    int Unverified,
+    int Attention);
+
+internal readonly record struct EdidSummary(
+    string ManufacturerId,
+    ushort ProductCode,
+    string? DisplayName,
+    bool HasValidChromaticity,
+    string ChromaticitySummary);
+
 internal sealed record SelfTestReport(
     int SupportedCount,
     int UnsupportedCount,
     int AttentionCount,
     string FilePath,
-    string ReportText);
+    string ReportText,
+    int NotPresentCount = 0,
+    int UnavailableCount = 0,
+    int UnverifiedCount = 0);
 
 /// <summary>
 /// Performs a strictly read-only, offline compatibility self-test across WMI, ACPI, HID,
@@ -52,6 +80,12 @@ internal static class HardwareSelfTestService
     /// </summary>
     internal static Func<IReadOnlyList<uint>>? UnknownEventCodesProvider { get; set; }
 
+    /// <summary>
+    /// Optional provider for observed known diagnostic WMI events (such as 0x2B4 auto backlight
+    /// and 0x2E0-0x2E3 magnetic camera slot/orientation notices).
+    /// </summary>
+    internal static Func<IReadOnlyList<uint>>? DiagnosticEventCodesProvider { get; set; }
+
     internal static Task<SelfTestReport> RunAsync()
     {
         lock (RunGate)
@@ -84,6 +118,9 @@ internal static class HardwareSelfTestService
     {
         var supported = 0;
         var unsupported = 0;
+        var notPresent = 0;
+        var unavailable = 0;
+        var unverified = 0;
         var attention = 0;
         var lines = new List<string>();
         var sanitizedMachineInfo = ReadSystemIdentity();
@@ -105,6 +142,24 @@ internal static class HardwareSelfTestService
         {
             unsupported++;
             lines.Add($"- [--] {area}: {Sanitize(detail)}");
+        }
+
+        void AddNotPresent(string area, string detail)
+        {
+            notPresent++;
+            lines.Add($"- [NP] {area}: {Sanitize(detail)}");
+        }
+
+        void AddUnavailable(string area, string detail)
+        {
+            unavailable++;
+            lines.Add($"- [UA] {area}: {Sanitize(detail)}");
+        }
+
+        void AddUnverified(string area, string detail)
+        {
+            unverified++;
+            lines.Add($"- [UV] {area}: {Sanitize(detail)}");
         }
 
         void AddAttention(string area, string detail)
@@ -129,15 +184,7 @@ internal static class HardwareSelfTestService
         AddNote($"BIOS: {sanitizedMachineInfo.BiosVersion}");
         var cpuName = SafeCall(ReadProcessorName, out _);
         AddNote($"CPU: {FormatCpuSummary(cpuName)}");
-        var templatePrefix = DriverUpdateService.ExtractTemplateModelPrefix(sanitizedMachineInfo.Model);
-        var cpuTiers = DriverUpdateService.ExtractProcessorTiers(cpuName);
-        if (templatePrefix is { } prefix)
-        {
-            var tierText = cpuTiers.Count > 0
-                ? string.Join(',', cpuTiers.OrderBy(tier => tier, StringComparer.OrdinalIgnoreCase))
-                : "unknown";
-            AddNote($"Driver catalog hint: template={prefix.Family}-{prefix.Series}XX, cpuTier={tierText}");
-        }
+        AddNote($"Driver catalog hint: {DriverUpdateService.DescribeMachineCatalogHint(sanitizedMachineInfo.Model, sanitizedMachineInfo.DeviceTypeEx, sanitizedMachineInfo.CVersion, cpuName)}");
         AddNote($"Language: {L.Language}, System theme: {(SystemTheme.IsDark ? "Dark" : "Light")}");
 
         var elevated = IsProcessElevated();
@@ -145,9 +192,9 @@ internal static class HardwareSelfTestService
         if (tasksAvailable)
             AddOk("Privileged task", $"registered (process elevated={elevated})");
         else if (taskErr is null)
-            AddAttention("Privileged task", $"not registered yet (process elevated={elevated})");
+            AddUnavailable("Privileged task", $"not registered yet (process elevated={elevated})");
         else
-            AddAttention("Privileged task", $"check failed ({taskErr})");
+            AddUnavailable("Privileged task", $"check failed ({taskErr})");
 
         // --- Honor services ---
         try
@@ -174,8 +221,36 @@ internal static class HardwareSelfTestService
 
         // --- WMI / ACPI / Sensors ---
         AddSection("WMI / ACPI & Power");
-        var wmiDirectAccessible = ProbeHonorWmi(AddOk, AddUnsupported, AddAttention);
-        ProbeAcpiAcl(wmiDirectAccessible, AddOk, AddAttention);
+        var wmiDirectAccessible = ProbeHonorWmi(AddOk, AddUnsupported, AddUnavailable, AddAttention);
+        ProbeAcpiAcl(wmiDirectAccessible, AddOk, AddUnavailable);
+
+        var deviceState = DeviceState.Read();
+        if (deviceState.Capabilities is { } capabilities)
+        {
+            AddNote($"Capability snapshot: fresh={capabilities.IsFresh}, verifiedPerfModel={capabilities.IsVerifiedPerformanceModel}");
+            foreach (var capLine in capabilities.FormatSummaryLines())
+                AddNote(capLine);
+
+            var perfWrite = capabilities.Get(HardwareFeature.PerformanceMode).Write;
+            var perfDetail = capabilities.Get(HardwareFeature.PerformanceMode).Reason ?? "no extra note";
+            switch (perfWrite)
+            {
+                case HardwareCapabilityState.Supported:
+                    AddOk("Performance mode write (0x0F04)", perfDetail);
+                    break;
+                case HardwareCapabilityState.Unsupported:
+                    AddUnsupported("Performance mode write (0x0F04)", perfDetail);
+                    break;
+                case HardwareCapabilityState.Unavailable:
+                    AddUnavailable("Performance mode write (0x0F04)", perfDetail);
+                    break;
+                default:
+                    AddUnverified("Performance mode write (0x0F04)", perfDetail);
+                    break;
+            }
+        }
+
+        ProbeAmbientLightSensor(AddNotPresent, AddUnavailable, AddUnverified);
 
         var wmiBrightness = SafeCall(BrightnessController.Read, out var brightErr);
         if (wmiBrightness is { } lvl)
@@ -189,7 +264,7 @@ internal static class HardwareSelfTestService
         if (batteryWatts is { } watts)
             AddOk("Battery telemetry", FormatWatts(watts));
         else
-            AddUnsupported("Battery telemetry", "unavailable");
+            AddUnavailable("Battery telemetry", "unavailable");
 
         if (SafeCall(PowerSensors.ProcessorAvailable, out _))
         {
@@ -208,7 +283,7 @@ internal static class HardwareSelfTestService
             AddOk("Battery capacity", $"full={cap.FullChargeMilliwattHours} mWh, design={cap.DesignMilliwattHours} mWh, health={cap.HealthPercent}%{cycleText}");
         }
         else
-            AddUnsupported("Battery capacity", "unavailable");
+            AddUnavailable("Battery capacity", "unavailable");
 
         var scheme = WindowsPowerModeController.GetActiveScheme();
         var overlay = WindowsPowerModeController.IsOverlaySupported;
@@ -224,19 +299,20 @@ internal static class HardwareSelfTestService
 
         // --- HID & Input ---
         AddSection("HID & Input");
-        ProbeHidSubsystems(AddOk, AddUnsupported, AddAttention);
+        ProbeHidSubsystems(AddOk, AddUnsupported, AddNotPresent, AddUnavailable, AddUnverified, AddAttention);
 
         // --- Display / Color / DDC-CI ---
         AddSection("Display, Colour & DDC/CI");
-        ProbeDisplaySubsystems(AddOk, AddUnsupported, AddAttention);
+        ProbeDisplaySubsystems(AddOk, AddUnsupported, AddNotPresent, AddUnavailable, AddAttention);
 
         // --- Audio ---
         AddSection("Audio");
+        ProbeAudioComponents(AddNotPresent, AddUnavailable, AddUnverified);
         var speakerProbe = SafeCallStructWithTimeout(
             SpeakerEffectController.ProbeForSelfTest, RpcProbeTimeout, out var speakerTimedOut, out var speakerProbeError);
         if (speakerTimedOut)
         {
-            AddAttention("Speaker effect presets", "probe timed out");
+            AddUnavailable("Speaker effect presets", "probe timed out");
         }
         else if (speakerProbe is { } speaker && speaker.Backend != SpeakerBackendKind.None)
         {
@@ -251,14 +327,17 @@ internal static class HardwareSelfTestService
         else
         {
             var detail = speakerProbe?.Detail ?? $"unavailable ({speakerProbeError})";
-            AddUnsupported("Speaker effect presets", detail);
+            if (speakerProbeError is not null)
+                AddUnavailable("Speaker effect presets", detail);
+            else
+                AddUnsupported("Speaker effect presets", detail);
         }
 
         var microphoneProbe = SafeCallStructWithTimeout(
             MicrophoneSceneController.ProbeForSelfTest, RpcProbeTimeout, out var microphoneTimedOut, out var microphoneProbeError);
         if (microphoneTimedOut)
         {
-            AddAttention("Microphone pickup scenes", "probe timed out");
+            AddUnavailable("Microphone pickup scenes", "probe timed out");
         }
         else if (microphoneProbe is { } microphone && microphone.Backend != MicrophoneBackendKind.None)
         {
@@ -272,14 +351,17 @@ internal static class HardwareSelfTestService
         else
         {
             var detail = microphoneProbe?.Detail ?? $"unavailable ({microphoneProbeError})";
-            AddUnsupported("Microphone pickup scenes", detail);
+            if (microphoneProbeError is not null)
+                AddUnavailable("Microphone pickup scenes", detail);
+            else
+                AddUnsupported("Microphone pickup scenes", detail);
         }
 
         var callNoiseProbe = SafeCallStructWithTimeout(
             CallNoiseReductionController.ProbeForSelfTest, RpcProbeTimeout, out var callNoiseTimedOut, out var callNoiseProbeError);
         if (callNoiseTimedOut)
         {
-            AddAttention("Call noise reduction", "probe timed out");
+            AddUnavailable("Call noise reduction", "probe timed out");
         }
         else if (callNoiseProbe is { } callNoise && callNoise.Backend != CallNoiseReductionBackendKind.None)
         {
@@ -292,15 +374,19 @@ internal static class HardwareSelfTestService
         else
         {
             var detail = callNoiseProbe?.Detail ?? $"unavailable ({callNoiseProbeError})";
-            AddUnsupported("Call noise reduction", detail);
+            if (callNoiseProbeError is not null)
+                AddUnavailable("Call noise reduction", detail);
+            else
+                AddUnsupported("Call noise reduction", detail);
         }
 
-        // --- Summary footer ---
+        // --- Summary header ---
         var header = new List<string>
         {
             "# Honor MagicBook Helper Compatibility Self-Test Report",
-            $"Summary: Supported={supported}, Unsupported={unsupported}, Attention={attention}",
-            "Privacy: Serial numbers, usernames, hostnames, user paths and personal audio names omitted."
+            $"Summary: Supported={supported}, Unsupported={unsupported}, NotPresent={notPresent}, Unavailable={unavailable}, Unverified={unverified}, Attention={attention}",
+            "Tags: [OK]=Supported [--]=Unsupported [NP]=NotPresent [UA]=Unavailable [UV]=Unverified [!]=Attention",
+            "Privacy: Serial numbers, EDID serials, full USB paths, usernames, hostnames, user paths and personal audio names omitted."
         };
         header.AddRange(lines);
         var reportText = string.Join(Environment.NewLine, header) + Environment.NewLine;
@@ -308,12 +394,15 @@ internal static class HardwareSelfTestService
         var outputPath = ReportPath;
         WriteReportAtomically(outputPath, reportText, generation);
 
-        return new SelfTestReport(supported, unsupported, attention, outputPath, reportText);
+        return new SelfTestReport(
+            supported, unsupported, attention, outputPath, reportText,
+            notPresent, unavailable, unverified);
     }
 
     private static bool ProbeHonorWmi(
         Action<string, string> addOk,
         Action<string, string> addUnsupported,
+        Action<string, string> addUnavailable,
         Action<string, string> addAttention)
     {
         var classFound = false;
@@ -335,12 +424,12 @@ internal static class HardwareSelfTestService
         {
             var state = DeviceState.Read();
             var snapshotInfo = state.HasHardwareState ? "cached telemetry fresh" : "no live direct access without elevation";
-            addAttention("BIOS WMI (OemWMIMethod)", $"present, direct user read denied ({snapshotInfo})");
+            addUnavailable("BIOS WMI (OemWMIMethod)", $"present, direct user read denied ({snapshotInfo})");
             return false;
         }
         catch (Exception exception)
         {
-            addAttention("BIOS WMI (OemWMIMethod)", $"query error ({exception.Message})");
+            addUnavailable("BIOS WMI (OemWMIMethod)", $"query error ({exception.Message})");
             return false;
         }
 
@@ -370,11 +459,11 @@ internal static class HardwareSelfTestService
         {
             var state = DeviceState.Read();
             var snapshotInfo = state.HasHardwareState ? "cached telemetry fresh" : "no live direct access without elevation";
-            addAttention("BIOS WMI (OemWMIMethod)", $"present, direct user read denied ({snapshotInfo})");
+            addUnavailable("BIOS WMI (OemWMIMethod)", $"present, direct user read denied ({snapshotInfo})");
         }
         catch (Exception exception)
         {
-            addAttention("BIOS WMI (OemWMIMethod)", $"call error ({exception.Message})");
+            addUnavailable("BIOS WMI (OemWMIMethod)", $"call error ({exception.Message})");
         }
 
         if (directAccessible)
@@ -395,17 +484,18 @@ internal static class HardwareSelfTestService
             }
             catch (Exception exception)
             {
-                addAttention("Lid-open power-on (0x1E06)", $"call error ({exception.Message})");
+                addUnavailable("Lid-open power-on (0x1E06)", $"call error ({exception.Message})");
             }
 
-            ProbeReadOnlyWmiCommands(addOk, addUnsupported, addAttention);
+            ProbeReadOnlyWmiCommands(addOk, AddUnsupportedFromWmi, addUnavailable);
         }
         else
         {
-            AppendCachedSnapshotSummary(addOk, addUnsupported);
+            AppendCachedSnapshotSummary(addOk, addUnavailable);
         }
 
         AppendUnknownEventCodes(addOk, addUnsupported);
+        AppendDiagnosticEventCodes(addOk, addUnsupported);
 
         if (HardwareSettings.FnLockSupported is { } fnLockKnown)
         {
@@ -424,9 +514,11 @@ internal static class HardwareSelfTestService
         }
 
         return directAccessible;
+
+        void AddUnsupportedFromWmi(string area, string detail) => addUnsupported(area, detail);
     }
 
-    private static void ProbeAcpiAcl(bool wmiDirectAccessible, Action<string, string> addOk, Action<string, string> addAttention)
+    private static void ProbeAcpiAcl(bool wmiDirectAccessible, Action<string, string> addOk, Action<string, string> addUnavailable)
     {
         if (wmiDirectAccessible)
         {
@@ -441,17 +533,50 @@ internal static class HardwareSelfTestService
             if (hasAcl)
                 addOk("ACPI-WMI direct ACL", "custom security descriptor present");
             else
-                addAttention("ACPI-WMI direct ACL", "not granted yet (brightness/Fn key fallback applies)");
+                addUnavailable("ACPI-WMI direct ACL", "not granted yet (brightness/Fn key fallback applies)");
         }
         catch (Exception exception)
         {
-            addAttention("ACPI-WMI direct ACL", $"restricted or not granted ({exception.Message})");
+            addUnavailable("ACPI-WMI direct ACL", $"restricted or not granted ({exception.Message})");
+        }
+    }
+
+    private static void ProbeAmbientLightSensor(
+        Action<string, string> addNotPresent,
+        Action<string, string> addUnavailable,
+        Action<string, string> addUnverified)
+    {
+        try
+        {
+            var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using var searcher = new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass='Sensor' OR PNPDeviceID LIKE '%ACPI0008%'");
+            using var results = searcher.Get();
+            foreach (ManagementBaseObject item in results)
+            {
+                using (item)
+                {
+                    foreach (var token in ExtractAlsHardwareTokens(item["PNPDeviceID"]?.ToString(), item["Name"]?.ToString()))
+                        tokens.Add(token);
+                }
+            }
+
+            if (tokens.Count > 0)
+                addUnverified("Ambient light sensor", $"present ({string.Join(", ", tokens.OrderBy(t => t, StringComparer.OrdinalIgnoreCase).Take(6))}), live read backend pending");
+            else
+                addNotPresent("Ambient light sensor", "none detected");
+        }
+        catch (Exception exception)
+        {
+            addUnavailable("Ambient light sensor", $"probe failed ({exception.Message})");
         }
     }
 
     private static void ProbeHidSubsystems(
         Action<string, string> addOk,
         Action<string, string> addUnsupported,
+        Action<string, string> addNotPresent,
+        Action<string, string> addUnavailable,
+        Action<string, string> addUnverified,
         Action<string, string> addAttention)
     {
         try
@@ -474,21 +599,30 @@ internal static class HardwareSelfTestService
             }
             else
             {
+                var readOnlyCandidate = hidDevices
+                    .Where(dev => dev.VendorId == 0x27C6 && dev.ProductId == 0x01E0)
+                    .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4} (UP=0x{dev.UsagePage:X4}/U=0x{dev.Usage:X4}, In={dev.InputReportLength}/Out={dev.OutputReportLength})")
+                    .Distinct()
+                    .ToList();
                 var candidates = hidDevices
                     .Where(dev => (dev.UsagePage == 0x000D && dev.Usage == 0x0005)
                         || (dev.UsagePage == 0xFF00 && dev.VendorId != 0))
-                    .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4} (UP=0x{dev.UsagePage:X4}/U=0x{dev.Usage:X4})")
+                    .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4} (UP=0x{dev.UsagePage:X4}/U=0x{dev.Usage:X4}, In={dev.InputReportLength}/Out={dev.OutputReportLength})")
                     .Distinct()
                     .Take(8)
                     .ToList();
                 var candidateNote = candidates.Count > 0 ? $"; candidates: {string.Join(", ", candidates)}" : string.Empty;
-                addUnsupported("Touchpad vendor HID",
-                    $"not matched (total HID interfaces scanned: {hidDevices.Count}; {discoveryNote}{candidateNote})");
+                if (readOnlyCandidate.Count > 0)
+                    addUnverified("Touchpad vendor HID",
+                        $"read-only candidate seen ({string.Join(", ", readOnlyCandidate)}), writes disabled; {discoveryNote}{candidateNote}");
+                else
+                    addUnsupported("Touchpad vendor HID",
+                        $"not matched (total HID interfaces scanned: {hidDevices.Count}; {discoveryNote}{candidateNote})");
             }
         }
         catch (Exception exception)
         {
-            addAttention("Touchpad vendor HID", $"scan failed ({exception.Message})");
+            addUnavailable("Touchpad vendor HID", $"scan failed ({exception.Message})");
         }
 
         try
@@ -508,20 +642,22 @@ internal static class HardwareSelfTestService
             }
             else
             {
-                addUnsupported("HID Touchscreen", "not present");
+                addNotPresent("HID Touchscreen", "not present");
             }
         }
         catch (Exception exception)
         {
-            addAttention("HID Touchscreen", $"probe failed ({exception.Message})");
+            addUnavailable("HID Touchscreen", $"probe failed ({exception.Message})");
         }
 
-        ProbeCameraAndAudioIds(addOk, addUnsupported, addAttention);
+        ProbeCameraAndAudioIds(addOk, addNotPresent, addUnavailable);
     }
 
     private static void ProbeDisplaySubsystems(
         Action<string, string> addOk,
         Action<string, string> addUnsupported,
+        Action<string, string> addNotPresent,
+        Action<string, string> addUnavailable,
         Action<string, string> addAttention)
     {
         var topologyOk = false;
@@ -559,22 +695,24 @@ internal static class HardwareSelfTestService
         else
         {
             var reason = topologyError ?? "unknown error";
-            addAttention("Active display topology", $"query failed ({reason})");
-            addAttention("Built-in refresh rates", $"display topology query failed ({reason})");
+            addUnavailable("Active display topology", $"query failed ({reason})");
+            addUnavailable("Built-in refresh rates", $"display topology query failed ({reason})");
         }
+
+        ProbeEdidDiagnostics(addOk, addUnsupported, addNotPresent, addUnavailable);
 
         var externalMonitors = SafeCall(ExternalMonitorBrightness.ProbeAll, out var ddcErr) ?? [];
         if (ddcErr is not null)
         {
-            addAttention("External DDC/CI brightness", ddcErr);
+            addUnavailable("External DDC/CI brightness", ddcErr);
         }
         else if (externalMonitors.Count == 0 && !topologyOk)
         {
-            addAttention("External DDC/CI brightness", $"display topology query failed ({topologyError ?? "unknown error"})");
+            addUnavailable("External DDC/CI brightness", $"display topology query failed ({topologyError ?? "unknown error"})");
         }
         else if (externalMonitors.Count == 0)
         {
-            addUnsupported("External DDC/CI brightness", "no external monitor connected");
+            addNotPresent("External DDC/CI brightness", "no external monitor connected");
         }
         else
         {
@@ -602,7 +740,7 @@ internal static class HardwareSelfTestService
         }
 
         if (!hdrOk)
-            addAttention("Advanced colour / HDR", $"query failed ({hdrError ?? "unknown error"})");
+            addUnavailable("Advanced colour / HDR", $"query failed ({hdrError ?? "unknown error"})");
         else if (hdr)
             addAttention("Advanced colour / HDR", "enabled (blocks gamma ramp / 3D LUT eye-comfort)");
         else
@@ -637,7 +775,7 @@ internal static class HardwareSelfTestService
 
         var (adlAvailable, adlSummary) = SafeCall(AmdAdlWhitePoint.ProbeDiagnostics, out var adlErr);
         if (adlErr is not null)
-            addAttention("AMD ADL white-point", adlErr);
+            addUnavailable("AMD ADL white-point", adlErr);
         else if (adlAvailable)
             addOk("AMD ADL white-point", adlSummary);
         else
@@ -649,7 +787,99 @@ internal static class HardwareSelfTestService
         else if (gammaTotal > 0)
             addAttention("Display GammaRamp", $"readable on {gammaReadable}/{gammaTotal} screen(s)");
         else
-            addUnsupported("Display GammaRamp", "no desktop screens found");
+            addNotPresent("Display GammaRamp", "no desktop screens found");
+    }
+
+    private static void ProbeEdidDiagnostics(
+        Action<string, string> addOk,
+        Action<string, string> addUnsupported,
+        Action<string, string> addNotPresent,
+        Action<string, string> addUnavailable)
+    {
+        try
+        {
+            var summaries = new List<EdidSummary>();
+            using var displayRoot = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\DISPLAY");
+            if (displayRoot is not null)
+            {
+                foreach (var modelKeyName in displayRoot.GetSubKeyNames())
+                {
+                    using var modelKey = displayRoot.OpenSubKey(modelKeyName);
+                    if (modelKey is null)
+                        continue;
+
+                    foreach (var instanceName in modelKey.GetSubKeyNames())
+                    {
+                        using var parameters = modelKey.OpenSubKey($@"{instanceName}\Device Parameters");
+                        if (parameters?.GetValue("EDID") is byte[] edid && ParseEdidSummary(edid) is { } summary)
+                            summaries.Add(summary);
+                    }
+                }
+            }
+
+            var distinct = summaries
+                .GroupBy(item => (item.ManufacturerId, item.ProductCode, item.DisplayName))
+                .Select(group => group.First())
+                .Take(6)
+                .ToList();
+            if (distinct.Count == 0)
+            {
+                addNotPresent("Display EDID chromaticity", "no EDID blocks readable");
+                return;
+            }
+
+            var description = string.Join("; ", distinct.Select(item =>
+            {
+                var namePart = string.IsNullOrWhiteSpace(item.DisplayName) ? string.Empty : $" {item.DisplayName}";
+                return $"{item.ManufacturerId}/0x{item.ProductCode:X4}{namePart} ({item.ChromaticitySummary})";
+            }));
+            if (distinct.Any(item => item.HasValidChromaticity))
+                addOk("Display EDID chromaticity", description);
+            else
+                addUnsupported("Display EDID chromaticity", description);
+        }
+        catch (Exception exception)
+        {
+            addUnavailable("Display EDID chromaticity", $"probe failed ({exception.Message})");
+        }
+    }
+
+    private static void ProbeAudioComponents(
+        Action<string, string> addNotPresent,
+        Action<string, string> addUnavailable,
+        Action<string, string> addUnverified)
+    {
+        try
+        {
+            var evidence = new List<string>();
+            using (var searcher = new ManagementObjectSearcher(
+                "SELECT Name, Manufacturer FROM Win32_PnPEntity WHERE PNPClass='MEDIA' OR PNPClass='AudioProcessingObject' OR PNPClass='SoftwareComponent'"))
+            using (var results = searcher.Get())
+            {
+                foreach (ManagementBaseObject item in results)
+                {
+                    using (item)
+                    {
+                        var name = item["Name"]?.ToString();
+                        var maker = item["Manufacturer"]?.ToString();
+                        if (!string.IsNullOrWhiteSpace(name))
+                            evidence.Add(name);
+                        if (!string.IsNullOrWhiteSpace(maker))
+                            evidence.Add(maker);
+                    }
+                }
+            }
+
+            var found = DetectAudioComponentNames(evidence);
+            if (found.Count > 0)
+                addUnverified("Audio component hints", $"{string.Join(", ", found)} (presence only; live effect status probed separately)");
+            else
+                addNotPresent("Audio component hints", "no Histen/Awinic/Nahimic/DTS/ForteMedia/Senary/Elevoc component names matched");
+        }
+        catch (Exception exception)
+        {
+            addUnavailable("Audio component hints", $"probe failed ({exception.Message})");
+        }
     }
 
     private static void ProbeReadOnlyWmiCommands(
@@ -834,10 +1064,31 @@ internal static class HardwareSelfTestService
         }
     }
 
+    private static void AppendDiagnosticEventCodes(
+        Action<string, string> addOk,
+        Action<string, string> addUnsupported)
+    {
+        try
+        {
+            var codes = DiagnosticEventCodesProvider?.Invoke() ?? [];
+            if (codes.Count == 0)
+            {
+                addUnsupported("Observed diagnostic OemWMIEvent", "none this session");
+                return;
+            }
+
+            addOk("Observed diagnostic OemWMIEvent", string.Join(", ", codes.Select(code => $"0x{code:X}")));
+        }
+        catch (Exception exception)
+        {
+            addUnsupported("Observed diagnostic OemWMIEvent", $"unavailable ({exception.Message})");
+        }
+    }
+
     private static void ProbeCameraAndAudioIds(
         Action<string, string> addOk,
-        Action<string, string> addUnsupported,
-        Action<string, string> addAttention)
+        Action<string, string> addNotPresent,
+        Action<string, string> addUnavailable)
     {
         try
         {
@@ -850,11 +1101,11 @@ internal static class HardwareSelfTestService
                 addOk("Camera IDs & ASvidDMFT",
                     $"ids={(cameraIds.Count > 0 ? string.Join(", ", cameraIds) : "none")}, ASvidDMFT={(hasAsvid ? "present" : "absent")}");
             else
-                addUnsupported("Camera IDs & ASvidDMFT", "none detected");
+                addNotPresent("Camera IDs & ASvidDMFT", "none detected");
         }
         catch (Exception exception)
         {
-            addAttention("Camera IDs & ASvidDMFT", $"probe failed ({exception.Message})");
+            addUnavailable("Camera IDs & ASvidDMFT", $"probe failed ({exception.Message})");
         }
 
         try
@@ -863,12 +1114,138 @@ internal static class HardwareSelfTestService
             if (audioIds.Count > 0)
                 addOk("Audio hardware IDs", string.Join(", ", audioIds));
             else
-                addUnsupported("Audio hardware IDs", "none detected");
+                addNotPresent("Audio hardware IDs", "none detected");
         }
         catch (Exception exception)
         {
-            addAttention("Audio hardware IDs", $"probe failed ({exception.Message})");
+            addUnavailable("Audio hardware IDs", $"probe failed ({exception.Message})");
         }
+    }
+
+    /// <summary>
+    /// Extracts sanitized tokens for ambient light sensors without exposing full instance paths.
+    /// </summary>
+    internal static IReadOnlyList<string> ExtractAlsHardwareTokens(string? pnpDeviceId, string? name)
+    {
+        var isAls = (!string.IsNullOrWhiteSpace(pnpDeviceId)
+                && pnpDeviceId.Contains("ACPI0008", StringComparison.OrdinalIgnoreCase))
+            || (!string.IsNullOrWhiteSpace(name)
+                && (name.Contains("Ambient Light", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("Light Sensor", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("Illuminance", StringComparison.OrdinalIgnoreCase)
+                    || System.Text.RegularExpressions.Regex.IsMatch(name, @"\bALS\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
+        if (!isAls)
+            return [];
+
+        var tokens = new List<string>();
+        if (!string.IsNullOrWhiteSpace(pnpDeviceId)
+            && pnpDeviceId.Contains("ACPI0008", StringComparison.OrdinalIgnoreCase))
+            tokens.Add("ACPI0008");
+        tokens.AddRange(ExtractHardwareIdTokens(pnpDeviceId));
+        return tokens.Count > 0
+            ? tokens.Distinct(StringComparer.Ordinal).ToArray()
+            : ["SENSOR_ALS"];
+    }
+
+    /// <summary>
+    /// Parses a base 128-byte EDID block strictly skipping binary serial bytes (12-15) and
+    /// ASCII serial descriptors (tag 0xFF) so no panel serial number enters reports.
+    /// </summary>
+    internal static EdidSummary? ParseEdidSummary(ReadOnlySpan<byte> edid)
+    {
+        if (edid.Length < 128)
+            return null;
+
+        // Standard 8-byte EDID header.
+        if (edid[0] != 0x00 || edid[1] != 0xFF || edid[2] != 0xFF || edid[3] != 0xFF
+            || edid[4] != 0xFF || edid[5] != 0xFF || edid[6] != 0xFF || edid[7] != 0x00)
+            return null;
+
+        var rawMfg = (edid[8] << 8) | edid[9];
+        var c1 = (char)(((rawMfg >> 10) & 0x1F) + 'A' - 1);
+        var c2 = (char)(((rawMfg >> 5) & 0x1F) + 'A' - 1);
+        var c3 = (char)((rawMfg & 0x1F) + 'A' - 1);
+        var manufacturer = new string([c1, c2, c3]);
+        var productCode = (ushort)(edid[10] | (edid[11] << 8));
+
+        string? displayName = null;
+        for (var offset = 54; offset <= 108; offset += 18)
+        {
+            // Only inspect descriptor tag 0xFC (monitor name); skip 0xFF (serial) and 0xFE (arbitrary text).
+            if (edid[offset] == 0x00 && edid[offset + 1] == 0x00 && edid[offset + 2] == 0x00
+                && edid[offset + 3] == 0xFC && edid[offset + 4] == 0x00)
+            {
+                var chars = new StringBuilder(13);
+                for (var i = 5; i < 18; i++)
+                {
+                    var b = edid[offset + i];
+                    if (b == 0x0A || b == 0x00)
+                        break;
+                    if (b >= 0x20 && b <= 0x7E)
+                        chars.Append((char)b);
+                }
+                var cleaned = chars.ToString().Trim();
+                if (cleaned.Length > 0)
+                    displayName = cleaned.Length > 24 ? cleaned[..24] : cleaned;
+            }
+        }
+
+        var rgLow = edid[25];
+        var bwLow = edid[26];
+        var rx = ((edid[27] << 2) | ((rgLow >> 6) & 0x03)) / 1024.0;
+        var ry = ((edid[28] << 2) | ((rgLow >> 4) & 0x03)) / 1024.0;
+        var gx = ((edid[29] << 2) | ((rgLow >> 2) & 0x03)) / 1024.0;
+        var gy = ((edid[30] << 2) | (rgLow & 0x03)) / 1024.0;
+        var bx = ((edid[31] << 2) | ((bwLow >> 6) & 0x03)) / 1024.0;
+        var by = ((edid[32] << 2) | ((bwLow >> 4) & 0x03)) / 1024.0;
+        var wx = ((edid[33] << 2) | ((bwLow >> 2) & 0x03)) / 1024.0;
+        var wy = ((edid[34] << 2) | (bwLow & 0x03)) / 1024.0;
+
+        var inRange = rx is > 0 and < 1 && ry is > 0 and < 1
+            && gx is > 0 and < 1 && gy is > 0 and < 1
+            && bx is > 0 and < 1 && by is > 0 and < 1
+            && wx is >= 0.2 and <= 0.45 && wy is >= 0.2 and <= 0.45;
+        var triangleArea = 0.5 * Math.Abs(rx * (gy - by) + gx * (by - ry) + bx * (ry - gy));
+        var valid = inRange && triangleArea > 0.02;
+        var summary = valid
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"chroma=valid R({rx:0.000},{ry:0.000}) G({gx:0.000},{gy:0.000}) B({bx:0.000},{by:0.000}) W({wx:0.000},{wy:0.000})")
+            : "chroma=invalid";
+        return new EdidSummary(manufacturer, productCode, displayName, valid, summary);
+    }
+
+    internal static IReadOnlyList<string> DetectAudioComponentNames(IEnumerable<string> evidence)
+    {
+        var known = new[] { "Awinic", "Histen", "Nahimic", "DTS", "ForteMedia", "Senary", "Elevoc" };
+        var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var text in evidence)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                continue;
+            foreach (var name in known)
+            {
+                if (name.Equals("DTS", StringComparison.OrdinalIgnoreCase)
+                    ? System.Text.RegularExpressions.Regex.IsMatch(text, @"\bDTS\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                    : text.Contains(name, StringComparison.OrdinalIgnoreCase))
+                    matched.Add(name);
+            }
+        }
+        return matched.OrderBy(item => item, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    internal static SelfTestCounts CountLineStatuses(string reportText)
+    {
+        int supported = 0, unsupported = 0, notPresent = 0, unavailable = 0, unverified = 0, attention = 0;
+        foreach (var rawLine in reportText.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (rawLine.StartsWith("- [OK] ", StringComparison.Ordinal)) supported++;
+            else if (rawLine.StartsWith("- [--] ", StringComparison.Ordinal)) unsupported++;
+            else if (rawLine.StartsWith("- [NP] ", StringComparison.Ordinal)) notPresent++;
+            else if (rawLine.StartsWith("- [UA] ", StringComparison.Ordinal)) unavailable++;
+            else if (rawLine.StartsWith("- [UV] ", StringComparison.Ordinal)) unverified++;
+            else if (rawLine.StartsWith("- [!] ", StringComparison.Ordinal)) attention++;
+        }
+        return new SelfTestCounts(supported, unsupported, notPresent, unavailable, unverified, attention);
     }
 
     private static List<string> QueryPnpHardwareIdTokens(string query)

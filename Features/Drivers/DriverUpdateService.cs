@@ -1376,9 +1376,15 @@ internal sealed partial class DriverUpdateService
                 IReadOnlyList<string> offerings;
                 var resolutionAmbiguous = false;
                 if (knownOfferings.Count > 0)
+                {
                     offerings = knownOfferings;
+                }
                 else
-                    (offerings, resolutionAmbiguous) = await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token);
+                {
+                    var match = await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token);
+                    offerings = match.Offerings;
+                    resolutionAmbiguous = match.Ambiguous;
+                }
 
                 if (resolutionAmbiguous)
                 {
@@ -1505,33 +1511,112 @@ internal sealed partial class DriverUpdateService
             }
         });
         var products = (await Task.WhenAll(productTasks)).SelectMany(items => items).ToList();
-        return MatchSupportOfferings(products, machine);
+        var diagnosis = EvaluateSupportMatch(products, machine);
+        if (diagnosis.Offerings.Count == 0)
+            AppLog.Info($"HONOR support match on {endpoint.CountryCode}: basis={diagnosis.Basis}, ambiguous={diagnosis.Ambiguous}, reason={diagnosis.Reason ?? "none"}");
+        return (diagnosis.Offerings, diagnosis.Ambiguous);
     }
 
     internal static (IReadOnlyList<string> Offerings, bool Ambiguous) MatchSupportOfferings(
         IReadOnlyList<SupportProduct> products,
         MachineIdentity machine)
+        => EvaluateSupportMatch(products, machine) is var diagnosis
+            ? (diagnosis.Offerings, diagnosis.Ambiguous)
+            : ([], false);
+
+    internal static SupportMatchDiagnosis EvaluateSupportMatch(
+        IReadOnlyList<SupportProduct> products,
+        MachineIdentity machine)
     {
-        var scored = products.Select(product => (Product: product, Score: ScoreProduct(product, machine)))
+        var machinePlatforms = ExtractProcessorPlatforms(machine.ProcessorName);
+        var machineYears = ExtractModelYears(
+            string.Join(' ', machine.Identifiers.Append(machine.DeviceName)));
+        var known = KnownSupportOfferings(machine);
+        if (known.Count > 0)
+            return new SupportMatchDiagnosis(known, false, "KnownOffering", null);
+
+        var identifiers = machine.Identifiers.Append(machine.DeviceName).ToArray();
+        var placeholder = identifiers.Select(ExtractUnverifiedPlaceholderCode).FirstOrDefault(code => code is not null);
+        var boards = ExtractConcreteBoardCodes(string.Join(' ', identifiers));
+        if (placeholder is not null)
+        {
+            // Marketing names, processor and memory cannot establish a board identity.
+            var family = placeholder[..3] + "-";
+            boards.RemoveWhere(code => !code.StartsWith(family, StringComparison.OrdinalIgnoreCase));
+            if (boards.Count == 0)
+                return new SupportMatchDiagnosis([], false, "UnverifiedPlaceholder",
+                    $"generic placeholder {placeholder} has no verified catalog template");
+            products = products.Where(product => boards.Any(board => ContainsExactHardwareCode(product.Description, board))).ToArray();
+        }
+
+        var scored = products
+            .Select(product => (Product: product, Score: ScoreProduct(product, machine, machinePlatforms, machineYears)))
             .Where(item => item.Score >= 100)
             .OrderByDescending(item => item.Score)
             .ToList();
         if (scored.Count == 0)
-            return MatchTemplateOfferings(products, machine);
+        {
+            var templateResult = EvaluateTemplateMatch(products, machine, machinePlatforms, machineYears);
+            if (templateResult.Offerings.Count > 0 || templateResult.Ambiguous)
+                return templateResult;
+
+            return templateResult;
+        }
+
         var bestScore = scored[0].Score;
-        var bestOfferings = scored.Where(item => item.Score == bestScore)
+        var topCandidates = scored.Where(item => item.Score == bestScore).ToList();
+        var bestOfferings = topCandidates
             .Select(item => item.Product.OfferingCode)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (bestScore < 130 && bestOfferings.Count > 1)
+        if (bestOfferings.Count > 1)
         {
-            var templateMatch = MatchTemplateOfferings(products, machine);
-            if (templateMatch.Offerings.Count > 0 || templateMatch.Ambiguous)
-                return templateMatch;
-            if (ProcessorIdentityTokens(machine.ProcessorName).Count > 0)
-                return ([], true);
+            if (FindTieConflictReason(topCandidates.Select(item => item.Product).ToList()) is { } conflict)
+                return new SupportMatchDiagnosis([], true, "Ambiguous", conflict);
+
+            if (bestScore < 130)
+            {
+                var templateMatch = EvaluateTemplateMatch(products, machine, machinePlatforms, machineYears);
+                if (templateMatch.Offerings.Count > 0 || templateMatch.Ambiguous)
+                    return templateMatch;
+                if (ProcessorIdentityTokens(machine.ProcessorName).Count > 0)
+                    return new SupportMatchDiagnosis(
+                        [], true, "Ambiguous",
+                        "multiple offerings tied without an exact CPU token match");
+            }
         }
-        return (bestOfferings, false);
+        var exact = topCandidates.All(item => boards.Any(board => ContainsExactHardwareCode(item.Product.Description, board)));
+        return new SupportMatchDiagnosis(bestOfferings, false, exact ? "ExactHardwareCode" : "IdentifierMatch", null);
+    }
+
+    internal static string DescribeMachineCatalogHint(
+        string? model,
+        string? deviceTypeEx,
+        string? cVersion,
+        string? processorName)
+    {
+        var ids = new[] { model, deviceTypeEx, cVersion }
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var verifiedTemplate = ids.Select(ExtractTemplateModelPrefix).OfType<(string Family, string Series)>().FirstOrDefault();
+        var placeholder = ids.Select(ExtractUnverifiedPlaceholderCode).FirstOrDefault(code => code is not null);
+        var platforms = ExtractProcessorPlatforms(processorName);
+        var tiers = ExtractProcessorTiers(processorName);
+        var platformText = platforms.Count > 0
+            ? string.Join(',', platforms.OrderBy(item => item, StringComparer.OrdinalIgnoreCase))
+            : "unknown";
+        var tierText = tiers.Count > 0
+            ? string.Join(',', tiers.OrderBy(item => item, StringComparer.OrdinalIgnoreCase))
+            : "unknown";
+        if (placeholder is not null && !ExtractConcreteBoardCodes(string.Join(' ', ids))
+            .Any(board => board.StartsWith(placeholder[..3] + "-", StringComparison.OrdinalIgnoreCase)))
+            return $"basis=UnverifiedPlaceholder, placeholder={placeholder} (no prefix relaxation), platform={platformText}, cpuTier={tierText}";
+        if (verifiedTemplate.Family is not null)
+            return $"basis=VerifiedTemplate, template={verifiedTemplate.Family}-{verifiedTemplate.Series}XX, platform={platformText}, cpuTier={tierText}";
+        var hasSku = !string.IsNullOrWhiteSpace(cVersion) && !cVersion.Equals("Unknown", StringComparison.OrdinalIgnoreCase);
+        return $"basis={(hasSku ? "ExactIdentity" : "MissingSku")}, platform={platformText}, cpuTier={tierText}";
     }
 
     /// <summary>
@@ -1544,17 +1629,31 @@ internal sealed partial class DriverUpdateService
         IReadOnlyList<SupportProduct> products,
         MachineIdentity machine)
     {
+        var result = EvaluateTemplateMatch(
+            products,
+            machine,
+            ExtractProcessorPlatforms(machine.ProcessorName),
+            ExtractModelYears(string.Join(' ', machine.Identifiers.Append(machine.DeviceName))));
+        return (result.Offerings, result.Ambiguous);
+    }
+
+    private static SupportMatchDiagnosis EvaluateTemplateMatch(
+        IReadOnlyList<SupportProduct> products,
+        MachineIdentity machine,
+        HashSet<string> machinePlatforms,
+        HashSet<int> machineYears)
+    {
         var prefixes = machine.Identifiers
             .Select(ExtractTemplateModelPrefix)
             .OfType<(string Family, string Series)>()
             .Distinct()
             .ToList();
         if (prefixes.Count == 0)
-            return ([], false);
+            return new SupportMatchDiagnosis([], false, "NoMatch", null);
 
         var cpuTiers = ExtractProcessorTiers(machine.ProcessorName);
         if (cpuTiers.Count == 0)
-            return ([], false);
+            return new SupportMatchDiagnosis([], false, "MissingCpuTier", "CPU tier unknown for template fallback");
 
         var cpuTokens = ProcessorIdentityTokens(machine.ProcessorName);
         var candidates = new List<(SupportProduct Product, int Score, HashSet<string> ConcreteCodes)>();
@@ -1564,6 +1663,16 @@ internal sealed partial class DriverUpdateService
             if (concreteCodes.Count == 0)
                 continue;
 
+            var productPlatforms = ExtractProcessorPlatforms(product.Description);
+            if (machinePlatforms.Count > 0 && productPlatforms.Count > 0 && !productPlatforms.Overlaps(machinePlatforms))
+                continue;
+
+            var productYears = ExtractModelYears(product.Description);
+            if (machineYears.Count > 0 && productYears.Count > 0 && !productYears.Overlaps(machineYears))
+                continue;
+
+            if (HasProcessorConflict(machine.ProcessorName, product.Description))
+                continue;
             var productTiers = ExtractProcessorTiers(product.Description);
             if (productTiers.Count == 0 || !productTiers.SetEquals(cpuTiers))
                 continue;
@@ -1582,7 +1691,7 @@ internal sealed partial class DriverUpdateService
         }
 
         if (candidates.Count == 0)
-            return ([], false);
+            return new SupportMatchDiagnosis([], false, "NoMatch", null);
 
         var bestScore = candidates.Max(item => item.Score);
         var topCandidates = candidates.Where(item => item.Score == bestScore).ToList();
@@ -1590,19 +1699,27 @@ internal sealed partial class DriverUpdateService
             .Select(item => item.Product.OfferingCode)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (bestScore < 130 && bestOfferings.Count > 1)
+        if (bestOfferings.Count > 1)
         {
-            // Different concrete board codes (e.g. BRN-H56 vs BRN-H58) tied without an exact CPU
-            // token match are ambiguous upfront; identical board codes (e.g. 512GB vs 1TB) continue
-            // to HasConflictingTiedOfferings, which requires identical BIOS and driver versions.
-            var concreteModels = topCandidates
-                .SelectMany(item => item.ConcreteCodes)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (concreteModels.Count > 1)
-                return ([], true);
+            if (FindTieConflictReason(topCandidates.Select(item => item.Product).ToList()) is { } conflict)
+                return new SupportMatchDiagnosis([], true, "Ambiguous", conflict);
+
+            if (bestScore < 130)
+            {
+                // Different concrete board codes (e.g. BRN-H56 vs BRN-H58) tied without an exact CPU
+                // token match are ambiguous upfront; identical board codes (e.g. 512GB vs 1TB) continue
+                // to HasConflictingTiedOfferings, which requires identical BIOS and driver versions.
+                var concreteModels = topCandidates
+                    .SelectMany(item => item.ConcreteCodes)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (concreteModels.Count > 1)
+                    return new SupportMatchDiagnosis(
+                        [], true, "Ambiguous",
+                        $"multiple concrete board codes tied: {string.Join(", ", concreteModels)}");
+            }
         }
-        return (bestOfferings, false);
+        return new SupportMatchDiagnosis(bestOfferings, false, "VerifiedTemplate", null);
     }
 
     internal static (string Family, string Series)? ExtractTemplateModelPrefix(string? identifier)
@@ -1612,6 +1729,16 @@ internal sealed partial class DriverUpdateService
         var match = TemplateModelPattern().Match(identifier.Trim());
         return match.Success
             ? (match.Groups[1].Value.ToUpperInvariant(), match.Groups[2].Value.ToUpperInvariant())
+            : null;
+    }
+
+    internal static string? ExtractUnverifiedPlaceholderCode(string? identifier)
+    {
+        if (string.IsNullOrWhiteSpace(identifier))
+            return null;
+        var match = UnverifiedPlaceholderPattern().Match(identifier.Trim());
+        return match.Success
+            ? $"{match.Groups[1].Value.ToUpperInvariant()}-{match.Groups[2].Value.ToUpperInvariant()}"
             : null;
     }
 
@@ -1639,6 +1766,35 @@ internal sealed partial class DriverUpdateService
         return codes;
     }
 
+    internal static HashSet<string> ExtractProcessorPlatforms(string? text)
+    {
+        var platforms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(text))
+            return platforms;
+
+        if (SnapdragonPlatformPattern().IsMatch(text))
+            platforms.Add("Snapdragon");
+        if (AmdPlatformPattern().IsMatch(text) || AmdTierPattern().IsMatch(text))
+            platforms.Add("Amd");
+        if (IntelPlatformPattern().IsMatch(text) || IntelCoreTierPattern().IsMatch(text) || IntelUltraTierPattern().IsMatch(text))
+            platforms.Add("Intel");
+        return platforms;
+    }
+
+    internal static HashSet<int> ExtractModelYears(string? text)
+    {
+        var years = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(text))
+            return years;
+
+        foreach (Match match in ModelYearPattern().Matches(text))
+        {
+            if (int.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var year))
+                years.Add(year);
+        }
+        return years;
+    }
+
     internal static HashSet<string> ExtractProcessorTiers(string? text)
     {
         var tiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1654,22 +1810,120 @@ internal sealed partial class DriverUpdateService
             tiers.Add("I" + match.Groups[1].Value);
         foreach (Match match in IntelUltraTierPattern().Matches(text))
             tiers.Add("U" + match.Groups[1].Value);
+        if (SnapdragonElitePattern().IsMatch(text))
+            tiers.Add("XE");
+        if (SnapdragonPlusPattern().IsMatch(text))
+            tiers.Add("XP");
         return tiers;
     }
 
-    private static int ScoreProduct(SupportProduct product, MachineIdentity machine)
+    private static string? FindTieConflictReason(IReadOnlyList<SupportProduct> tied)
     {
+        var platforms = tied
+            .Select(item => ExtractProcessorPlatforms(item.Description))
+            .Where(set => set.Count > 0)
+            .Select(set => string.Join(',', set.OrderBy(value => value, StringComparer.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (platforms.Count > 1)
+            return $"conflicting CPU platforms: {string.Join(" vs ", platforms)}";
+
+        var years = tied
+            .Select(item => ExtractModelYears(item.Description))
+            .Where(set => set.Count > 0)
+            .Select(set => string.Join(',', set.OrderBy(value => value)))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (years.Count > 1)
+            return $"conflicting model years: {string.Join(" vs ", years)}";
+
+        var tiers = tied
+            .Select(item => ExtractProcessorTiers(item.Description))
+            .Where(set => set.Count > 0)
+            .Select(set => string.Join(',', set.OrderBy(value => value, StringComparer.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (tiers.Count > 1)
+            return $"conflicting CPU tiers: {string.Join(" vs ", tiers)}";
+
+        return null;
+    }
+
+    private static bool ContainsExactHardwareCode(string description, string identifier)
+    {
+        var compact = identifier.Trim();
+        if (compact.Length < 4 || string.IsNullOrWhiteSpace(description))
+            return false;
+
+        var parts = compact.Split('-', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return false;
+
+        var pattern = string.Join("-?", parts.Select(Regex.Escape));
+        return Regex.IsMatch(
+            description,
+            $@"(?<![A-Za-z0-9]){pattern}(?![A-Za-z0-9])",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    // Only compare CPU-shaped tokens. RAM sizes, storage and board SKUs are not processors.
+    [GeneratedRegex(@"(?<![A-Z0-9])(?:\d{3,5}(?:HX|HS|HK|H|U|V|Y|G\d|HQ)|1[23]\d{2}P|X1[EP]-?\d{2,3}-?\d{3})(?![A-Z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ProcessorModelPattern();
+
+    private static bool HasProcessorConflict(string processor, string description)
+    {
+        var tiers = ExtractProcessorTiers(processor);
+        var offered = ExtractProcessorTiers(description);
+        if (tiers.Count > 0 && offered.Count > 0 && !tiers.Overlaps(offered))
+            return true;
+
+        var models = ProcessorModelPattern().Matches(processor)
+            .Select(match => NormalizeIdentity(match.Value)).ToHashSet(StringComparer.Ordinal);
+        if (models.Count == 0)
+            return false;
+        var offeredModels = ProcessorModelPattern().Matches(description);
+        return offeredModels.Count > 0 && !offeredModels.Any(match => models.Contains(NormalizeIdentity(match.Value)));
+    }
+
+    private static int ScoreProduct(
+        SupportProduct product,
+        MachineIdentity machine,
+        HashSet<string> machinePlatforms,
+        HashSet<int> machineYears)
+    {
+        var productPlatforms = ExtractProcessorPlatforms(product.Description);
+        if (machinePlatforms.Count > 0 && productPlatforms.Count > 0 && !productPlatforms.Overlaps(machinePlatforms))
+            return 0;
+
+        var productYears = ExtractModelYears(product.Description);
+        if (machineYears.Count > 0 && productYears.Count > 0 && !productYears.Overlaps(machineYears))
+            return 0;
+
+        if (HasProcessorConflict(machine.ProcessorName, product.Description))
+            return 0;
+
+        // Do not let a shared marketing name match a sibling SKU carrying a different concrete board code.
+        var machineBoards = ExtractConcreteBoardCodes(string.Join(' ', machine.Identifiers.Append(machine.DeviceName)));
+        var productBoards = ExtractConcreteBoardCodes(product.Description);
+        if (machineBoards.Count > 0 && productBoards.Count > 0 && !machineBoards.Overlaps(productBoards))
+            return 0;
+
         var productText = NormalizeIdentity(product.Description);
         var score = 0;
         foreach (var identifier in machine.Identifiers)
         {
             var normalized = NormalizeIdentity(identifier);
-            if (normalized.Length >= 4 && productText.Contains(normalized, StringComparison.Ordinal))
-            {
-                var hardwareCode = !identifier.Any(char.IsWhiteSpace)
-                    && (identifier.Contains('-') || identifier.Any(char.IsDigit));
+            // A shared GPU or display spec is never independent SKU evidence.
+            if (normalized.Length < 4 || ComponentSpecPattern().IsMatch(identifier.Trim()))
+                continue;
+
+            var hardwareCode = !identifier.Any(char.IsWhiteSpace)
+                && (identifier.Contains('-') || identifier.Any(char.IsDigit));
+            var matched = hardwareCode
+                ? ContainsExactHardwareCode(product.Description, identifier)
+                : productText.Contains(normalized, StringComparison.Ordinal);
+            if (matched)
                 score = Math.Max(score, (hardwareCode ? 100 : 70) + Math.Min(normalized.Length, 20));
-            }
         }
         if (score < 70)
             return 0;
@@ -2268,8 +2522,63 @@ internal sealed partial class DriverUpdateService
     internal const int RetimeComponentId = 109;
     internal const int HotkeyOsdComponentId = 110;
 
-    [GeneratedRegex(@"^([A-Z]{3})-([A-Z])XX[A-Z]?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^([A-Z]{3})-([A-WY-Z])XX[A-Z]?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TemplateModelPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9-])([A-Z]{3})-(XXX[A-Z]?)(?![A-Za-z0-9-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UnverifiedPlaceholderPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:Snapdragon|Qualcomm|X\s+Elite|X\s+Plus|X1[EP](?:-?\d{2,3})?)(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SnapdragonPlatformPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:X\s+Elite|X1E(?:-?\d{2,3})?)(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SnapdragonElitePattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:X\s+Plus|X1P(?:-?\d{2,3})?)(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SnapdragonPlusPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])AMD(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AmdPlatformPattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9])Intel(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex IntelPlatformPattern();
+
+    // Exclude only recognizable numeric specifications. Other suffixes may be board codes.
+    [GeneratedRegex(@"\A(?:(?:RTX|GTX)-[0-9]{3,4}(?:Ti|S)?|FHD-[0-9]{2,3}(?:Hz)?|PCI-[1-7])\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ComponentSpecPattern();
+
+    private static readonly HashSet<string> NonBoardPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "USB", "WIN", "DDR", "SSD", "CPU", "GPU", "AMD", "HDR", "SDR", "IPS", "LED", "NFC", "FPS", "PRO", "MAX"
+    };
+
+    internal static HashSet<string> ExtractConcreteBoardCodes(string? text)
+    {
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(text))
+            return codes;
+
+        foreach (Match match in ConcreteBoardCodePattern().Matches(text))
+        {
+            var prefix = match.Groups[1].Value.ToUpperInvariant();
+            if (NonBoardPrefixes.Contains(prefix) || ComponentSpecPattern().IsMatch(match.Value))
+                continue;
+            var code = $"{prefix}-{match.Groups[2].Value.ToUpperInvariant()}";
+            if (ExtractTemplateModelPrefix(code) is not null || ExtractUnverifiedPlaceholderCode(code) is not null)
+                continue;
+            var suffix = match.Groups[2].Value;
+            if (suffix.Length == 1 || suffix.Any(char.IsDigit))
+                codes.Add(code);
+        }
+        return codes;
+    }
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9-])([A-Z]{3})-([A-Z0-9]{1,6})(?![A-Za-z0-9-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ConcreteBoardCodePattern();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9-])(20[2-3]\d)(?![A-Za-z0-9-])", RegexOptions.CultureInvariant)]
+    private static partial Regex ModelYearPattern();
 
     [GeneratedRegex(@"(?:(?<![A-Za-z0-9])|(?<=(?<![0-9])20\d{2}))(?:Ryzen\s+([3579])|R([3579]))(?![A-Za-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AmdTierPattern();
@@ -2329,6 +2638,11 @@ internal sealed partial class DriverUpdateService
         string SiteCode,
         bool MinimalParameters = false);
     internal sealed record SupportProduct(string OfferingCode, string Description);
+    internal sealed record SupportMatchDiagnosis(
+        IReadOnlyList<string> Offerings,
+        bool Ambiguous,
+        string Basis,
+        string? Reason);
     private sealed record SupportCategory(string Id, string Name);
     internal sealed record SupportPackage(
         string Title,

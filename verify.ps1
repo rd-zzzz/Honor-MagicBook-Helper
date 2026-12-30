@@ -126,6 +126,7 @@ internal static class VerifyMain
         Run("DriverUpdateService.BrnH56CatalogAndOutcomes", VerifyBrnH56CatalogAndOutcomes);
         Run("DriverTransferService.ProgressAndState", VerifyDriverTransferProgressAndState);
         Run("DriverTransferService.ZipLimitsAndRoundTrip", VerifyDriverZipLimitsAndRoundTrip);
+        Run("DriverUpdateService.MraCatalogAndBoundaries", VerifyMraCatalogAndBoundaries);
     }
 
     private static void Run(string name, Action body)
@@ -6171,6 +6172,140 @@ internal static class VerifyMain
                 Directory.Delete(root, recursive: true);
         }
     }
+
+    private static void VerifyMraCatalogAndBoundaries()
+    {
+        var catalog = new DriverUpdateService.SupportProduct[]
+        {
+            new("OFFE_MRA_U5_24", "HONOR MagicBook Art 14 2024 MRA-W5651 Intel Core Ultra 5 125H 16GB"),
+            new("OFFE_MRA_U7_24", "HONOR MagicBook Art 14 2024 MRA-W7651 Intel Core Ultra 7 155H 32GB"),
+            new("OFFE_MRA_U5_25", "HONOR MagicBook Art 14 2025 MRA-W5651 Intel Core Ultra 5 225H 16GB"),
+            new("OFFE_MRA_QCOM", "HONOR MagicBook Art 14 2024 MRA-W5651 Snapdragon X Elite X1E-80-100 16GB"),
+            new("OFFE_MRA_LONG", "HONOR MagicBook Art 14 2024 MRA-W56510 Intel Core Ultra 5 125H 16GB"),
+            new("OFFE_BRN_H56", "HONOR MagicBook X14 BRN-H56 AMD Ryzen 5 7640HS 16GB"),
+            new("OFFE_BRN_H76", "HONOR MagicBook X14 BRN-H76 AMD Ryzen 7 7840HS 16GB")
+        };
+
+        // 1. MRA-XXX stays unmatched (no MRA prefix relaxation), even with a single concrete match or MRA-X56.
+        AssertEqual(DriverUpdateService.ExtractTemplateModelPrefix("MRA-XXX"), null,
+            "MRA-XXX is never parsed as a verified series template");
+        AssertEqual(DriverUpdateService.ExtractTemplateModelPrefix("BRN-HXXB"), ("BRN", "H"),
+            "BRN-HXXB remains a valid series template");
+        var mraPlaceholder = new DriverUpdateService.MachineIdentity(
+            "MRA-XXX", "C233", "Intel Core Ultra 5 125H", 16, ["MRA-XXX", "C233"]);
+        var singleCatalog = new DriverUpdateService.SupportProduct[]
+        {
+            catalog[0],
+            new("OFFE_MRA_X56", "HONOR MagicBook Art 14 2024 MRA-X56 Intel Core Ultra 5 125H 16GB")
+        };
+        var placeholderDiag = DriverUpdateService.EvaluateSupportMatch(singleCatalog, mraPlaceholder);
+        AssertEqual(placeholderDiag.Offerings.Count, 0, "MRA-XXX never relaxes to MRA-W5651");
+        Assert(!placeholderDiag.Ambiguous, "MRA-XXX reports unmatched rather than ambiguous");
+        AssertEqual(placeholderDiag.Basis, "UnverifiedPlaceholder", "MRA-XXX diagnosis names placeholder");
+        Assert(DriverUpdateService.DescribeMachineCatalogHint("MRA-XXX", "MRA-XXX", "C233", "Intel Core Ultra 5 125H")
+            .Contains("UnverifiedPlaceholder", StringComparison.Ordinal),
+            "catalog hint reports unverified placeholder");
+
+        var mixed = new DriverUpdateService.MachineIdentity("MRA-XXX", "C233", "Intel Core Ultra 5 125H",
+            16, ["MRA-XXX", "C233", "HONOR MagicBook Art 14 2024"]);
+        AssertEqual(DriverUpdateService.EvaluateSupportMatch([catalog[0]], mixed).Basis, "UnverifiedPlaceholder",
+            "marketing name and CPU cannot turn MRA-XXX into a board match");
+        var embedded = mixed with { DeviceName = "HONOR MRA-XXX", Identifiers = ["HONOR MagicBook Art 14 2024"] };
+        AssertEqual(DriverUpdateService.EvaluateSupportMatch([catalog[0]], embedded).Basis, "UnverifiedPlaceholder",
+            "placeholder embedded in device name remains unverified");
+
+        // 2. Concrete MRA-W5651 matches exact model + Intel platform + 2024 year + CPU token, excluding 2025/Snapdragon/MRA-W56510.
+        var mraConcrete24 = new DriverUpdateService.MachineIdentity(
+            "MRA-W5651", "C233", "Intel(R) Core(TM) Ultra 5 125H", 16, ["MRA-W5651", "HONOR MagicBook Art 14 2024"]);
+        var concreteMatch = DriverUpdateService.EvaluateSupportMatch(catalog, mraConcrete24);
+        AssertEqual(concreteMatch.Offerings.Count, 1, "MRA-W5651 resolves uniquely");
+        AssertEqual(concreteMatch.Offerings[0], "OFFE_MRA_U5_24", "Intel 2024 MRA-W5651 picks exact offering");
+        Assert(!concreteMatch.Ambiguous, "unique exact match is not ambiguous");
+
+        foreach (var cpu in new[] { "Ultra 7 155H", "Ultra 5 225H" })
+        {
+            var conflict = new DriverUpdateService.SupportProduct("conflict",
+                $"HONOR MagicBook Art 14 2024 MRA-W5651 Intel Core {cpu} 16GB");
+            AssertEqual(DriverUpdateService.EvaluateSupportMatch([conflict], mraConcrete24).Offerings.Count, 0,
+                "a single conflicting CPU is not a fallback");
+        }
+        var concreteAndPlaceholder = new DriverUpdateService.MachineIdentity("MRA-XXX", "C233",
+            "Intel Core Ultra 5 125H", 16, ["MRA-XXX", "MRA-W5651", "HONOR MagicBook Art 14 2024"]);
+        AssertEqual(DriverUpdateService.EvaluateSupportMatch([catalog[0]], concreteAndPlaceholder).Basis,
+            "ExactHardwareCode", "a separately verified concrete board still matches");
+
+        // 3. Hardware code boundary prevents MRA-W5651 from matching MRA-W56510.
+        var boundaryDiag = DriverUpdateService.EvaluateSupportMatch([catalog[4]], mraConcrete24);
+        AssertEqual(boundaryDiag.Offerings.Count, 0, "MRA-W5651 does not substring-match MRA-W56510");
+
+        foreach (var spec in new[] { "RTX-4060", "gtx-1650", "RTX-4070Ti", "FHD-120", "PCI-4" })
+        {
+            var boards = DriverUpdateService.ExtractConcreteBoardCodes($"MRA-W5651 {spec}");
+            Assert(boards.SetEquals(["MRA-W5651"]), "component spec excluded from board identity");
+            var withGpu = mraConcrete24 with { Identifiers = ["MRA-W5651", "HONOR MagicBook Art 14 2024", spec] };
+            var sibling = catalog[4] with { Description = catalog[4].Description + " " + spec };
+            AssertEqual(DriverUpdateService.EvaluateSupportMatch([sibling], withGpu).Offerings.Count, 0,
+                "shared component cannot mask conflicting boards");
+            var specOnly = withGpu with { Identifiers = [spec], DeviceName = spec };
+            AssertEqual(DriverUpdateService.EvaluateSupportMatch([sibling], specOnly).Offerings.Count, 0,
+                "component alone cannot earn an exact hardware score");
+            var marketingOnly = catalog[0] with { Description = catalog[0].Description.Replace("MRA-W5651", spec) };
+            AssertEqual(DriverUpdateService.EvaluateSupportMatch([marketingOnly], mraConcrete24).Offerings.Count, 1,
+                "component spec does not veto matching marketing name and CPU");
+        }
+        Assert(DriverUpdateService.ExtractConcreteBoardCodes("RTX-W5651").Contains("RTX-W5651"),
+            "non-spec suffix keeps possible board identity");
+
+        // 4. Duplicate catalog entries sharing one offeringCode deduplicate cleanly.
+        var duplicated = new DriverUpdateService.SupportProduct[] { catalog[0], catalog[0] };
+        var dupMatch = DriverUpdateService.EvaluateSupportMatch(duplicated, mraConcrete24);
+        AssertEqual(dupMatch.Offerings.Count, 1, "duplicate catalog entry deduplicates to one offering");
+
+        // 5. Intel vs Snapdragon cross-platform isolation.
+        var snapdragon = new DriverUpdateService.MachineIdentity(
+            "MRA-W5651", "C233", "Qualcomm Snapdragon X Elite X1E-80-100", 16, ["MRA-W5651", "2024"]);
+        var qcomMatch = DriverUpdateService.EvaluateSupportMatch(catalog, snapdragon);
+        AssertEqual(qcomMatch.Offerings.Count, 1, "Snapdragon resolves uniquely");
+        AssertEqual(qcomMatch.Offerings[0], "OFFE_MRA_QCOM", "Snapdragon never matches Intel catalog entry");
+        AssertEqual(DriverUpdateService.EvaluateSupportMatch([catalog[0]], snapdragon).Offerings.Count, 0,
+            "Intel-only catalog returns empty for Snapdragon");
+        Assert(DriverUpdateService.ExtractModelYears("Windows 11 2024H2").Count == 0,
+            "2024H2 OS token is not mistaken for a model year");
+
+        // 6. Conflicting platforms, years, or CPU tiers without discriminator report Ambiguous.
+        var noCpu = new DriverUpdateService.MachineIdentity(
+            "MRA-W5651", "", "", 16, ["MRA-W5651"]);
+        var ambiguousYears = DriverUpdateService.EvaluateSupportMatch([catalog[0], catalog[2]], noCpu);
+        Assert(ambiguousYears.Ambiguous && ambiguousYears.Offerings.Count == 0,
+            "conflicting 2024 vs 2025 tied entries report Ambiguous");
+        Assert(ambiguousYears.Reason?.Contains("years", StringComparison.OrdinalIgnoreCase) == true,
+            "year conflict reason is recorded");
+        var ambiguousPlatform = DriverUpdateService.EvaluateSupportMatch([catalog[0], catalog[3]], noCpu);
+        Assert(ambiguousPlatform.Ambiguous && ambiguousPlatform.Offerings.Count == 0,
+            "conflicting Intel vs Snapdragon tied entries report Ambiguous");
+        Assert(ambiguousPlatform.Reason?.Contains("platforms", StringComparison.OrdinalIgnoreCase) == true,
+            "platform conflict reason is recorded");
+
+        // 7. Missing SKU and missing CPU tier refuse template fallback.
+        var brnNoCpu = new DriverUpdateService.MachineIdentity("BRN-HXXB", "", "", 16, ["BRN-HXXB"]);
+        var brnNoCpuDiag = DriverUpdateService.EvaluateSupportMatch(catalog, brnNoCpu);
+        AssertEqual(brnNoCpuDiag.Offerings.Count, 0, "missing CPU tier refuses BRN template match");
+        AssertEqual(brnNoCpuDiag.Basis, "MissingCpuTier", "missing CPU tier basis reported");
+
+        // 8. BRN-H56 and BRN-H76 regression preserved.
+        var brnR5 = new DriverUpdateService.MachineIdentity("BRN-HXXB", "C233", "AMD Ryzen 5 7640HS", 16, ["BRN-HXXB"]);
+        var brnR7 = new DriverUpdateService.MachineIdentity("BRN-HXXB", "C233", "AMD Ryzen 7 7840HS", 16, ["BRN-HXXB"]);
+        AssertEqual(DriverUpdateService.MatchSupportOfferings(catalog, brnR5).Offerings[0], "OFFE_BRN_H56",
+            "BRN-HXXB Ryzen 5 keeps matching BRN-H56");
+        AssertEqual(DriverUpdateService.MatchSupportOfferings(catalog, brnR7).Offerings[0], "OFFE_BRN_H76",
+            "BRN-HXXB Ryzen 7 keeps matching BRN-H76");
+        Assert(DriverUpdateService.HasConflictingTiedOfferings([
+                new Dictionary<int, string> { [23] = "1.10" },
+                new Dictionary<int, string> { [23] = "1.12" }
+            ]),
+            "tied offerings disagreeing on BIOS (id 23) are strictly rejected");
+    }
+
 }
 '@
 

@@ -50,7 +50,7 @@
 | Audio & privacy keys | Five speaker profiles (Dynamic, Standard or Auto depending on the backend / Movie / Music / Game / Call), three microphone modes (Single / Group / Surroundings), call noise reduction; one-key mic & camera toggles | Panel, tray, F7 / F8 |
 | System status | CPU temp/load/power, fan speed, battery temp & charge/discharge power, memory, drive C free space, network speed, plus customizable shortcut tiles on the Overview page | Overview page, tray hover |
 | HONOR services | Stop or restore HONOR PC Manager background services and QiAnXin protection (risky actions ask for confirmation) | Panel, tray |
-| Drivers & BIOS | Look up BIOS and driver updates in HONOR's official catalogue, download with verification; export/import third-party driver backups | Drivers and BIOS window |
+| Drivers & BIOS | Look up BIOS and driver updates in HONOR's official catalogue, download with verification; back up third-party drivers to `.zip` or a folder, and restore from `.zip`, `.inf`, or folder in Settings or the Drivers window | Settings page, Drivers and BIOS window |
 | Utilities & settings | Hardware compatibility self-test, Windows dark/light mode & per-theme wallpaper, 3-language UI, notification cards, always-on-top, Updates & About, Uninstall cleanup | Settings page, tray |
 
 A feature only appears when your model supports it (for example, a model without a pressure-sensitive touchpad hides vibration settings). **Charge limit, keyboard backlight, and high performance mode** are the exception: they are always shown, and on unsupported models the BIOS rejects the change with the reason logged.
@@ -117,7 +117,7 @@ Choose **Drivers** in the tray menu, or open **Settings → Drivers and BIOS** i
 - Looks up BIOS, driver, and software updates for your model in HONOR's official catalogue: green means up to date, red means an update is available, grey means the installed version could not be read.
 - Click a version number to download. Only official HONOR domains are accepted; SHA-256 is verified when provided by the server, and every downloaded `.exe` has its digital signature checked.
 - **Nothing is installed automatically.** You decide whether to run any downloaded file.
-- Export third-party system drivers to a zip backup and reinstall from a zip or `.inf` file (each operation requires one UAC confirmation).
+- From **Settings → Drivers and BIOS** or the driver window, use **Back up / Restore** to save third-party system drivers to a fast-compressed `.zip` archive or a new backup subfolder, or restore them from a `.zip`, a single `.inf`, or a driver folder (each operation requires one UAC confirmation, backups show live progress, and closing either window does not cancel an active transfer).
 - Updates for the app itself live in **Settings → About**; opening the driver window only checks once whether a newer app version exists.
 
 ## Network and privacy
@@ -241,7 +241,7 @@ For **administrative cleanup** alone, run `HonorMagicBookHelper.exe --uninstall-
 | Battery report (overwritten each export) | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
 | Hardware self-test report (sanitized text) | `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` |
 | Colour pipeline recovery markers & backup | `%LocalAppData%\HonorMagicBookHelper\` (`pixel-transformation.bin`, `onedlut-active.flag`, `icc-profile.txt`, `amd-adl-whitepoint.bin`) |
-| Driver transfer results and lock file | `driver-transfer-{runId}.json`, `driver-transfer.json` and `driver-transfer.lock` in `%ProgramData%\HonorMagicBookHelper\` |
+| Driver transfer results, progress and lock file | `driver-transfer-{runId}.json`, `driver-transfer-progress-{runId}.json`, `driver-transfer.json` and `driver-transfer.lock` in `%ProgramData%\HonorMagicBookHelper\` |
 | Driver staging folder | `%ProgramData%\HonorMagicBookHelper\Staging\`. Cleanup also removes the legacy folder `%Temp%\HonorMagicBookHelper\` |
 | PC Manager call noise reduction state | `HKCU\SOFTWARE\HONOR\PCManager\SmartAudio\CallNoiseStatus`, updated only when the subkey already exists and a manual change succeeds |
 | Temporary downloads (auto-cleaned) | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`, `…\AppUpdates` |
@@ -270,7 +270,7 @@ For scripted use, run the following commands from an elevated terminal. The `--s
 | `--set-touchscreen-off <true\|false>` | `true` disables the touchscreen, `false` enables it |
 | `--install-privileged-tasks` | Registers the privileged scheduled task for the current executable path |
 | `--uninstall-privileged-tasks` | Runs [administrative cleanup](#uninstall), including an attempt to re-enable a disabled touchscreen if recorded |
-| `--export-drivers <archive.zip>` | Exports third-party drivers |
+| `--export-drivers <archive.zip\|folder>` | Exports third-party drivers |
 | `--import-drivers <archive.zip\|folder\|file.inf>` | Imports and installs drivers |
 
 For these commands, `0` means success, `1` means failure and `2` indicates invalid arguments or incomplete cleanup.

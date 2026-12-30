@@ -1,3 +1,16 @@
+## Unreleased
+
+Added:
+
+- Added **Local driver backup** (`Back up` / `Restore`) directly inside **Settings → Drivers and BIOS** with live backup progress (count, current INF package, and determinate percentage bar). Back up now offers both a `.zip` archive (`Fastest` compression with live file progress) and a new backup subfolder; Restore supports `.zip` archives, single `.inf` files, and driver folders.
+
+Changed:
+
+- Unified driver backup and restore state in `DriverTransferService` across the Settings page and the Drivers and BIOS window, renamed Export/Import to Back up/Restore in both places, kept the concise two-button card layout without the extra description line, and kept active transfers running when the panel is hidden, rebuilt, or the driver window is closed.
+- Zip backups now enforce the same entry count and size limits as restore (guiding oversized sets to folder backup) and require a `.zip` extension in the save picker; backups use phased timeouts (1 m enumerate / 10 m `pnputil` / 15 m write / 28 m soft wait) and continue tracking in the background until completion.
+- After a restore, the driver window refreshes installed versions and keeps any restart reminder even if a download or another backup finishes later. Older scans cannot overwrite the refreshed list. Automatic update checks leave the latest transfer result visible until the next manual refresh, download, or transfer.
+- Restore results report how many driver packages were processed. Packing and folder copying now start at 90% progress.
+
 ## Honor MagicBook Helper 3.2.5
 
 Added:

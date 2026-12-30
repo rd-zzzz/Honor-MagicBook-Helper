@@ -84,6 +84,11 @@ internal sealed class SettingsPage : ControlPanelPage
     private SelfTestReport? _selfTestReport;
     private bool _selfTesting;
     private Button _uninstall = null!;
+    private FlatActionButton _driverBackup = null!;
+    private FlatActionButton _driverRestore = null!;
+    private Label _driverTransferStatus = null!;
+    private FlatProgressBar _driverTransferProgress = null!;
+    private string? _driverBusyMessage;
     private Label _appearanceStatus = null!;
     private Label _windowStatus = null!;
     private Label _startupStatus = null!;
@@ -111,7 +116,9 @@ internal sealed class SettingsPage : ControlPanelPage
 
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateStateChanged;
         ApplicationUpdateService.ActiveStateChanged += OnApplicationUpdateStateChanged;
+        DriverTransferService.ActiveStateChanged += OnDriverTransferStateChanged;
         RefreshState();
+        SyncDriverTransferState();
         if (HardwareSelfTestService.ActiveRun is { IsCompleted: false })
             _ = RunSelfTestAsync();
     }
@@ -122,8 +129,15 @@ internal sealed class SettingsPage : ControlPanelPage
         {
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateStateChanged;
             ApplicationUpdateService.ActiveStateChanged -= OnApplicationUpdateStateChanged;
+            DriverTransferService.ActiveStateChanged -= OnDriverTransferStateChanged;
         }
         base.Dispose(disposing);
+    }
+
+    protected override void OnHandleCreated(EventArgs eventArgs)
+    {
+        base.OnHandleCreated(eventArgs);
+        SyncDriverTransferState();
     }
 
     /// <summary>
@@ -448,17 +462,166 @@ internal sealed class SettingsPage : ControlPanelPage
         section.Controls.Add(_taskStatus);
     }
 
+    private void OnDriverTransferStateChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                    SyncDriverTransferState();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private void SyncDriverTransferState()
+    {
+        if (IsDisposed)
+            return;
+
+        var snapshot = DriverTransferService.CurrentSnapshot;
+        if (snapshot.StillRunningInBackground)
+        {
+            _driverBusyMessage = null;
+            _driverBackup.Enabled = false;
+            _driverRestore.Enabled = false;
+            _driverTransferProgress.Style = ProgressBarStyle.Marquee;
+            _driverTransferProgress.Visible = true;
+            SetStatus(_driverTransferStatus, DriverTransferService.FormatStatus(snapshot), AppTheme.Muted);
+            return;
+        }
+
+        if (snapshot.IsActive)
+        {
+            _driverBusyMessage = null;
+            _driverBackup.Enabled = false;
+            _driverRestore.Enabled = false;
+            if (snapshot.Percent is { } percent)
+            {
+                _driverTransferProgress.Style = ProgressBarStyle.Continuous;
+                _driverTransferProgress.Value = Math.Clamp(percent, 0, 100);
+            }
+            else
+            {
+                _driverTransferProgress.Style = ProgressBarStyle.Marquee;
+            }
+            _driverTransferProgress.Visible = true;
+            SetBusy(_driverTransferStatus, DriverTransferService.FormatStatus(snapshot));
+            return;
+        }
+
+        _driverBackup.Enabled = true;
+        _driverRestore.Enabled = true;
+        _driverTransferProgress.Visible = false;
+        if (!string.IsNullOrEmpty(_driverBusyMessage))
+            SetStatus(_driverTransferStatus, _driverBusyMessage, AppTheme.Danger);
+        else if (snapshot.LastCancelled)
+            SetStatus(_driverTransferStatus, DriverTransferService.FormatStatus(snapshot), AppTheme.Muted);
+        else if (snapshot.LastResult is { } result)
+            SetStatus(_driverTransferStatus, DriverTransferService.FormatStatus(snapshot),
+                result.Succeeded ? AppTheme.Accent : AppTheme.Danger);
+        else
+            SetStatus(_driverTransferStatus, null);
+    }
+
+    private void ShowDriverBackupMenu()
+    {
+        DriverTransferDialogs.ShowBackupTargetMenu(_driverBackup, Owner, path =>
+            _ = RunDriverTransferAsync(() => DriverTransferService.StartBackupAsync(path)));
+    }
+
+    private void ShowDriverRestoreMenu()
+    {
+        DriverTransferDialogs.ShowRestoreSourceMenu(_driverRestore, Owner, path =>
+            _ = RunDriverTransferAsync(() => DriverTransferService.StartRestoreAsync(path)));
+    }
+
+    private async Task RunDriverTransferAsync(Func<Task<DriverTransferResult>> start)
+    {
+        _driverBusyMessage = null;
+        try
+        {
+            var result = await start();
+            if (IsDisposed)
+                return;
+
+            // Surface a cross-process lock refusal even when no in-process transfer snapshot exists.
+            if (!result.Succeeded
+                && !DriverTransferService.CurrentSnapshot.IsActive
+                && !DriverTransferService.CurrentSnapshot.StillRunningInBackground
+                && !ReferenceEquals(DriverTransferService.CurrentSnapshot.LastResult, result))
+            {
+                _driverBusyMessage = result.Error;
+            }
+            SyncDriverTransferState();
+        }
+        catch (OperationCanceledException)
+        {
+            if (!IsDisposed)
+                SyncDriverTransferState();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Driver transfer failed", exception);
+            if (!IsDisposed)
+            {
+                _driverBusyMessage = exception.Message;
+                SyncDriverTransferState();
+            }
+        }
+    }
+
     private void BuildDriversCard()
     {
         var openText = L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新");
         var open = CreateActionButton(openText, ActionButtonWidth(openText), icon: PanelIcon.Open);
         open.Click += (_, _) => Owner.OpenDriverManager();
 
-        CreateSectionWithAction(
+        var section = CreateSectionWithAction(
             L.T("Драйверы и BIOS", "Drivers and BIOS", "驱动与 BIOS"),
             null,
             open,
-            PanelIcon.Chip);
+            PanelIcon.Chip,
+            bottomMargin: Owner.Scale(Metrics.Space4));
+
+        section.Controls.Add(CreateRule());
+        section.Controls.Add(CreateGroupCaption(L.T(
+            "Локальная копия драйверов",
+            "Local driver backup",
+            "本地驱动备份")));
+
+        var backupText = L.T("Создать копию", "Back up drivers", "备份驱动");
+        var restoreText = L.T("Восстановить", "Restore drivers", "恢复驱动");
+        var buttonWidth = ActionButtonWidth(backupText, restoreText);
+
+        var row = CreateRow();
+        _driverBackup = CreateActionButton(backupText, buttonWidth, icon: PanelIcon.Download);
+        _driverBackup.Click += (_, _) => ShowDriverBackupMenu();
+        row.Controls.Add(_driverBackup);
+
+        _driverRestore = CreateActionButton(restoreText, buttonWidth, icon: PanelIcon.Restore);
+        _driverRestore.Margin = Padding.Empty;
+        _driverRestore.Click += (_, _) => ShowDriverRestoreMenu();
+        row.Controls.Add(_driverRestore);
+        section.Controls.Add(row);
+
+        _driverTransferStatus = CreateStatusLabel();
+        section.Controls.Add(_driverTransferStatus);
+
+        _driverTransferProgress = new FlatProgressBar
+        {
+            Height = Owner.Scale(Metrics.Space6),
+            Style = ProgressBarStyle.Marquee,
+            Margin = new Padding(0, Owner.Scale(Metrics.Space4), 0, 0),
+            Visible = false
+        };
+        section.Controls.Add(_driverTransferProgress);
     }
 
     private void BuildSelfTestCard()

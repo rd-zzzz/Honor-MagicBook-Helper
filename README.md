@@ -50,7 +50,7 @@
 | 音频与隐私键 | 扬声器五档音效（动态 / 标准 / 自动随后端显示，另有电影 / 音乐 / 游戏 / 通话）、麦克风三档拾音（单人 / 多人 / 环境音）、通话降噪；一键开关麦克风与摄像头 | 面板、托盘、F7 / F8 |
 | 系统状态 | CPU 温度/负载/功耗、风扇转速、电池温度与充放电功率、内存、C 盘空间、网速，以及概览页可自定义的「快捷入口」磁贴 | 面板概览页、托盘悬停 |
 | 荣耀服务 | 一键停用或恢复荣耀电脑管家后台服务与奇安信防护（危险操作需确认） | 面板、托盘 |
-| 驱动与 BIOS | 按机型查询荣耀官方目录的 BIOS/驱动更新，校验后下载；支持导出/导入第三方驱动备份 | 驱动与 BIOS 窗口 |
+| 驱动与 BIOS | 按机型查询荣耀官方目录的 BIOS/驱动更新，校验后下载；支持在设置页或驱动窗口将第三方驱动备份为 `.zip` 或文件夹，并从 `.zip` / `.inf` / 文件夹恢复 | 设置页、驱动与 BIOS 窗口 |
 | 实用工具与设置 | 硬件兼容性自检、系统深浅色与随主题切壁纸、三语界面、通知卡片、窗口置顶、更新与关于、卸载清理 | 面板设置页、托盘 |
 
 某项功能仅在机型支持时显示（例如无压感触控板的机型会隐藏振动设置）；**充电上限、键盘背光与高性能模式**例外，它们在所有机型上都会显示，机型不支持时设置会被 BIOS 拒绝并记入日志。
@@ -117,7 +117,7 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 - 按机型从荣耀官方目录查询更新：绿色为最新，红色有更新，灰色表示无法确定本机版本。
 - 点击版本号即可下载；仅接受荣耀官方域名，服务端提供哈希时校验 SHA-256，所有下载的 `.exe` 均校验证书数字签名。
 - **不会自动安装任何驱动或 BIOS**，下载后由你自行决定是否运行。
-- 支持将系统中的第三方驱动导出为 zip 备份，或从 zip / `.inf` 恢复安装（导出和导入各需确认一次 UAC）。
+- 可在**设置 → 驱动与 BIOS**或驱动更新窗口中点击**备份 / 恢复**，将系统中的第三方驱动备份为 `.zip` 压缩包（快速压缩）或新建备份子文件夹，或从 `.zip`、单个 `.inf` 或驱动文件夹恢复安装（备份与恢复各需确认一次 UAC，备份过程中会显示实时进度；关闭窗口不会中断已开始的传输）。
 - 本程序自身的更新在「设置 → 关于」中完成，驱动窗口仅顺带检查一次是否有新版本。
 
 ## 联网与隐私
@@ -241,7 +241,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 | 电池报告（每次覆盖） | `%LocalAppData%\HonorMagicBookHelper\battery-report.html` |
 | 硬件兼容性自检报告（脱敏纯文本） | `%LocalAppData%\HonorMagicBookHelper\hardware-self-test.txt` |
 | 色彩管道恢复标记与备份 | `%LocalAppData%\HonorMagicBookHelper\`（`pixel-transformation.bin`、`onedlut-active.flag`、`icc-profile.txt`、`amd-adl-whitepoint.bin`） |
-| 驱动传输结果与锁文件 | `%ProgramData%\HonorMagicBookHelper\` 下的 `driver-transfer-{runId}.json`、`driver-transfer.json` 和 `driver-transfer.lock` |
+| 驱动传输结果、进度与锁文件 | `%ProgramData%\HonorMagicBookHelper\` 下的 `driver-transfer-{runId}.json`、`driver-transfer-progress-{runId}.json`、`driver-transfer.json` 和 `driver-transfer.lock` |
 | 驱动暂存目录 | `%ProgramData%\HonorMagicBookHelper\Staging\`。清理时也会移除旧目录 `%Temp%\HonorMagicBookHelper\` |
 | 电脑管家通话降噪状态 | `HKCU\SOFTWARE\HONOR\PCManager\SmartAudio\CallNoiseStatus`，仅在已有该子键且手动设置成功时同步 |
 | 下载临时文件（自动清理） | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`、`…\AppUpdates` |
@@ -270,7 +270,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 | `--set-touchscreen-off <true\|false>` | `true` 禁用触摸屏，`false` 启用 |
 | `--install-privileged-tasks` | 为当前程序路径注册特权计划任务 |
 | `--uninstall-privileged-tasks` | 执行[管理员清理](#卸载)，包括尝试重新启用已记录且被禁用的触摸屏 |
-| `--export-drivers <存档.zip>` | 导出第三方驱动 |
+| `--export-drivers <存档.zip\|文件夹>` | 导出第三方驱动 |
 | `--import-drivers <存档.zip\|文件夹\|文件.inf>` | 导入并安装驱动 |
 
 上表命令返回 `0` 表示成功，`1` 表示执行失败，`2` 表示参数无效或清理未全部完成。

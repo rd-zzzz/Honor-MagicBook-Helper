@@ -11,6 +11,7 @@ internal sealed class DriverManagerForm : Form
     private sealed record UpdateCheck(DriverCheckResult Drivers, ApplicationUpdateCheck? Application);
     private static readonly Lock UpdateCheckLock = new();
     private static Task<UpdateCheck>? _firstUpdateCheckTask;
+    private static long _cachedRestoreVersion;
     private static int _cacheGeneration;
     private const int ClosedCacheRetentionMilliseconds = 60_000;
     // The fonts are shared by all openings of the window and by the control panel:
@@ -46,9 +47,21 @@ internal sealed class DriverManagerForm : Form
     private readonly Color _separator;
     private readonly float _scale;
     private readonly Action<DriverManagerForm> _scaleChanged;
-    // Set while a transfer or a download is running: the window must not be replaced then.
-    private bool _busyWithTransfer;
+    // Set while a package download is running: the window must not be replaced or closed then.
+    // Driver backup/restore runs in the shared service and survives closing this window.
+    private bool _busyWithDownload;
     private bool _scaleChangePending;
+    private bool _transferActiveShown;
+    private bool _scanCompleted;
+    private long _scanRestoreVersion;
+    private bool _pendingRebootNotice;
+    private string? _lastTerminalRunId;
+    private long _inventoryVersion;
+    private bool _initializing = true;
+    private bool _showTransferResult;
+    private static bool IsDriverTransferActive
+        => DriverTransferService.CurrentSnapshot is { IsActive: true } or { StillRunningInBackground: true };
+    private bool IsBusyWithTransfer => _busyWithDownload || IsDriverTransferActive;
     private Panel _headerPanel = new();
     private Card _biosCard = null!;
     private Card _driversCard = null!;
@@ -56,7 +69,6 @@ internal sealed class DriverManagerForm : Form
     private Panel _driversTitle = new();
     private Panel _spacer = new();
     private CancellationTokenSource? _scanCancellation;
-    private readonly CancellationTokenSource _transferCancellation = new();
     // A package download outlives the window closing if it is not cancelled:
     // after Dispose the progress and MessageBox would address a dead form.
     private readonly CancellationTokenSource _downloadCancellation = new();
@@ -99,7 +111,7 @@ internal sealed class DriverManagerForm : Form
         KeyPreview = true;
         KeyDown += (_, eventArgs) =>
         {
-            if (eventArgs.KeyCode != Keys.Escape || _busyWithTransfer)
+            if (eventArgs.KeyCode != Keys.Escape || _busyWithDownload)
                 return;
 
             eventArgs.Handled = true;
@@ -145,16 +157,42 @@ internal sealed class DriverManagerForm : Form
         Controls.Add(_progress);
         Controls.Add(_footer);
 
-        _refreshButton.Click += async (_, _) => await ScanAsync(force: true);
+        _refreshButton.Enabled = false;
+        _refreshButton.Click += async (_, _) =>
+        {
+            _showTransferResult = false;
+            await ScanAsync(force: true);
+        };
+        var initialTransfer = DriverTransferService.CurrentSnapshot;
+        _inventoryVersion = initialTransfer.RestoreVersion;
+        _pendingRebootNotice = initialTransfer.RestartPending;
+        if (!initialTransfer.IsActive && !initialTransfer.StillRunningInBackground)
+            _lastTerminalRunId = initialTransfer.RunId;
+        DriverTransferService.ActiveStateChanged += OnDriverTransferStateChanged;
+        SyncDriverTransferState();
         Shown += (_, _) => BeginInvoke(async () => await InitializeAsync());
         FormClosed += (_, _) =>
         {
+            DriverTransferService.ActiveStateChanged -= OnDriverTransferStateChanged;
             _scanCancellation?.Cancel();
-            _transferCancellation.Cancel();
             _downloadCancellation.Cancel();
             _toolTip.Dispose();
             ScheduleClosedCacheRelease();
         };
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (NativePopupMenu.TryHandleOwnerDrawMessage(ref message))
+            return;
+        base.WndProc(ref message);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            DriverTransferService.ActiveStateChanged -= OnDriverTransferStateChanged;
+        base.Dispose(disposing);
     }
 
     /// <summary>Design points to physical pixels of the current monitor.</summary>
@@ -173,7 +211,7 @@ internal sealed class DriverManagerForm : Form
         if (!IsHandleCreated || !Visible)
             return;
 
-        if (_busyWithTransfer)
+        if (_busyWithDownload)
         {
             _scaleChangePending = true;
             return;
@@ -203,9 +241,14 @@ internal sealed class DriverManagerForm : Form
         var initialTask = _initialComponentsTask;
         if (initialTask is not { IsCompletedSuccessfully: true }) return;
         _initialComponentsTask = null;
+        if (!CanShowInitialInventory(_inventoryVersion, DriverTransferService.CurrentSnapshot))
+            return;
         _components = initialTask.Result;
         RenderRows(_components, []);
-        SetCheckingLabel();
+        if (IsDriverTransferActive)
+            SyncDriverTransferState();
+        else
+            SetCheckingLabel();
         Opacity = 1;
     }
 
@@ -319,7 +362,7 @@ internal sealed class DriverManagerForm : Form
         _updatesLabel.TextAlign = ContentAlignment.MiddleRight;
         _updatesLabel.Size = new Size(Scale(Metrics.DriverUpdatesLabelWidth), Scale(Metrics.DriverButtonHeight));
         _updatesLabel.ForeColor = _eco;
-        _updatesLabel.AutoEllipsis = false;
+        _updatesLabel.AutoEllipsis = true;
         _updatesLabel.BackColor = _card;
         _refreshButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _refreshButton.Text = string.Empty;
@@ -350,8 +393,8 @@ internal sealed class DriverManagerForm : Form
     {
         // The labels are short: the section is already called «Drivers and Software»,
         // and the detail goes into the tooltip.
-        var export = L.T("Экспорт", "Export", "导出");
-        var import = L.T("Импорт", "Import", "导入");
+        var export = L.T("Копия", "Back up", "备份");
+        var import = L.T("Восстановить", "Restore", "恢复");
         // The same width based on the longest label: a pair of buttons of different
         // sizes in the header looks sloppy, and the label length depends
         // on both the language and the interface scale.
@@ -359,15 +402,15 @@ internal sealed class DriverManagerForm : Form
             Math.Max(TransferButtonWidth(export), TransferButtonWidth(import)),
             Scale(Metrics.DriverButtonHeight));
         ConfigureTransferButton(_exportButton, export, size,
-            L.T("Сохранить все сторонние драйверы системы в один архив.",
-                "Save every third-party driver installed in the system to a single archive.",
-                "将系统中已安装的第三方驱动程序导出为一个压缩包。"));
+            L.T("Сохранить сторонние драйверы в архив (.zip) или папку.",
+                "Back up third-party drivers to a zip archive (.zip) or a folder.",
+                "将第三方驱动程序备份为压缩包（.zip）或文件夹。"));
         ConfigureTransferButton(_importButton, import, size,
-            L.T("Установить драйверы из архива или файла INF.",
-                "Install drivers from an archive or an INF file.",
-                "从压缩包或 INF 文件安装驱动程序。"));
-        _exportButton.Click += async (_, _) => await ExportDriversAsync();
-        _importButton.Click += async (_, _) => await ImportDriversAsync();
+            L.T("Восстановить драйверы из архива (.zip), файла INF или папки.",
+                "Restore drivers from an archive (.zip), an INF file, or a folder.",
+                "从压缩包（.zip）、INF 文件或文件夹恢复驱动程序。"));
+        _exportButton.Click += (_, _) => ShowBackupTargetMenu();
+        _importButton.Click += (_, _) => ShowRestoreSourceMenu();
         panel.Controls.Add(_exportButton);
         panel.Controls.Add(_importButton);
         void Align()
@@ -395,161 +438,197 @@ internal sealed class DriverManagerForm : Form
         _toolTip.SetToolTip(button, hint);
     }
 
-    private async Task ExportDriversAsync()
+    private void OnDriverTransferStateChanged()
     {
-        using var dialog = new SaveFileDialog
-        {
-            Title = L.T("Экспорт драйверов", "Export drivers", "导出驱动程序"),
-            FileName = $"{SanitizeFileName(ReadModel())}-drivers-{DateTime.Now:yyyy-MM-dd}.zip",
-            Filter = $"{L.T("Архив драйверов", "Driver archive", "驱动压缩包")} (*.zip)|*.zip",
-            AddExtension = true,
-            DefaultExt = "zip",
-            OverwritePrompt = true
-        };
-        if (dialog.ShowDialog(this) != DialogResult.OK)
+        if (IsDisposed || !IsHandleCreated)
             return;
 
-        var archivePath = dialog.FileName;
-        await RunTransferAsync(
-            L.T("Экспорт драйверов…", "Exporting drivers…", "正在导出驱动程序…"),
-            token => DriverTransferService.ExportAsync(archivePath, token),
-            result => L.T(
-                $"Сохранено пакетов драйверов: {result.PackageCount}.\n{archivePath}",
-                $"Driver packages saved: {result.PackageCount}.\n{archivePath}",
-                $"已导出 {result.PackageCount} 个驱动程序包：\n{archivePath}"),
-            refreshAfterwards: false);
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                    SyncDriverTransferState();
+            });
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
-    private async Task ImportDriversAsync()
+    internal static bool ShouldReuseUpdateCheckCache(
+        bool force,
+        bool taskCompletedSuccessfully,
+        long cachedRestoreVersion,
+        long currentRestoreVersion)
+        => !force && taskCompletedSuccessfully && cachedRestoreVersion == currentRestoreVersion;
+
+    // A backup leaves installed versions untouched. Show the read-only rows while
+    // it runs, but defer the online check until the transfer releases the window.
+    internal static bool CanShowInitialInventory(long readVersion, DriverTransferSnapshot current)
+        => CanApplyInventory(readVersion, current) ||
+            (current.Operation == DriverTransferOperation.Backup && readVersion == current.RestoreVersion);
+
+    internal static bool CanApplyInventory(long readVersion, DriverTransferSnapshot current)
+        => !current.IsActive && !current.StillRunningInBackground && readVersion == current.RestoreVersion;
+
+    internal static bool ShouldShowScanStatus(bool showingTransferResult, bool transferActive)
+        => !showingTransferResult && !transferActive;
+
+    private void SyncDriverTransferState(bool initialize = false)
     {
-        using var dialog = new OpenFileDialog
-        {
-            Title = L.T("Импорт драйверов", "Import drivers", "导入驱动程序"),
-            Filter = $"{L.T("Драйверы", "Drivers", "驱动程序")} (*.zip;*.inf)|*.zip;*.inf|"
-                + $"{L.T("Все файлы", "All files", "所有文件")} (*.*)|*.*",
-            CheckFileExists = true,
-            Multiselect = false
-        };
-        if (dialog.ShowDialog(this) != DialogResult.OK)
+        if (IsDisposed || _busyWithDownload)
             return;
 
-        var sourcePath = dialog.FileName;
-        await RunTransferAsync(
-            L.T("Импорт драйверов…", "Importing drivers…", "正在导入驱动程序…"),
-            token => DriverTransferService.ImportAsync(sourcePath, token),
-            result => L.T(
-                $"Установлено пакетов драйверов: {result.PackageCount}.",
-                $"Driver packages installed: {result.PackageCount}.",
-                $"已安装 {result.PackageCount} 个驱动程序包。")
-                + (result.RebootRequired
-                    ? L.T("\nДля завершения установки нужна перезагрузка.",
-                        "\nA restart is required to finish the installation.",
-                        "\n需要重启才能完成安装。")
-                    : string.Empty),
-            refreshAfterwards: true);
+        var snapshot = DriverTransferService.CurrentSnapshot;
+        _pendingRebootNotice = snapshot.RestartPending;
+        if (snapshot.IsActive || snapshot.StillRunningInBackground)
+            _showTransferResult = false;
+        if (snapshot.StillRunningInBackground)
+        {
+            _transferActiveShown = true;
+            _scanCancellation?.Cancel();
+            SetDownloadInteractionEnabled(false);
+            _progress.Style = ProgressBarStyle.Marquee;
+            _progress.Visible = true;
+            SetUpdatesStatus(DriverTransferService.FormatStatus(snapshot), _muted, isIdle: false);
+            return;
+        }
+
+        if (snapshot.IsActive)
+        {
+            _transferActiveShown = true;
+            _scanCancellation?.Cancel();
+            SetDownloadInteractionEnabled(false);
+            if (snapshot.Percent is { } percent)
+            {
+                _progress.Style = ProgressBarStyle.Continuous;
+                _progress.Value = Math.Clamp(percent, _progress.Minimum, _progress.Maximum);
+            }
+            else
+            {
+                _progress.Style = ProgressBarStyle.Marquee;
+            }
+            _progress.Visible = true;
+            SetUpdatesStatus(DriverTransferService.FormatStatus(snapshot), _eco, isIdle: false);
+            return;
+        }
+
+        var hadShownActive = _transferActiveShown;
+        if (hadShownActive)
+        {
+            _transferActiveShown = false;
+            _progress.Visible = false;
+            _progress.Style = ProgressBarStyle.Marquee;
+            SetDownloadInteractionEnabled(true);
+            if (_initializing || _scanCancellation is not null)
+                _refreshButton.Enabled = false;
+        }
+
+        var newResult = snapshot.RunId is not null && snapshot.RunId != _lastTerminalRunId;
+        if (newResult)
+        {
+            _lastTerminalRunId = snapshot.RunId;
+            _showTransferResult = true;
+            var status = DriverTransferService.FormatStatus(snapshot);
+            if (_pendingRebootNotice && snapshot.LastResult?.RebootRequired != true)
+                status += L.T(" · нужна перезагрузка", " · restart required", " · 需重启");
+            SetUpdatesStatus(status, snapshot.LastCancelled ? _muted :
+                snapshot.LastResult?.Succeeded == true ? _eco : _turbo, isIdle: false);
+        }
+
+        // A download can span several transfers. Only mark the inventory current
+        // once its rows have actually been rebuilt for the latest restore.
+        if (_initializing)
+            return;
+        // Several queued progress callbacks can all see the same terminal snapshot.
+        if (_scanCancellation is { IsCancellationRequested: false } && _scanRestoreVersion == snapshot.RestoreVersion)
+            return;
+        var reload = !_initialListRendered || _inventoryVersion != snapshot.RestoreVersion;
+        if (reload || (!_scanCompleted && (initialize || newResult || hadShownActive)))
+            _ = ScanAsync(force: reload);
     }
 
-    private void SetUpdatesStatus(string text, Color color, bool isIdle)
+    private void ShowBackupTargetMenu()
     {
-        _updatesLabel.Text = text;
-        _updatesLabel.ForeColor = color;
+        DriverTransferDialogs.ShowBackupTargetMenu(_exportButton, this, targetPath =>
+            _ = StartTransferAsync(() => DriverTransferService.StartBackupAsync(targetPath)));
+    }
+
+    private void ShowRestoreSourceMenu()
+    {
+        DriverTransferDialogs.ShowRestoreSourceMenu(_importButton, this, sourcePath =>
+            _ = StartTransferAsync(() => DriverTransferService.StartRestoreAsync(sourcePath)));
+    }
+
+    private async Task StartTransferAsync(Func<Task<DriverTransferResult>> start)
+    {
+        if (_busyWithDownload)
+            return;
+
+        try
+        {
+            var result = await start();
+            if (IsDisposed)
+                return;
+
+            // Show cross-process busy message when no in-process transfer snapshot was created.
+            if (!result.Succeeded
+                && !IsDriverTransferActive
+                && !ReferenceEquals(DriverTransferService.CurrentSnapshot.LastResult, result))
+            {
+                _showTransferResult = true;
+                SetUpdatesStatus(
+                    result.Error ?? L.T("Не удалось перенести драйверы.",
+                        "The drivers could not be transferred.", "无法传输驱动程序。"),
+                    _turbo, isIdle: false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // UAC cancellation is already reflected in DriverTransferService.CurrentSnapshot.
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Driver transfer failed", exception);
+            if (!IsDisposed && !IsDriverTransferActive)
+            {
+                _showTransferResult = true;
+                SetUpdatesStatus(exception.Message, _turbo, isIdle: false);
+            }
+        }
+    }
+
+    private void SetScanStatus(string text, Color color, bool isIdle)
+    {
+        SetUpdatesStatus(text, color, isIdle, publish: ShouldShowScanStatus(_showTransferResult, IsDriverTransferActive));
+    }
+
+    private void SetUpdatesStatus(string text, Color color, bool isIdle, bool publish = true)
+    {
+        if (isIdle && _pendingRebootNotice)
+        {
+            text += L.T(" · нужна перезагрузка", " · restart required", " · 需重启");
+            color = _turbo;
+        }
         if (isIdle)
         {
             _idleUpdatesText = text;
             _idleUpdatesColor = color;
         }
+        if (publish)
+        {
+            _updatesLabel.Text = text;
+            _updatesLabel.ForeColor = color;
+        }
     }
 
     private void RestoreIdleUpdatesStatus()
     {
-        if (!IsDisposed && !string.IsNullOrEmpty(_idleUpdatesText))
+        if (!IsDisposed && !_showTransferResult && !string.IsNullOrEmpty(_idleUpdatesText))
         {
             _updatesLabel.Text = _idleUpdatesText;
             _updatesLabel.ForeColor = _idleUpdatesColor;
-        }
-    }
-
-    private async Task RunTransferAsync(
-        string busyText,
-        Func<CancellationToken, Task<DriverTransferResult>> operation,
-        Func<DriverTransferResult, string> describe,
-        bool refreshAfterwards)
-    {
-        _exportButton.Enabled = false;
-        _importButton.Enabled = false;
-        _refreshButton.Enabled = false;
-        SetUpdatesStatus(busyText, _eco, isIdle: false);
-        _progress.Visible = true;
-        var succeeded = false;
-        _busyWithTransfer = true;
-        _scanCancellation?.Cancel();
-        try
-        {
-            var result = await operation(_transferCancellation.Token);
-            if (IsDisposed)
-                return;
-            succeeded = result.Succeeded;
-            MessageBox.Show(this,
-                result.Succeeded
-                    ? describe(result)
-                    : result.Error ?? L.T("Не удалось перенести драйверы.",
-                        "The drivers could not be transferred.", "无法传输驱动程序。"),
-                Text, MessageBoxButtons.OK,
-                result.Succeeded ? MessageBoxIcon.Information : MessageBoxIcon.Error);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception exception)
-        {
-            AppLog.Error("Driver transfer failed", exception);
-            if (!IsDisposed)
-                MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            _busyWithTransfer = false;
-            if (!IsDisposed)
-            {
-                _progress.Visible = false;
-                RestoreIdleUpdatesStatus();
-                _exportButton.Enabled = true;
-                _importButton.Enabled = true;
-                _refreshButton.Enabled = true;
-            }
-
-            RebuildWhenIdle();
-        }
-
-        // The installed versions changed, so the list is rebuilt
-        // from scratch — otherwise it would show what was there before the import.
-        if (succeeded && refreshAfterwards && !IsDisposed)
-        {
-            try
-            {
-                _components = await _service.BuildDeviceListAsync(_transferCancellation.Token);
-                if (IsDisposed)
-                    return;
-                RenderRows(_components, []);
-                if (IsDisposed)
-                    return;
-                await ScanAsync(force: true, refreshInstalled: false);
-            }
-            catch (OperationCanceledException)
-            {
-                // The window was closed while the list was being rebuilt.
-            }
-            catch (Exception exception)
-            {
-                AppLog.Error("Could not refresh installed drivers after import", exception);
-                if (!IsDisposed)
-                    MessageBox.Show(
-                        this,
-                        L.T("Драйверы установлены, но обновить список не удалось. Нажмите «Обновить список» позже.",
-                            "Drivers were installed, but the list could not be refreshed. Click Refresh list later.",
-                            "驱动已安装，但无法刷新列表，请稍后点击刷新列表。"),
-                        Text,
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
-            }
         }
     }
 
@@ -650,35 +729,46 @@ internal sealed class DriverManagerForm : Form
         return label;
     }
 
-    private async Task ScanAsync(bool force, bool refreshInstalled = true)
+    private async Task ScanAsync(bool force)
     {
-        if (_busyWithTransfer)
+        if (IsBusyWithTransfer)
             return;
 
+        var attemptRestoreVersion = DriverTransferService.RestoreCompletionVersion;
+        force |= _inventoryVersion != attemptRestoreVersion;
         _scanCancellation?.Cancel();
         var scanCts = new CancellationTokenSource();
         _scanCancellation = scanCts;
+        _scanRestoreVersion = attemptRestoreVersion;
+        _scanCompleted = false;
         var cancellation = scanCts.Token;
         SetBusy(true);
-        SetUpdatesStatus(L.T("Проверка…", "Checking…", "正在检查…"), _eco, isIdle: false);
+        SetScanStatus(L.T("Проверка…", "Checking…", "正在检查…"), _eco, isIdle: false);
         Task<UpdateCheck>? attempted = null;
         try
         {
-            if (force && refreshInstalled)
+            if (force)
             {
                 var freshComponents = await _service.BuildDeviceListAsync(cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                if (IsDisposed || _busyWithTransfer)
+                if (IsDisposed || _busyWithDownload ||
+                    !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
                     return;
                 _components = freshComponents;
                 RenderRows(_components, []);
+                _inventoryVersion = attemptRestoreVersion;
             }
 
-            attempted = GetUpdateCheckTask(force, _components, cancellation);
+            attempted = GetUpdateCheckTask(force, _components, cancellation, attemptRestoreVersion);
             var check = await attempted.WaitAsync(cancellation);
             cancellation.ThrowIfCancellationRequested();
-            if (IsDisposed || _busyWithTransfer)
+            if (IsDisposed || IsBusyWithTransfer)
                 return;
+            if (attemptRestoreVersion != DriverTransferService.RestoreCompletionVersion)
+            {
+                ClearUpdateCheckCache(attempted);
+                return;
+            }
             var result = check.Drivers;
             var allAnswered = result.AnsweredComponentIds is null
                 || DriverUpdateService.AreAllComponentsAnswered(result.Components, result.AnsweredComponentIds);
@@ -689,7 +779,7 @@ internal sealed class DriverManagerForm : Form
             {
                 ClearUpdateCheckCache(attempted);
                 ResetRowsToUnchecked();
-                SetUpdatesStatus(
+                SetScanStatus(
                     uiStatus switch
                     {
                         DriverCheckUiStatus.ModelNotMatched => L.T(
@@ -723,7 +813,7 @@ internal sealed class DriverManagerForm : Form
                 && _driverRows.ContainsKey(update.Component.Id));
             if (count > 0)
             {
-                SetUpdatesStatus(
+                SetScanStatus(
                     uiStatus switch
                     {
                         DriverCheckUiStatus.FullyChecked => L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新"),
@@ -741,7 +831,7 @@ internal sealed class DriverManagerForm : Form
             }
             else if (!fullyChecked)
             {
-                SetUpdatesStatus(
+                SetScanStatus(
                     uiStatus switch
                     {
                         DriverCheckUiStatus.PartialCatalogUnmatched => L.T(
@@ -760,30 +850,44 @@ internal sealed class DriverManagerForm : Form
             }
             else
             {
-                SetUpdatesStatus(L.T("Новых обновлений нет", "No new updates", "暂无更新"), _eco, isIdle: true);
+                SetScanStatus(L.T("Новых обновлений нет", "No new updates", "暂无更新"), _eco, isIdle: true);
             }
+            _scanCompleted = true;
         }
         catch (OperationCanceledException)
         {
             ClearUpdateCheckCache(attempted);
-            if (!IsDisposed && !_busyWithTransfer && ReferenceEquals(_scanCancellation, scanCts))
+            if (!IsDisposed && !IsBusyWithTransfer && ReferenceEquals(_scanCancellation, scanCts))
                 RestoreIdleUpdatesStatus();
         }
         catch (Exception exception)
         {
             AppLog.Error("Driver update check failed", exception);
             ClearUpdateCheckCache(attempted);
-            if (IsDisposed || _busyWithTransfer || cancellation.IsCancellationRequested)
+            if (IsDisposed || IsBusyWithTransfer || cancellation.IsCancellationRequested ||
+                attemptRestoreVersion != DriverTransferService.RestoreCompletionVersion)
                 return;
             ResetRowsToUnchecked();
-            SetUpdatesStatus(L.T("Ошибка проверки", "Check failed", "检查失败"), _turbo, isIdle: true);
+            if (_inventoryVersion != attemptRestoreVersion)
+            {
+                var warning = L.T("Не удалось обновить список драйверов. Повторите проверку.",
+                    "Could not refresh installed drivers. Try refreshing again.",
+                    "无法刷新已安装的驱动列表，请重试。");
+                SetScanStatus(warning, _turbo, isIdle: true);
+                if (_showTransferResult)
+                    MessageBox.Show(this, warning, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            SetScanStatus(L.T("Ошибка проверки", "Check failed", "检查失败"), _turbo, isIdle: true);
         }
         finally
         {
             if (ReferenceEquals(_scanCancellation, scanCts))
+            {
                 _scanCancellation = null;
-            if (!cancellation.IsCancellationRequested && !_busyWithTransfer && !IsDisposed)
-                SetBusy(false);
+                if (!IsBusyWithTransfer && !IsDisposed)
+                    SetBusy(false);
+            }
         }
     }
 
@@ -821,25 +925,31 @@ internal sealed class DriverManagerForm : Form
             try { await loading; }
             catch { /* the reason is already written to the log */ }
         }
+        _initializing = false;
         if (!IsDisposed)
-            await ScanAsync(force: false);
+            SyncDriverTransferState(initialize: true);
     }
 
     private Task<UpdateCheck> GetUpdateCheckTask(
         bool force,
         IReadOnlyList<DriverComponent> components,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        long restoreVersion)
     {
         lock (UpdateCheckLock)
         {
-            // Only a check that finished successfully is worth reusing: the result is
-            // what the list is filled from. A cancelled task (the window was closed
-            // while it ran) or a faulted one would answer at once on the next opening,
-            // so the window would show "checking…" or "check failed" forever instead of
-            // asking the server again.
-            if (!force && _firstUpdateCheckTask is { IsCompletedSuccessfully: true } cached)
+            // Only reuse a completed check that belongs to the current restore generation.
+            if (ShouldReuseUpdateCheckCache(
+                    force,
+                    _firstUpdateCheckTask is { IsCompletedSuccessfully: true },
+                    _cachedRestoreVersion,
+                    restoreVersion)
+                && _firstUpdateCheckTask is { } cached)
+            {
                 return cached;
+            }
 
+            _cachedRestoreVersion = restoreVersion;
             _firstUpdateCheckTask = RunUpdateCheckAsync(components, cancellationToken);
             return _firstUpdateCheckTask;
         }
@@ -911,9 +1021,11 @@ internal sealed class DriverManagerForm : Form
     private async Task LoadInitialListAsync()
     {
         var initialTask = Interlocked.Exchange(ref _initialComponentsTask, null);
+        var readVersion = _inventoryVersion;
+        IReadOnlyList<DriverComponent> components;
         try
         {
-            _components = initialTask is null
+            components = initialTask is null
                 ? await _service.BuildDeviceListAsync()
                 : await initialTask;
         }
@@ -922,16 +1034,22 @@ internal sealed class DriverManagerForm : Form
             if (IsDisposed)
                 return;
             AppLog.Error("Initial driver device inventory failed; retrying", exception);
-            _components = await _service.BuildDeviceListAsync();
+            components = await _service.BuildDeviceListAsync();
         }
-        if (IsDisposed)
+        if (IsDisposed || !CanShowInitialInventory(readVersion, DriverTransferService.CurrentSnapshot))
             return;
+        _components = components;
         RenderRows(_components, []);
-        SetCheckingLabel();
+        if (IsDriverTransferActive)
+            SyncDriverTransferState();
+        else
+            SetCheckingLabel();
     }
 
     private void SetCheckingLabel()
     {
+        if (!ShouldShowScanStatus(_showTransferResult, IsDriverTransferActive))
+            return;
         _updatesLabel.Text = L.T("Проверка…", "Checking…", "正在检查…");
         _updatesLabel.ForeColor = _eco;
     }
@@ -983,6 +1101,8 @@ internal sealed class DriverManagerForm : Form
                 AddRow(_driversTable, component, updatesById.GetValueOrDefault(component.Id),
                     answeredIds?.Contains(component.Id) ?? checkedOnline);
             Text = $"{L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新")}: {ReadModel()} {bios?.CurrentVersion}";
+            if (IsBusyWithTransfer)
+                SetDownloadInteractionEnabled(false);
             _initialListRendered = true;
             FitWindowToRows();
         }
@@ -1187,11 +1307,12 @@ internal sealed class DriverManagerForm : Form
 
     private async Task DownloadDriverAsync(DriverUpdate update, FlatActionButton link)
     {
-        if (_busyWithTransfer)
+        if (IsBusyWithTransfer)
             return;
 
         var versionText = link.Text;
-        _busyWithTransfer = true;
+        _showTransferResult = false;
+        _busyWithDownload = true;
         _scanCancellation?.Cancel();
         RestoreIdleUpdatesStatus();
         SetDownloadInteractionEnabled(false);
@@ -1252,13 +1373,18 @@ internal sealed class DriverManagerForm : Form
         }
         finally
         {
-            _busyWithTransfer = false;
+            _busyWithDownload = false;
             if (!IsDisposed)
             {
                 _progress.Visible = false;
                 _progress.Style = ProgressBarStyle.Marquee;
                 link.Text = versionText;
                 SetDownloadInteractionEnabled(true);
+                if (_scanCancellation is not null)
+                    _refreshButton.Enabled = false;
+                // Unconditionally reconcile transfer state so a restore that finished during the
+                // download still invalidates caches, refreshes rows, and shows any reboot notice.
+                SyncDriverTransferState();
             }
 
             RebuildWhenIdle();
@@ -1272,13 +1398,6 @@ internal sealed class DriverManagerForm : Form
         _importButton.Enabled = enabled;
         foreach (var row in _driverRows.Values)
             row.Version.Enabled = enabled;
-    }
-
-    private static string SanitizeFileName(string name)
-    {
-        var invalid = Path.GetInvalidFileNameChars();
-        var cleaned = new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
-        return string.IsNullOrEmpty(cleaned) ? "Honor" : cleaned;
     }
 
     private void SetBusy(bool busy)

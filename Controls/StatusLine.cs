@@ -84,6 +84,7 @@ internal sealed class StatusLine : Label
     /// <summary>Shows the text with a spinner in front of it.</summary>
     internal void ShowBusy(string? text)
     {
+        var alreadyBusy = _busy;
         _busy = true;
         _transient = false;
         _pendingTransientStart = false;
@@ -93,7 +94,9 @@ internal sealed class StatusLine : Label
         if (string.IsNullOrEmpty(Text))
             return;
 
-        _startTimestamp = Stopwatch.GetTimestamp();
+        // Preserve the spinner clock across progress text updates so the arc rotates continuously.
+        if (!alreadyBusy)
+            _startTimestamp = Stopwatch.GetTimestamp();
         _timer.Interval = TimerIntervalMilliseconds;
         if (Visible && Motion.AnimationsEnabled)
             _timer.Start();

@@ -1011,7 +1011,11 @@ internal static class PrivilegedHardware
                 return true;
             case ResumeStateArgument when TryParseResumeState(value, out var resumeLevel, out var resumeSeconds, out var resumeBattery, out var resumeFnLock):
                 if (resumeLevel is { } targetLevel)
-                    new KeyboardBacklightController().SetState(targetLevel, resumeSeconds);
+                {
+                    var (currentMode, currentTimeout) = HardwareSensorController.ReadKeyboardBacklightState();
+                    if (!WakeRecoveryPolicy.ShouldSkipBacklightWrite(currentMode, currentTimeout, targetLevel, resumeSeconds))
+                        new KeyboardBacklightController().SetState(targetLevel, resumeSeconds);
+                }
                 if (resumeBattery is { } targetBattery)
                 {
                     var expected = BatteryProtectionController.Thresholds(targetBattery);

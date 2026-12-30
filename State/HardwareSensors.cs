@@ -518,6 +518,14 @@ internal static class HardwareSensorController
         return FnLockController.FromRaw(ReadFnLockMode(session, out _));
     }
 
+    internal static (int? Mode, int? Timeout) ReadKeyboardBacklightState()
+    {
+        using var session = new HonorWmiSession();
+        var mode = ReadValue(session, KeyboardBacklightModeGetCommand, 1, "keyboard backlight mode", out _);
+        var timeout = ReadKeyboardBacklightTimeout(session, out _);
+        return (mode, timeout);
+    }
+
     // Both charge thresholds come back in a single response, so read them together.
     private static (int? Start, int? End, HardwareProbeOutcome Outcome) ReadBatteryThresholds(HonorWmiSession session)
     {

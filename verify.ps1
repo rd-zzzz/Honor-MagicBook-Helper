@@ -131,6 +131,7 @@ internal static class VerifyMain
         Run("Performance.CapabilityGating", VerifyPerformanceCapabilityGating);
         Run("HardwareSelfTestService.EnhancedReportAndRedaction", VerifyEnhancedSelfTest);
         Run("MagneticCameraPolicy.Transitions", VerifyMagneticCameraPolicy);
+        Run("WakeRecoveryPolicy.RetriesAndGuards", VerifyWakeRecoveryPolicy);
     }
 
     private static void Run(string name, Action body)
@@ -6712,6 +6713,48 @@ internal static class VerifyMain
         s = MagneticCameraPolicy.Transition(s, MagneticCameraEventKind.SlotRemoved, 1200, true, out n);
         AssertEqual(n, MagneticCameraNotificationKind.ConnectedPrivacyOff, "out-of-order attach reports connected with privacy off");
         Assert(MagneticCameraPolicy.NotificationText(n) is not null, "all emitted notifications have localized text");
+    }
+
+    private static void VerifyWakeRecoveryPolicy()
+    {
+        Assert(WakeRecoveryPolicy.ShouldSkipBacklightWrite(0x03, 60, KeyboardBacklightLevel.Low, 60),
+            "matching mode and timeout skips redundant wake write");
+        Assert(WakeRecoveryPolicy.ShouldSkipBacklightWrite(0x04, 300, KeyboardBacklightLevel.High, 999),
+            "timeout comparison clamps write target to MaxTimeoutSeconds");
+        Assert(!WakeRecoveryPolicy.ShouldSkipBacklightWrite(0x02, 60, KeyboardBacklightLevel.Low, 60),
+            "drifted mode forces write");
+        Assert(!WakeRecoveryPolicy.ShouldSkipBacklightWrite(0x03, 30, KeyboardBacklightLevel.Low, 60),
+            "drifted timeout forces write");
+        Assert(!WakeRecoveryPolicy.ShouldSkipBacklightWrite(null, 60, KeyboardBacklightLevel.Low, 60),
+            "unreadable mode does not skip restore");
+
+        Assert(WakeRecoveryPolicy.ResolveDelayMilliseconds(0) == 2_500, "attempt 0 delay");
+        Assert(WakeRecoveryPolicy.ResolveDelayMilliseconds(1) > WakeRecoveryPolicy.ResolveDelayMilliseconds(0),
+            "attempt 1 backs off");
+        Assert(WakeRecoveryPolicy.ResolveDelayMilliseconds(2) >= WakeRecoveryPolicy.ResolveDelayMilliseconds(1),
+            "attempt 2 backs off");
+        Assert(WakeRecoveryPolicy.ResolveDelayMilliseconds(99) == 6_000, "delay clamps safely");
+
+        var timers = 0;
+        var finalizers = 0;
+        WakePowerRecovery Finish(WakeAttemptOutcome outcome) => WakeRecoveryPolicy.FinishBacklightAsync(
+            outcome, () => timers++, () => { finalizers++; return Task.CompletedTask; }).GetAwaiter().GetResult();
+        Assert(Finish(WakeAttemptOutcome.Unconfirmed) == WakePowerRecovery.WindowsOnly && timers == 1 && finalizers == 0,
+            "unknown result rearms timer and permits only the Windows overlay");
+        Assert(Finish(WakeAttemptOutcome.Completed) == WakePowerRecovery.WindowsAndBios && timers == 1 && finalizers == 1,
+            "confirmed completion runs the schedule finalizer once");
+        Assert(!WakeRecoveryPolicy.ShouldContinueAttempts(0, 3, WakeAttemptOutcome.Unconfirmed, true, false),
+            "unconfirmed command NEVER retries");
+        Assert(!WakeRecoveryPolicy.ShouldContinueAttempts(0, 3, WakeAttemptOutcome.Completed, false, false),
+            "stale wake generation stops immediately");
+        Assert(!WakeRecoveryPolicy.ShouldContinueAttempts(0, 3, WakeAttemptOutcome.Completed, true, true),
+            "disposed context stops immediately");
+        Assert(WakeRecoveryPolicy.ShouldContinueAttempts(0, 3, WakeAttemptOutcome.BusyOrNotReady, true, false),
+            "busy slot retries on next bounded attempt");
+        Assert(WakeRecoveryPolicy.ShouldContinueAttempts(1, 3, WakeAttemptOutcome.TransientFailure, true, false),
+            "transient WMI failure retries within bound");
+        Assert(!WakeRecoveryPolicy.ShouldContinueAttempts(2, 3, WakeAttemptOutcome.TransientFailure, true, false),
+            "stops after bounded max attempts");
     }
 
     private static void SetEdidChecksum(byte[] edid)

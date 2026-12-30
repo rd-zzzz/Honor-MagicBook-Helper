@@ -86,9 +86,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private const int StartupRefreshRateDelayMilliseconds = 15_000;
     private const int ResumeRefreshRateDelayMilliseconds = 3_000;
     private const int StartupTrimDelayMilliseconds = 20_000;
-    private const int ResumeRestoreCheckCount = 3;
-    private const int ResumeRestoreIntervalMilliseconds = 2_500;
+    private const int ResumeRestoreCheckCount = WakeRecoveryPolicy.MaxAttempts;
     private readonly SemaphoreSlim _resumeRestoreLock = new(1, 1);
+    private readonly Lock _resumeCancelLock = new();
+    private CancellationTokenSource? _resumeCts;
+    private int _resumeGeneration;
     private readonly SemaphoreSlim _autoPowerModeLock = new(1, 1);
     private EventWaitHandle? _activateEvent;
     private RegisteredWaitHandle? _activateWait;
@@ -635,7 +637,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed)
             return;
 
-        await _refreshRate.ApplyAsync("resume");
+        var outcome = await _refreshRate.ApplyAsync("resume");
+        if (outcome == RefreshRateApplyOutcome.Applied && !_disposed)
+        {
+            // Some GPU drivers drop or coalesce DisplaySettingsChanged after a mode switch;
+            // re-apply EyeCare LUT/gamma once the new refresh rate settles.
+            await Task.Delay(300);
+            if (!_disposed)
+                _ = Task.Run(_eyeCare.ReapplyAfterResume);
+        }
+    }
+
+    private void CancelActiveResumeRecovery()
+    {
+        Interlocked.Increment(ref _resumeGeneration);
+        lock (_resumeCancelLock)
+            _resumeCts?.Cancel();
     }
 
     protected override void Dispose(bool disposing)
@@ -646,6 +663,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             // SetThreadExecutionState(ES_CONTINUOUS) instead of being dropped by RunOnUiThread.
             _keepAwake.Dispose();
             _disposed = true;
+            CancelActiveResumeRecovery();
             Program.ReportFailure = null;
             // The window is closed before the services stop: its handlers still
             // access the backlight scheduler and the registry. Not Close(): a user closing
@@ -1344,29 +1362,75 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     /// <summary>
-    /// Reapplies keyboard backlight state and (if drifted) battery charge limits across up to
-    /// three spaced checks after wake, because the EC can reset them briefly after resume.
+    /// Reapplies keyboard backlight state, drifted battery charge limits, Fn Lock, and delayed
+    /// HID touchpad initialization across bounded spaced checks after wake. Never re-sends an
+    /// unconfirmed command and cancels cleanly on Suspend, consecutive Resume, or Dispose.
     /// </summary>
     private async Task RestoreHardwareAfterResumeAsync()
     {
-        if (_disposed || !await _resumeRestoreLock.WaitAsync(0))
+        if (_disposed)
             return;
 
+        var cts = new CancellationTokenSource();
+        int generation;
+        lock (_resumeCancelLock)
+        {
+            _resumeCts?.Cancel();
+            _resumeCts = cts;
+            generation = Interlocked.Increment(ref _resumeGeneration);
+        }
+        var token = cts.Token;
+
+        var acquired = false;
         try
         {
+            try
+            {
+                acquired = await _resumeRestoreLock.WaitAsync(TimeSpan.FromSeconds(1), token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (!acquired || _disposed || generation != Volatile.Read(ref _resumeGeneration))
+                return;
+
             _backlightSchedule.PrepareResumeRestore();
             var backlightUserGeneration = HardwareSettings.BacklightPreferenceGeneration;
             var fnLockUserGeneration = HardwareSettings.FnLockPreferenceGeneration;
             var batteryUserGeneration = HardwareSettings.BatteryPreferenceGeneration;
             var backlightRestored = false;
             KeyboardBacklightLevel? lastBacklightLevel = null;
-
             var fnLockChecked = false;
+            var outcome = WakeAttemptOutcome.BusyOrNotReady;
+            var touchpadRetryDone = TouchpadVendorLink.IsSupported();
+
             for (var attempt = 0; attempt < ResumeRestoreCheckCount && !_disposed; attempt++)
             {
-                await Task.Delay(ResumeRestoreIntervalMilliseconds);
-                if (_disposed)
+                if (generation != Volatile.Read(ref _resumeGeneration))
                     return;
+
+                try
+                {
+                    await Task.Delay(WakeRecoveryPolicy.ResolveDelayMilliseconds(attempt), token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                if (_disposed || generation != Volatile.Read(ref _resumeGeneration))
+                    return;
+
+                if (!touchpadRetryDone)
+                {
+                    TouchpadVendorLink.InvalidateCache();
+                    if (TouchpadVendorLink.IsSupported())
+                    {
+                        touchpadRetryDone = true;
+                        _ = Task.Run(ReapplyTouchpadControllers);
+                    }
+                }
+
                 if (!PrivilegedHardware.AreTasksAvailable())
                     break;
 
@@ -1381,91 +1445,134 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (!backlightLevel.HasValue && !batteryMode.HasValue && !fnLockMode.HasValue)
                     break;
 
-                try
+                if (PrivilegedHardware.IsCommandPending())
                 {
-                    if (await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
-                            backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode, fnLockMode))
+                    AppLog.Info($"Wake recovery attempt {attempt + 1}: command slot busy; deferring");
+                    outcome = WakeAttemptOutcome.BusyOrNotReady;
+                }
+                else
+                {
+                    try
                     {
-                        if (_disposed)
+                        var succeeded = await PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(
+                            backlightLevel, HardwareSettings.KeyboardBacklightTimeout, batteryMode, fnLockMode);
+                        if (_disposed || generation != Volatile.Read(ref _resumeGeneration))
                             return;
 
-                        if (backlightLevel is { } appliedBacklight)
+                        outcome = succeeded ? WakeAttemptOutcome.Completed : WakeAttemptOutcome.BusyOrNotReady;
+                        if (succeeded)
                         {
-                            if (HardwareSettings.BacklightPreferenceGeneration == backlightUserGeneration)
+                            if (backlightLevel is { } appliedBacklight)
                             {
-                                backlightRestored = true;
-                                lastBacklightLevel = appliedBacklight;
-                            }
-                            else if (!_disposed
-                                && HardwareSettings.PreferredKeyboardBacklight is { } userLevel
-                                && userLevel != appliedBacklight)
-                            {
-                                // The user pressed Fn+Space or changed the panel while this resume write
-                                // was in flight; silently write the user's chosen level back once.
-                                if (await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Never) && !_disposed)
-                                    HardwareSettings.KeyboardBacklight = userLevel;
-                            }
-                        }
-                        if (_disposed)
-                            return;
-                        if (batteryMode is { } appliedBattery)
-                        {
-                            if (HardwareSettings.BatteryPreferenceGeneration == batteryUserGeneration
-                                && _batteryProtection.DesiredResumeMode() == appliedBattery)
-                            {
-                                _batteryProtection.NoteRestoredMode(appliedBattery);
-                            }
-                            else if (!_disposed
-                                && _batteryProtection.DesiredResumeMode() is { } latestBattery
-                                && latestBattery != appliedBattery)
-                            {
-                                if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(latestBattery) && !_disposed)
+                                if (HardwareSettings.BacklightPreferenceGeneration == backlightUserGeneration)
                                 {
-                                    HardwareSettings.BatteryProtection = latestBattery;
-                                    _batteryProtection.NoteRestoredMode(latestBattery);
+                                    backlightRestored = true;
+                                    lastBacklightLevel = appliedBacklight;
+                                }
+                                else if (!_disposed
+                                    && HardwareSettings.PreferredKeyboardBacklight is { } userLevel
+                                    && userLevel != appliedBacklight)
+                                {
+                                    // The user pressed Fn+Space or changed the panel while this resume write
+                                    // was in flight; silently write the user's chosen level back once.
+                                    if (await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Never)
+                                        && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
+                                        HardwareSettings.KeyboardBacklight = userLevel;
+                                }
+                            }
+                            if (_disposed || generation != Volatile.Read(ref _resumeGeneration))
+                                return;
+                            if (batteryMode is { } appliedBattery)
+                            {
+                                if (HardwareSettings.BatteryPreferenceGeneration == batteryUserGeneration
+                                    && _batteryProtection.DesiredResumeMode() == appliedBattery)
+                                {
+                                    _batteryProtection.NoteRestoredMode(appliedBattery);
+                                }
+                                else if (!_disposed
+                                    && _batteryProtection.DesiredResumeMode() is { } latestBattery
+                                    && latestBattery != appliedBattery)
+                                {
+                                    if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(latestBattery)
+                                        && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
+                                    {
+                                        HardwareSettings.BatteryProtection = latestBattery;
+                                        _batteryProtection.NoteRestoredMode(latestBattery);
+                                    }
+                                }
+                            }
+                            if (_disposed || generation != Volatile.Read(ref _resumeGeneration))
+                                return;
+                            if (fnLockMode is { } appliedFnLock)
+                            {
+                                if (HardwareSettings.FnLockPreferenceGeneration == fnLockUserGeneration)
+                                {
+                                    HardwareSettings.FnLock = appliedFnLock;
+                                    fnLockChecked = true;
+                                }
+                                else if (!_disposed
+                                    && HardwareSettings.PreferredFnLock is { } userFnLock
+                                    && userFnLock != appliedFnLock)
+                                {
+                                    if (await PrivilegedHardware.TryRunFnLockTaskAsync(userFnLock, Elevation.Never)
+                                        && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
+                                        HardwareSettings.FnLock = userFnLock;
+                                    fnLockChecked = true;
                                 }
                             }
                         }
-                        if (fnLockMode is { } appliedFnLock)
-                        {
-                            if (HardwareSettings.FnLockPreferenceGeneration == fnLockUserGeneration)
-                            {
-                                HardwareSettings.FnLock = appliedFnLock;
-                                fnLockChecked = true;
-                            }
-                            else if (!_disposed
-                                && HardwareSettings.PreferredFnLock is { } userFnLock
-                                && userFnLock != appliedFnLock)
-                            {
-                                if (await PrivilegedHardware.TryRunFnLockTaskAsync(userFnLock, Elevation.Never) && !_disposed)
-                                    HardwareSettings.FnLock = userFnLock;
-                                fnLockChecked = true;
-                            }
-                        }
+                    }
+                    catch (HardwareCommandUnconfirmedException exception)
+                    {
+                        // Never re-send a command whose task started with an unknown outcome.
+                        AppLog.Error("Wake recovery command outcome is unconfirmed; aborting further retries", exception);
+                        outcome = WakeAttemptOutcome.Unconfirmed;
+                    }
+                    catch (Exception exception)
+                    {
+                        AppLog.Error("Hardware state restore after resume failed", exception);
+                        outcome = WakeAttemptOutcome.TransientFailure;
                     }
                 }
-                catch (Exception exception)
+
+                if (!WakeRecoveryPolicy.ShouldContinueAttempts(
+                        attempt,
+                        ResumeRestoreCheckCount,
+                        outcome,
+                        generation == Volatile.Read(ref _resumeGeneration),
+                        _disposed))
                 {
-                    AppLog.Error("Hardware state restore after resume failed", exception);
+                    break;
                 }
             }
 
-            if (_disposed)
+            if (_disposed || generation != Volatile.Read(ref _resumeGeneration))
                 return;
 
-            if (HardwareSettings.BacklightPreferenceGeneration == backlightUserGeneration)
-                await _backlightSchedule.FinishResumeRestoreAsync(lastBacklightLevel, backlightRestored);
+            var recovery = await WakeRecoveryPolicy.FinishBacklightAsync(
+                    outcome, _backlightSchedule.RestoreScheduleTimer,
+                    () => HardwareSettings.BacklightPreferenceGeneration == backlightUserGeneration
+                        ? _backlightSchedule.FinishResumeRestoreAsync(lastBacklightLevel, backlightRestored)
+                        : Task.CompletedTask);
 
-            if (!_disposed)
+            if (!_disposed && generation == Volatile.Read(ref _resumeGeneration))
             {
-                await ApplyAutoWindowsPowerModeAsync("resume", Elevation.Never);
-                if (!_disposed)
+                var windowsOnly = recovery == WakePowerRecovery.WindowsOnly;
+                await ApplyAutoWindowsPowerModeAsync("resume", Elevation.Never, overlayOnly: windowsOnly);
+                if (!windowsOnly && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
                     await RestoreManualPerformanceModeAsync("resume");
             }
         }
         finally
         {
-            _resumeRestoreLock.Release();
+            if (acquired)
+                _resumeRestoreLock.Release();
+            lock (_resumeCancelLock)
+            {
+                if (ReferenceEquals(_resumeCts, cts))
+                    _resumeCts = null;
+            }
+            cts.Dispose();
         }
     }
 
@@ -2534,6 +2641,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // a UAC window is unacceptable here, the mode is removed only through the background task.
         if (eventArgs.Mode == Microsoft.Win32.PowerModes.Suspend)
         {
+            CancelActiveResumeRecovery();
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
             Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
             // CS-04: reset resume debounce across distinct suspend cycles so quick wake/sleep/wake still restores.
@@ -2623,10 +2731,17 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private void RefreshPerformanceUiOnUiThread(bool clearPendingAutoAc)
         => PostOnUiThread(() => RefreshPerformanceUi(clearPendingAutoAc));
 
+    private void ApplyWindowsPowerOverlayOnly(WindowsPowerMode target, string trigger)
+    {
+        if (WindowsPowerModeService.TrySetOverlayIfBalanced(target, trigger))
+            RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+    }
+
     private async Task ApplyAutoWindowsPowerModeAsync(
         string trigger,
         Elevation elevation,
-        PowerLineStatus? previousPowerLine = null)
+        PowerLineStatus? previousPowerLine = null,
+        bool overlayOnly = false)
     {
         if (_disposed || !HardwareSettings.WindowsPowerModeAutoSwitch || !WindowsPowerModeController.IsOverlaySupported)
             return;
@@ -2671,18 +2786,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 if (HardwareSettings.HunterModeActive)
                     return;
 
-                var syncBios = PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
-                    PowerUnlockController.CanAutoSwitchBios(),
-                    HardwareSettings.HunterModeActive);
-                if (!syncBios)
-                {
-                    // Keep Windows power mode working independently when BIOS 0x0F04 is unverified or stale.
-                    Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
-                    if (WindowsPowerModeService.TrySetOverlayIfBalanced(target, trigger))
-                        RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
-                    return;
-                }
-
                 if (!PerformanceModePolicy.CanEnable(out _))
                 {
                     if (currentPowerLine == PowerLineStatus.Online)
@@ -2695,6 +2798,24 @@ internal sealed class HelperApplicationContext : ApplicationContext
                             RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
                         }
                     }
+                    return;
+                }
+
+                if (overlayOnly)
+                {
+                    Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+                    ApplyWindowsPowerOverlayOnly(target, trigger);
+                    return;
+                }
+
+                var syncBios = PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
+                    PowerUnlockController.CanAutoSwitchBios(),
+                    HardwareSettings.HunterModeActive);
+                if (!syncBios)
+                {
+                    // Keep Windows power mode working independently when BIOS 0x0F04 is unverified or stale.
+                    Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+                    ApplyWindowsPowerOverlayOnly(target, trigger);
                     return;
                 }
 

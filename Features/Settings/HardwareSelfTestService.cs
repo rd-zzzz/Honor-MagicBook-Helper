@@ -307,32 +307,8 @@ internal static class HardwareSelfTestService
 
         // --- Audio ---
         AddSection("Audio");
-        ProbeAudioComponents(AddNotPresent, AddUnavailable, AddUnverified);
         var speakerProbe = SafeCallStructWithTimeout(
             SpeakerEffectController.ProbeForSelfTest, RpcProbeTimeout, out var speakerTimedOut, out var speakerProbeError);
-        if (speakerTimedOut)
-        {
-            AddUnavailable("Speaker effect presets", "probe timed out");
-        }
-        else if (speakerProbe is { } speaker && speaker.Backend != SpeakerBackendKind.None)
-        {
-            var dtsDetail = speaker.Backend == SpeakerBackendKind.DtsXUltra
-                ? speaker.Detail
-                : SafeCall(() => SpeakerEffectController.FormatSelfTestDetail(speaker.Profile), out _)
-                    ?? $"current={speaker.Profile?.ToString() ?? "default"}";
-            AddOk(
-                "Speaker effect presets",
-                $"available ({SpeakerEffectController.BackendDisplayName(speaker.Backend)}), {dtsDetail}");
-        }
-        else
-        {
-            var detail = speakerProbe?.Detail ?? $"unavailable ({speakerProbeError})";
-            if (speakerProbeError is not null)
-                AddUnavailable("Speaker effect presets", detail);
-            else
-                AddUnsupported("Speaker effect presets", detail);
-        }
-
         var microphoneProbe = SafeCallStructWithTimeout(
             MicrophoneSceneController.ProbeForSelfTest, RpcProbeTimeout, out var microphoneTimedOut, out var microphoneProbeError);
         if (microphoneTimedOut)
@@ -378,6 +354,79 @@ internal static class HardwareSelfTestService
                 AddUnavailable("Call noise reduction", detail);
             else
                 AddUnsupported("Call noise reduction", detail);
+        }
+
+        var audioStackResults = SafeCall(
+            () => AudioDiagnostics.Collect(
+                speakerProbe,
+                speakerTimedOut,
+                microphoneProbe?.Backend ?? MicrophoneBackendKind.None,
+                microphoneTimedOut,
+                callNoiseProbe?.Backend ?? CallNoiseReductionBackendKind.None,
+                callNoiseTimedOut),
+            out var audioDiagErr);
+        if (speakerTimedOut)
+        {
+            AddUnavailable("Speaker effect presets", "probe timed out");
+        }
+        else if (speakerProbe is { } speaker && speaker.Backend != SpeakerBackendKind.None)
+        {
+            var dtsDetail = speaker.Backend == SpeakerBackendKind.DtsXUltra
+                ? speaker.Detail
+                : SafeCall(() => SpeakerEffectController.FormatSelfTestDetail(speaker.Profile), out _)
+                    ?? $"current={speaker.Profile?.ToString() ?? "default"}";
+            var name = speaker.Backend switch
+            {
+                SpeakerBackendKind.HonorHisten => "Histen",
+                SpeakerBackendKind.Awinic => "Awinic",
+                SpeakerBackendKind.Nahimic => "Nahimic",
+                _ => "DTS"
+            };
+            if (speaker.Backend == SpeakerBackendKind.DtsXUltra ||
+                audioStackResults?.Any(item => item.Name == name && item.Status == AudioStackStatus.Supported) == true)
+                AddOk("Speaker effect presets", $"available ({SpeakerEffectController.BackendDisplayName(speaker.Backend)}), {dtsDetail}");
+            else
+                AddUnverified("Speaker effect presets", $"{name} registry backend detected, control not confirmed");
+        }
+        else
+        {
+            var detail = speakerProbe?.Detail ?? $"unavailable ({speakerProbeError})";
+            if (speakerProbeError is not null)
+                AddUnavailable("Speaker effect presets", detail);
+            else
+                AddUnsupported("Speaker effect presets", detail);
+        }
+
+        if (audioDiagErr is not null)
+        {
+            AddUnavailable("Audio stack diagnostics", $"probe failed ({audioDiagErr})");
+        }
+        else if (audioStackResults is not null)
+        {
+            foreach (var diag in audioStackResults)
+            {
+                var label = $"Audio stack [{diag.Name}]";
+                switch (diag.Status)
+                {
+                    case AudioStackStatus.Supported:
+                        AddOk(label, diag.Detail);
+                        break;
+                    case AudioStackStatus.HardwareMissing:
+                        AddNotPresent(label, diag.Detail);
+                        break;
+                    case AudioStackStatus.ServiceUnavailable:
+                        AddUnavailable(label, diag.Detail);
+                        break;
+                    case AudioStackStatus.Unadapted:
+                        AddUnverified(label, diag.Detail);
+                        break;
+                    case AudioStackStatus.ComponentMissing:
+                    case AudioStackStatus.InterfaceUnsupported:
+                    default:
+                        AddUnsupported(label, diag.Detail);
+                        break;
+                }
+            }
         }
 
         // --- Summary header ---
@@ -841,44 +890,6 @@ internal static class HardwareSelfTestService
         catch (Exception exception)
         {
             addUnavailable("Display EDID chromaticity", $"probe failed ({exception.Message})");
-        }
-    }
-
-    private static void ProbeAudioComponents(
-        Action<string, string> addNotPresent,
-        Action<string, string> addUnavailable,
-        Action<string, string> addUnverified)
-    {
-        try
-        {
-            var evidence = new List<string>();
-            using (var searcher = new ManagementObjectSearcher(
-                "SELECT Name, Manufacturer FROM Win32_PnPEntity WHERE PNPClass='MEDIA' OR PNPClass='AudioProcessingObject' OR PNPClass='SoftwareComponent'"))
-            using (var results = searcher.Get())
-            {
-                foreach (ManagementBaseObject item in results)
-                {
-                    using (item)
-                    {
-                        var name = item["Name"]?.ToString();
-                        var maker = item["Manufacturer"]?.ToString();
-                        if (!string.IsNullOrWhiteSpace(name))
-                            evidence.Add(name);
-                        if (!string.IsNullOrWhiteSpace(maker))
-                            evidence.Add(maker);
-                    }
-                }
-            }
-
-            var found = DetectAudioComponentNames(evidence);
-            if (found.Count > 0)
-                addUnverified("Audio component hints", $"{string.Join(", ", found)} (presence only; live effect status probed separately)");
-            else
-                addNotPresent("Audio component hints", "no Histen/Awinic/Nahimic/DTS/ForteMedia/Senary/Elevoc component names matched");
-        }
-        catch (Exception exception)
-        {
-            addUnavailable("Audio component hints", $"probe failed ({exception.Message})");
         }
     }
 

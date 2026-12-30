@@ -22,7 +22,8 @@ internal enum HistenModeKind
 internal readonly record struct SpeakerSelfTestProbe(
     SpeakerBackendKind Backend,
     AudioProfile? Profile,
-    string Detail);
+    string Detail,
+    bool RegistryValueValid = false);
 
 /// <summary>
 /// Selects and drives the machine's speaker sound-effect backend in strict priority order:
@@ -175,10 +176,17 @@ internal static class SpeakerEffectController
         var registryBackend = ResolveBackendKind(nahimic, histen, awinic, () => false);
         if (registryBackend != SpeakerBackendKind.None)
         {
+            var profile = ReadProfileForBackend(registryBackend);
+            var valid = profile.HasValue || registryBackend switch
+            {
+                SpeakerBackendKind.HonorHisten => ReadRawDword(HistenKeyPath, HistenValueName) is { } mode && IsValidHistenMode(mode),
+                SpeakerBackendKind.Awinic => ReadRawDword(AwinicKeyPath, AwinicValueName) is { } raw && IsValidAwinicMode(raw),
+                _ => false
+            };
             return new SpeakerSelfTestProbe(
                 registryBackend,
-                ReadProfileForBackend(registryBackend),
-                $"nahimic={(nahimic ? "ok" : "no")}; histen={(histen ? "ok" : "no")}; histenHp={(histenHp ? "ok" : "no")}; awinic={(awinic ? "ok" : "no")}; dts=skipped (registry backend)");
+                profile,
+                $"nahimic={(nahimic ? "ok" : "no")}; histen={(histen ? "ok" : "no")}; histenHp={(histenHp ? "ok" : "no")}; awinic={(awinic ? "ok" : "no")}; dts=skipped (registry backend)", valid);
         }
 
         var dts = DtsAudioRpc.ProbeDiagnostics();

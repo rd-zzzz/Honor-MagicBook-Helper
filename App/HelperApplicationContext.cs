@@ -69,6 +69,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private long _lastResumeRestore = -ResumeDebounceMilliseconds;
     private IntPtr _displayNotification;
     private IntPtr _hidNotification;
+    private IntPtr _cameraNotification;
+    private readonly Lock _magneticCameraGate = new();
+    private MagneticCameraState _magneticCameraState = MagneticCameraState.Initial;
     private readonly System.Windows.Forms.Timer _deviceChangeTimer;
     private Point _lastTrayMousePosition;
     // A double click on the icon produces a second Click event; without this
@@ -181,6 +184,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
             delta => _externalBrightness.StepAllIfSynced(delta),
             StepVolumeFromTouchpad);
         _hidNotification = NativeMethods.RegisterHidDeviceNotification(_window.Handle);
+        _cameraNotification = NativeMethods.RegisterCameraDeviceNotification(_window.Handle);
+        _cameraMute.StateChanged += OnCameraPrivacyStateChanged;
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         // Records the current theme baseline and reconciles the wallpaper in the background if
@@ -298,7 +303,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 () => HardwareSettings.FunctionHotkeysEnabled,
                 _powerAlerts.HandleChargerEvent,
                 () => RequestModeReadback(),
-                () => RequestSilentModeRefresh());
+                () => RequestSilentModeRefresh(),
+                HandleMagneticCameraEvent);
             events.Start();
             _powerModeEvents = events;
             HardwareSelfTestService.UnknownEventCodesProvider = events.GetObservedUnknownCodes;
@@ -679,6 +685,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 NativeMethods.UnregisterDeviceNotification(_hidNotification);
                 _hidNotification = IntPtr.Zero;
             }
+            if (_cameraNotification != IntPtr.Zero)
+            {
+                NativeMethods.UnregisterDeviceNotification(_cameraNotification);
+                _cameraNotification = IntPtr.Zero;
+            }
+            _cameraMute.StateChanged -= OnCameraPrivacyStateChanged;
             NotificationOverlay.Shutdown();
             _activateWait?.Unregister(null);
             _activateWait = null;
@@ -1202,15 +1214,69 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private bool ShouldIgnoreBacklightEvent()
         => Environment.TickCount64 < Interlocked.Read(ref _suppressBacklightEventsUntil);
 
-    // Called from WndProc (UI thread) when an HID device is connected/disconnected.
-    // Debounced with a timer: the system sends a burst of events for one physical connection.
-    private void OnHidDeviceChange(string devicePath)
+    // Called from WndProc (UI thread) when an HID or camera device is connected/disconnected.
+    // Debounced with a timer for HID: the system sends a burst of events for one physical connection.
+    private void OnHidDeviceChange(string devicePath, bool isArrival)
     {
-        if (_disposed || !TouchpadBrightnessService.IsSupportedDevicePath(devicePath))
+        if (_disposed)
+            return;
+
+        if (MagneticCameraPolicy.IsCameraDevicePath(devicePath))
+        {
+            HandleMagneticCameraEvent(isArrival
+                ? MagneticCameraEventKind.DeviceConnected
+                : MagneticCameraEventKind.DeviceDisconnected, devicePath);
+            return;
+        }
+
+        if (!TouchpadBrightnessService.IsSupportedDevicePath(devicePath))
             return;
 
         _deviceChangeTimer.Stop();
         _deviceChangeTimer.Start();
+    }
+
+    private void OnCameraPrivacyStateChanged()
+        => HandleMagneticCameraEvent(MagneticCameraEventKind.PrivacyChanged);
+
+    private void HandleMagneticCameraEvent(MagneticCameraEventKind eventKind)
+        => HandleMagneticCameraEvent(eventKind, null);
+
+    private void HandleMagneticCameraEvent(MagneticCameraEventKind eventKind, string? devicePath)
+    {
+        if (_disposed)
+            return;
+
+        var privacyOff = CameraMuteController.IsCameraOff();
+        MagneticCameraNotificationKind notification;
+        lock (_magneticCameraGate)
+        {
+            _magneticCameraState = MagneticCameraPolicy.Transition(
+                _magneticCameraState, eventKind, Environment.TickCount64, privacyOff, out notification, devicePath);
+        }
+
+        if (notification == MagneticCameraNotificationKind.None
+            || MagneticCameraPolicy.NotificationText(notification) is not { } message
+            || _disposed
+            || _uiDispatcher.IsDisposed)
+            return;
+
+        var icon = notification is MagneticCameraNotificationKind.PrivacyOff
+            or MagneticCameraNotificationKind.ConnectedPrivacyOff
+            ? PanelIcon.CameraOff
+            : PanelIcon.Camera;
+
+        try
+        {
+            _uiDispatcher.BeginInvoke(() =>
+            {
+                if (!_disposed && HardwareSettings.NotificationsEnabled)
+                    ShowNotification(message, icon);
+            });
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     private void OnDeviceChangeTimerTick(object? sender, EventArgs eventArgs)
@@ -2870,10 +2936,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
         private const int WmMenuSelect = 0x011F;
         private readonly Action<string?> _onTooltip;
         private readonly Action _onDisplayResume;
-        private readonly Action<string> _onDeviceChange;
+        private readonly Action<string, bool> _onDeviceChange;
 
         internal MessageWindow(Action<string?> onTooltip,
-            Action onDisplayResume, Action<string> onDeviceChange)
+            Action onDisplayResume, Action<string, bool> onDeviceChange)
         {
             _onTooltip = onTooltip;
             _onDisplayResume = onDisplayResume;
@@ -2904,7 +2970,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     var devicePath = System.Runtime.InteropServices.Marshal.PtrToStringUni(
                         message.LParam + NativeMethods.DevBroadcastNameOffset);
                     if (!string.IsNullOrEmpty(devicePath))
-                        _onDeviceChange(devicePath);
+                        _onDeviceChange(devicePath, eventType == NativeMethods.DbtDeviceArrival);
                 }
                 base.WndProc(ref message);
                 return;

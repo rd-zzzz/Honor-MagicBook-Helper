@@ -92,6 +92,7 @@ internal sealed class PowerModeEventService : IDisposable
     private readonly Action<ChargerEventKind>? _onChargerEvent;
     private readonly Action? _onModeRefreshRequested;
     private readonly Action? _onSilentModeRefreshRequested;
+    private readonly Action<MagneticCameraEventKind>? _onMagneticCameraEvent;
     private readonly Func<bool>? _shouldIgnoreBacklightEvent;
     private readonly Func<bool>? _areHotkeysEnabled;
     private readonly ResilientWmiWatcher _watcher;
@@ -133,7 +134,8 @@ internal sealed class PowerModeEventService : IDisposable
         Func<bool>? areHotkeysEnabled = null,
         Action<ChargerEventKind>? onChargerEvent = null,
         Action? onModeRefreshRequested = null,
-        Action? onSilentModeRefreshRequested = null)
+        Action? onSilentModeRefreshRequested = null,
+        Action<MagneticCameraEventKind>? onMagneticCameraEvent = null)
     {
         _onModeChanged = onModeChanged;
         _onModeChangedSilent = onModeChangedSilent;
@@ -148,6 +150,7 @@ internal sealed class PowerModeEventService : IDisposable
         _onChargerEvent = onChargerEvent;
         _onModeRefreshRequested = onModeRefreshRequested;
         _onSilentModeRefreshRequested = onSilentModeRefreshRequested;
+        _onMagneticCameraEvent = onMagneticCameraEvent;
         _shouldIgnoreBacklightEvent = shouldIgnoreBacklightEvent;
         _areHotkeysEnabled = areHotkeysEnabled;
         _watcher = new ResilientWmiWatcher(
@@ -320,6 +323,9 @@ internal sealed class PowerModeEventService : IDisposable
                 var state = code == CameraSlotRemovedEventCode ? "removed from slot" : "stored in slot";
                 AppLog.Info($"HONOR WMI camera slot event 0x{code:X} ({state})");
             }
+            _onMagneticCameraEvent?.Invoke(code == CameraSlotRemovedEventCode
+                ? MagneticCameraEventKind.SlotRemoved
+                : MagneticCameraEventKind.SlotStored);
             return;
         }
 
@@ -330,6 +336,9 @@ internal sealed class PowerModeEventService : IDisposable
                 var state = code == CameraOrientationFaceUserEventCode ? "facing user" : "facing away";
                 AppLog.Info($"HONOR WMI magnetic camera event 0x{code:X} ({state})");
             }
+            _onMagneticCameraEvent?.Invoke(code == CameraOrientationFaceUserEventCode
+                ? MagneticCameraEventKind.OrientationFacingUser
+                : MagneticCameraEventKind.OrientationFacingAway);
             return;
         }
 

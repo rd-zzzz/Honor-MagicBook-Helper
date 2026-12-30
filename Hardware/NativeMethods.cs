@@ -95,11 +95,20 @@ internal static partial class NativeMethods
     internal static IntPtr RegisterHidDeviceNotification(IntPtr windowHandle)
     {
         HidD_GetHidGuid(out var hidGuid);
+        return RegisterDeviceInterfaceNotification(windowHandle, hidGuid);
+    }
+
+    // Subscribes the window to WM_DEVICECHANGE for camera interfaces (magnetic camera attach/detach).
+    internal static IntPtr RegisterCameraDeviceNotification(IntPtr windowHandle)
+        => RegisterDeviceInterfaceNotification(windowHandle, new Guid(MagneticCameraPolicy.VideoCameraInterfaceGuid));
+
+    private static IntPtr RegisterDeviceInterfaceNotification(IntPtr windowHandle, Guid classGuid)
+    {
         var filter = new DevBroadcastDeviceInterface
         {
             Size = Marshal.SizeOf<DevBroadcastDeviceInterface>(),
             DeviceType = DbtDevTypDeviceInterface,
-            ClassGuid = hidGuid
+            ClassGuid = classGuid
         };
         var buffer = Marshal.AllocHGlobal(filter.Size);
         try

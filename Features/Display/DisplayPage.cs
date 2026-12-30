@@ -327,11 +327,16 @@ internal sealed class DisplayPage : ControlPanelPage
         if (!ColorModeController.IsSupported() || !ColorModeController.IsColorSpaceAvailable())
             return;
 
+        var description = ColorModeController.AnyModeUsingEdidFallback()
+            ? L.T("Оценка по хроматичности EDID экрана. Результат приблизительный.",
+                "Estimated from panel EDID chromaticity. Results are approximate.",
+                "基于屏幕 EDID 色度估算，色彩结果仅为近似值。")
+            : L.T("Переключает калибровку цвета экрана.",
+                "Switches the screen's colour calibration.",
+                "切换屏幕的色彩校准。");
         var card = CreateSection(
             L.T("Цветовой режим", "Colour mode", "色彩模式"),
-            L.T("Переключает калибровку цвета экрана.",
-                "Switches the screen's colour calibration.",
-                "切换屏幕的色彩校准。"),
+            description,
             out _colorTitleStatus,
             PanelIcon.Palette);
         _colorSection = card;

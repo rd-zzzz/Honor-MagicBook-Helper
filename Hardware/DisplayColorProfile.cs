@@ -1,7 +1,16 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32;
 
 namespace HonorMagicBookHelper;
+
+internal enum PanelColorSource
+{
+    None,
+    FactoryTable,
+    FactoryIcc,
+    EdidApproximate
+}
 
 /// <summary>
 /// The colour profile Windows associates with the internal display, and the panel primaries
@@ -30,13 +39,14 @@ internal static class DisplayColorProfile
 
     private static readonly Lock Gate = new();
     private static double[,]? _primaries;
+    private static PanelColorSource _source = PanelColorSource.None;
     private static bool _primariesRead;
 
     internal static string NativeProfilePath => Path.Combine(ColorDirectory, NativeProfile);
 
     internal static string ColorDirectoryPath => ColorDirectory;
 
-    /// <summary>True when the panel measurement is available and a colour space can be mapped.</summary>
+    /// <summary>True when either the factory ICC or validated internal-panel EDID primaries are available.</summary>
     internal static bool IsAvailable()
     {
         lock (Gate)
@@ -46,7 +56,27 @@ internal static class DisplayColorProfile
         }
     }
 
-    /// <summary>Linear RGB to XYZ of the panel, or null when the measurement is missing.</summary>
+    /// <summary>True only when the OEM <c>HonorNative.icc</c> measurement itself is readable.</summary>
+    internal static bool HasNativeIccPrimaries()
+    {
+        lock (Gate)
+        {
+            EnsurePrimariesLocked();
+            return _source == PanelColorSource.FactoryIcc;
+        }
+    }
+
+    /// <summary>Source of the currently resolved panel primaries.</summary>
+    internal static PanelColorSource CurrentSource()
+    {
+        lock (Gate)
+        {
+            EnsurePrimariesLocked();
+            return _source;
+        }
+    }
+
+    /// <summary>Linear RGB to XYZ of the panel, or null when neither ICC nor valid EDID primaries exist.</summary>
     internal static double[,]? Primaries()
     {
         lock (Gate)
@@ -56,12 +86,13 @@ internal static class DisplayColorProfile
         }
     }
 
-    /// <summary>Clears the cached panel primaries so a newly restored profile takes effect immediately.</summary>
+    /// <summary>Clears the cached panel primaries so a newly restored profile or changed panel takes effect immediately.</summary>
     internal static void InvalidateCache()
     {
         lock (Gate)
         {
             _primaries = null;
+            _source = PanelColorSource.None;
             _primariesRead = false;
         }
     }
@@ -73,7 +104,28 @@ internal static class DisplayColorProfile
 
         try
         {
-            _primaries = ReadPrimaries(NativeProfilePath);
+            var iccPrimaries = ReadPrimaries(NativeProfilePath);
+            if (iccPrimaries is not null)
+            {
+                _primaries = iccPrimaries;
+                _source = PanelColorSource.FactoryIcc;
+                _primariesRead = true;
+                return;
+            }
+
+            // Fallback strictly to the active internal panel's validated EDID chromaticity
+            // when HonorNative.icc is missing; never pick an external monitor.
+            var edidPrimaries = TryReadInternalEdidPrimaries();
+            if (edidPrimaries is not null)
+            {
+                _primaries = edidPrimaries;
+                _source = PanelColorSource.EdidApproximate;
+                _primariesRead = true;
+                return;
+            }
+
+            _primaries = null;
+            _source = PanelColorSource.None;
             // HB-F07: mark read only after a clean read (or confirmed absence), so a
             // transient IO failure retries on the next query instead of hiding color modes.
             _primariesRead = true;
@@ -81,6 +133,153 @@ internal static class DisplayColorProfile
         catch (Exception exception)
         {
             AppLog.Error("Could not read the panel primaries", exception);
+        }
+    }
+
+    /// <summary>
+    /// Extracts the registry subkey pair under <c>HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY</c>
+    /// from a Win32 <c>DISPLAYCONFIG_TARGET_DEVICE_NAME.MonitorDevicePath</c>.
+    /// </summary>
+    internal static (string ModelId, string InstanceId)? ExtractDisplayRegistryKey(string? monitorDevicePath)
+    {
+        if (string.IsNullOrWhiteSpace(monitorDevicePath))
+            return null;
+
+        var trimmed = monitorDevicePath.Trim();
+        const string prefix = @"\\?\DISPLAY#";
+        if (!trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var parts = trimmed[prefix.Length..].Split('#', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
+            return null;
+
+        return (parts[0], parts[1]);
+    }
+
+    /// <summary>
+    /// Parses validated base-EDID chromaticities into a linear RGB-to-XYZ matrix normalized to the
+    /// reported white point. Returns null on malformed headers, out-of-range coordinates,
+    /// degenerate triangles, or non-invertible matrices.
+    /// </summary>
+    internal static double[,]? ParseEdidPrimaries(ReadOnlySpan<byte> edid)
+    {
+        if (edid.Length < 128)
+            return null;
+        if (edid[0] != 0x00 || edid[1] != 0xFF || edid[2] != 0xFF || edid[3] != 0xFF
+            || edid[4] != 0xFF || edid[5] != 0xFF || edid[6] != 0xFF || edid[7] != 0x00)
+            return null;
+
+        var checksum = 0;
+        foreach (var value in edid[..128])
+            checksum += value;
+        if ((checksum & 0xff) != 0)
+            return null;
+
+        var rgLow = edid[25];
+        var bwLow = edid[26];
+        var rx = ((edid[27] << 2) | ((rgLow >> 6) & 0x03)) / 1024.0;
+        var ry = ((edid[28] << 2) | ((rgLow >> 4) & 0x03)) / 1024.0;
+        var gx = ((edid[29] << 2) | ((rgLow >> 2) & 0x03)) / 1024.0;
+        var gy = ((edid[30] << 2) | (rgLow & 0x03)) / 1024.0;
+        var bx = ((edid[31] << 2) | ((bwLow >> 6) & 0x03)) / 1024.0;
+        var by = ((edid[32] << 2) | ((bwLow >> 4) & 0x03)) / 1024.0;
+        var wx = ((edid[33] << 2) | ((bwLow >> 2) & 0x03)) / 1024.0;
+        var wy = ((edid[34] << 2) | (bwLow & 0x03)) / 1024.0;
+
+        if (rx is <= 0 or >= 1 || ry is <= 0 or >= 1
+            || gx is <= 0 or >= 1 || gy is <= 0 or >= 1
+            || bx is <= 0 or >= 1 || by is <= 0 or >= 1
+            || wx is < 0.2 or > 0.45 || wy is < 0.2 or > 0.45)
+            return null;
+
+        // Each independently rounded 10-bit coordinate can contribute half an LSB.
+        const double maxSum = 1 + 1.0 / 1024;
+        if (rx + ry > maxSum || gx + gy > maxSum || bx + by > maxSum)
+            return null;
+
+        var triangleArea = 0.5 * Math.Abs(rx * (gy - by) + gx * (by - ry) + bx * (ry - gy));
+        if (triangleArea <= 0.02)
+            return null;
+
+        var matrix = BuildChromaticityMatrix((rx, ry), (gx, gy), (bx, by), (wx, wy), out var valid);
+        return valid ? matrix : null;
+    }
+
+    internal static PanelColorSource ResolveSourcePriority(
+        bool hasFactoryTable,
+        bool hasFactoryIcc,
+        bool hasValidEdid)
+    {
+        if (hasFactoryTable)
+            return PanelColorSource.FactoryTable;
+        if (hasFactoryIcc)
+            return PanelColorSource.FactoryIcc;
+        if (hasValidEdid)
+            return PanelColorSource.EdidApproximate;
+        return PanelColorSource.None;
+    }
+
+    /// <summary>The RGB-to-XYZ matrix of a set of primaries, normalised to the given white.</summary>
+    internal static double[,] FromChromaticities(
+        (double X, double Y) red, (double X, double Y) green, (double X, double Y) blue,
+        (double X, double Y) white)
+        => BuildChromaticityMatrix(red, green, blue, white, out _);
+
+    private static double[,] BuildChromaticityMatrix(
+        (double X, double Y) red, (double X, double Y) green, (double X, double Y) blue,
+        (double X, double Y) white, out bool valid)
+    {
+        valid = false;
+        var matrix = new[,]
+        {
+            { red.X / red.Y, green.X / green.Y, blue.X / blue.Y },
+            { 1.0, 1.0, 1.0 },
+            { (1 - red.X - red.Y) / red.Y, (1 - green.X - green.Y) / green.Y, (1 - blue.X - blue.Y) / blue.Y }
+        };
+
+        var inverted = Invert(matrix);
+        if (inverted is null)
+            return matrix;
+
+        var whiteXyz = new[,]
+        {
+            { white.X / white.Y },
+            { 1.0 },
+            { (1 - white.X - white.Y) / white.Y }
+        };
+
+        var scale = Multiply(inverted, whiteXyz);
+        if (scale[0, 0] <= 0 || scale[1, 0] <= 0 || scale[2, 0] <= 0
+            || !double.IsFinite(scale[0, 0]) || !double.IsFinite(scale[1, 0]) || !double.IsFinite(scale[2, 0]))
+            return matrix;
+
+        for (var column = 0; column < 3; column++)
+        for (var row = 0; row < 3; row++)
+            matrix[row, column] *= scale[column, 0];
+
+        valid = true;
+        return matrix;
+    }
+
+    private static double[,]? TryReadInternalEdidPrimaries()
+    {
+        try
+        {
+            var internalPath = DisplayTopology.FindInternalPath();
+            if (ExtractDisplayRegistryKey(internalPath?.MonitorDevicePath) is not { } keyParts)
+                return null;
+
+            var regPath = $@"SYSTEM\CurrentControlSet\Enum\DISPLAY\{keyParts.ModelId}\{keyParts.InstanceId}\Device Parameters";
+            using var parameters = Registry.LocalMachine.OpenSubKey(regPath);
+            return parameters?.GetValue("EDID") is byte[] edid
+                ? ParseEdidPrimaries(edid)
+                : null;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not read internal panel EDID primaries", exception);
+            return null;
         }
     }
 
@@ -170,12 +369,15 @@ internal static class DisplayColorProfile
 
     internal static double[,] Multiply(double[,] left, double[,] right)
     {
-        var result = new double[3, 3];
-        for (var row = 0; row < 3; row++)
-        for (var column = 0; column < 3; column++)
+        var rows = left.GetLength(0);
+        var columns = right.GetLength(1);
+        var depth = left.GetLength(1);
+        var result = new double[rows, columns];
+        for (var row = 0; row < rows; row++)
+        for (var column = 0; column < columns; column++)
         {
             var sum = 0.0;
-            for (var inner = 0; inner < 3; inner++)
+            for (var inner = 0; inner < depth; inner++)
                 sum += left[row, inner] * right[inner, column];
             result[row, column] = sum;
         }

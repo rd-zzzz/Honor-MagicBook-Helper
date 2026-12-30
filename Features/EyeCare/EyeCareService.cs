@@ -380,6 +380,8 @@ internal sealed class EyeCareService : IDisposable
         {
             lock (_gate)
             {
+                if (DisplayColorProfile.CurrentSource() != PanelColorSource.FactoryIcc)
+                    DisplayColorProfile.InvalidateCache();
                 SyncLocked("display change", force: true);
                 SyncLutLocked("display change", force: true);
                 // The LUT may have just been applied or dropped, which decides whether the

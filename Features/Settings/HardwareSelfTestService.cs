@@ -1201,12 +1201,7 @@ internal static class HardwareSelfTestService
         var wx = ((edid[33] << 2) | ((bwLow >> 2) & 0x03)) / 1024.0;
         var wy = ((edid[34] << 2) | (bwLow & 0x03)) / 1024.0;
 
-        var inRange = rx is > 0 and < 1 && ry is > 0 and < 1
-            && gx is > 0 and < 1 && gy is > 0 and < 1
-            && bx is > 0 and < 1 && by is > 0 and < 1
-            && wx is >= 0.2 and <= 0.45 && wy is >= 0.2 and <= 0.45;
-        var triangleArea = 0.5 * Math.Abs(rx * (gy - by) + gx * (by - ry) + bx * (ry - gy));
-        var valid = inRange && triangleArea > 0.02;
+        var valid = DisplayColorProfile.ParseEdidPrimaries(edid) is not null;
         var summary = valid
             ? string.Create(CultureInfo.InvariantCulture,
                 $"chroma=valid R({rx:0.000},{ry:0.000}) G({gx:0.000},{gy:0.000}) B({bx:0.000},{by:0.000}) W({wx:0.000},{wy:0.000})")

@@ -24,7 +24,8 @@ internal static class DisplayTopology
         bool IsInternal,
         bool IsClone,
         Luid AdapterId,
-        uint TargetId);
+        uint TargetId,
+        string? MonitorDevicePath = null);
 
     internal static IReadOnlyList<ActivePath> QueryActivePaths()
     {
@@ -94,7 +95,7 @@ internal static class DisplayTopology
                     if (string.IsNullOrEmpty(sourceName))
                         continue;
 
-                    var friendlyName = ReadTargetFriendlyName(path.TargetInfo.AdapterId, path.TargetInfo.Id);
+                    var (friendlyName, monitorDevicePath) = ReadTargetInfo(path.TargetInfo.AdapterId, path.TargetInfo.Id);
                     var key = (path.SourceInfo.AdapterId.Low, path.SourceInfo.AdapterId.High, path.SourceInfo.Id);
                     var isClone = sourceCounts.GetValueOrDefault(key) > 1;
                     list.Add(new ActivePath(
@@ -104,7 +105,8 @@ internal static class DisplayTopology
                         IsInternalOutput(path.TargetInfo.OutputTechnology),
                         isClone,
                         path.TargetInfo.AdapterId,
-                        path.TargetInfo.Id));
+                        path.TargetInfo.Id,
+                        monitorDevicePath));
                 }
 
                 paths = list;
@@ -153,7 +155,7 @@ internal static class DisplayTopology
         return DisplayConfigGetDeviceInfo(ref info) == 0 ? info.ViewGdiDeviceName ?? string.Empty : string.Empty;
     }
 
-    private static string ReadTargetFriendlyName(Luid adapterId, uint targetId)
+    private static (string FriendlyName, string? DevicePath) ReadTargetInfo(Luid adapterId, uint targetId)
     {
         var info = new TargetDeviceName
         {
@@ -165,9 +167,12 @@ internal static class DisplayTopology
                 Id = targetId
             }
         };
-        return DisplayConfigGetDeviceInfo(ref info) == 0
-            ? (info.MonitorFriendlyDeviceName ?? string.Empty).Trim()
-            : string.Empty;
+        if (DisplayConfigGetDeviceInfo(ref info) != 0)
+            return (string.Empty, null);
+
+        var friendly = (info.MonitorFriendlyDeviceName ?? string.Empty).Trim();
+        var path = string.IsNullOrWhiteSpace(info.MonitorDevicePath) ? null : info.MonitorDevicePath.Trim();
+        return (friendly, path);
     }
 
     [StructLayout(LayoutKind.Sequential)]

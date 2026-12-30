@@ -248,10 +248,9 @@ internal sealed class EyeCarePage : ControlPanelPage
             modes.Controls.Add(CreateChoiceGroup(modeChoices));
             modes.Controls.Add(_modeStatus);
 
-            // Shown only when the Intel 3D LUT is available but the panel measurement profile
-            // is missing (for example after a clean Windows reinstall). Reading BIOS flash
-            // requires elevation, so it runs only when the person clicks this button.
-            if (!DisplayColorProfile.IsAvailable())
+            // Shown whenever the Intel 3D LUT is available and the OEM HonorNative.icc profile
+            // itself is missing (including when EDID chromaticity provides an approximate fallback).
+            if (!DisplayColorProfile.HasNativeIccPrimaries())
                 BuildBiosColorRestoreSection();
         }
 
@@ -345,7 +344,7 @@ internal sealed class EyeCarePage : ControlPanelPage
             if (outcome == HardwareApplyOutcome.Applied)
             {
                 DisplayColorProfile.InvalidateCache();
-                if (DisplayColorProfile.IsAvailable())
+                if (DisplayColorProfile.HasNativeIccPrimaries())
                 {
                     _restoreProfileButton.Visible = false;
                     if (_restoreProfileDescription is not null)

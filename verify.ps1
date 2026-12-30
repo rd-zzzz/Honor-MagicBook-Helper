@@ -132,6 +132,7 @@ internal static class VerifyMain
         Run("HardwareSelfTestService.EnhancedReportAndRedaction", VerifyEnhancedSelfTest);
         Run("MagneticCameraPolicy.Transitions", VerifyMagneticCameraPolicy);
         Run("WakeRecoveryPolicy.RetriesAndGuards", VerifyWakeRecoveryPolicy);
+        Run("DisplayColorProfile.EdidFallbackAndPriority", VerifyEdidFallbackAndPriority);
     }
 
     private static void Run(string name, Action body)
@@ -6759,6 +6760,60 @@ internal static class VerifyMain
 
     private static void SetEdidChecksum(byte[] edid)
         => edid[127] = unchecked((byte)-edid.Take(127).Sum(b => (int)b));
+
+    private static void VerifyEdidFallbackAndPriority()
+    {
+        // Priority: FactoryTable > FactoryIcc > EdidApproximate > None.
+        AssertEqual(DisplayColorProfile.ResolveSourcePriority(true, true, true), PanelColorSource.FactoryTable,
+            "factory table wins over ICC and EDID");
+        AssertEqual(DisplayColorProfile.ResolveSourcePriority(false, true, true), PanelColorSource.FactoryIcc,
+            "factory ICC wins over EDID");
+        AssertEqual(DisplayColorProfile.ResolveSourcePriority(false, false, true), PanelColorSource.EdidApproximate,
+            "EDID fills in when factory table and ICC are absent");
+        AssertEqual(DisplayColorProfile.ResolveSourcePriority(false, false, false), PanelColorSource.None,
+            "missing valid data stays None");
+
+        // Internal MonitorDevicePath registry key extraction.
+        AssertEqual(
+            DisplayColorProfile.ExtractDisplayRegistryKey(@"\\?\DISPLAY#BOE0A12#4&1234abcd&0&UID8388688#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"),
+            ("BOE0A12", "4&1234abcd&0&UID8388688"),
+            "extracts internal display model and instance subkeys");
+        Assert(DisplayColorProfile.ExtractDisplayRegistryKey(@"\\?\ROOT#BASICDISPLAY#0000#{1234}") is null,
+            "rejects non-DISPLAY paths");
+
+        // Valid sRGB EDID builds finite RGB-to-XYZ matrix; zeroed/collinear/bad-header return null.
+        var edid = new byte[128];
+        new byte[] { 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00 }.CopyTo(edid, 0);
+        static int Q(double v) => (int)Math.Round(v * 1024.0);
+        int rx = Q(0.640), ry = Q(0.330), gx = Q(0.300), gy = Q(0.600),
+            bx = Q(0.150), by = Q(0.060), wx = Q(0.3127), wy = Q(0.3290);
+        edid[25] = (byte)(((rx & 3) << 6) | ((ry & 3) << 4) | ((gx & 3) << 2) | (gy & 3));
+        edid[26] = (byte)(((bx & 3) << 6) | ((by & 3) << 4) | ((wx & 3) << 2) | (wy & 3));
+        edid[27] = (byte)(rx >> 2); edid[28] = (byte)(ry >> 2);
+        edid[29] = (byte)(gx >> 2); edid[30] = (byte)(gy >> 2);
+        edid[31] = (byte)(bx >> 2); edid[32] = (byte)(by >> 2);
+        edid[33] = (byte)(wx >> 2); edid[34] = (byte)(wy >> 2);
+        SetEdidChecksum(edid);
+        var matrix = DisplayColorProfile.ParseEdidPrimaries(edid);
+        Assert(matrix is not null, "valid sRGB EDID yields RGB-to-XYZ matrix");
+        Assert(Math.Abs((matrix![1, 0] + matrix[1, 1] + matrix[1, 2]) - 1.0) < 0.01,
+            "matrix luminance row sums to ~1 for white");
+
+        var zeroed = (byte[])edid.Clone();
+        Array.Clear(zeroed, 25, 10);
+        SetEdidChecksum(zeroed);
+        var corrupted = (byte[])edid.Clone();
+        corrupted[12] ^= 1;
+        Assert(DisplayColorProfile.ParseEdidPrimaries(corrupted) is null &&
+            HardwareSelfTestService.ParseEdidSummary(corrupted)?.HasValidChromaticity == false,
+            "checksum failure blocks both diagnostics and fallback");
+        var invalid = (byte[])edid.Clone();
+        invalid[27] = 200;
+        SetEdidChecksum(invalid);
+        Assert(DisplayColorProfile.ParseEdidPrimaries(invalid) is null, "x+y above physical range rejected");
+        Assert(DisplayColorProfile.ParseEdidPrimaries(zeroed) is null, "zeroed EDID chromaticity rejected");
+        Assert(DisplayColorProfile.ParseEdidPrimaries(new byte[128]) is null, "bad EDID header rejected");
+    }
 
 }
 '@

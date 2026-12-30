@@ -143,20 +143,30 @@ internal static class ColorModeController
     /// </summary>
     internal static bool IsColorSpaceAvailable() => Modes.Any(mode => IsModeAvailable(mode.Space));
 
-    /// <summary>
-    /// Whether choosing this mode changes anything: it needs its own factory table, or the
-    /// panel primaries from the ICC profile to compute an approximate one. Without either the
-    /// table it builds is the identity, so a button for it would look like it did nothing.
-    /// </summary>
-    internal static bool IsModeAvailable(EyeCareColorSpace space)
+    internal static PanelColorSource ColorSource(EyeCareColorSpace space)
     {
         if (space == EyeCareColorSpace.Native)
-            return true;
+            return PanelColorSource.None;
 
         var index = ModeIndex(space);
-        return (index >= 0 && FactoryCalibration.For(index) is not null)
-            || (Find(space) is not null && DisplayColorProfile.IsAvailable());
+        var hasFactoryTable = index >= 0 && FactoryCalibration.For(index) is not null;
+        var hasFactoryIcc = Find(space) is not null && DisplayColorProfile.HasNativeIccPrimaries();
+        var hasValidEdid = Find(space) is not null && DisplayColorProfile.CurrentSource() == PanelColorSource.EdidApproximate;
+        return DisplayColorProfile.ResolveSourcePriority(hasFactoryTable, hasFactoryIcc, hasValidEdid);
     }
+
+    internal static bool IsUsingEdidFallback(EyeCareColorSpace space)
+        => ColorSource(space) == PanelColorSource.EdidApproximate;
+
+    internal static bool AnyModeUsingEdidFallback()
+        => Modes.Any(mode => IsUsingEdidFallback(mode.Space));
+
+    /// <summary>
+    /// Whether choosing this mode changes anything: it needs its own factory table, the
+    /// factory ICC profile, or validated internal-panel EDID chromaticity for an approximate mapping.
+    /// </summary>
+    internal static bool IsModeAvailable(EyeCareColorSpace space)
+        => space == EyeCareColorSpace.Native || ColorSource(space) != PanelColorSource.None;
 
     /// <summary>
     /// Evaluates the 1D LUT B curve combining eye comfort and comfort display. Both live in the
@@ -287,13 +297,17 @@ internal static class ColorModeController
         if (panel is null || Find(space) is not { } target)
             return null;
 
-        var primaries = FromChromaticities(
+        var primaries = DisplayColorProfile.FromChromaticities(
             (target.RedX, target.RedY),
             (target.GreenX, target.GreenY),
             (target.BlueX, target.BlueY),
             (target.WhiteX, target.WhiteY));
 
-        return (Multiply(Invert(panel), primaries), target.Gamma);
+        var inverted = DisplayColorProfile.Invert(panel);
+        if (inverted is null)
+            return null;
+
+        return (DisplayColorProfile.Multiply(inverted, primaries), target.Gamma);
     }
 
     private static (double R, double G, double B) ApplyMapping(
@@ -327,103 +341,6 @@ internal static class ColorModeController
 
     private static double ToEncoded(double value) =>
         value <= 0.0031308 ? value * 12.92 : 1.055 * Math.Pow(value, 1 / 2.4) - 0.055;
-
-    /// <summary>The RGB-to-XYZ matrix of a set of primaries, normalised to the given white.</summary>
-    private static double[,] FromChromaticities(
-        (double X, double Y) red, (double X, double Y) green, (double X, double Y) blue,
-        (double X, double Y) white)
-    {
-        var matrix = new[,]
-        {
-            { red.X / red.Y, green.X / green.Y, blue.X / blue.Y },
-            { 1.0, 1.0, 1.0 },
-            { (1 - red.X - red.Y) / red.Y, (1 - green.X - green.Y) / green.Y, (1 - blue.X - blue.Y) / blue.Y }
-        };
-
-        var whiteXyz = new[,]
-        {
-            { white.X / white.Y },
-            { 1.0 },
-            { (1 - white.X - white.Y) / white.Y }
-        };
-
-        var scale = Multiply(Invert(matrix), whiteXyz);
-        for (var column = 0; column < 3; column++)
-        for (var row = 0; row < 3; row++)
-            matrix[row, column] *= scale[column, 0];
-
-        return matrix;
-    }
-
-    private static double[,] Multiply(double[,] left, double[,] right)
-    {
-        var result = new double[left.GetLength(0), right.GetLength(1)];
-        for (var row = 0; row < left.GetLength(0); row++)
-        for (var column = 0; column < right.GetLength(1); column++)
-        {
-            var sum = 0.0;
-            for (var inner = 0; inner < left.GetLength(1); inner++)
-                sum += left[row, inner] * right[inner, column];
-            result[row, column] = sum;
-        }
-
-        return result;
-    }
-
-    private static double[,] Invert(double[,] source)
-    {
-        var matrix = (double[,])source.Clone();
-        var inverse = new double[3, 3];
-        for (var index = 0; index < 3; index++)
-            inverse[index, index] = 1;
-
-        for (var column = 0; column < 3; column++)
-        {
-            var pivot = column;
-            for (var row = column + 1; row < 3; row++)
-            {
-                if (Math.Abs(matrix[row, column]) > Math.Abs(matrix[pivot, column]))
-                    pivot = row;
-            }
-
-            if (Math.Abs(matrix[pivot, column]) < 1e-12)
-                return inverse;
-
-            if (pivot != column)
-            {
-                for (var index = 0; index < 3; index++)
-                {
-                    (matrix[column, index], matrix[pivot, index]) = (matrix[pivot, index], matrix[column, index]);
-                    (inverse[column, index], inverse[pivot, index]) = (inverse[pivot, index], inverse[column, index]);
-                }
-            }
-
-            var divisor = matrix[column, column];
-            for (var index = 0; index < 3; index++)
-            {
-                matrix[column, index] /= divisor;
-                inverse[column, index] /= divisor;
-            }
-
-            for (var row = 0; row < 3; row++)
-            {
-                if (row == column)
-                    continue;
-
-                var factor = matrix[row, column];
-                if (factor == 0)
-                    continue;
-
-                for (var index = 0; index < 3; index++)
-                {
-                    matrix[row, index] -= factor * matrix[column, index];
-                    inverse[row, index] -= factor * inverse[column, index];
-                }
-            }
-        }
-
-        return inverse;
-    }
 
     private static double Clamp(double value) => Math.Min(1, Math.Max(0, value));
 }

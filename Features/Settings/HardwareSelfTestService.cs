@@ -227,7 +227,7 @@ internal static class HardwareSelfTestService
         var deviceState = DeviceState.Read();
         if (deviceState.Capabilities is { } capabilities)
         {
-            AddNote($"Capability snapshot: fresh={capabilities.IsFresh}, verifiedPerfModel={capabilities.IsVerifiedPerformanceModel}");
+            AddNote($"Capability snapshot: fresh={capabilities.IsFresh}");
             foreach (var capLine in capabilities.FormatSummaryLines())
                 AddNote(capLine);
 

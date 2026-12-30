@@ -1,5 +1,13 @@
 namespace HonorMagicBookHelper;
 
+internal enum AutoBestPerformanceStep
+{
+    Ignore,
+    WaitForBattery,
+    OverlayOnly,
+    PrepareAndEnableBios
+}
+
 internal static class PerformanceModePolicy
 {
     internal static bool CanEnable(out string reason)
@@ -49,4 +57,105 @@ internal static class PerformanceModePolicy
 
     internal static bool ShouldSyncBiosWithWindowsPowerMode(bool canWriteBios, bool hunterModeActive)
         => canWriteBios && !hunterModeActive;
+
+    internal static AutoBestPerformanceStep EvaluateAutoBestPerformance(
+        bool hunterModeActive,
+        bool canEnable,
+        bool overlayOnly)
+    {
+        if (hunterModeActive)
+            return AutoBestPerformanceStep.Ignore;
+        if (!canEnable)
+            return AutoBestPerformanceStep.WaitForBattery;
+        return overlayOnly
+            ? AutoBestPerformanceStep.OverlayOnly
+            : AutoBestPerformanceStep.PrepareAndEnableBios;
+    }
+
+    internal static bool CanApplyOverlayFallback(
+        WindowsPowerMode target,
+        bool hunterModeActive,
+        bool canEnable)
+        => target != WindowsPowerMode.BestPerformance || (!hunterModeActive && canEnable);
+
+    internal static async Task ExecuteAutoBestPerformanceAsync(
+        Func<bool> readHunter,
+        Func<bool> readCanEnable,
+        Func<PowerLineStatus> readPowerLine,
+        Func<bool> readPerformanceActive,
+        Func<WindowsPowerMode?> readCurrentOverlay,
+        Action<bool> setPendingAc,
+        Action<WindowsPowerMode> setOverlay,
+        Action syncActiveOverlay,
+        bool overlayOnly,
+        Func<Task<PerformanceReadiness>> prepareBios,
+        Func<bool> stillCurrent,
+        Func<Task<bool>> enableBios)
+    {
+        var initial = EvaluateAutoBestPerformance(readHunter(), readCanEnable(), overlayOnly);
+        if (initial == AutoBestPerformanceStep.Ignore)
+            return;
+
+        if (initial == AutoBestPerformanceStep.WaitForBattery)
+        {
+            HandleWaitForBattery(readPowerLine, readPerformanceActive, readCurrentOverlay, setPendingAc, setOverlay);
+            return;
+        }
+
+        if (initial == AutoBestPerformanceStep.OverlayOnly)
+        {
+            setPendingAc(false);
+            setOverlay(WindowsPowerMode.BestPerformance);
+            return;
+        }
+
+        var readiness = await prepareBios();
+        if (readiness == PerformanceReadiness.Superseded || !stillCurrent())
+            return;
+
+        // Re-check HUNTER and AC/battery conditions after awaiting the probe or its retry delay.
+        var afterProbe = EvaluateAutoBestPerformance(readHunter(), readCanEnable(), overlayOnly: false);
+        if (afterProbe == AutoBestPerformanceStep.Ignore)
+            return;
+        if (afterProbe == AutoBestPerformanceStep.WaitForBattery)
+        {
+            HandleWaitForBattery(readPowerLine, readPerformanceActive, readCurrentOverlay, setPendingAc, setOverlay);
+            return;
+        }
+
+        setPendingAc(false);
+        if (!ShouldSyncBiosWithWindowsPowerMode(readiness == PerformanceReadiness.Ready, readHunter()))
+        {
+            setOverlay(WindowsPowerMode.BestPerformance);
+            return;
+        }
+
+        if (!readPerformanceActive())
+        {
+            if (!await enableBios()
+                && stillCurrent()
+                && CanApplyOverlayFallback(WindowsPowerMode.BestPerformance, readHunter(), readCanEnable()))
+            {
+                setOverlay(WindowsPowerMode.BestPerformance);
+            }
+            return;
+        }
+
+        syncActiveOverlay();
+    }
+
+    private static void HandleWaitForBattery(
+        Func<PowerLineStatus> readPowerLine,
+        Func<bool> readPerformanceActive,
+        Func<WindowsPowerMode?> readCurrentOverlay,
+        Action<bool> setPendingAc,
+        Action<WindowsPowerMode> setOverlay)
+    {
+        if (readPowerLine() != PowerLineStatus.Online)
+            return;
+
+        setPendingAc(true);
+        if (!readPerformanceActive() && readCurrentOverlay() == WindowsPowerMode.BestPowerEfficiency)
+            setOverlay(WindowsPowerMode.Balanced);
+    }
 }

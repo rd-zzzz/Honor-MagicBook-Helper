@@ -6187,8 +6187,6 @@ internal static class VerifyMain
         var mraIdentity = new HardwareIdentityInfo("HONOR", "MRA-XXX", "3.05", "MRA-XXX", "C233");
         var dirtyIdentity = new HardwareIdentityInfo("Honor|Co", "MRA~W5651", "Default string", " ", "C233\nX");
 
-        Assert(HardwareCapabilityPolicy.IsVerifiedPerformanceWriteModel(zqcIdentity), "ZQC-P is verified for 0x0F04");
-        Assert(!HardwareCapabilityPolicy.IsVerifiedPerformanceWriteModel(mraIdentity), "MRA-XXX is unverified for 0x0F04");
         Assert(!dirtyIdentity.Fingerprint.Contains('|'), "fingerprint strips pipe delimiter");
         Assert(dirtyIdentity.Fingerprint.Contains("UNKNOWN", StringComparison.Ordinal), "placeholder BIOS normalizes to UNKNOWN");
 
@@ -6203,9 +6201,12 @@ internal static class VerifyMain
         Assert(!freshMra.ShouldExpose(HardwareFeature.FnLock), "FnLock hidden until probed");
         Assert(!freshMra.ShouldExpose(HardwareFeature.KeyboardBacklightAuto), "Auto backlight hidden when Unverified");
         Assert(!freshMra.ShouldExpose(HardwareFeature.MagneticCamera), "Magnetic camera hidden when Unknown");
-        Assert(!freshMra.ShouldExpose(HardwareFeature.PerformanceMode), "MRA performance mode hidden before confirmation");
-        Assert(!freshMra.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: false),
-            "MRA performance mode cannot authorize write");
+        Assert(freshMra.ShouldExpose(HardwareFeature.PerformanceMode),
+            "performance mode is exposed by default across HONOR models");
+        Assert(freshMra.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: false),
+            "interactive performance mode write is allowed by default across HONOR models");
+        Assert(!freshMra.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+            "automatic performance mode write still requires a fresh capability snapshot");
 
         // 2. Legacy v3.2.5 upgrade (null capability cache, legacy FnLock/LidOpen flags present).
         var upgradedZqc = HardwareCapabilitiesReader.Evaluate(
@@ -6219,7 +6220,7 @@ internal static class VerifyMain
         Assert(!upgradedZqc.ShouldExpose(HardwareFeature.LidOpenPowerOn), "legacy unsupported LidOpen remains hidden");
         Assert(upgradedZqc.ShouldExpose(HardwareFeature.PerformanceMode), "ZQC-P performance mode remains visible on upgrade");
 
-        // 3. MRA read success MUST NOT unlock 0x0F04 write.
+        // 3. Upgrade from model-whitelisted build: PerformanceWriteEvidence.None on MRA still enables 0x0F04.
         var t0 = new DateTime(2026, 12, 30, 8, 0, 0, DateTimeKind.Utc);
         var mraReadOnly = HardwareCapabilityRecord.Create(
             mraIdentity.Fingerprint, t0,
@@ -6236,11 +6237,11 @@ internal static class VerifyMain
             legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false, utcNow: t0);
         AssertEqual(mraEvaluated.Get(HardwareFeature.PerformanceMode).Read, HardwareCapabilityState.Supported,
             "MRA 0x0E04 read reports Supported");
-        AssertEqual(mraEvaluated.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Unverified,
-            "MRA read success does not open 0x0F04 write");
-        Assert(!mraEvaluated.ShouldExpose(HardwareFeature.PerformanceMode), "MRA write-unverified toggle stays hidden");
-        Assert(!mraEvaluated.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
-            "MRA write-unverified blocks write authorization");
+        AssertEqual(mraEvaluated.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Supported,
+            "MRA 0x0F04 write is enabled across HONOR models");
+        Assert(mraEvaluated.ShouldExpose(HardwareFeature.PerformanceMode), "MRA performance toggle is shown");
+        Assert(mraEvaluated.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+            "fresh matching MRA snapshot authorizes performance write");
         Assert(mraEvaluated.CanAuthorizeWrite(HardwareFeature.BatteryThresholds, requireFresh: true),
             "fresh supported core battery read allows existing write path");
 
@@ -6263,7 +6264,7 @@ internal static class VerifyMain
         Assert(zqcUnavailable.ShouldExpose(HardwareFeature.BatteryThresholds),
             "single transient failure does not permanently hide battery protection");
         Assert(zqcUnavailable.ShouldExpose(HardwareFeature.PerformanceMode),
-            "verified ZQC-P keeps performance entry visible across transient failure");
+            "transient failure keeps performance entry visible for retry");
         Assert(!zqcUnavailable.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
             "Unavailable blocks performance write authorization");
         Assert(!zqcUnavailable.CanAuthorizeWrite(HardwareFeature.BatteryThresholds, requireFresh: true),
@@ -6295,15 +6296,15 @@ internal static class VerifyMain
         Assert(!zqcStale.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
             "stale snapshot cannot authorize fresh-required write");
         Assert(zqcStale.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: false),
-            "verified ZQC-P remains interactively actionable when poll is merely aged");
+            "performance mode remains interactively actionable when poll is merely aged");
 
-        // 6. ExplicitlyRejected overrides even verified models; BIOS update invalidates record.
+        // 6. Explicit rejection hides entry until BIOS update invalidates record.
         var rejectedRecord = zqcRecoveredRecord with { PerformanceModeWrite = PerformanceWriteEvidence.ExplicitlyRejected };
         var zqcRejected = HardwareCapabilitiesReader.Evaluate(
             zqcIdentity, rejectedRecord, snapshotFresh: true, sampledAtUtc: t0,
             legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false, utcNow: t0);
         AssertEqual(zqcRejected.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Unsupported,
-            "explicit BIOS rejection overrides verified model list");
+            "explicit BIOS rejection disables performance write");
         Assert(!zqcRejected.ShouldExpose(HardwareFeature.PerformanceMode), "rejected performance write hides entry");
 
         var afterBiosUpdate = HardwareCapabilitiesReader.Evaluate(
@@ -6312,13 +6313,17 @@ internal static class VerifyMain
         AssertEqual(afterBiosUpdate.Get(HardwareFeature.PerformanceMode).Read, HardwareCapabilityState.Unknown,
             "BIOS version change invalidates cached probe results");
         AssertEqual(afterBiosUpdate.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Supported,
-            "BIOS version change clears stale rejection and falls back to model policy");
+            "BIOS version change clears stale rejection and restores default support");
         Assert(!afterBiosUpdate.IsFresh, "mismatched fingerprint cannot produce a fresh capability view");
 
-        // 7. Serialization round-trip + corrupt/mixed external overwrite matrix.
+        // 7. Serialization round-trip (including legacy VerifiedModel token) + corrupt/mixed overwrite matrix.
         var serialized = mraReadOnly.Serialize();
         Assert(HardwareCapabilityRecord.TryParse(serialized, out var parsed), "valid capability record parses");
         AssertEqual(parsed, mraReadOnly, "capability record round-trips exactly");
+        var legacyVerifiedRaw = (mraReadOnly with { PerformanceModeWrite = PerformanceWriteEvidence.VerifiedModel }).Serialize();
+        Assert(HardwareCapabilityRecord.TryParse(legacyVerifiedRaw, out var legacyParsed)
+            && legacyParsed.PerformanceModeWrite == PerformanceWriteEvidence.VerifiedModel,
+            "legacy VerifiedModel token still parses cleanly");
         Assert(!HardwareCapabilityRecord.TryParse(null, out _), "null rejected");
         Assert(!HardwareCapabilityRecord.TryParse("99|" + serialized[2..], out _), "unknown schema rejected");
         Assert(!HardwareCapabilityRecord.TryParse("1||1|Supported|Supported|Supported|Supported|None|Supported|Supported|0", out _),
@@ -6471,69 +6476,394 @@ internal static class VerifyMain
     {
         var t0 = new DateTime(2026, 12, 30, 9, 0, 0, DateTimeKind.Utc);
         var mra = new HardwareIdentityInfo("HONOR", "MRA-XXX", "3.05", "MRA-XXX", "C233");
-        var zqc = new HardwareIdentityInfo("HONOR", "ZQC-P", "1.12", "ZhuqueC", "C233");
+        var brn = new HardwareIdentityInfo("HONOR", "BRN-H56", "1.08", "BRN-H56", "C233");
 
-        // MRA with working 0x0E04 read still stays read-only for BIOS 0x0F04, and does not block Windows mode.
+        // Non-ZQC-P models (e.g. MRA-XXX and BRN-H56) enable BIOS 0x0F04 by default without model whitelisting.
         var mraRecord = HardwareCapabilityRecord.Create(
             mra.Fingerprint, t0,
             HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported,
             HardwareProbeOutcome.Supported, PerformanceWriteEvidence.None,
             HardwareProbeOutcome.Supported, HardwareProbeOutcome.Unsupported, hunterModeObserved: false);
-        var mraCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, false);
-        Assert(!PowerUnlockController.ShouldShowEntry(mraCaps), "MRA unverified toggle stays hidden");
-        Assert(!PowerUnlockController.CanWrite(mraCaps), "MRA unverified write is refused");
-        Assert(!PowerUnlockController.CanAutoSwitchBios(mraCaps), "MRA auto policy does not write 0x0F04");
-        Assert(!PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
+        var mraCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, false, t0);
+        Assert(PowerUnlockController.ShouldShowEntry(mraCaps), "MRA performance toggle is shown by default");
+        Assert(PowerUnlockController.CanWrite(mraCaps), "MRA performance write is allowed by default");
+        Assert(PowerUnlockController.CanAutoSwitchBios(mraCaps), "fresh matching MRA snapshot allows auto BIOS sync");
+        Assert(PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
             PowerUnlockController.CanWrite(mraCaps), hunterModeActive: false),
-            "Windows power mode runs independently of unverified BIOS write");
+            "MRA syncs BIOS with Windows power mode when allowed");
 
-        // ZQC-P healthy snapshot enables UI, write, and auto BIOS sync.
-        var zqcRecord = HardwareCapabilityRecord.Create(
-            zqc.Fingerprint, t0,
-            HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported,
-            HardwareProbeOutcome.Supported, PerformanceWriteEvidence.VerifiedModel,
-            HardwareProbeOutcome.Supported, HardwareProbeOutcome.Supported, hunterModeObserved: false);
-        var zqcFresh = HardwareCapabilitiesReader.Evaluate(zqc, zqcRecord, true, t0, true, true, false, t0);
+        var brnFresh = HardwareCapabilitiesReader.Evaluate(
+            brn, null, snapshotFresh: false, sampledAtUtc: null,
+            legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false, t0);
+        Assert(PowerUnlockController.ShouldShowEntry(brnFresh), "BRN fresh install exposes performance toggle");
+        Assert(PowerUnlockController.CanWrite(brnFresh), "BRN fresh install allows interactive performance write");
+        Assert(!PowerUnlockController.CanAutoSwitchBios(brnFresh), "BRN fresh install waits for fresh snapshot before auto sync");
+
+        // Legacy VerifiedModel token stays compatible and fresh timestamp checks still apply across all models.
+        var legacyVerifiedRecord = mraRecord with
+        {
+            Fingerprint = brn.Fingerprint,
+            PerformanceModeWrite = PerformanceWriteEvidence.VerifiedModel
+        };
+        var legacyVerifiedFresh = HardwareCapabilitiesReader.Evaluate(brn, legacyVerifiedRecord, true, t0, true, true, false, t0);
         foreach (var (sensorTime, now) in new[] { (t0.AddTicks(1), t0.AddSeconds(1)), (t0, t0.AddSeconds(30)), (t0, t0.AddTicks(-1)) })
         {
-            var stale = HardwareCapabilitiesReader.Evaluate(zqc, zqcRecord, true, sensorTime, true, true, false, now);
+            var stale = HardwareCapabilitiesReader.Evaluate(brn, legacyVerifiedRecord, true, sensorTime, true, true, false, now);
             Assert(!stale.IsFresh && !PowerUnlockController.CanAutoSwitchBios(stale),
                 "mismatched, expired or future capability samples never authorize automatic writes");
         }
-        Assert(PowerUnlockController.ShouldShowEntry(zqcFresh), "ZQC-P toggle shown");
-        Assert(PowerUnlockController.CanWrite(zqcFresh), "ZQC-P write allowed");
-        Assert(PowerUnlockController.CanAutoSwitchBios(zqcFresh), "ZQC-P fresh snapshot allows auto BIOS sync");
-        Assert(PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
-            PowerUnlockController.CanWrite(zqcFresh), hunterModeActive: false),
-            "ZQC-P syncs BIOS with Windows power mode");
+        Assert(PowerUnlockController.ShouldShowEntry(legacyVerifiedFresh), "legacy VerifiedModel toggle shown");
+        Assert(PowerUnlockController.CanWrite(legacyVerifiedFresh), "legacy VerifiedModel write allowed");
+        Assert(PowerUnlockController.CanAutoSwitchBios(legacyVerifiedFresh), "legacy VerifiedModel fresh snapshot allows auto BIOS sync");
         Assert(!PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
-            PowerUnlockController.CanWrite(zqcFresh), hunterModeActive: true),
+            PowerUnlockController.CanWrite(legacyVerifiedFresh), hunterModeActive: true),
             "HUNTER mode prevents BIOS sync override");
 
-        // Stale snapshot blocks auto-switch enable while keeping ZQC-P UI/disable reachable.
-        var zqcStale = HardwareCapabilitiesReader.Evaluate(zqc, zqcRecord, false, t0, true, true, false);
-        Assert(!PowerUnlockController.CanAutoSwitchBios(zqcStale), "stale snapshot blocks auto BIOS enable");
-        Assert(PowerUnlockController.CanWrite(zqcStale), "verified ZQC-P remains able to exit performance on unplug");
+        // Stale snapshot blocks auto-switch enable while keeping UI/disable reachable.
+        var mraStale = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, false, t0, true, true, false, t0);
+        Assert(!PowerUnlockController.CanAutoSwitchBios(mraStale), "stale snapshot blocks auto BIOS enable");
+        Assert(PowerUnlockController.CanWrite(mraStale), "stale snapshot keeps interactive toggle/exit reachable");
 
-        // Transient Unavailable probe blocks writes while keeping verified ZQC-P entry visible for retry.
-        var zqcDown = HardwareCapabilitiesReader.Evaluate(
-            zqc, zqcRecord with { PerformanceModeRead = HardwareProbeOutcome.Unavailable },
-            true, t0, true, true, false);
-        Assert(PowerUnlockController.ShouldShowEntry(zqcDown), "transient failure does not hide ZQC-P entry");
-        Assert(!PowerUnlockController.CanWrite(zqcDown), "transient failure blocks write until retry succeeds");
-        Assert(!PowerUnlockController.CanAutoSwitchBios(zqcDown), "transient failure blocks auto write");
+        // Transient Unavailable probe blocks writes while keeping entry visible for retry.
+        var mraDown = HardwareCapabilitiesReader.Evaluate(
+            mra, mraRecord with { PerformanceModeRead = HardwareProbeOutcome.Unavailable },
+            true, t0, true, true, false, t0);
+        Assert(PowerUnlockController.ShouldShowEntry(mraDown), "transient failure does not hide performance entry");
+        Assert(!PowerUnlockController.CanWrite(mraDown), "transient failure blocks write until retry succeeds");
+        Assert(!PowerUnlockController.CanAutoSwitchBios(mraDown), "transient failure blocks auto write");
+        Assert(!PerformanceModePolicy.ShouldSyncBiosWithWindowsPowerMode(
+            PowerUnlockController.CanWrite(mraDown), hunterModeActive: false),
+            "Windows power mode runs independently when BIOS probe is unavailable");
+        Assert(PowerUnlockController.WriteUnavailableError(mraDown)
+                .Contains("temporarily unavailable", StringComparison.OrdinalIgnoreCase)
+                || PowerUnlockController.WriteUnavailableError(mraDown).Contains("暂不可用", StringComparison.Ordinal)
+                || PowerUnlockController.WriteUnavailableError(mraDown).Contains("временно недоступно", StringComparison.OrdinalIgnoreCase),
+            "transient unavailable reports retryable error");
 
-        // Explicit 0x0E04/0x0F04 rejection hides entry and disables writes completely.
-        var zqcRejected = HardwareCapabilitiesReader.Evaluate(
-            zqc, zqcRecord with { PerformanceModeWrite = PerformanceWriteEvidence.ExplicitlyRejected },
-            true, t0, true, true, false);
-        Assert(!PowerUnlockController.ShouldShowEntry(zqcRejected), "explicit rejection hides entry");
-        Assert(!PowerUnlockController.CanWrite(zqcRejected), "explicit rejection disables write");
+        // Explicit 0x0E04 or 0x0F04 rejection hides entry and disables writes completely.
+        var mraReadRejected = HardwareCapabilitiesReader.Evaluate(
+            mra, mraRecord with { PerformanceModeRead = HardwareProbeOutcome.Unsupported },
+            true, t0, true, true, false, t0);
+        Assert(!PowerUnlockController.ShouldShowEntry(mraReadRejected), "explicit 0x0E04 rejection hides entry");
+        Assert(!PowerUnlockController.CanWrite(mraReadRejected), "explicit 0x0E04 rejection disables write");
 
-        // Privileged runner uses the exact same gate: unverified model does not reach WMI.
+        var mraRejected = HardwareCapabilitiesReader.Evaluate(
+            mra, mraRecord with { PerformanceModeWrite = PerformanceWriteEvidence.ExplicitlyRejected },
+            true, t0, true, true, false, t0);
+        Assert(!PowerUnlockController.ShouldShowEntry(mraRejected), "explicit 0x0F04 rejection hides entry");
+        Assert(!PowerUnlockController.CanWrite(mraRejected), "explicit 0x0F04 rejection disables write");
+        Assert(PowerUnlockController.WriteUnavailableError(mraRejected) != PowerUnlockController.WriteUnavailableError(mraDown),
+            "explicit rejection uses distinct message from transient unavailable");
+
+        var probes = new PerformanceProbeQueue();
+        var schedules = 0;
+        Assert(!probes.Start(), "existing poll has no performance request");
+        var firstProbe = probes.Request(() => schedules++);
+        var secondProbe = probes.Request(() => schedules++);
+        Assert(firstProbe == secondProbe && schedules == 1 && !firstProbe.IsCompleted,
+            "concurrent consumers wait for the same follow-up, not the previous poll");
+        Assert(probes.Start() && !probes.Start(), "one sampler owns the request");
+        probes.Finish(true);
+        Assert(firstProbe.Result && secondProbe.Result, "both consumers observe successful follow-up");
+        var cancelledProbe = probes.Request(() => schedules++);
+        probes.Finish(false);
+        Assert(!cancelledProbe.Result && !probes.Start(), "shutdown releases queued waiters");
+
+        var reads = 0;
+        var current = true;
+        HardwareCapabilities? cache = null;
+        PerformanceReadiness Prepare(bool automatic, params HardwareCapabilities?[] results)
+        {
+            reads = 0;
+            return PerformanceProbePolicy.PrepareAsync(automatic, () => cache, () => current,
+                () =>
+                {
+                    cache = results[reads++];
+                    return Task.FromResult(cache is not null);
+                }, automatic ? () => Task.CompletedTask : null).GetAwaiter().GetResult();
+        }
+        foreach (var initial in new HardwareCapabilities?[] { null, brnFresh, mraStale, legacyVerifiedFresh with { IsFresh = false } })
+        {
+            cache = initial;
+            Assert(Prepare(true, mraCaps) == PerformanceReadiness.Ready && reads == 1, "auto refresh repairs missing or stale cache");
+            Assert(Prepare(true) == PerformanceReadiness.Ready && reads == 0, "reuse current evidence");
+            cache = mraDown;
+            Assert(Prepare(false, mraDown) == PerformanceReadiness.Unavailable && reads == 1, "manual failure stays retryable");
+            Assert(Prepare(false, mraCaps) == PerformanceReadiness.Ready && reads == 1, "manual retry recovers");
+            cache = mraDown;
+            Assert(Prepare(true, null, mraCaps) == PerformanceReadiness.Ready && reads == 2, "transient failure can recover");
+            cache = mraStale;
+            Assert(Prepare(true, mraDown, mraDown) == PerformanceReadiness.Unavailable && reads == 2, "bounded failure");
+            Assert(Prepare(true, mraRejected) == PerformanceReadiness.Unsupported && reads == 1, "stop on explicit rejection");
+            Assert(Prepare(false) == PerformanceReadiness.Unsupported && reads == 0, "never probe a rejected write");
+        }
+        cache = mraDown;
+        var changed = PerformanceProbePolicy.PrepareAsync(false, () => cache, () => current,
+            () => { current = false; cache = mraCaps; return Task.FromResult(true); }, null).GetAwaiter().GetResult();
+        Assert(changed == PerformanceReadiness.Superseded, "power, preference, HUNTER or wake change cancels pending write");
+
+        // No-task / moved-exe matrix: interactive Unavailable reaches UAC fallback; auto & Unsupported never do.
+        var noTaskRefreshes = 0;
+        var noTaskDelays = 0;
+        var tasksReady = false;
+        PerformanceReadiness PrepareNoTask(bool requireFresh, HardwareCapabilities? initial)
+        {
+            noTaskRefreshes = 0;
+            noTaskDelays = 0;
+            cache = initial;
+            return PerformanceProbePolicy.PrepareAsync(requireFresh, () => cache, () => true,
+                () => { noTaskRefreshes++; return Task.FromResult(false); },
+                () => { noTaskDelays++; return Task.CompletedTask; },
+                () => tasksReady).GetAwaiter().GetResult();
+        }
+        Assert(PrepareNoTask(false, mraDown) == PerformanceReadiness.Ready && noTaskRefreshes == 0 && noTaskDelays == 0,
+            "interactive Unavailable without tasks proceeds to UAC fallback");
+        Assert(PrepareNoTask(false, null) == PerformanceReadiness.Ready && noTaskRefreshes == 0,
+            "interactive null cache without tasks proceeds to UAC fallback");
+        Assert(PrepareNoTask(false, mraRejected) == PerformanceReadiness.Unsupported && noTaskRefreshes == 0,
+            "explicit Unsupported never falls back to UAC even without tasks");
+        Assert(PrepareNoTask(true, mraDown) == PerformanceReadiness.Unavailable && noTaskRefreshes == 0 && noTaskDelays == 0,
+            "automatic Unavailable without tasks stays silent without waiting");
+
+        // Tasks disappearing mid-flight skip retryDelay and stop cleanly.
+        tasksReady = true;
+        noTaskRefreshes = 0;
+        noTaskDelays = 0;
+        cache = mraDown;
+        var droppedBeforeDelay = PerformanceProbePolicy.PrepareAsync(true, () => cache, () => true,
+            () => { noTaskRefreshes++; tasksReady = false; return Task.FromResult(false); },
+            () => { noTaskDelays++; return Task.CompletedTask; },
+            () => tasksReady).GetAwaiter().GetResult();
+        Assert(droppedBeforeDelay == PerformanceReadiness.Unavailable && noTaskRefreshes == 1 && noTaskDelays == 0,
+            "losing tasks after failed probe skips retry delay");
+
+        tasksReady = true;
+        noTaskRefreshes = 0;
+        noTaskDelays = 0;
+        var droppedDuringDelay = PerformanceProbePolicy.PrepareAsync(true, () => cache, () => true,
+            () => { noTaskRefreshes++; return Task.FromResult(false); },
+            () => { noTaskDelays++; tasksReady = false; return Task.CompletedTask; },
+            () => tasksReady).GetAwaiter().GetResult();
+        Assert(droppedDuringDelay == PerformanceReadiness.Unavailable && noTaskRefreshes == 1 && noTaskDelays == 1,
+            "losing tasks during retry delay skips second probe");
+
+        // Elevated re-probe gate after UAC fallback.
+        HardwareProbeOutcome? recordedRead = null;
+        var elevatedProbes = 0;
+        Assert(!PowerUnlockController.TryAuthorizeElevatedWrite(
+                mraRejected, () => { elevatedProbes++; return HardwareProbeOutcome.Supported; },
+                o => recordedRead = o, out var rejState)
+            && rejState == HardwareCapabilityState.Unsupported && elevatedProbes == 0,
+            "elevated gate never probes explicit rejection");
+        Assert(PowerUnlockController.TryAuthorizeElevatedWrite(
+                mraDown, () => { elevatedProbes++; return HardwareProbeOutcome.Supported; },
+                o => recordedRead = o, out var okState)
+            && okState == HardwareCapabilityState.Supported && recordedRead == HardwareProbeOutcome.Supported,
+            "elevated gate re-probes Unavailable and authorizes when 0x0E04 succeeds");
+        Assert(!PowerUnlockController.TryAuthorizeElevatedWrite(
+                mraDown, () => HardwareProbeOutcome.Unsupported,
+                o => recordedRead = o, out var unSupState)
+            && unSupState == HardwareCapabilityState.Unsupported && recordedRead == HardwareProbeOutcome.Unsupported,
+            "elevated gate maps rejected 0x0E04 to Unsupported");
+        Assert(!PowerUnlockController.TryAuthorizeElevatedWrite(
+                mraDown, () => HardwareProbeOutcome.Unavailable,
+                o => recordedRead = o, out var unAvailState)
+            && unAvailState == HardwareCapabilityState.Unavailable && recordedRead == HardwareProbeOutcome.Unavailable,
+            "elevated gate keeps transient failure Unavailable");
+        Assert(PowerUnlockController.TryAuthorizeElevatedWrite(
+                null, () => { throw new InvalidOperationException("should not probe"); }, null, out var nullState)
+            && nullState == HardwareCapabilityState.Supported,
+            "elevated gate allows null cache by default");
+
+        // Combined call-chain matrix for ExecuteAutoBestPerformanceAsync.
+        void RunAutoChain(
+            bool hunter, bool canEnable, PowerLineStatus line, bool perfActive, WindowsPowerMode? currentOverlay,
+            bool overlayOnly, PerformanceReadiness probeResult, Action? duringProbe, bool biosEnableResult,
+            bool stillValid, out bool? pendingSet, out WindowsPowerMode? appliedOverlay, out int probesRun,
+            out int biosWrites, out int syncCalls)
+        {
+            var h = hunter;
+            var ce = canEnable;
+            var l = line;
+            var pa = perfActive;
+            var ov = currentOverlay;
+            bool? p = null;
+            WindowsPowerMode? ao = null;
+            var pr = 0;
+            var bw = 0;
+            var sc = 0;
+            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
+                () => h, () => ce, () => l, () => pa, () => ov,
+                v => p = v, m => ao = m, () => sc++, overlayOnly,
+                () =>
+                {
+                    pr++;
+                    duringProbe?.Invoke();
+                    return Task.FromResult(probeResult);
+                },
+                () => stillValid,
+                () => { bw++; return Task.FromResult(biosEnableResult); }).GetAwaiter().GetResult();
+            pendingSet = p; appliedOverlay = ao; probesRun = pr; biosWrites = bw; syncCalls = sc;
+        }
+
+        // Case 1: HUNTER blocks overlayOnly, normal, and low-battery paths without probing.
+        foreach (var ovOnly in new[] { false, true })
+        {
+            RunAutoChain(true, false, PowerLineStatus.Online, false, WindowsPowerMode.BestPowerEfficiency,
+                ovOnly, PerformanceReadiness.Ready, null, true, true,
+                out var p, out var ao, out var pr, out var bw, out var sc);
+            Assert(p is null && ao is null && pr == 0 && bw == 0 && sc == 0,
+                "HUNTER ignores auto BestPerformance regardless of overlayOnly or battery");
+        }
+
+        // Case 2: Low battery (<20%) on AC blocks BestPerformance even with overlayOnly=true, arms pending, steps saver->balanced.
+        foreach (var ovOnly in new[] { false, true })
+        {
+            RunAutoChain(false, false, PowerLineStatus.Online, false, WindowsPowerMode.BestPowerEfficiency,
+                ovOnly, PerformanceReadiness.Unavailable, null, true, true,
+                out var p, out var ao, out var pr, out var bw, out var sc);
+            Assert(p == true && ao == WindowsPowerMode.Balanced && pr == 0 && bw == 0 && sc == 0,
+                "low battery on AC waits without probing BIOS or setting BestPerformance");
+        }
+
+        // Case 3: Low battery on AC with PerformanceModeActive=true leaves overlay untouched and arms pending.
+        RunAutoChain(false, false, PowerLineStatus.Online, true, WindowsPowerMode.Balanced,
+            true, PerformanceReadiness.Unavailable, null, true, true,
+            out var pActiveWait, out var aoActiveWait, out var prActiveWait, out var bwActiveWait, out _);
+        Assert(pActiveWait == true && aoActiveWait is null && prActiveWait == 0 && bwActiveWait == 0,
+            "low battery exitAttempted keeps pending armed without BestPerformance overlay");
+
+        // Case 4: Eligible AC + overlayOnly=true applies only Windows BestPerformance without probing BIOS.
+        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
+            true, PerformanceReadiness.Ready, null, true, true,
+            out var pOv, out var aoOv, out var prOv, out var bwOv, out var scOv);
+        Assert(pOv == false && aoOv == WindowsPowerMode.BestPerformance && prOv == 0 && bwOv == 0 && scOv == 0,
+            "overlayOnly when eligible sets Windows BestPerformance without probing BIOS");
+
+        // Case 5: Eligible AC + Unavailable probe falls back to Windows BestPerformance only.
+        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
+            false, PerformanceReadiness.Unavailable, null, true, true,
+            out var pUnavail, out var aoUnavail, out var prUnavail, out var bwUnavail, out var scUnavail);
+        Assert(pUnavail == false && aoUnavail == WindowsPowerMode.BestPerformance && prUnavail == 1 && bwUnavail == 0 && scUnavail == 0,
+            "Unavailable BIOS probe falls back to Windows BestPerformance");
+
+        // Case 6: Battery drops below 20% or HUNTER turns on during probe -> re-checked before writing.
+        {
+            var canEn = true;
+            bool? p = null; WindowsPowerMode? ao = null; var bw = 0;
+            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
+                () => false, () => canEn, () => PowerLineStatus.Online, () => false, () => WindowsPowerMode.BestPowerEfficiency,
+                v => p = v, m => ao = m, () => { }, false,
+                () => { canEn = false; return Task.FromResult(PerformanceReadiness.Ready); },
+                () => true, () => { bw++; return Task.FromResult(true); }).GetAwaiter().GetResult();
+            Assert(p == true && ao == WindowsPowerMode.Balanced && bw == 0,
+                "battery drop during probe arms pending and skips BIOS/BestPerformance");
+        }
+        {
+            var hunterOn = false;
+            bool? p = null; WindowsPowerMode? ao = null; var bw = 0;
+            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
+                () => hunterOn, () => true, () => PowerLineStatus.Online, () => false, () => WindowsPowerMode.Balanced,
+                v => p = v, m => ao = m, () => { }, false,
+                () => { hunterOn = true; return Task.FromResult(PerformanceReadiness.Ready); },
+                () => true, () => { bw++; return Task.FromResult(true); }).GetAwaiter().GetResult();
+            Assert(p is null && ao is null && bw == 0,
+                "HUNTER activation during probe aborts auto switch cleanly");
+        }
+
+        // Case 7: Superseded during probe leaves pending untouched.
+        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
+            false, PerformanceReadiness.Superseded, null, true, true,
+            out var pSup, out var aoSup, out _, out var bwSup, out _);
+        Assert(pSup is null && aoSup is null && bwSup == 0,
+            "Superseded probe leaves pending AC flag untouched");
+
+        // Case 8: BIOS enable failure falls back to overlay only when conditions remain valid.
+        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
+            false, PerformanceReadiness.Ready, null, false, true,
+            out var pFail, out var aoFail, out _, out var bwFail, out _);
+        Assert(pFail == false && aoFail == WindowsPowerMode.BestPerformance && bwFail == 1,
+            "failed BIOS enable falls back to Windows BestPerformance");
+        {
+            var canEn = true; WindowsPowerMode? ao = null;
+            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
+                () => false, () => canEn, () => PowerLineStatus.Online, () => false, () => WindowsPowerMode.Balanced,
+                _ => { }, m => ao = m, () => { }, false,
+                () => Task.FromResult(PerformanceReadiness.Ready),
+                () => true, () => { canEn = false; return Task.FromResult(false); }).GetAwaiter().GetResult();
+            Assert(ao is null, "failed BIOS enable skips BestPerformance overlay once battery drops");
+        }
+
+        // Case 9: Already active BIOS performance syncs overlay without redundant enable write.
+        RunAutoChain(false, true, PowerLineStatus.Online, true, WindowsPowerMode.Balanced,
+            false, PerformanceReadiness.Ready, null, true, true,
+            out var pAlready, out var aoAlready, out var prAlready, out var bwAlready, out var scAlready);
+        Assert(pAlready == false && aoAlready is null && prAlready == 1 && bwAlready == 0 && scAlready == 1,
+            "already-active BIOS performance skips redundant enable and syncs overlay");
+
+        // Preflight call-chain matrix for manual/auto Windows power mode binding (ResolveBeforeBiosWriteAsync).
+        WindowsPowerMode? pfOverlay = null;
+        var pfNotified = 0;
+        var pfRes = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
+            _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
+            () => mraDown, () => false, () => (true, string.Empty),
+            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
+        Assert(pfRes is { Kind: PerformanceApplyKind.Rejected }
+            && pfOverlay == WindowsPowerMode.BestPerformance && pfNotified == 1,
+            "manual Windows BestPerformance still applies overlay when BIOS retry stays Unavailable");
+
+        pfOverlay = null; pfNotified = 0;
+        var pfLowBat = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
+            _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
+            () => mraDown, () => false, () => (false, "low battery"),
+            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
+        Assert(pfLowBat is { Kind: PerformanceApplyKind.Rejected } && pfOverlay is null && pfNotified == 0,
+            "manual BestPerformance fallback skips overlay when battery dropped below 20%");
+
+        pfOverlay = null; pfNotified = 0;
+        var pfBalHunter = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+            enablePerformance: false, WindowsPowerMode.Balanced, manual: true,
+            _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
+            () => mraDown, () => true, () => (false, "offline"),
+            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
+        Assert(pfBalHunter is { Kind: PerformanceApplyKind.Rejected }
+            && pfOverlay == WindowsPowerMode.Balanced && pfNotified == 1,
+            "Balanced overlay fallback still applies during HUNTER or offline");
+
+        pfOverlay = null; pfNotified = 0;
+        var pfNoTask = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
+            automatic => PerformanceProbePolicy.PrepareAsync(automatic, () => mraDown, () => true,
+                () => Task.FromResult(false), null, () => false),
+            () => true, () => mraDown, () => false, () => (true, string.Empty),
+            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
+        Assert(pfNoTask is null && pfOverlay is null,
+            "manual Unavailable without tasks clears preflight so UAC fallback can run");
+
+        var pfDead = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
+            _ => Task.FromResult(PerformanceReadiness.Ready), () => false,
+            () => mraCaps, () => false, () => (true, string.Empty),
+            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
+        Assert(pfDead is { Kind: PerformanceApplyKind.ConditionsChanged } && pfOverlay is null,
+            "disposed page aborts before overlay or BIOS write");
+
+        pfOverlay = null; pfNotified = 0;
+        var pfRej = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
+            _ => Task.FromResult(PerformanceReadiness.Unsupported), () => true,
+            () => mraRejected, () => false, () => (true, string.Empty),
+            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
+        Assert(pfRej is { Kind: PerformanceApplyKind.Rejected }
+            && pfOverlay == WindowsPowerMode.BestPerformance && pfNotified == 1,
+            "explicit BIOS rejection keeps manual Windows power mode working independently");
+
+        // HUNTER stays read-only across all models.
         Assert(mraCaps.Get(HardwareFeature.SpecialPerformance).Write == HardwareCapabilityState.Unsupported,
             "special performance extension (HUNTER) is always read-only");
-        var hunterCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, hunterModeActive: true);
+        var hunterCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, hunterModeActive: true, t0);
         AssertEqual(hunterCaps.Get(HardwareFeature.SpecialPerformance).Read, HardwareCapabilityState.Supported,
             "active HUNTER is observable independently");
         Assert(hunterCaps.ShouldExpose(HardwareFeature.SpecialPerformance), "read-only HUNTER indicator can display");

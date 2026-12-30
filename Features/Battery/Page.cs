@@ -764,7 +764,7 @@ internal sealed class BatteryPage : ControlPanelPage
         else
         {
             var canWrite = PowerUnlockController.CanWrite(state.Capabilities);
-            _performanceSwitch.Enabled = !_performanceBusy && canWrite;
+            _performanceSwitch.Enabled = !_performanceBusy && PowerUnlockController.ShouldShowEntry(state.Capabilities);
             if (!_performanceBusy)
                 _performanceSwitch.Checked = state.PerformanceModeActive;
             _performanceTitleStatus.Text = state.PerformanceModeActive
@@ -776,9 +776,9 @@ internal sealed class BatteryPage : ControlPanelPage
                     "Also toggled with Fn+P.",
                     "也可按 Fn+P 切换。")
                 : L.T(
-                    "Запись режима производительности BIOS временно недоступна.",
-                    "BIOS performance mode switching is temporarily unavailable.",
-                    "BIOS 高性能模式切换暂不可用，稍后重试。");
+                    "Не удалось прочитать режим. Нажмите переключатель, чтобы повторить.",
+                    "Could not read the mode. Use the switch to retry.",
+                    "未能读取性能模式，点击开关重试。");
         }
         _updating = false;
     }
@@ -788,12 +788,13 @@ internal sealed class BatteryPage : ControlPanelPage
         if (_performanceBusy || _performanceSwitch is null || _performanceStatus is null)
             return;
 
-        if (!PowerUnlockController.CanWrite(DeviceState.Read().Capabilities))
+        var capabilities = DeviceState.Read().Capabilities;
+        if (!PowerUnlockController.ShouldShowEntry(capabilities))
         {
             _updating = true;
             _performanceSwitch.Checked = HardwareSettings.PerformanceModeActive;
             _updating = false;
-            SetStatus(_performanceStatus, PowerUnlockController.UnverifiedWriteError(), AppTheme.Danger);
+            SetStatus(_performanceStatus, PowerUnlockController.WriteUnavailableError(capabilities), AppTheme.Danger);
             return;
         }
 
@@ -833,7 +834,8 @@ internal sealed class BatteryPage : ControlPanelPage
                 return;
             }
 
-            if (PowerUnlockController.CanWrite() && !HardwareSettings.PerformanceModeActive)
+            if (PowerUnlockController.ShouldShowEntry()
+                && !HardwareSettings.PerformanceModeActive)
             {
                 if (!PerformanceModePolicy.CanEnable(out var reason))
                 {
@@ -857,7 +859,7 @@ internal sealed class BatteryPage : ControlPanelPage
         }
         else if (target != WindowsPowerMode.BestPerformance
             && HardwareSettings.PerformanceModeActive
-            && PowerUnlockController.CanWrite())
+            && PowerUnlockController.ShouldShowEntry())
         {
             await ApplyPerformanceBindingAsync(
                 enablePerformance: false,
@@ -952,7 +954,8 @@ internal sealed class BatteryPage : ControlPanelPage
         try
         {
             var result = await PerformanceApplyService.ApplyPerformanceAsync(
-                enablePerformance, targetWindowsMode, trigger, manual, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh);
+                enablePerformance, targetWindowsMode, trigger, manual, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh,
+                Owner.PreparePerformanceAsync, () => !IsDisposed);
             // Reset before UI refresh so switches re-enable just like the original inline apply.
             _performanceBusy = false;
             if (IsDisposed)

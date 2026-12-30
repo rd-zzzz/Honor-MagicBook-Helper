@@ -23,6 +23,7 @@ internal enum PerformanceWriteEvidence
 {
     None,
     ConfirmedWrite,
+    // Legacy persisted token from model-whitelisted builds; kept for parse compatibility.
     VerifiedModel,
     ExplicitlyRejected
 }

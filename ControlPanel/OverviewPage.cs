@@ -2568,9 +2568,9 @@ internal sealed class OverviewPage : ControlPanelPage
             SetStatus(statusLabel, L.T("управляется HONOR PC Manager", "controlled by HONOR PC Manager", "由电脑管家控制"), null);
             return;
         }
-        if (!PowerUnlockController.CanWrite(_state.Capabilities))
+        if (!PowerUnlockController.ShouldShowEntry(_state.Capabilities))
         {
-            SetStatus(statusLabel, PowerUnlockController.UnverifiedWriteError(), AppTheme.Danger);
+            SetStatus(statusLabel, PowerUnlockController.WriteUnavailableError(_state.Capabilities), AppTheme.Danger);
             return;
         }
 
@@ -2598,7 +2598,8 @@ internal sealed class OverviewPage : ControlPanelPage
         try
         {
             var result = await PerformanceApplyService.ApplyPerformanceAsync(
-                enablePerformance, null, "panel", true, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh);
+                enablePerformance, null, "panel", true, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh,
+                Owner.PreparePerformanceAsync, () => !IsDisposed);
             if (IsDisposed)
                 return;
             ShowPerformanceResult(statusLabel, null, result, kind);
@@ -3527,7 +3528,7 @@ internal sealed class OverviewPage : ControlPanelPage
         }
 
         var current = WindowsPowerModeController.GetCurrentMode();
-        var canWriteBios = PowerUnlockController.CanWrite(_state.Capabilities);
+        var canWriteBios = PowerUnlockController.ShouldShowEntry(_state.Capabilities);
         var includeBest = !_state.HunterModeActive
             && (!canWriteBios || HardwareSettings.PerformanceModeActive || PerformanceModePolicy.CanEnable(out _));
         var next = OverviewTileLayout.NextWindowsPowerMode(current, includeBest);
@@ -3551,7 +3552,8 @@ internal sealed class OverviewPage : ControlPanelPage
             try
             {
                 var result = await PerformanceApplyService.ApplyPerformanceAsync(
-                    true, WindowsPowerMode.BestPerformance, "panel", true, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh);
+                    true, WindowsPowerMode.BestPerformance, "panel", true, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh,
+                    Owner.PreparePerformanceAsync, () => !IsDisposed);
                 if (IsDisposed)
                     return;
                 ShowPerformanceResult(_statusLabel, null, result, kind);
@@ -3574,7 +3576,8 @@ internal sealed class OverviewPage : ControlPanelPage
             try
             {
                 var result = await PerformanceApplyService.ApplyPerformanceAsync(
-                    false, next, "panel", true, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh);
+                    false, next, "panel", true, Owner.NotifyPerformanceModeChanged, Owner.RequestSensorRefresh,
+                    Owner.PreparePerformanceAsync, () => !IsDisposed);
                 if (IsDisposed)
                     return;
                 ShowPerformanceResult(_statusLabel, null, result, kind);

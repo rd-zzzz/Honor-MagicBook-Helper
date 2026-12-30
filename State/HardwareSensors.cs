@@ -518,6 +518,13 @@ internal static class HardwareSensorController
         return FnLockController.FromRaw(ReadFnLockMode(session, out _));
     }
 
+    internal static HardwareProbeOutcome ProbePerformanceModeOutcome()
+    {
+        using var session = new HonorWmiSession();
+        ReadPerformanceMode(session, out var outcome);
+        return outcome;
+    }
+
     internal static (int? Mode, int? Timeout) ReadKeyboardBacklightState()
     {
         using var session = new HonorWmiSession();

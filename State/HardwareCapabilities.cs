@@ -6,7 +6,6 @@ namespace HonorMagicBookHelper;
 internal sealed record HardwareCapabilities(
     string Fingerprint,
     bool IsFresh,
-    bool IsVerifiedPerformanceModel,
     DateTime? SampledAtUtc,
     IReadOnlyDictionary<HardwareFeature, HardwareCapabilityEntry> Entries)
 {
@@ -16,7 +15,7 @@ internal sealed record HardwareCapabilities(
             : new HardwareCapabilityEntry(HardwareCapabilityState.Unknown, HardwareCapabilityState.Unknown);
 
     internal bool ShouldExpose(HardwareFeature feature)
-        => HardwareCapabilityPolicy.ShouldExposeEntry(feature, Get(feature), IsVerifiedPerformanceModel);
+        => HardwareCapabilityPolicy.ShouldExposeEntry(feature, Get(feature));
 
     internal bool CanAuthorizeWrite(HardwareFeature feature, bool requireFresh = true)
         => HardwareCapabilityPolicy.CanAuthorizeWrite(feature, Get(feature), IsFresh, requireFresh);
@@ -95,13 +94,11 @@ internal static class HardwareCapabilitiesReader
     {
         var fingerprint = identity.Fingerprint;
         var matchedRecord = HardwareCapabilityPolicy.ReconcileRecordForIdentity(record, fingerprint);
-        var isVerifiedPerf = HardwareCapabilityPolicy.IsVerifiedPerformanceWriteModel(identity);
         var entries = HardwareCapabilityPolicy.EvaluateAll(
             matchedRecord,
             fingerprint,
             legacyFnLockSupported,
             legacyLidOpenSupported,
-            isVerifiedPerf,
             hunterModeActive);
         // The two registry values are published separately. A new sensor snapshot
         // must never refresh evidence from another probe or an older task binary.
@@ -111,9 +108,36 @@ internal static class HardwareCapabilitiesReader
         return new HardwareCapabilities(
             fingerprint,
             fresh,
-            isVerifiedPerf,
             matchedRecord?.SampledAtUtc ?? sampledAtUtc,
             entries);
+    }
+
+    internal static void RecordPerformanceReadOutcome(HardwareProbeOutcome outcome)
+    {
+        var identity = GetCurrentIdentity();
+        var fingerprint = identity.Fingerprint;
+        HardwareSettings.RewriteHardwareCapabilityCache(raw =>
+        {
+            HardwareCapabilityRecord? previous = HardwareCapabilityRecord.TryParse(raw, out var parsed)
+                ? HardwareCapabilityPolicy.ReconcileRecordForIdentity(parsed, fingerprint)
+                : null;
+            // Preserve the existing SampledAtUtc (or UnixEpoch when absent) so a targeted
+            // 0x0E04 check never makes an older SensorSnapshot look freshly sampled.
+            var next = previous is { } existing
+                ? existing with { PerformanceModeRead = outcome }
+                : HardwareCapabilityRecord.Create(
+                    fingerprint,
+                    DateTime.UnixEpoch,
+                    HardwareProbeOutcome.Unknown,
+                    HardwareProbeOutcome.Unknown,
+                    HardwareProbeOutcome.Unknown,
+                    outcome,
+                    PerformanceWriteEvidence.None,
+                    HardwareProbeOutcome.Unknown,
+                    HardwareProbeOutcome.Unknown,
+                    hunterModeObserved: false);
+            return next.Serialize();
+        });
     }
 
     internal static void RecordPerformanceWriteOutcome(PerformanceWriteEvidence evidence)
@@ -154,7 +178,6 @@ internal static class HardwareCapabilitiesReader
     {
         var identity = GetCurrentIdentity();
         var fingerprint = identity.Fingerprint;
-        var isVerifiedPerf = HardwareCapabilityPolicy.IsVerifiedPerformanceWriteModel(identity);
 
         HardwareSettings.RewriteHardwareCapabilityCache(raw =>
         {
@@ -162,8 +185,6 @@ internal static class HardwareCapabilitiesReader
                 ? HardwareCapabilityPolicy.ReconcileRecordForIdentity(parsed, fingerprint)
                 : null;
             var perfWrite = previous?.PerformanceModeWrite ?? PerformanceWriteEvidence.None;
-            if (perfWrite == PerformanceWriteEvidence.None && isVerifiedPerf)
-                perfWrite = PerformanceWriteEvidence.VerifiedModel;
 
             var next = HardwareCapabilityRecord.Create(
                 fingerprint,

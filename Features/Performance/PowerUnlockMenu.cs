@@ -2,7 +2,8 @@ namespace HonorMagicBookHelper;
 
 internal static class PowerUnlockMenu
 {
-    internal static void Build(NativePopupMenu menu, Action modeChanged, Action requestReadback)
+    internal static void Build(NativePopupMenu menu, Action modeChanged, Action requestReadback,
+        Func<Task<PerformanceReadiness>> preparePerformance)
     {
         if (HardwareSettings.HunterModeActive)
         {
@@ -24,7 +25,7 @@ internal static class PowerUnlockMenu
 
         menu.AddItem(
             L.T("Производительный режим", "Performance mode", "高性能模式"),
-            async () => await ApplyModeAsync(modeChanged, requestReadback),
+            async () => await ApplyModeAsync(modeChanged, requestReadback, preparePerformance),
             @checked: HardwareSettings.PerformanceModeActive,
             tooltip: L.T(
                 "Также переключается клавишами Fn+P.",
@@ -33,23 +34,33 @@ internal static class PowerUnlockMenu
     }
 
     /// <summary>The tray item and the function-key action share one switch.</summary>
-    internal static async Task ApplyModeAsync(Action modeChanged, Action requestReadback)
+    internal static async Task ApplyModeAsync(Action modeChanged, Action requestReadback,
+        Func<Task<PerformanceReadiness>> preparePerformance)
     {
         // The menu may have stayed open while PC Manager was enabling HUNTER.
         if (HardwareSettings.HunterModeActive)
             return;
 
-        if (!PowerUnlockController.CanWrite(DeviceState.Read().Capabilities))
+        var target = !HardwareSettings.PerformanceModeActive;
+        var readiness = await preparePerformance();
+        if (readiness == PerformanceReadiness.Superseded)
+            return;
+        var capabilities = DeviceState.Read().Capabilities;
+        if (readiness != PerformanceReadiness.Ready || !PowerUnlockController.ShouldShowEntry(capabilities))
         {
             MessageBox.Show(
-                PowerUnlockController.UnverifiedWriteError(),
+                PowerUnlockController.WriteUnavailableError(capabilities),
                 "Honor MagicBook Helper",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
             return;
         }
 
-        var target = !HardwareSettings.PerformanceModeActive;
+        if (target == HardwareSettings.PerformanceModeActive)
+        {
+            modeChanged();
+            return;
+        }
         if (target && !PerformanceModePolicy.CanEnable(out var reason))
         {
             MessageBox.Show(reason, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Information);

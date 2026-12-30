@@ -2,25 +2,13 @@ namespace HonorMagicBookHelper;
 
 /// <summary>
 /// Pure capability evaluation rules shared by the tray, control panel, self-test, and
-/// privileged execution paths. Read capability never implicitly unlocks unverified BIOS
-/// writes, transient failures remain retryable without hiding existing features, and any
-/// model or BIOS firmware change invalidates cached capability records.
+/// privileged execution paths. BIOS high performance mode (0x0F04) is enabled across HONOR
+/// models unless explicitly rejected or transiently unavailable; automatic writes still
+/// require matching fresh evidence, transient failures remain retryable without hiding
+/// existing features, and any model or BIOS firmware change invalidates cached records.
 /// </summary>
 internal static class HardwareCapabilityPolicy
 {
-    private static readonly HashSet<string> VerifiedPerformanceWriteModels = new(StringComparer.Ordinal)
-    {
-        "ZQCP",
-        "ZHUQUEC"
-    };
-
-    internal static bool IsVerifiedPerformanceWriteModel(HardwareIdentityInfo identity)
-        => IsVerifiedPerformanceWriteModel(identity.Model, identity.DeviceTypeEx);
-
-    internal static bool IsVerifiedPerformanceWriteModel(string? model, string? deviceTypeEx)
-        => VerifiedPerformanceWriteModels.Contains(NormalizeModelToken(model))
-            || VerifiedPerformanceWriteModels.Contains(NormalizeModelToken(deviceTypeEx));
-
     internal static HardwareCapabilityRecord? ReconcileRecordForIdentity(
         HardwareCapabilityRecord? cached,
         string currentFingerprint)
@@ -100,8 +88,7 @@ internal static class HardwareCapabilityPolicy
 
     internal static HardwareCapabilityEntry EvaluatePerformanceMode(
         HardwareProbeOutcome readOutcome,
-        PerformanceWriteEvidence writeEvidence,
-        bool isVerifiedModel)
+        PerformanceWriteEvidence writeEvidence)
     {
         var readState = ToState(readOutcome);
 
@@ -117,22 +104,20 @@ internal static class HardwareCapabilityPolicy
         if (writeEvidence == PerformanceWriteEvidence.ConfirmedWrite)
             return new HardwareCapabilityEntry(readState, HardwareCapabilityState.Supported, "0x0F04 write confirmed on this BIOS");
 
-        if (isVerifiedModel)
+        if (writeEvidence == PerformanceWriteEvidence.VerifiedModel)
             return new HardwareCapabilityEntry(readState, HardwareCapabilityState.Supported, "verified model (0x0F04)");
 
-        // Read success alone never unlocks BIOS performance mode writes on unverified models.
         return new HardwareCapabilityEntry(
             readState,
-            HardwareCapabilityState.Unverified,
+            HardwareCapabilityState.Supported,
             readState == HardwareCapabilityState.Supported
-                ? "0x0E04 read-only; 0x0F04 write unverified for this model"
-                : "0x0F04 write unverified for this model");
+                ? "supported across HONOR models (0x0F04)"
+                : "supported by default across HONOR models (0x0F04)");
     }
 
     internal static bool ShouldExposeEntry(
         HardwareFeature feature,
-        HardwareCapabilityEntry entry,
-        bool isVerifiedPerformanceModel)
+        HardwareCapabilityEntry entry)
         => feature switch
         {
             HardwareFeature.BatteryThresholds or HardwareFeature.KeyboardBacklightFixed
@@ -141,8 +126,7 @@ internal static class HardwareCapabilityPolicy
             HardwareFeature.FnLock or HardwareFeature.LidOpenPowerOn
                 => entry.Read == HardwareCapabilityState.Supported,
             HardwareFeature.PerformanceMode
-                => entry.Write == HardwareCapabilityState.Supported
-                    || (isVerifiedPerformanceModel && entry.Write == HardwareCapabilityState.Unavailable),
+                => entry.Write is HardwareCapabilityState.Supported or HardwareCapabilityState.Unavailable,
             HardwareFeature.SpecialPerformance
                 => entry.Read == HardwareCapabilityState.Supported,
             _ => entry.Read == HardwareCapabilityState.Supported
@@ -180,7 +164,6 @@ internal static class HardwareCapabilityPolicy
         string currentFingerprint,
         bool? legacyFnLockSupported,
         bool? legacyLidOpenSupported,
-        bool isVerifiedPerformanceModel,
         bool hunterModeActive)
     {
         var record = ReconcileRecordForIdentity(cached, currentFingerprint);
@@ -206,8 +189,7 @@ internal static class HardwareCapabilityPolicy
                 fnLockState == HardwareCapabilityState.Unavailable ? "last 0x0604 probe unavailable; retry allowed" : null),
             [HardwareFeature.PerformanceMode] = EvaluatePerformanceMode(
                 perfRead,
-                perfWrite,
-                isVerifiedPerformanceModel),
+                perfWrite),
             [HardwareFeature.SpecialPerformance] = new(
                 hunterObserved ? HardwareCapabilityState.Supported : HardwareCapabilityState.Unknown,
                 HardwareCapabilityState.Unsupported,
@@ -228,13 +210,5 @@ internal static class HardwareCapabilityPolicy
                 HardwareCapabilityState.Unknown,
                 "evaluated via TouchpadVendorLink")
         };
-    }
-
-    private static string NormalizeModelToken(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        return new string(value.Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
     }
 }

@@ -23,18 +23,28 @@ internal static class PerformanceApplyService
         string trigger,
         bool manual,
         Action notifyPerformanceModeChanged,
-        Action requestReadback)
+        Action requestReadback,
+        Func<bool, Task<PerformanceReadiness>> preparePerformance,
+        Func<bool> pageAlive)
     {
         if (!await _performanceGate.WaitAsync(0))
             return new PerformanceApplyResult(PerformanceApplyKind.Rejected, HardwareApplyOutcome.Busy, null);
 
         try
         {
-            if (!PowerUnlockController.CanWrite(DeviceState.Read().Capabilities))
-                return new PerformanceApplyResult(
-                    PerformanceApplyKind.Rejected,
-                    HardwareApplyOutcome.Failed,
-                    PowerUnlockController.UnverifiedWriteError());
+            var preflight = await ResolveBeforeBiosWriteAsync(
+                enablePerformance,
+                targetWindowsMode,
+                manual,
+                preparePerformance,
+                pageAlive,
+                () => DeviceState.Read().Capabilities,
+                () => HardwareSettings.HunterModeActive,
+                () => PerformanceModePolicy.CanEnable(out var r) ? (true, string.Empty) : (false, r),
+                overlay => WindowsPowerModeService.TrySetOverlayIfBalanced(overlay, trigger),
+                notifyPerformanceModeChanged);
+            if (preflight is not null)
+                return preflight.Value;
 
             var startPerformanceGen = HardwareSettings.PerformancePreferenceGeneration;
             var startAutoGen = HardwareSettings.AutoPowerModeGeneration;
@@ -122,6 +132,47 @@ internal static class PerformanceApplyService
         {
             _performanceGate.Release();
         }
+    }
+
+    internal static async Task<PerformanceApplyResult?> ResolveBeforeBiosWriteAsync(
+        bool enablePerformance,
+        WindowsPowerMode? targetWindowsMode,
+        bool manual,
+        Func<bool, Task<PerformanceReadiness>> preparePerformance,
+        Func<bool> pageAlive,
+        Func<HardwareCapabilities?> readCapabilities,
+        Func<bool> readHunter,
+        Func<(bool Allowed, string Reason)> readCanEnable,
+        Func<WindowsPowerMode, bool> applyOverlay,
+        Action notifyPerformanceModeChanged)
+    {
+        var readiness = await preparePerformance(!manual);
+        if (!pageAlive() || readiness == PerformanceReadiness.Superseded)
+            return new PerformanceApplyResult(PerformanceApplyKind.ConditionsChanged, HardwareApplyOutcome.Failed, null);
+
+        var capabilities = readCapabilities();
+        if (readiness != PerformanceReadiness.Ready || !PowerUnlockController.ShouldShowEntry(capabilities))
+        {
+            if (targetWindowsMode is { } overlay
+                && PerformanceModePolicy.CanApplyOverlayFallback(overlay, readHunter(), readCanEnable().Allowed)
+                && applyOverlay(overlay))
+            {
+                notifyPerformanceModeChanged();
+            }
+            return new PerformanceApplyResult(
+                PerformanceApplyKind.Rejected,
+                HardwareApplyOutcome.Failed,
+                PowerUnlockController.WriteUnavailableError(capabilities));
+        }
+
+        if (enablePerformance)
+        {
+            var (allowed, reason) = readCanEnable();
+            if (!allowed)
+                return new PerformanceApplyResult(PerformanceApplyKind.Rejected, HardwareApplyOutcome.Failed, reason);
+        }
+
+        return null;
     }
 
     internal static Task<PerformanceApplyResult> RollbackInvalidEnableAsync(string trigger, Action requestReadback)

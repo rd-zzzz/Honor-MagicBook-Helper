@@ -577,39 +577,55 @@ internal sealed class SettingsPage : ControlPanelPage
         }
     }
 
+    private TableLayoutPanel CreateEqualActionRow(params Button[] buttons)
+    {
+        var gap = Owner.Scale(Metrics.ActionButtonGap);
+        var grid = new TableLayoutPanel
+        {
+            ColumnCount = buttons.Length > 0 ? buttons.Length * 2 - 1 : 1,
+            RowCount = 1,
+            AutoSize = false,
+            Height = Owner.Scale(Metrics.ActionButtonHeight),
+            BackColor = AppTheme.Card,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        for (var index = 0; index < buttons.Length; index++)
+        {
+            if (index > 0)
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, gap));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / buttons.Length));
+            var button = buttons[index];
+            button.Dock = DockStyle.Fill;
+            button.Margin = Padding.Empty;
+            grid.Controls.Add(button, index * 2, 0);
+        }
+
+        return grid;
+    }
+
     private void BuildDriversCard()
     {
-        var openText = L.T("Открыть драйверы и BIOS", "Open drivers and BIOS", "打开驱动与 BIOS 更新");
-        var open = CreateActionButton(openText, ActionButtonWidth(openText), icon: PanelIcon.Open);
-        open.Click += (_, _) => Owner.OpenDriverManager();
-
-        var section = CreateSectionWithAction(
+        var section = CreateSection(
             L.T("Драйверы и BIOS", "Drivers and BIOS", "驱动与 BIOS"),
             null,
-            open,
-            PanelIcon.Chip,
-            bottomMargin: Owner.Scale(Metrics.Space4));
+            PanelIcon.Chip);
 
-        section.Controls.Add(CreateRule());
-        section.Controls.Add(CreateGroupCaption(L.T(
-            "Локальная копия драйверов",
-            "Local driver backup",
-            "本地驱动备份")));
+        var openText = L.T("Обновления", "Updates", "驱动更新");
+        var backupText = L.T("Копия", "Back up", "备份驱动");
+        var restoreText = L.T("Восстановить", "Restore", "恢复驱动");
 
-        var backupText = L.T("Создать копию", "Back up drivers", "备份驱动");
-        var restoreText = L.T("Восстановить", "Restore drivers", "恢复驱动");
-        var buttonWidth = ActionButtonWidth(backupText, restoreText);
+        var open = CreateActionButton(openText, icon: PanelIcon.Open);
+        open.Click += (_, _) => Owner.OpenDriverManager();
 
-        var row = CreateRow();
-        _driverBackup = CreateActionButton(backupText, buttonWidth, icon: PanelIcon.Download);
+        _driverBackup = CreateActionButton(backupText, icon: PanelIcon.Download);
         _driverBackup.Click += (_, _) => ShowDriverBackupMenu();
-        row.Controls.Add(_driverBackup);
 
-        _driverRestore = CreateActionButton(restoreText, buttonWidth, icon: PanelIcon.Restore);
-        _driverRestore.Margin = Padding.Empty;
+        _driverRestore = CreateActionButton(restoreText, icon: PanelIcon.Restore);
         _driverRestore.Click += (_, _) => ShowDriverRestoreMenu();
-        row.Controls.Add(_driverRestore);
-        section.Controls.Add(row);
+
+        section.Controls.Add(CreateEqualActionRow(open, _driverBackup, _driverRestore));
 
         _driverTransferStatus = CreateStatusLabel();
         section.Controls.Add(_driverTransferStatus);
@@ -636,31 +652,24 @@ internal sealed class SettingsPage : ControlPanelPage
         var runText = L.T("Запустить тест", "Run self-test", "开始自检");
         var copyText = L.T("Копировать", "Copy report", "复制报告");
         var openText = L.T("Открыть файл", "Open report", "打开报告");
-        var buttonWidth = ActionButtonWidth(runText, copyText, openText);
 
-        var row = CreateRow();
-        _selfTestRun = CreateActionButton(runText, buttonWidth,
+        _selfTestRun = CreateActionButton(runText,
             variant: ActionButtonVariant.Primary, icon: PanelIcon.SelfTest);
         _selfTestRun.Click += async (_, _) => await RunSelfTestAsync();
-        row.Controls.Add(_selfTestRun);
 
         var hasExisting = File.Exists(HardwareSelfTestService.ReportPath);
-        _selfTestCopy = CreateActionButton(copyText, buttonWidth, icon: PanelIcon.Copy);
+        _selfTestCopy = CreateActionButton(copyText, icon: PanelIcon.Copy);
         _selfTestCopy.Enabled = hasExisting;
         _selfTestCopy.Click += (_, _) => CopySelfTestReport();
-        row.Controls.Add(_selfTestCopy);
 
-        _selfTestOpen = CreateActionButton(openText, buttonWidth, icon: PanelIcon.Open);
-        _selfTestOpen.Margin = Padding.Empty;
+        _selfTestOpen = CreateActionButton(openText, icon: PanelIcon.Open);
         _selfTestOpen.Enabled = hasExisting;
         _selfTestOpen.Click += (_, _) => OpenSelfTestReport();
-        row.Controls.Add(_selfTestOpen);
 
-        section.Controls.Add(row);
+        section.Controls.Add(CreateEqualActionRow(_selfTestRun, _selfTestCopy, _selfTestOpen));
 
         _selfTestStatus = CreateStatusLabel();
         section.Controls.Add(_selfTestStatus);
-
     }
 
     private async Task RunSelfTestAsync()
@@ -798,15 +807,12 @@ internal sealed class SettingsPage : ControlPanelPage
         _downloadingText = L.T("Загрузка…", "Downloading…", "正在下载…");
         var releasesText = L.T("Список версий", "All releases", "版本列表");
         var logText = L.T("Открыть журнал", "Open the log", "打开日志");
-        var actionWidth = ActionButtonWidth(
-            _checkText, _installText, _checkingText, _downloadingText, releasesText, logText);
 
-        var row = CreateRow();
         // One button for both halves of the update: it checks while there is nothing to
         // install and installs as soon as there is. Two buttons meant the install action sat
         // greyed out doing nothing until a check found something, and the row had no room
         // left for the one action it was actually missing.
-        _updateAction = CreateActionButton(_checkText, actionWidth, icon: PanelIcon.UpdateCheck);
+        _updateAction = CreateActionButton(_checkText, icon: PanelIcon.UpdateCheck);
         _updateAction.Click += (_, _) =>
         {
             if (_pendingUpdate is { } update)
@@ -817,26 +823,17 @@ internal sealed class SettingsPage : ControlPanelPage
 
             OnCheckForUpdates(_updateAction, EventArgs.Empty);
         };
-        row.Controls.Add(_updateAction);
 
         // The release list, for when the check cannot answer: a browser shows what versions
         // exist even while GitHub rate-limits this address or the update client is blocked.
-        var releases = CreateActionButton(releasesText, actionWidth, icon: PanelIcon.Open);
+        var releases = CreateActionButton(releasesText, icon: PanelIcon.Open);
         releases.Click += (_, _) => OpenReleasesPage();
-        row.Controls.Add(releases);
 
         // The log is the remaining one-off action of the application and belongs next to
-        // the version: this is where a person looks when something is wrong. It shares the
-        // row with the two update buttons where the three fit, and wraps under them where
-        // the captions are longer than the card.
-        var openLog = CreateActionButton(logText, actionWidth, icon: PanelIcon.Log);
-        // No trailing gap: three buttons of the minimum width with three gaps need 474
-        // points and the centered panel has 473.8, so the last gap alone would wrap the
-        // third button onto a row of its own. The card's own padding follows the row.
-        openLog.Margin = Padding.Empty;
+        // the version: this is where a person looks when something is wrong.
+        var openLog = CreateActionButton(logText, icon: PanelIcon.Log);
         openLog.Click += (_, _) => OpenLog();
-        row.Controls.Add(openLog);
-        section.Controls.Add(row);
+        section.Controls.Add(CreateEqualActionRow(_updateAction, releases, openLog));
 
         _updateResult = new Label
         {

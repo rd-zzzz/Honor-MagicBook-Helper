@@ -3,6 +3,9 @@
 Added:
 
 - Added **Local driver backup** (`Back up` / `Restore`) directly inside **Settings → Drivers and BIOS** with live backup progress (count, current INF package, and determinate percentage bar). Back up now offers both a `.zip` archive (`Fastest` compression with live file progress) and a new backup subfolder; Restore supports `.zip` archives, single `.inf` files, and driver folders.
+- Added a unified read/write hardware capability snapshot (separate from the legacy 16-field sensor snapshot) that tracks model/BIOS fingerprint invalidation, requires matching fresh sensor and capability timestamps for automatic BIOS writes, keeps transient failures retryable, and separates BIOS `0x0E04` reads from `0x0F04` writes.
+- Added event-driven magnetic camera notifications (connected, lens orientation, privacy-off reminder, and confirmed storage) by correlating recent WMI events with the same camera interface without opening the camera or altering privacy settings.
+- Added internal-panel EDID chromaticity with checksum and coordinate validation as a fallback (marked approximate) when factory calibration tables and `HonorNative.icc` are absent, keeping BIOS ICC restore available.
 
 Changed:
 
@@ -10,6 +13,14 @@ Changed:
 - Zip backups now enforce the same entry count and size limits as restore (guiding oversized sets to folder backup) and require a `.zip` extension in the save picker; backups use phased timeouts (1 m enumerate / 10 m `pnputil` / 15 m write / 28 m soft wait) and continue tracking in the background until completion.
 - After a restore, the driver window refreshes installed versions and keeps any restart reminder even if a download or another backup finishes later. Older scans cannot overwrite the refreshed list. Automatic update checks leave the latest transfer result visible until the next manual refresh, download, or transfer.
 - Restore results report how many driver packages were processed. Packing and folder copying now start at 90% progress.
+- Expanded the hardware compatibility self-test report to six statuses (`Supported`, `Unsupported`, `NotPresent`, `Unavailable`, `Unverified`, `Attention`), adding capability snapshots, offline driver catalog match basis, ambient light sensor presence, observed diagnostic WMI events, read-only `27C6:01E0` touchpad candidate reporting, redacted EDID chromaticity checks, and audio component hints. Missing optional hardware such as external monitors no longer counts as a failure.
+- BIOS high performance writes (`0x0F04`) are enabled by default across all HONOR models instead of a model whitelist, with on-demand refresh of stale or mismatched snapshots before automatic activation, retries across manual Windows power mode switches and UAC fallback when scheduled tasks are unavailable after a transient read failure, strict `HUNTER`/20% battery checks before probing or applying `BestPerformance`, hiding the entry if the current firmware explicitly rejects `0x0E04`/`0x0F04`, keeping `HUNTER` read-only, and letting Windows power mode work independently when BIOS switching is unavailable or rejected.
+- Post-wake recovery now skips redundant backlight writes when mode and clamped timeout already match, rearms the schedule timer and restores the automatic Windows power mode without further hardware writes after an unconfirmed command, cancels cleanly on Suspend/consecutive Resume/Dispose, retries delayed touchpad HID detection, and reapplies EyeCare LUT/gamma after resume refresh-rate switches.
+- Offline audio diagnostics inside the self-test report now classify Awinic, Histen, Nahimic, DTS, ForteMedia, Senary, and Elevoc across hardware, component, service, registry, and live interface evidence. Registry controls require a valid value and a matching component.
+
+Fixed:
+
+- Driver catalog matching excludes numeric GPU, display and PCI specifications from board matches and no longer misreads `MRA-XXX` placeholders as verified series templates, rejects sibling board-code mismatches behind shared marketing names (such as `MRA-W5651` vs `MRA-W56510`), rejects conflicting CPU models and marketing-only placeholder matches, and isolates Intel, AMD, and Snapdragon platforms as well as conflicting model years without relaxing `MRA` prefix matching. `BRN-H56` / `BRN-H76` matching remains unchanged.
 
 ## Honor MagicBook Helper 3.2.5
 

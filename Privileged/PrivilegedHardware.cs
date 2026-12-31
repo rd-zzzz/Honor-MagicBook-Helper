@@ -711,12 +711,14 @@ internal static class PrivilegedHardware
         KeyboardBacklightLevel? level,
         ushort seconds,
         BatteryProtectionMode? batteryMode,
-        FnLockMode? fnLockMode = null)
+        FnLockMode? fnLockMode = null,
+        Func<Elevation, string, string, int, bool>? execute = null)
     {
+        execute ??= TryRunTask;
         var payload = fnLockMode is { } fnLock
             ? $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")},{fnLock}"
             : $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")}";
-        return Task.Run(() => TryRunTask(Elevation.Recovery, ResumeStateArgument, payload));
+        return Task.Run(() => execute(Elevation.Recovery, ResumeStateArgument, payload, ResultTimeoutMilliseconds));
     }
 
     /// <summary>Raised when a silent sensor reconciliation finishes with fresh hardware state.</summary>

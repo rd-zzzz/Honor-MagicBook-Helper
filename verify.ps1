@@ -5452,16 +5452,21 @@ internal static class VerifyMain
 
         foreach (var uac in new[] { false, true })
         {
-            var calls = 0;
+            var tasks = 0;
+            var prompts = 0;
             var (outcome, error) = HardwareCommand.ApplyInlineAsync(() =>
             {
-                calls++;
-                if (uac)
-                    PrivilegedHardware.CheckElevatedPerformanceResult(elevated, code);
-                return Task.FromResult(Decode(Elevation.Interactive));
-            }, elevated, "true").GetAwaiter().GetResult();
-            Assert(calls == 1 && outcome == HardwareApplyOutcome.PerformanceRejected && !string.IsNullOrEmpty(error),
-                "both transports preserve explicit refusal without repeating the write");
+                tasks++;
+                return Task.FromResult(!uac && Decode(Elevation.Interactive));
+            }, () =>
+            {
+                prompts++;
+                PrivilegedHardware.CheckElevatedPerformanceResult(elevated, code);
+                return Task.FromResult(code == 0);
+            }).GetAwaiter().GetResult();
+            Assert(tasks == 1 && prompts == (uac ? 1 : 0)
+                && outcome == HardwareApplyOutcome.PerformanceRejected && !string.IsNullOrEmpty(error),
+                $"firmware refusal must survive the {(uac ? "UAC" : "task")} path without another write");
             foreach (var target in new WindowsPowerMode?[] { null, WindowsPowerMode.BestPerformance, WindowsPowerMode.Balanced })
             foreach (var current in new[] { true, false })
             foreach (var hunter in new[] { true, false })
@@ -5532,8 +5537,21 @@ internal static class VerifyMain
         {
             try
             {
-                PrivilegedHardware.DecodeCommandResult("wake", result, elevation);
-                throw new Exception("unknown command result must not be retryable");
+                if (elevation == Elevation.Recovery)
+                {
+                    PrivilegedHardware.TryRunResumeStateTaskSilentlyAsync(KeyboardBacklightLevel.Low, 60, null,
+                        execute: (policy, command, payload, timeout) =>
+                        {
+                            Assert(command == "--apply-resume-state" && payload == "Low,60,none" && timeout >= 30_000,
+                                "wake command preserves payload and timeout");
+                            return PrivilegedHardware.DecodeCommandResult(command, result, policy);
+                        }).GetAwaiter().GetResult();
+                }
+                else
+                {
+                    PrivilegedHardware.DecodeCommandResult("other", result, elevation);
+                }
+                throw new Exception($"unknown {elevation} command result must not be retryable");
             }
             catch (HardwareCommandUnconfirmedException)
             {

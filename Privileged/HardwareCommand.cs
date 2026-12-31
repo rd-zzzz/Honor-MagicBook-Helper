@@ -103,18 +103,22 @@ internal static class HardwareCommand
     /// the section status line shows "applied / declined / busy / failure".
     /// There are no dialogs here: in the window they only interrupt the work.
     /// </summary>
-    internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyInlineAsync(
+    internal static Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyInlineAsync(
         Func<Task<bool>> tryPrivilegedTask, string argument, string value)
+        => ApplyInlineAsync(tryPrivilegedTask, () => RunElevatedAsync(argument, value, L.T(
+                "Не удалось запустить применение настройки.",
+                "Could not start applying the setting.",
+                "无法启动设置的应用过程。")));
+
+    internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyInlineAsync(
+        Func<Task<bool>> tryPrivilegedTask, Func<Task<bool>> runElevated)
     {
         try
         {
             if (await tryPrivilegedTask())
                 return (HardwareApplyOutcome.Applied, null);
 
-            var applied = await RunElevatedAsync(argument, value, L.T(
-                "Не удалось запустить применение настройки.",
-                "Could not start applying the setting.",
-                "无法启动设置的应用过程。"));
+            var applied = await runElevated();
             return applied
                 ? (HardwareApplyOutcome.Applied, null)
                 : (HardwareApplyOutcome.Failed, L.T(

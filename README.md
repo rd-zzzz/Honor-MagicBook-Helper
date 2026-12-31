@@ -19,8 +19,13 @@
 > [!NOTE]
 > **适用范围与提示**：本程序为非官方开源工具，与荣耀（HONOR）无关。目前仅在 **荣耀 MagicBook Pro 14 2026（`ZQC-P`，BIOS 1.12）** 上完整测试过；硬件设置由主板 BIOS/EC 执行，其他机型的可用项取决于各自 BIOS，请按需评估使用。欢迎在控制面板「设置」页导出脱敏硬件自检报告并通过 [Issues](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues) 反馈机型兼容性。
 
+## 独立分支：Honor Control
+
+[Honor Control](https://github.com/nanji0710/Honor-Control) 是 [nanji0710](https://github.com/nanji0710) 基于本项目的独立分支，使用 Rust 与原生 Win32/GDI+ 重写，面向荣耀 WIN H7 等游戏本，增加了智能、高能、狂战三档性能模式，显卡模式切换，HNSDK 风扇档位、GPU 超频、CPU 功耗与温度限制及 2026 款触控板手势等功能。作者目前主要在荣耀 WIN H7（NWB2-G，BIOS 3.06）上验证。它与本项目相互独立，不是本程序的新版本；代码、验证机型、功能和更新渠道均由该分支自行维护，相关说明与已知限制以该仓库的 README 为准。
+
 ## 目录
 
+- [独立分支：Honor Control](#独立分支honor-control)
 - [功能一览](#功能一览)
 - [快速上手](#快速上手)
 - [功能键](#功能键)

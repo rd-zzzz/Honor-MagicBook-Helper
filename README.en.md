@@ -19,8 +19,13 @@
 > [!NOTE]
 > **Scope & notice**: This is an unofficial open-source tool, not affiliated with HONOR. It has been tested in full only on the **HONOR MagicBook Pro 14 2026 (`ZQC-P`, BIOS 1.12)**. Hardware changes are executed by the laptop's BIOS/EC and availability on other models depends on their BIOS—please evaluate for your model. Compatibility reports from other models (using the sanitized self-test in Settings) are welcome via [Issues](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues).
 
+## Independent fork: Honor Control
+
+[Honor Control](https://github.com/nanji0710/Honor-Control) is an independent fork of this project by [nanji0710](https://github.com/nanji0710). It is rewritten in Rust with a native Win32/GDI+ panel, targets HONOR WIN H7 and other gaming laptops, and adds Smart, Performance, and HUNTER performance modes, graphics mode switching, HNSDK fan levels, GPU overclocking, CPU power and temperature limits, and 2026 touchpad gestures. The author currently validates it mainly on the HONOR WIN H7 (NWB2-G, BIOS 3.06). It is not a new version of this program: code, tested models, features, and update channels are maintained separately by that fork. See its README for details and known limitations.
+
 ## Contents
 
+- [Independent fork: Honor Control](#independent-fork-honor-control)
 - [Features](#features)
 - [Getting started](#getting-started)
 - [Function keys](#function-keys)

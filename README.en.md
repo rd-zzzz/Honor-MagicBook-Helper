@@ -56,7 +56,7 @@
 | Offline audio diagnostics | The self-test distinguishes installed audio components, registry settings, service status and live interface checks. | Settings |
 | Utilities & settings | Hardware compatibility self-test, Windows dark/light mode & per-theme wallpaper, 3-language UI, notification cards, always-on-top, Updates & About, Uninstall cleanup | Settings page, tray |
 
-A feature only appears when your model supports it (for example, a model without a pressure-sensitive touchpad hides vibration settings). **Charge limit and keyboard backlight** are the exception: they are always shown, and on unsupported models the BIOS rejects the change with the reason logged. **High performance mode** (BIOS `0x0F04`) is shown by default on all HONOR models and hides automatically if the current firmware explicitly rejects `0x0E04` reads or `0x0F04` writes, while Windows power mode continues to work independently. Stale readings are refreshed before automatic activation. Use the high performance switch to retry a temporary read failure.
+A feature only appears when your model supports it (for example, a model without a pressure-sensitive touchpad hides vibration settings). **Charge limit and keyboard backlight** are the exception: they are always shown, and on unsupported models the BIOS rejects the change with the reason logged. **High performance mode** (BIOS `0x0F04`) is shown by default on all HONOR models and hides automatically if the current firmware explicitly rejects `0x0E04` reads or `0x0F04` writes, while Windows power mode continues to work independently. Stale readings are refreshed before automatic activation. On unplug, low battery or suspend, the app can use the last valid capability record to exit high performance mode. Use the high performance switch to retry a temporary read failure.
 
 **Open the panel** by left-clicking the tray icon or pressing **F10**. Use either shortcut again to close it. The panel slides up from the bottom at the centre or left, or opens as a movable, resizable window. The pin keeps it on top. Cards show the results of your changes. **Esc** exits tile editing or closes the panel when you are not editing.
 
@@ -163,7 +163,7 @@ Two common reasons:
 <summary><b>Why are some menu items missing?</b></summary>
 <br>
 
-Your model does not support or has not verified those features, so the app hides them. Charge limit and keyboard backlight are the exception: they always appear, and unsupported operations fail with the reason written to the log. BIOS high performance mode is shown only on verified models or after a confirmed write, while Windows power mode remains usable independently.
+Your model does not support or has not verified those features, so the app hides them. Charge limit and keyboard backlight are the exception: they always appear, and unsupported operations fail with the reason written to the log. BIOS high performance mode appears by default on all HONOR models. It is hidden if the current firmware explicitly rejects a read or write. If the firmware refuses a change while you select a Windows power mode, only the Windows mode is applied when conditions still allow it.
 </details>
 
 <details>

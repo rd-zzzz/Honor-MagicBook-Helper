@@ -1,3 +1,32 @@
+## Honor MagicBook Helper 3.3.5
+
+Fixed:
+
+- Prevented a second hardware write through UAC when Task Scheduler loses the launch response.
+- Corrected stale performance readings after mode changes and kept charge thresholds from the same sensor reading.
+- Prevented tray exit, updates and uninstall cleanup from interrupting driver downloads, backups and restores.
+- Reconciled late performance writes after suspend, preserved the previous Windows power mode across duplicate events and surfaced overlay failures.
+- Prevented delayed unplug checks from suppressing a new charger alert.
+- Used the current charge limit for temporary full charging and rejected malformed combined settings.
+- Kept scheduled backlight writes separate from manual preferences, restored failed schedule edits and serialized manual changes with timer and wake recovery.
+- Preserved ICC, LUT and AMD white point backups across recovery failures, reported partial multi-display writes and retried pending gamma restoration.
+- Kept eye comfort scheduling active after temperature edits and protected manual brightness changes when natural light pauses or stops.
+- Restored manual refresh rate changes with automatic switching off, reconciled power and display changes and reapplied colour after mode switches.
+- Kept external brightness in sync with confirmed internal steps, protected pending DDC writes and exposed gesture tiles on supported non-pressure touchpads.
+- Reconciled late microphone, DTS and call noise results, retried transient backend failures and reported incomplete Elevoc endpoint queries.
+- Rolled back partial Senary and ForteMedia microphone writes when later operations failed.
+- Protected sensor snapshots from competing firmware updates and retried failed event reads.
+- Bounded audio diagnostics, kept cached evidence when BIOS access failed and displayed reports that finished after 30 seconds.
+- Kept update metadata current across concurrent checks, fixed IPv6 proxy detection and pruned old protected backups on the next elevated update.
+- Retried incomplete driver catalogues and avoided reporting missing packages as current or background transfers as failed.
+- Serialized touchpad changes with bounded wake retries, rebuilt missing controls after detection and separated preference errors from firmware failures.
+- Preserved keyboard preferences on hook failures, ordered camera feedback and kept timed wake requests intact when Windows rejected a change.
+- Rechecked service status after waiting and preserved per-account ACPI grant records during cleanup.
+- Fixed notification fallback, panel position and animation changes, hidden layout, link alignment, lid-control visibility and wallpaper slideshow notices.
+- Refreshed audio tiles and microphone callbacks, retried unavailable panel colour data, ignored external HDR for internal-panel checks and serialized log rotation.
+- Recovered truncated legacy LUT backups, made ICC backups atomic, restored previous 1D LUTs on rejected writes and kept Gamma/ADL restore failures retryable.
+- Hardened follow-up state reconciliation: guarded performance rollbacks and snapshots, backlight schedule retries and manual overrides, keep-awake unplug handling, audio completion timeouts, bounded self-test probes, update-check text, protected backup cleanup and log rotation across integrity levels.
+
 ## Honor MagicBook Helper 3.3.0
 
 Added:

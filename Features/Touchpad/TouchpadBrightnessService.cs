@@ -40,18 +40,24 @@ internal sealed class TouchpadBrightnessService : IDisposable
     private readonly Dictionary<byte, long> _lastForeignReport = new();
     private bool _disposed;
 
+    private readonly Action? _noteManualStep;
+
+    internal static int BrightnessDelta(bool up, bool firmware)
+        => (up ? 1 : -1) * (firmware ? 10 : BrightnessStepPercent);
+
     internal TouchpadBrightnessService(
         Action<string> reportError,
         Action? toggleControlPanel = null,
         Action<TouchpadWindowCorner>? handleCorner = null,
         Action<int>? stepExternalBrightness = null,
-        Action<bool>? stepVolume = null)
+        Action<bool>? stepVolume = null, Action? noteManualStep = null)
     {
         _reportError = reportError;
         _toggleControlPanel = toggleControlPanel;
         _handleCorner = handleCorner;
         _stepExternalBrightness = stepExternalBrightness;
         _stepVolume = stepVolume;
+        _noteManualStep = noteManualStep;
     }
 
     private static readonly Lock KnownDeviceIdsLock = new();
@@ -446,9 +452,11 @@ internal sealed class TouchpadBrightnessService : IDisposable
                 // Same order as in PC Manager: Honor ACPI-WMI first - the firmware makes the step,
                 // Windows draws the standard OSD itself. The fallback is WmiSetBrightness:
                 // the brightness changes, but there will be no OSD.
-                if (!HonorAcpiBrightness.TryStep(up))
-                    BrightnessController.Change(up ? BrightnessStepPercent : -BrightnessStepPercent);
-                _stepExternalBrightness?.Invoke(up ? BrightnessStepPercent : -BrightnessStepPercent);
+                _noteManualStep?.Invoke();
+                var firmware = HonorAcpiBrightness.TryStep(up);
+                var delta = BrightnessDelta(up, firmware);
+                if (firmware || BrightnessController.Change(delta) >= 0)
+                    _stepExternalBrightness?.Invoke(delta);
             }
             catch (Exception exception)
             {

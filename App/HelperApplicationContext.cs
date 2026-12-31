@@ -35,6 +35,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private readonly CallNoiseSyncService _callNoiseSync = new();
     // Keeps rapid F7 toggles and their shell notifications in the same order as the mute
     // transitions, so the last card on screen matches the microphone's final state.
+    private readonly Lock _cameraToggleNotificationLock = new();
     private readonly Lock _micToggleNotificationLock = new();
     private readonly CameraMuteService _cameraMute;
     private readonly RefreshRateService _refreshRate;
@@ -133,8 +134,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _batteryProtection = new BatteryProtectionService();
         _micMute = new MicMuteService();
         _cameraMute = new CameraMuteService();
-        _refreshRate = new RefreshRateService();
         _eyeCare = new EyeCareService();
+        _refreshRate = new RefreshRateService(() =>
+        {
+            if (!_disposed)
+                _eyeCare.ReapplyAfterResume();
+        });
         _externalBrightness = new ExternalBrightnessService();
         _keepAwake = new KeepAwakeService(RunOnUiThread, message => ShowNotification(message, PanelIcon.AwakeOff));
         // WH_KEYBOARD_LL runs on this UI thread, so RunOnUiThread would execute synchronously inside
@@ -185,7 +190,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             ToggleControlPanelFromTouchpad,
             HandleTouchpadWindowCorner,
             delta => _externalBrightness.StepAllIfSynced(delta),
-            StepVolumeFromTouchpad);
+            StepVolumeFromTouchpad, _externalBrightness.NoteManualStepStarting);
         _hidNotification = NativeMethods.RegisterHidDeviceNotification(_window.Handle);
         _cameraNotification = NativeMethods.RegisterCameraDeviceNotification(_window.Handle);
         _cameraMute.StateChanged += OnCameraPrivacyStateChanged;
@@ -274,9 +279,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         TouchpadVendorLink.IsSupported();
         // The pressure level, vibration level and gestures live in the touchpad firmware
         // and are reset on reboot.
-        TouchpadPressureController.Reapply();
-        TouchpadHapticsController.Reapply();
-        TouchpadGesturesController.Reapply();
+        _ = TouchpadApplyService.ReplayAsync(() => !_disposed);
         // The firmware does not restore the microphone indicator: after a reboot
         // it could have stayed on while the microphone was live.
         _micMute.Sync();
@@ -588,13 +591,18 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 return;
 
             if (_disposed || wake != Volatile.Read(ref _resumeGeneration))
+            {
+                await ReconcileLatePerformanceEnableAsync(trigger, performanceGeneration);
                 return;
+            }
 
             if (HardwareSettings.PerformancePreferenceGeneration != performanceGeneration)
             {
                 if (HardwareSettings.PreferredPerformanceMode == false)
                 {
-                    await PerformanceApplyService.RollbackInvalidEnableAsync(trigger, RequestSilentModeRefresh);
+                    var rollbackGeneration = HardwareSettings.PerformancePreferenceGeneration;
+                    await PerformanceApplyService.RollbackInvalidEnableAsync(
+                        trigger, RequestSilentModeRefresh, rollbackGeneration);
                     RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
                 }
                 return;
@@ -604,15 +612,20 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 || !PerformanceModePolicy.CanEnable(out _)
                 || HardwareSettings.HunterModeActive)
             {
-                await PerformanceApplyService.RollbackInvalidEnableAsync(trigger, RequestSilentModeRefresh);
+                var rollbackGeneration = HardwareSettings.PerformancePreferenceGeneration;
+                await PerformanceApplyService.RollbackInvalidEnableAsync(
+                    trigger, RequestSilentModeRefresh, rollbackGeneration);
                 RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
                 return;
             }
 
             HardwareSettings.PerformanceModeActive = true;
-            WindowsPowerModeService.SyncForPerformanceMode(true, trigger);
+            var synced = WindowsPowerModeService.SyncForPerformanceMode(true, trigger);
             RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
-            AppLog.Info($"Restored manual performance mode ({trigger})");
+            if (synced)
+                AppLog.Info($"Restored manual performance mode ({trigger})");
+            else
+                AppLog.Error($"Restored BIOS performance mode but Windows overlay failed ({trigger})");
         }
         catch (Exception exception)
         {
@@ -644,10 +657,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
             return;
 
         var outcome = await _refreshRate.ApplyAsync("resume");
-        if (outcome == RefreshRateApplyOutcome.Applied && !_disposed)
+        if (outcome != RefreshRateApplyOutcome.Applied && !_disposed)
         {
             // Some GPU drivers drop or coalesce DisplaySettingsChanged after a mode switch;
-            // re-apply EyeCare LUT/gamma once the new refresh rate settles.
+            // re-apply EyeCare LUT/gamma once the display has settled. Applied already
+            // schedules the same re-apply from RefreshRateService.
             await Task.Delay(300);
             if (!_disposed)
                 _ = Task.Run(_eyeCare.ReapplyAfterResume);
@@ -670,7 +684,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             _keepAwake.Dispose();
             _disposed = true;
             lock (_sensorRefreshLock)
-                _performanceProbes.Finish(false);
+                _performanceProbes.CancelAll();
             CancelActiveResumeRecovery();
             Program.ReportFailure = null;
             // The window is closed before the services stop: its handlers still
@@ -834,7 +848,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
             L.T("Запускать вместе с Windows", "Start with Windows", "开机自启动"),
             ToggleStartup,
             @checked: StartupManager.IsEnabled);
-        menu.AddItem(L.T("Выход", "Exit", "退出"), ExitThread);
+        menu.AddItem(L.T("Выход", "Exit", "退出"), () =>
+        {
+            if (MaintenanceGate.Busy || DriverTransferService.HasActiveTransfer())
+                ShowNotification(MaintenanceGate.BusyMessage, PanelIcon.Download);
+            else
+                ExitThread();
+        });
 
         return menu;
     }
@@ -1188,12 +1208,20 @@ internal sealed class HelperApplicationContext : ApplicationContext
         Interlocked.Exchange(ref _pendingPollTransitionActive, -1);
         if (enabled)
             WindowsPowerModeService.RememberCurrentBeforePerformance();
-        _ = WindowsPowerModeService.SyncForPerformanceMode(enabled, notify ? "fn+p" : "firmware");
+        var synced = WindowsPowerModeService.SyncForPerformanceMode(enabled, notify ? "fn+p" : "firmware");
+        if (!synced)
+            AppLog.Error($"BIOS performance mode changed but Windows overlay sync failed ({(notify ? "fn+p" : "firmware")})");
 
         RefreshPerformanceUi(clearPendingAutoAc: false);
 
         if (notify)
-            ShowPerformanceModeNotification(enabled);
+        {
+            if (synced)
+                ShowPerformanceModeNotification(enabled);
+            else
+                ShowNotification(PerformanceApplyService.PowerModeSyncError(),
+                    enabled ? PanelIcon.Bolt : PanelIcon.BoltOff);
+        }
     }
 
     // The Fn+P key. The firmware enables the mode, the application brings the system
@@ -1315,9 +1343,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         TouchpadVendorLink.InvalidateCache();
         _touchpadService.Restart();
         // The touchpad firmware forgets its settings on reconnection.
-        TouchpadPressureController.Reapply();
-        TouchpadHapticsController.Reapply();
-        TouchpadGesturesController.Reapply();
+        _ = TouchpadApplyService.ReplayAsync(() => !_disposed);
     }
 
     // On modern standby (S0) systems the classic Resume power event is unreliable;
@@ -1347,7 +1373,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _ = RestoreHardwareAfterResumeAsync();
         // The driver drops the gamma curves on wake, so the eye-care mode is written again off the UI thread.
         _ = Task.Run(_eyeCare.ReapplyAfterResume);
-        _ = Task.Run(ReapplyTouchpadControllers);
+        _ = ReplayTouchpadAfterWakeAsync(Volatile.Read(ref _resumeGeneration));
         // The firmware does not restore the microphone indicator after sleep.
         _ = Task.Run(_micMute.Sync);
         // After wake the driver returns the default rate, so
@@ -1355,18 +1381,29 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _ = ApplyRefreshRateAfterResumeAsync();
     }
 
-    private void ReapplyTouchpadControllers()
+    private async Task ReplayTouchpadAfterWakeAsync(int generation)
     {
-        if (_disposed)
-            return;
-
-        TouchpadPressureController.Reapply();
-        TouchpadHapticsController.Reapply();
-        TouchpadGesturesController.Reapply();
-        // The capability query sent when the reader started can go unanswered while the
-        // touchpad is still asleep (locked screen); wake is the first moment it may answer.
-        if (TouchpadVendorLink.GetSupportedGestureIds() is null)
-            TouchpadVendorLink.TryQueryCapabilities();
+        bool Current() => !_disposed && generation == Volatile.Read(ref _resumeGeneration);
+        try
+        {
+            for (var attempt = 0; attempt <= ResumeRestoreCheckCount && Current(); attempt++)
+            {
+                if (attempt > 0)
+                {
+                    await Task.Delay(WakeRecoveryPolicy.ResolveDelayMilliseconds(attempt - 1)).ConfigureAwait(false);
+                    if (!Current())
+                        return;
+                    TouchpadVendorLink.InvalidateCache();
+                }
+                if (await TouchpadApplyService.ReplayAsync(Current).ConfigureAwait(false))
+                {
+                    if (Current() && TouchpadVendorLink.GetSupportedGestureIds() is null)
+                        TouchpadVendorLink.TryQueryCapabilities();
+                    return;
+                }
+            }
+        }
+        catch (Exception error) { AppLog.Error("Touchpad wake recovery failed", error); }
     }
 
     /// <summary>
@@ -1411,7 +1448,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
             KeyboardBacklightLevel? lastBacklightLevel = null;
             var fnLockChecked = false;
             var outcome = WakeAttemptOutcome.BusyOrNotReady;
-            var touchpadRetryDone = TouchpadVendorLink.IsSupported();
 
             for (var attempt = 0; attempt < ResumeRestoreCheckCount && !_disposed; attempt++)
             {
@@ -1428,16 +1464,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 }
                 if (_disposed || generation != Volatile.Read(ref _resumeGeneration))
                     return;
-
-                if (!touchpadRetryDone)
-                {
-                    TouchpadVendorLink.InvalidateCache();
-                    if (TouchpadVendorLink.IsSupported())
-                    {
-                        touchpadRetryDone = true;
-                        _ = Task.Run(ReapplyTouchpadControllers);
-                    }
-                }
 
                 if (!PrivilegedHardware.AreTasksAvailable())
                     break;
@@ -1587,7 +1613,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
     private void HandleKeyboardBacklightChanged(KeyboardBacklightLevel level)
     {
         Interlocked.Increment(ref _backlightUserChangeGeneration);
-        HardwareSettings.BumpCurrentStateRevision();
         if (_disposed || _uiDispatcher.IsDisposed)
             return;
 
@@ -1742,7 +1767,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _ = Task.Run(ToggleSystemTheme);
                 break;
             case HotkeyAction.KeepAwake:
-                ToggleKeepAwake();
+                RunOnUiThread(ToggleKeepAwake);
                 break;
             case HotkeyAction.WinKeyLock:
                 RunOnUiThread(() => _winKeyLock.TryToggle(out _));
@@ -1800,8 +1825,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
         {
             // DI-D6: stamp before changing internal brightness so an early WMI echo is suppressed.
             _externalBrightness.NoteManualStepStarting();
-            if (!HonorAcpiBrightness.TryStep(up))
-                BrightnessController.Change(up ? 10 : -10);
+            if (!HonorAcpiBrightness.TryStep(up) && BrightnessController.Change(up ? 10 : -10) < 0)
+                return;
             _externalBrightness.StepAllIfSynced(up ? 10 : -10);
         }
         catch (Exception exception)
@@ -1826,7 +1851,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         try
         {
-            await HardwareCommand.ApplyAsync(
+            await _backlightSchedule.RunManualAsync(() => HardwareCommand.ApplyAsync(
                 () => PrivilegedHardware.TryRunBacklightTaskAsync(next),
                 "--set-keyboard-backlight",
                 next.ToString(),
@@ -1839,7 +1864,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     HardwareSettings.PreferredKeyboardBacklight = next;
                     _backlightSchedule.SetManualOverride();
                     ShowBacklightNotification(next);
-                });
+                }));
         }
         catch (Exception exception)
         {
@@ -1928,8 +1953,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 return;
             }
 
-            if (_cameraMute.Toggle() is { } off)
-                ShowCameraNotification(off);
+            lock (_cameraToggleNotificationLock)
+            {
+                if (_cameraMute.Toggle() is { } off)
+                    ShowCameraNotification(off);
+            }
         });
     }
 
@@ -2129,9 +2157,22 @@ internal sealed class HelperApplicationContext : ApplicationContext
             if (_disposed)
                 return;
 
-            if (NotificationOverlay.TryPresent(title, icon, meter))
+            if (NotificationOverlay.TryPresent(title, icon, meter, () => ShowNotificationFallback(title)))
                 return;
+            ShowNotificationFallback(title);
+        }
+        catch (Exception error)
+        {
+            AppLog.Error("Notification presentation failed", error);
+        }
+    }
 
+    private void ShowNotificationFallback(string title)
+    {
+        try
+        {
+            if (_disposed)
+                return;
             _notifyIcon.ShowBalloonTip(
                 NotificationTimeoutMilliseconds,
                 title,
@@ -2342,7 +2383,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
             _sensorRefreshInProgress = 1;
             Interlocked.Exchange(ref _lastSensorRefresh, Environment.TickCount64);
-            _activeSensorRefresh = RunSensorRefreshAsync();
+            _activeSensorRefresh = RunSensorRefreshAsync(requeueSilent);
             return _activeSensorRefresh;
         }
     }
@@ -2409,7 +2450,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         return result;
     }
 
-    private async Task RunSensorRefreshAsync()
+    private async Task RunSensorRefreshAsync(bool silentReadback = false)
     {
         // Each refresh starts under _sensorRefreshLock, including a queued follow-up.
         var probe = _performanceProbes.Start();
@@ -2417,7 +2458,23 @@ internal sealed class HelperApplicationContext : ApplicationContext
         var wasPerformanceActive = HardwareSettings.PerformanceModeActive;
         try
         {
-            succeeded = await PrivilegedHardware.TryReadSensorsTaskAsync();
+            var eventRead = silentReadback || Volatile.Read(ref _modeRefreshCheckPending) == 1;
+            for (var attempt = 0; !_disposed; attempt++)
+            {
+                var attemptStarted = Environment.TickCount64;
+                try
+                {
+                    succeeded = await PrivilegedHardware.TryReadSensorsTaskAsync();
+                }
+                catch (Exception error) when (eventRead && attempt < 2)
+                {
+                    AppLog.Error("Mode readback failed; retrying", error);
+                }
+                if (succeeded || !eventRead || attempt >= 2 || _disposed
+                    || Environment.TickCount64 - attemptStarted > 10_000)
+                    break;
+                await Task.Delay(1000);
+            }
             if (!succeeded || _disposed || _uiDispatcher.IsDisposed)
                 return;
 
@@ -2497,7 +2554,19 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 else
                 {
                     _sensorRefreshInProgress = 0;
-                    Interlocked.Exchange(ref _modeRefreshCheckPending, 0);
+                    var retryModeReadback = !_disposed && !succeeded
+                        && Volatile.Read(ref _modeRefreshCheckPending) == 1;
+                    if (retryModeReadback)
+                    {
+                        // A hotkey event is not lost just because the readback missed its
+                        // first window: retry through the throttled silent-refresh loop.
+                        Interlocked.Exchange(ref _silentModeRefreshPending, 1);
+                        _ = DrainSilentModeRefreshAsync();
+                    }
+                    else
+                    {
+                        Interlocked.Exchange(ref _modeRefreshCheckPending, 0);
+                    }
                 }
             }
             NotifySensorsFinished(succeeded);
@@ -2721,7 +2790,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 _ = _refreshRate.ApplyAsync("power");
             _ = _batteryProtection.CheckOneTimeFullChargeRestoreAsync(
                 "power", NotifyOneTimeFullChargeRestored, NotifyOneTimeFullChargeRestoreFailed);
-            _keepAwake.OnPowerStatusChanged();
+            if (previousPowerLine == PowerLineStatus.Online && currentPowerLine == PowerLineStatus.Offline)
+                _keepAwake.OnPowerStatusChanged();
             if (currentPowerLine != previousPowerLine
                 || WindowsPowerModeService.ShouldRetryAcPerformanceOnStatusChange(
                     Interlocked.CompareExchange(ref _pendingAcPerformanceOnCharge, 0, 0) == 1,
@@ -2757,7 +2827,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
         {
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
             Interlocked.Exchange(ref _pendingManualPerformanceOnWake, 0);
-            Interlocked.Exchange(ref _lastPowerLineStatus, (int)SystemInformation.PowerStatus.PowerLineStatus);
+            var resumePowerLine = SystemInformation.PowerStatus.PowerLineStatus;
+            var previousPowerLine = (PowerLineStatus)Interlocked.Exchange(
+                ref _lastPowerLineStatus, (int)resumePowerLine);
+            if (previousPowerLine == PowerLineStatus.Online && resumePowerLine == PowerLineStatus.Offline)
+                _keepAwake.OnPowerStatusChanged();
             Interlocked.Exchange(ref _pendingPollTransitionActive, -1);
             HardwareSettings.PerformanceModeActive = false;
             _ = WindowsPowerModeService.SyncForPerformanceMode(false, "resume");
@@ -2858,6 +2932,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                         && WindowsPowerModeController.IsBalancedSchemeActive(),
                     async () =>
                     {
+                        var preference = HardwareSettings.PerformancePreferenceGeneration;
                         WindowsPowerModeService.RememberCurrentBeforePerformance();
                         if (!await PerformanceModePolicy.TryAutomaticBiosChangeAsync(
                                 () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(true, Elevation.AutomaticPower)))
@@ -2870,7 +2945,15 @@ internal sealed class HelperApplicationContext : ApplicationContext
                         }
 
                         if (_disposed || wake != Volatile.Read(ref _resumeGeneration))
+                        {
+                            await ReconcileLatePerformanceEnableAsync(trigger, preference);
                             return true;
+                        }
+                        if (preference != HardwareSettings.PerformancePreferenceGeneration)
+                        {
+                            RequestSilentModeRefresh();
+                            return true;
+                        }
 
                         // BP-03: re-check auto-switch state and AC target after awaiting elevation.
                         // Ignore unrelated OnBattery rule edits that leave the AC target unchanged.
@@ -2888,7 +2971,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
                             if (!_disposed)
                             {
                                 Interlocked.Exchange(ref _pendingPollTransitionActive, -1);
-                                await PerformanceApplyService.RollbackInvalidEnableAsync(trigger, RequestSilentModeRefresh);
+                                await PerformanceApplyService.RollbackInvalidEnableAsync(
+                                    trigger, RequestSilentModeRefresh, preference);
                                 RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
                             }
                             return true;
@@ -3092,8 +3176,27 @@ internal sealed class HelperApplicationContext : ApplicationContext
     /// Called from async void handlers, so it does not let errors out:
     /// an exception from there would terminate the process.
     /// </summary>
+    private async Task ReconcileLatePerformanceEnableAsync(string trigger, int preference)
+    {
+        // Suspend can precede the write completion and miss the active flag entirely.
+        if (HardwareSettings.HunterModeActive || preference != HardwareSettings.PerformancePreferenceGeneration)
+        {
+            if (!_disposed)
+                RequestSilentModeRefresh();
+            return;
+        }
+        await PerformanceApplyService.RollbackInvalidEnableAsync(trigger, () =>
+        {
+            if (!_disposed)
+                RequestSilentModeRefresh();
+        }, preference);
+        if (!_disposed)
+            RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+    }
+
     private async Task DisablePerformanceModeAsync(Elevation elevation, bool suspending = false)
     {
+        var preference = HardwareSettings.PerformancePreferenceGeneration;
         var wake = Volatile.Read(ref _resumeGeneration);
         if (!HardwareSettings.PerformanceModeActive || HardwareSettings.HunterModeActive)
             return;
@@ -3101,6 +3204,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         try
         {
             if (await PreparePerformanceAsync(PerformanceProbeIntent.AutomaticExit, retry: !suspending) != PerformanceReadiness.Ready
+                || preference != HardwareSettings.PerformancePreferenceGeneration
                 || !HardwareSettings.PerformanceModeActive || (!suspending && PerformanceModePolicy.CanEnable(out _)))
                 return;
             if (!await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, elevation))
@@ -3113,6 +3217,11 @@ internal sealed class HelperApplicationContext : ApplicationContext
         }
         if (_disposed || wake != Volatile.Read(ref _resumeGeneration))
             return;
+        if (preference != HardwareSettings.PerformancePreferenceGeneration)
+        {
+            RequestSilentModeRefresh();
+            return;
+        }
         Interlocked.Exchange(ref _pendingPollTransitionActive, -1);
         HardwareSettings.PerformanceModeActive = false;
         // CS-02 / CCL-02 (Decision 0.2 = §63): app-initiated exit from performance mode always

@@ -14,7 +14,10 @@ internal static class RefreshRatePolicy
     /// </summary>
     internal static bool IsFullScreen()
         => NativeMethods.SHQueryUserNotificationState(out var state) == 0
-           && state is NativeMethods.QunsRunningD3dFullScreen or NativeMethods.QunsPresentationMode;
+           && IsFullScreenState(state);
+
+    internal static bool IsFullScreenState(int state)
+        => state is NativeMethods.QunsRunningD3dFullScreen or NativeMethods.QunsPresentationMode or NativeMethods.QunsBusy;
 
     /// <summary>
     /// The rate for the current power source, in Hz. null - there is nothing to switch:
@@ -23,7 +26,7 @@ internal static class RefreshRatePolicy
     /// </summary>
     internal static uint? Target(IReadOnlyList<uint> available, bool allowMultiDisplay = false)
     {
-        if (!HardwareSettings.RefreshRateSwitch)
+        if (!allowMultiDisplay && !HardwareSettings.RefreshRateSwitch)
             return null;
 
         if (!allowMultiDisplay && !RefreshRateController.IsSingleDisplay())
@@ -36,7 +39,7 @@ internal static class RefreshRatePolicy
         if (target == 0)
             return null;
 
-        if (HardwareSettings.SkipRefreshRateInFullScreen && IsFullScreen())
+        if (!allowMultiDisplay && HardwareSettings.SkipRefreshRateInFullScreen && IsFullScreen())
             return null;
 
         return target;

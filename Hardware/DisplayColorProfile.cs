@@ -41,6 +41,7 @@ internal static class DisplayColorProfile
     private static double[,]? _primaries;
     private static PanelColorSource _source = PanelColorSource.None;
     private static bool _primariesRead;
+    private static long _retryPrimariesAt;
 
     internal static string NativeProfilePath => Path.Combine(ColorDirectory, NativeProfile);
 
@@ -94,12 +95,13 @@ internal static class DisplayColorProfile
             _primaries = null;
             _source = PanelColorSource.None;
             _primariesRead = false;
+            _retryPrimariesAt = 0;
         }
     }
 
     private static void EnsurePrimariesLocked()
     {
-        if (_primariesRead)
+        if (_primariesRead || Environment.TickCount64 < _retryPrimariesAt)
             return;
 
         try
@@ -126,9 +128,8 @@ internal static class DisplayColorProfile
 
             _primaries = null;
             _source = PanelColorSource.None;
-            // HB-F07: mark read only after a clean read (or confirmed absence), so a
-            // transient IO failure retries on the next query instead of hiding color modes.
-            _primariesRead = true;
+            // Missing EDID and a temporarily unavailable display path are indistinguishable.
+            _retryPrimariesAt = Environment.TickCount64 + 5000;
         }
         catch (Exception exception)
         {

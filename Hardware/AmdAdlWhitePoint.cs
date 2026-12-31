@@ -303,7 +303,8 @@ internal static class AmdAdlWhitePoint
 
         lock (Gate)
         {
-            EnsureBackupLoadedLocked();
+            if (!EnsureBackupLoadedLocked())
+                return new AmdAdlResult(AmdAdlOutcome.Failed, 0);
             if (!TryOpenSession(out var session, out _, out var openError))
             {
                 AppLog.Error($"AMD ADL white-point apply unavailable: {openError}");
@@ -327,11 +328,15 @@ internal static class AmdAdlWhitePoint
                 var currentDisplayKeys = enumeration.Displays
                     .Select(display => (display.AdapterIndex, display.DisplayIndex))
                     .ToHashSet();
+                var leftoverRestoreFailed = false;
                 if (SavedOriginals.Count > 0)
                 {
                     var keepKeys = SelectSavedKeysToKeepForApply(SavedOriginals, enumeration.CapableDisplays, currentDisplayKeys);
                     if (!RestorePendingWithSessionLocked(session, enumeration, keepKeys))
+                    {
+                        leftoverRestoreFailed = true;
                         AppLog.Error("One or more pending AMD ADL white-point backups could not be restored before apply");
+                    }
                 }
 
                 var applied = 0;
@@ -365,9 +370,11 @@ internal static class AmdAdlWhitePoint
                     applied++;
                 }
 
-                return applied > 0
-                    ? new AmdAdlResult(AmdAdlOutcome.Applied, applied)
-                    : new AmdAdlResult(AmdAdlOutcome.Failed, 0);
+                if (!leftoverRestoreFailed && applied == enumeration.CapableDisplays.Count)
+                    return new AmdAdlResult(AmdAdlOutcome.Applied, applied);
+                AppLog.Error($"AMD white point verified on {applied} of {enumeration.CapableDisplays.Count} displays"
+                    + (leftoverRestoreFailed ? "; a previous white-point backup is still pending" : string.Empty));
+                return new AmdAdlResult(AmdAdlOutcome.Failed, applied);
             }
             catch (Exception exception)
             {
@@ -385,7 +392,8 @@ internal static class AmdAdlWhitePoint
     {
         lock (Gate)
         {
-            EnsureBackupLoadedLocked();
+            if (!EnsureBackupLoadedLocked())
+                return false;
             if (SavedOriginals.Count == 0)
                 return true;
 
@@ -418,8 +426,7 @@ internal static class AmdAdlWhitePoint
         {
             lock (Gate)
             {
-                EnsureBackupLoadedLocked();
-                return SavedOriginals.Count > 0;
+                return !EnsureBackupLoadedLocked() || SavedOriginals.Count > 0;
             }
         }
     }
@@ -1035,38 +1042,37 @@ internal static class AmdAdlWhitePoint
             || currentIdentity.Length == 0
             || string.Equals(savedIdentity, currentIdentity, StringComparison.Ordinal);
 
-    private static void EnsureBackupLoadedLocked()
+    internal static bool TryLoadOriginals(Func<byte[]> read, out List<SavedDisplay> entries)
     {
-        if (_persistedLoaded)
-            return;
-
+        entries = [];
         try
         {
-            if (!File.Exists(BackupPath))
-            {
-                _persistedLoaded = true;
-                return;
-            }
-            var bytes = File.ReadAllBytes(BackupPath);
-            if (!TryDeserializeBackup(bytes, out var entries))
-            {
-                AppLog.Error($"AMD ADL white-point backup {BackupPath} is invalid and was ignored");
-                return;
-            }
-
-            foreach (var entry in entries)
-            {
-                var key = (entry.AdapterIndex, entry.DisplayIndex);
-                if (!SavedOriginals.ContainsKey(key))
-                    SavedOriginals[key] = entry;
-            }
-            // HB-F05: mark loaded only after successful read and parse so transient IO failures retry.
-            _persistedLoaded = true;
+            return TryDeserializeBackup(read(), out entries);
         }
-        catch (Exception exception)
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            AppLog.Error("Could not read the AMD ADL white-point backup", exception);
+            return true;
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Error("Could not read the AMD ADL white-point backup", error);
+            return false;
+        }
+    }
+
+    private static bool EnsureBackupLoadedLocked()
+    {
+        if (_persistedLoaded)
+            return true;
+        if (!TryLoadOriginals(() => File.ReadAllBytes(BackupPath), out var entries))
+        {
+            AppLog.Error("Cannot safely load the original AMD white point. Keeping the backup for retry");
+            return false;
+        }
+        foreach (var entry in entries)
+            SavedOriginals.TryAdd((entry.AdapterIndex, entry.DisplayIndex), entry);
+        _persistedLoaded = true;
+        return true;
     }
 
     private static bool PersistBackupLocked()

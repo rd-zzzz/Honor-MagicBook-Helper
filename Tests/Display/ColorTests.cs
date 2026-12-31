@@ -80,8 +80,28 @@ internal static partial class VerifyMain
         Assert(DisplayColorProfile.ParseEdidPrimaries(new byte[128]) is null, "bad EDID header rejected");
     }
 
+    private static void VerifyLutBackup()
+    {
+        var custom = new byte[1 + PixelTransformation.ValueCount * sizeof(double)];
+        custom[0] = 1;
+        Assert(ColorPipelineBackup.IsComplete([0]), "Native marker");
+        Assert(ColorPipelineBackup.IsComplete(custom), "Full custom backup");
+        Assert(!ColorPipelineBackup.IsComplete(custom.AsSpan(0, custom.Length - 1)), "Truncated original");
+        Assert(!ColorPipelineBackup.IsComplete([1]), "Empty custom backup");
+        Assert(!ColorPipelineBackup.IsComplete([]), "Interrupted capture");
+        var nan = custom.ToArray();
+        BitConverter.GetBytes(double.NaN).CopyTo(nan, 1);
+        Assert(!ColorPipelineBackup.IsComplete(nan), "Non-finite LUT backup rejected");
+        var outOfRange = custom.ToArray();
+        BitConverter.GetBytes(1.5).CopyTo(outOfRange, 1);
+        Assert(!ColorPipelineBackup.IsComplete(outOfRange), "Out-of-range LUT backup rejected");
+    }
+
     private static void VerifyGammaAndRefresh()
     {
+        Assert(PixelTransformation.MatchesLut([0, .5, 1], [0, .5, 1]), "Custom LUT restored");
+        Assert(!PixelTransformation.MatchesLut([0, .5, 1], [0, 1]), "Incomplete LUT readback");
+        Assert(!PixelTransformation.MatchesLut([0, .5, 1], [0, double.NaN, 1]), "Invalid LUT readback");
         // GammaRamp outcome classification distinguishes write failure from HDR mismatch.
         AssertEqual(GammaRamp.ClassifyApplyResult(0, 0, 0), GammaRampOutcome.NoDisplay, "0 screens is NoDisplay");
         AssertEqual(GammaRamp.ClassifyApplyResult(2, 1, 1), GammaRampOutcome.WriteFailed, "1 DC/Set failure is WriteFailed");

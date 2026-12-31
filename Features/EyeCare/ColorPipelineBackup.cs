@@ -37,36 +37,89 @@ internal static class ColorPipelineBackup
     }
 
     /// <summary>Remembers the current state of the block, once per application run.</summary>
-    internal static void Capture()
+    internal static bool Capture()
     {
         lock (Gate)
         {
-            if (File.Exists(Path))
-                return;
-
+            var temp = Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
+                if (File.Exists(Path))
+                {
+                    var existing = File.ReadAllBytes(Path);
+                    if (IsComplete(existing))
+                        return true;
+
+                    // Older builds wrote the final path directly, so a crash could leave a
+                    // truncated marker. That file cannot restore anything; put the block
+                    // back to native before accepting a new "original" state.
+                    AppLog.Error("Incomplete colour pipeline backup found; restoring native before recapturing");
+                    if (!PixelTransformation.RestoreNative() || !QuarantineCorruptBackupLocked())
+                        return false;
+                }
+
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
                 var current = PixelTransformation.Read();
                 if (current.Status == PixelTransformation.LutReadStatus.Failed)
-                    return;
-
-                if (current.Status == PixelTransformation.LutReadStatus.Default || current.Values is null)
+                    return false;
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new BinaryWriter(stream))
                 {
-                    File.WriteAllBytes(Path, [NativeMarker]);
-                    return;
+                    if (current.Status == PixelTransformation.LutReadStatus.Default)
+                        writer.Write(NativeMarker);
+                    else if (current.Values is { } values && values.Length == PixelTransformation.ValueCount)
+                    {
+                        writer.Write(CustomMarker);
+                        foreach (var value in values)
+                            writer.Write(value);
+                    }
+                    else
+                        return false;
+                    writer.Flush();
+                    stream.Flush(flushToDisk: true);
                 }
-
-                using var stream = File.Create(Path);
-                stream.WriteByte(CustomMarker);
-                using var writer = new BinaryWriter(stream);
-                foreach (var value in current.Values)
-                    writer.Write(value);
+                File.Move(temp, Path);
+                return true;
             }
             catch (Exception exception)
             {
                 AppLog.Error("Could not capture the colour pipeline state", exception);
+                return false;
             }
+            finally
+            {
+                try { File.Delete(temp); }
+                catch (Exception error) { AppLog.Error("Could not clean up temporary LUT backup", error); }
+            }
+        }
+    }
+
+    internal static bool IsComplete(ReadOnlySpan<byte> data)
+    {
+        if (data.Length == 1 && data[0] == NativeMarker)
+            return true;
+        if (data.Length != 1 + PixelTransformation.ValueCount * sizeof(double) || data[0] != CustomMarker)
+            return false;
+        for (var offset = 1; offset < data.Length; offset += sizeof(double))
+        {
+            var value = BitConverter.ToDouble(data.Slice(offset, sizeof(double)));
+            if (!double.IsFinite(value) || value < 0.0 || value > 1.0)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool QuarantineCorruptBackupLocked()
+    {
+        try
+        {
+            File.Move(Path, Path + ".corrupt", overwrite: true);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not quarantine incomplete colour pipeline backup", exception);
+            return false;
         }
     }
 
@@ -81,6 +134,16 @@ internal static class ColorPipelineBackup
             try
             {
                 var bytes = File.ReadAllBytes(Path);
+                if (!IsComplete(bytes))
+                {
+                    // An unreadable legacy capture cannot be replayed. Restore native so the
+                    // screen is not left tinted, keep the bad record aside for diagnosis and
+                    // let later writes capture a fresh original.
+                    AppLog.Error("Incomplete colour pipeline backup found; restoring native");
+                    if (!PixelTransformation.RestoreNative() || !QuarantineCorruptBackupLocked())
+                        return false;
+                    return true;
+                }
                 if (bytes.Length == 1 && bytes[0] == NativeMarker)
                 {
                     if (!PixelTransformation.RestoreNative())
@@ -172,17 +235,51 @@ internal static class ColorPipelineBackup
     {
         lock (Gate)
         {
-            if (File.Exists(ProfileBackupPath))
+            if (string.IsNullOrWhiteSpace(previousProfile) || File.Exists(ProfileBackupPath))
                 return;
 
+            var temp = ProfileBackupPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 Directory.CreateDirectory(System.IO.Path.GetDirectoryName(ProfileBackupPath)!);
-                File.WriteAllText(ProfileBackupPath, previousProfile ?? string.Empty);
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                using (var writer = new StreamWriter(stream))
+                {
+                    writer.Write(previousProfile);
+                    writer.Flush();
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temp, ProfileBackupPath);
             }
             catch (Exception exception)
             {
                 AppLog.Error("Could not persist the previous ICC profile name", exception);
+            }
+            finally
+            {
+                try { File.Delete(temp); }
+                catch (Exception error) { AppLog.Error("Could not clean up temporary ICC profile backup", error); }
+            }
+        }
+    }
+
+    internal static bool TryReadProfileBackup(out string? value)
+    {
+        lock (Gate)
+        {
+            value = null;
+            try
+            {
+                if (!File.Exists(ProfileBackupPath))
+                    return true;
+                var text = File.ReadAllText(ProfileBackupPath).Trim();
+                value = string.IsNullOrEmpty(text) ? null : text;
+                return true;
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not read the ICC profile backup", exception);
+                return false;
             }
         }
     }
@@ -190,20 +287,7 @@ internal static class ColorPipelineBackup
     internal static string? ReadProfileBackup()
     {
         lock (Gate)
-        {
-            try
-            {
-                if (!File.Exists(ProfileBackupPath))
-                    return null;
-                var value = File.ReadAllText(ProfileBackupPath).Trim();
-                return string.IsNullOrEmpty(value) ? null : value;
-            }
-            catch (Exception exception)
-            {
-                AppLog.Error("Could not read the ICC profile backup", exception);
-                return null;
-            }
-        }
+            return TryReadProfileBackup(out var value) ? value : null;
     }
 
     internal static void ForgetProfileBackup()

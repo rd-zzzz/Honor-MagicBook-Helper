@@ -123,7 +123,7 @@ internal static class AdvancedColor
                 for (var index = 0; index < pathCount; index++)
                 {
                     var path = Marshal.PtrToStructure<PathInfo>(IntPtr.Add(paths, index * size));
-                    if (path.TargetInfo.TargetAvailable == 0)
+                    if (path.TargetInfo.TargetAvailable == 0 || !DisplayTopology.IsInternalOutput(path.TargetInfo.OutputTechnology))
                         continue;
 
                     queried++;

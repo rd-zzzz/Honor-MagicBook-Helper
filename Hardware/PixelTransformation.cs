@@ -180,6 +180,23 @@ internal static class PixelTransformation
         if (session is null)
             return new PixelTransformationResult(PixelTransformationOutcome.Unavailable, double.NaN);
 
+        var previous = session.Read();
+        if (previous.Status == LutReadStatus.Failed)
+            return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
+
+        void RollBack()
+        {
+            if (previous.Status == LutReadStatus.Default)
+            {
+                if (!session.RestoreNative())
+                    AppLog.Error("Could not restore native LUT after a rejected write");
+                return;
+            }
+            if (previous.Values is not { } original || !session.Write(original)
+                || session.Read().Values is not { } actual || !MatchesLut(original, actual))
+                AppLog.Error("Could not restore the previous custom LUT after a rejected write");
+        }
+
         if (!session.Write(lut))
             return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
 
@@ -187,7 +204,7 @@ internal static class PixelTransformation
         if (readback.Status != LutReadStatus.Custom || readback.Values is null)
         {
             // HB-F01: roll back accepted writes whose readback failed so the panel is not left tinted.
-            _ = session.RestoreNative(verifyDefault: false);
+            RollBack();
             return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
         }
 
@@ -198,9 +215,13 @@ internal static class PixelTransformation
         if (error <= QuantizationTolerance)
             return new PixelTransformationResult(PixelTransformationOutcome.Applied, error);
 
-        _ = session.RestoreNative(verifyDefault: false);
+        RollBack();
         return new PixelTransformationResult(PixelTransformationOutcome.Rejected, error);
     }
+
+    internal static bool MatchesLut(double[] expected, double[] actual)
+        => expected.Length == actual.Length && expected.Zip(actual)
+            .All(pair => Math.Abs(pair.First - pair.Second) <= QuantizationTolerance);
 
     /// <summary>
     /// Writes a 3-channel 1D LUT (R array, then G, then B) into the internal display's RGB 1D
@@ -224,13 +245,31 @@ internal static class PixelTransformation
             lut[samples * 2 + i] = Math.Clamp(b, 0.0, 1.0);
         }
 
+        // A rejected write must put the previous 1D table back, not silently return the
+        // block to the driver native table: the caller may still consider an earlier tone
+        // mode active and its cached state would otherwise point at the wrong curve.
+        var previous = session.ReadOneDLut();
+        void RollBack()
+        {
+            if (previous is null)
+            {
+                if (!session.RestoreNative(verifyDefault: false))
+                    AppLog.Error("Could not restore the 1D tone block after a rejected write");
+                return;
+            }
+            if (!session.WriteOneDLut(previous)
+                || session.ReadOneDLut() is not { } actual
+                || !MatchesLut(previous, actual))
+                AppLog.Error("Could not restore the previous 1D tone table after a rejected write");
+        }
+
         if (!session.WriteOneDLut(lut))
             return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
 
         var readback = session.ReadOneDLut();
         if (readback is null || readback.Length != lut.Length)
         {
-            _ = session.RestoreNative(verifyDefault: false);
+            RollBack();
             return new PixelTransformationResult(PixelTransformationOutcome.Rejected, double.NaN);
         }
 
@@ -241,7 +280,7 @@ internal static class PixelTransformation
         if (error <= QuantizationTolerance)
             return new PixelTransformationResult(PixelTransformationOutcome.Applied, error);
 
-        _ = session.RestoreNative(verifyDefault: false);
+        RollBack();
         return new PixelTransformationResult(PixelTransformationOutcome.Rejected, error);
     }
 

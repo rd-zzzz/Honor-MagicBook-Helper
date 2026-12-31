@@ -100,7 +100,7 @@ internal sealed class NotificationOverlay : Form
     private static readonly Color DefaultDarkAccent = Color.FromArgb(76, 194, 255);
     private static readonly Color DefaultLightAccent = Color.FromArgb(0, 95, 184);
 
-    private readonly record struct Spec(string Title, PanelIcon? Icon, NotificationMeter? Meter);
+    private readonly record struct Spec(string Title, PanelIcon? Icon, NotificationMeter? Meter, Action? Fallback);
 
     private enum MotionPhase
     {
@@ -400,7 +400,7 @@ internal sealed class NotificationOverlay : Form
     /// Shows the indicator pill, replacing or smoothly updating the previous one.
     /// Returns false if the window could not be created so the caller can fall back to the shell balloon.
     /// </summary>
-    internal static bool TryPresent(string title, PanelIcon? icon = null, NotificationMeter? meter = null)
+    internal static bool TryPresent(string title, PanelIcon? icon = null, NotificationMeter? meter = null, Action? fallback = null)
     {
         NotificationOverlay? overlay = null;
         try
@@ -423,7 +423,7 @@ internal sealed class NotificationOverlay : Form
             if (overlay is null || overlay.IsDisposed)
                 _current = overlay = new NotificationOverlay(screen, dark, transparency, accent, textScale, layeredPopup);
 
-            return overlay.Present(new Spec(title, icon, meter), screen);
+            return overlay.Present(new Spec(title, icon, meter, fallback), screen);
         }
         catch (Exception exception)
         {
@@ -973,16 +973,21 @@ internal sealed class NotificationOverlay : Form
         if (shouldReplace)
         {
             // Another card waits until this one is out of sight: the shell's flyouts leave and enter one after
-            // the other, never at the same time.
+            // the other, never at the same time. If a third card supersedes it, still let
+            // the superseded caller fall back rather than dropping it silently.
+            var superseded = _pendingSpec;
             _pendingSpec = spec;
             _pendingScreen = screen;
             if (_phase != MotionPhase.ReplacingOut)
                 BeginSlideOut(MotionPhase.ReplacingOut);
+            superseded?.Fallback?.Invoke();
             return true;
         }
 
+        var droppedPending = _pendingSpec;
         _pendingSpec = null;
         _pendingScreen = null;
+        droppedPending?.Fallback?.Invoke();
         return ApplySpecAndSlideIn(spec, screen);
     }
 
@@ -1082,7 +1087,7 @@ internal sealed class NotificationOverlay : Form
             else if (_useLayeredPopup)
             {
                 if (!PresentLayeredSurface(redrawContent: true, 1.0))
-                    return false;
+                    return RecoverFromLayeredUpdateFailure();
             }
             else
             {
@@ -1823,11 +1828,15 @@ internal sealed class NotificationOverlay : Form
                     if (!MatchesEnvironment(nextScreen, dark, transparency, accent, textScale, layeredPopup))
                     {
                         FinishHide();
-                        TryPresent(next.Title, next.Icon, next.Meter);
+                        if (!TryPresent(next.Title, next.Icon, next.Meter, next.Fallback))
+                            next.Fallback?.Invoke();
                         return;
                     }
                     if (!ApplySpecAndSlideIn(next, nextScreen))
+                    {
                         FinishHide();
+                        next.Fallback?.Invoke();
+                    }
                     return;
                 }
                 else
@@ -1965,7 +1974,9 @@ internal sealed class NotificationOverlay : Form
     {
         _holdTimer.Stop();
         _animator.Stop();
+        var dropped = _pendingSpec;
         _pendingSpec = null;
+        _pendingScreen = null;
         _meterAnimating = false;
         _phase = MotionPhase.Hidden;
         if (_useLayeredPopup)
@@ -2005,6 +2016,7 @@ internal sealed class NotificationOverlay : Form
         {
             SetVisualAlpha(1.0);
         }
+        dropped?.Fallback?.Invoke();
     }
 
     protected override void Dispose(bool disposing)

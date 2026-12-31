@@ -47,7 +47,7 @@ internal sealed class BrightnessRhythm : IDisposable
     private bool _disposed;
     private int _generation;
     private int _ticking;
-    private readonly ManualResetEventSlim _tickDone = new(initialState: true);
+    private readonly Lock _writeGate = new();
 
     internal BrightnessRhythm()
     {
@@ -95,7 +95,8 @@ internal sealed class BrightnessRhythm : IDisposable
         }
 
         // Read WMI brightness outside _gate so Stop/Dispose are never blocked by a slow provider.
-        brightness = BrightnessController.Read();
+        lock (_writeGate)
+            brightness = BrightnessController.Read();
         if (validateConditions)
         {
             var powerAvailable = GetSystemPowerStatus(out var status);
@@ -141,19 +142,18 @@ internal sealed class BrightnessRhythm : IDisposable
     /// <summary>Restores the level the rhythm started from, unless the person changed it since.</summary>
     internal void Stop()
     {
-        var pending = DetachForRestore(dispose: false);
-        // DI-E2: wait outside _gate for any in-flight tick to finish writing before restoring baseline.
-        _tickDone.Wait(500);
-        RestoreOutsideLock(pending);
+        lock (_writeGate)
+            RestoreOutsideLock(DetachForRestore(dispose: false));
     }
 
     public void Dispose()
     {
-        var pending = DetachForRestore(dispose: true);
-        _tickDone.Wait(500);
-        _timer.Dispose();
-        RestoreOutsideLock(pending);
-        _tickDone.Dispose();
+        lock (_writeGate)
+        {
+            var pending = DetachForRestore(dispose: true);
+            _timer.Dispose();
+            RestoreOutsideLock(pending);
+        }
     }
 
     private (bool Restore, int Baseline, int Written) DetachForRestore(bool dispose)
@@ -184,7 +184,7 @@ internal sealed class BrightnessRhythm : IDisposable
 
         // Only undo what this component wrote: if the person set another level in the meantime,
         // putting the remembered baseline back would be the surprise, not the help.
-        if (BrightnessController.Read() == pending.Written)
+        if (CanRestore(BrightnessController.Read(), pending.Written))
             BrightnessController.Set(pending.Baseline);
     }
 
@@ -192,7 +192,7 @@ internal sealed class BrightnessRhythm : IDisposable
     {
         if (Interlocked.Exchange(ref _ticking, 1) != 0)
             return;
-        _tickDone.Reset();
+
 
         var paused = false;
         try
@@ -218,21 +218,9 @@ internal sealed class BrightnessRhythm : IDisposable
             if (!ShouldRun(out var reason))
             {
                 paused = true;
-                if (driving)
-                {
-                    if (BrightnessController.Set(baseline))
-                    {
-                        lock (_gate)
-                        {
-                            if (!_disposed && _active && generation == _generation)
-                            {
-                                _written = baseline;
-                                _driving = false;
-                            }
-                        }
-                        AppLog.Info($"Brightness rhythm paused: {reason}");
-                    }
-                }
+                if (driving && CanRestore(BrightnessController.Read(), written)
+                    && WriteIfCurrent(generation, baseline, driving: false))
+                    AppLog.Info($"Brightness rhythm paused: {reason}");
                 return;
             }
 
@@ -315,23 +303,7 @@ internal sealed class BrightnessRhythm : IDisposable
                 return;
             }
 
-            lock (_gate)
-            {
-                if (_disposed || !_active || generation != _generation)
-                    return;
-            }
-
-            if (BrightnessController.Set(target))
-            {
-                lock (_gate)
-                {
-                    if (!_disposed && _active && generation == _generation)
-                    {
-                        _written = target;
-                        _driving = true;
-                    }
-                }
-            }
+            WriteIfCurrent(generation, target, driving: true);
         }
         finally
         {
@@ -341,7 +313,31 @@ internal sealed class BrightnessRhythm : IDisposable
                     ArmNextLocked(Environment.TickCount64, paused);
             }
             Interlocked.Exchange(ref _ticking, 0);
-            _tickDone.Set();
+
+        }
+    }
+
+    internal static bool CanRestore(int? live, int written) => live == written;
+
+    private bool WriteIfCurrent(int generation, int level, bool driving)
+    {
+        // Stop takes this same lock before capturing the last successful write. Reads
+        // outside the lock may finish later, but must pass the generation check again.
+        lock (_writeGate)
+        {
+            lock (_gate)
+            {
+                if (_disposed || !_active || generation != _generation)
+                    return false;
+            }
+            if (!BrightnessController.Set(level))
+                return false;
+            lock (_gate)
+            {
+                _written = level;
+                _driving = driving;
+            }
+            return true;
         }
     }
 

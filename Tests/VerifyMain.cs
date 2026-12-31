@@ -87,6 +87,7 @@ internal static partial class VerifyMain
         Run("Calibration.RestoreFiles", VerifyRestoreFiles);
         Run("RefreshRateController", VerifyRefreshRates);
         Run("DisplayColorProfile", VerifyColorProfile);
+        Run("Color.LutBackup", VerifyLutBackup);
         Run("Color.GammaAndRefresh", VerifyGammaAndRefresh);
         Run("DisplayColorProfile.EdidFallbackAndPriority", VerifyEdidFallbackAndPriority);
         Run("Wallpaper.SyncGates", VerifySyncGates);

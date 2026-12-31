@@ -18,7 +18,7 @@ internal enum RefreshRateApplyOutcome
 /// between events the power source does not change, and the person can change
 /// the display mode themselves, so there is no need to impose the application's choice on them.
 /// </summary>
-internal sealed class RefreshRateService
+internal sealed class RefreshRateService(Action reapplyColour)
 {
     // The driver does not apply the mode instantly, and the shell sends StatusChange
     // in a queue: unplugging the charger produces two or three events in a row.
@@ -29,6 +29,20 @@ internal sealed class RefreshRateService
 
     private readonly SemaphoreSlim _applyLock = new(1, 1);
     private long _lastApply = -DebounceMilliseconds;
+    private int _ticket;
+
+    private async Task ReapplyColourAsync()
+    {
+        try
+        {
+            await Task.Delay(300).ConfigureAwait(false);
+            reapplyColour();
+        }
+        catch (Exception error)
+        {
+            AppLog.Error("Could not restore colour after a refresh rate switch", error);
+        }
+    }
 
     /// <summary>
     /// A single pass: compare the current mode with the desired one and switch if they
@@ -40,24 +54,27 @@ internal sealed class RefreshRateService
     internal async Task<RefreshRateApplyOutcome> ApplyAsync(
         string trigger, bool force = false, bool allowMultiDisplay = false)
     {
-        if (!HardwareSettings.RefreshRateSwitch)
+        if (!allowMultiDisplay && !HardwareSettings.RefreshRateSwitch)
             return RefreshRateApplyOutcome.Skipped;
 
-        // Explicit user changes (force: true) wait for an in-flight automatic switch to
-        // finish so the chosen rate is applied right after instead of rolling back on Busy.
-        var waitMs = force ? InteractiveWaitMilliseconds : 0;
-        if (!await _applyLock.WaitAsync(waitMs))
+        var ticket = Interlocked.Increment(ref _ticket);
+        if (!force)
+        {
+            var remaining = DebounceMilliseconds - (Environment.TickCount64 - Interlocked.Read(ref _lastApply));
+            if (remaining > 0)
+                await Task.Delay((int)remaining);
+        }
+        if (!await _applyLock.WaitAsync(force ? InteractiveWaitMilliseconds : Timeout.Infinite))
             return RefreshRateApplyOutcome.Busy;
 
         try
         {
-            if (!HardwareSettings.RefreshRateSwitch)
+            if (!force && ticket != Volatile.Read(ref _ticket))
+                return RefreshRateApplyOutcome.Skipped;
+            if (!allowMultiDisplay && !HardwareSettings.RefreshRateSwitch)
                 return RefreshRateApplyOutcome.Skipped;
 
             var now = Environment.TickCount64;
-            if (!force && now - Interlocked.Read(ref _lastApply) < DebounceMilliseconds)
-                return RefreshRateApplyOutcome.Skipped;
-
             if (!allowMultiDisplay && !RefreshRateController.IsSingleDisplay())
             {
                 AppLog.Info($"Refresh rate: external display attached, skipping auto-switch ({trigger})");
@@ -101,6 +118,7 @@ internal sealed class RefreshRateService
     /// <summary>Explicitly switches the internal display to <paramref name="hertz"/> immediately.</summary>
     internal async Task<RefreshRateApplyOutcome> ApplyManualAsync(uint hertz, string trigger)
     {
+        Interlocked.Increment(ref _ticket);
         if (!await _applyLock.WaitAsync(InteractiveWaitMilliseconds))
             return RefreshRateApplyOutcome.Busy;
 
@@ -134,6 +152,7 @@ internal sealed class RefreshRateService
     /// <summary>Cycles the internal display to the next reported rate under _applyLock.</summary>
     internal async Task<(RefreshRateApplyOutcome Outcome, uint Rate, IReadOnlyList<uint> Rates)> CycleToNextAsync(string trigger)
     {
+        Interlocked.Increment(ref _ticket);
         if (!await _applyLock.WaitAsync(InteractiveWaitMilliseconds))
             return (RefreshRateApplyOutcome.Busy, 0, []);
 
@@ -142,6 +161,8 @@ internal sealed class RefreshRateService
             if (RefreshRateController.Query() is not { } mode)
                 return (RefreshRateApplyOutcome.Skipped, 0, []);
 
+            if (trigger == "panel" && !RefreshRateController.IsSingleDisplay())
+                return (RefreshRateApplyOutcome.SkippedMultiDisplay, 0, []);
             var rates = RefreshRateController.AvailableRates(mode);
             if (rates.Count < 2)
                 return (RefreshRateApplyOutcome.Skipped, 0, rates);
@@ -165,7 +186,7 @@ internal sealed class RefreshRateService
         }
     }
 
-    private static async Task<RefreshRateApplyOutcome> SwitchToRateAsync(
+    private async Task<RefreshRateApplyOutcome> SwitchToRateAsync(
         RefreshRateController.DisplayMode mode, uint hertz, string trigger)
     {
         for (var attempt = 1; attempt <= Attempts; attempt++)
@@ -173,6 +194,7 @@ internal sealed class RefreshRateService
             if (await Task.Run(() => RefreshRateController.TrySet(mode, hertz)))
             {
                 AppLog.Info($"Refresh rate {mode.Hertz} -> {hertz} Hz at {mode.Width}x{mode.Height} ({trigger})");
+                _ = ReapplyColourAsync();
                 return RefreshRateApplyOutcome.Applied;
             }
 

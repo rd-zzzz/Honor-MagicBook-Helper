@@ -45,6 +45,8 @@ internal sealed class ExternalBrightnessService : IDisposable
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
+    private readonly HashSet<string> _writing = new(StringComparer.Ordinal);
+    internal event Action? TopologyChanged;
     internal event Action? Changed;
 
     internal IReadOnlyList<ExternalMonitorBrightness.MonitorSnapshot> Monitors
@@ -151,7 +153,7 @@ internal sealed class ExternalBrightnessService : IDisposable
                             _monitors,
                             probed,
                             preserveCurrentPercents: startWriteGeneration != _writeGeneration,
-                            _pendingWrites.Keys);
+                            _pendingWrites.Keys.Concat(_writing).ToArray());
                         if (!_monitors.SequenceEqual(merged))
                         {
                             _monitors = merged;
@@ -291,6 +293,8 @@ internal sealed class ExternalBrightnessService : IDisposable
                 return;
 
             await RefreshAsync().ConfigureAwait(false);
+            if (!_disposed && generation == Volatile.Read(ref _displayChangeGeneration))
+                TopologyChanged?.Invoke();
         }
         catch (OperationCanceledException)
         {
@@ -377,6 +381,7 @@ internal sealed class ExternalBrightnessService : IDisposable
                         batch.Add((key, monitor.DeviceName, monitor.PhysicalIndex, percent));
                 }
 
+                _writing.UnionWith(batch.Select(item => item.Key));
                 _pendingWrites.Clear();
             }
 
@@ -395,6 +400,10 @@ internal sealed class ExternalBrightnessService : IDisposable
                     item.DeviceName, item.PhysicalIndex, item.Percent);
                 lock (_stateLock)
                 {
+                    _writing.Remove(item.Key);
+                    _writeGeneration++;
+                    if (_pendingWrites.ContainsKey(item.Key))
+                        continue;
                     // DI-D4: write back the actual applied/readback percent so rejected or
                     // clamped writes never leave sliders stuck on the optimistic target.
                     var list = _monitors.ToArray();

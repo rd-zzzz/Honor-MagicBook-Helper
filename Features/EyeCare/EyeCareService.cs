@@ -83,15 +83,7 @@ internal sealed class EyeCareService : IDisposable
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         lock (_gate)
         {
-            // Restore any LUT / tone / ICC state left behind by an unclean exit before reading settings.
-            if (!WantsLut)
-            {
-                if (ColorPipelineBackup.Exists)
-                    ColorPipelineBackup.Restore();
-                if (ColorPipelineBackup.HasProfileBackup)
-                    RestoreProfileLocked();
-            }
-
+            // SyncLutLocked owns crash recovery and retries it on later display changes.
             if (!WantsEffect(DateTime.Now)
                 && HardwareSettings.EyeCareColorMode != EyeCareColorMode.Comfort
                 && ColorPipelineBackup.HasOneDLutBackup)
@@ -168,8 +160,9 @@ internal sealed class EyeCareService : IDisposable
         HardwareSettings.EyeCareTemperature = temperature;
         // DI-E3: do not bump _toneTicket when eye care is not yet applied, otherwise this call
         // can cancel a queued SetEnabledAsync(true) waiting on _gate. Record a dirty flag so an
-        // in-flight enable re-syncs with the new temperature before completing.
-        if (!_applied)
+        // in-flight enable re-syncs with the new temperature before completing. A failed partial
+        // enable is different: pending tone state must be retried, not silently ignored.
+        if (!_applied && !HasPendingToneState)
         {
             Volatile.Write(ref _temperatureDirty, 1);
             return Task.FromResult<EyeCareOutcome?>(null);
@@ -182,7 +175,7 @@ internal sealed class EyeCareService : IDisposable
             {
                 if (_disposed || ticket != Volatile.Read(ref _toneTicket))
                     return null;
-                if (!_applied)
+                if (!_applied && !HasPendingToneState)
                     return new EyeCareOutcome(false, _gammaError);
                 var outcome = SyncLocked("temperature", force: true);
                 return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
@@ -209,11 +202,15 @@ internal sealed class EyeCareService : IDisposable
         {
             lock (_gate)
             {
-                if (_disposed || ticket != Volatile.Read(ref _toneTicket))
+                if (_disposed)
                     return null;
+                // The hours are already persisted. A newer temperature ticket may supersede
+                // the UI response but must not suppress scheduling the next boundary.
                 var outcome = SyncLocked("schedule settings");
                 ArmLocked();
-                return new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error);
+                return ticket == Volatile.Read(ref _toneTicket)
+                    ? new EyeCareOutcome(WantsEffect(DateTime.Now) && outcome.Applied, outcome.Error)
+                    : null;
             }
         });
     }
@@ -347,6 +344,8 @@ internal sealed class EyeCareService : IDisposable
     {
         lock (_gate)
         {
+            if (_disposed)
+                return;
             SyncLocked("resume", force: true);
             SyncLutLocked("resume", force: true);
             if (HardwareSettings.EyeCareNaturalLight && !_rhythm.IsActive)
@@ -391,7 +390,7 @@ internal sealed class EyeCareService : IDisposable
 
             _applied = false;
 
-            if (_lutActive)
+            if (_lutActive || ColorPipelineBackup.Exists)
                 RestoreLutLocked();
             else if (_profileCaptured || ColorPipelineBackup.HasProfileBackup)
                 RestoreProfileLocked();
@@ -596,7 +595,7 @@ internal sealed class EyeCareService : IDisposable
             _gammaError = null;
         }
 
-        if (!force && wantEyeCare == _gammaApplied)
+        if (!force && _gammaError is null && wantEyeCare == _gammaApplied)
             return new EyeCareOutcome(_gammaApplied, _gammaError);
 
         if (wantEyeCare)
@@ -683,15 +682,24 @@ internal sealed class EyeCareService : IDisposable
         }
 
         _applied = false;
-        _gammaError = result.Outcome == PixelTransformationOutcome.Unavailable
-            ? L.T(
+        _oneDLutActive = false;
+        _oneDLutEyeCare = false;
+        _oneDLutComfort = false;
+        _gammaError = result.Outcome switch
+        {
+            PixelTransformationOutcome.Unavailable => L.T(
                 "Этот экран не поддерживает настройку оттенка на данной видеокарте.",
                 "This display does not support screen tint adjustments on this graphics card.",
-                "当前屏幕或显卡不支持此项护眼调节。")
-            : L.T(
+                "当前屏幕或显卡不支持此项护眼调节。"),
+            PixelTransformationOutcome.Rejected => L.T(
+                "Драйвер не применил настройку оттенка экрана.",
+                "The driver did not apply the screen tint setting.",
+                "驱动未能应用屏幕色调调节。"),
+            _ => L.T(
                 "Включён HDR или автоматическое управление цветом, режим временно не применяется.",
                 "HDR or automatic colour management is on, so this mode cannot take effect.",
-                "已开启 HDR 或自动色彩管理，护眼与舒视显示暂不生效。");
+                "已开启 HDR 或自动色彩管理，护眼与舒视显示暂不生效。")
+        };
         AppLog.Error($"1D tone pipeline was not applied ({reason}): {_gammaError}");
         return new EyeCareOutcome(false, _gammaError);
     }
@@ -834,12 +842,16 @@ internal sealed class EyeCareService : IDisposable
             return new EyeCareOutcome(true, null);
         }
 
-        _gammaApplied = false;
+        _gammaApplied = GammaRamp.HasPendingOriginals;
         _applied = false;
         _gammaError = DescribeGammaFailure(result.Outcome);
         AppLog.Error($"Eye care was not applied ({reason}): {_gammaError}");
         return new EyeCareOutcome(false, _gammaError);
     }
+
+    private bool HasPendingToneState
+        => _adlApplied || _gammaApplied || _oneDLutActive
+            || AmdAdlWhitePoint.HasPendingOriginals || GammaRamp.HasPendingOriginals;
 
     private static bool WantsEffect(DateTime now) =>
         HardwareSettings.EyeCareEnabled
@@ -866,10 +878,10 @@ internal sealed class EyeCareService : IDisposable
 
         if (!WantsLut)
         {
-            if (_lutActive)
+            if (_lutActive || ColorPipelineBackup.Exists)
                 return RestoreLutLocked();
-            if (_profileCaptured || ColorPipelineBackup.HasProfileBackup)
-                RestoreProfileLocked();
+            if (!RestoreProfileLocked())
+                return ProfileRestoreErrorLocked();
             _lutError = null;
             return new EyeCareOutcome(false, null);
         }
@@ -893,12 +905,19 @@ internal sealed class EyeCareService : IDisposable
         var mode = HardwareSettings.EyeCareColorMode;
         var hour = DateTime.Now.Hour;
 
-        ColorPipelineBackup.Capture();
+        if (!ColorPipelineBackup.Capture())
+        {
+            _lutError = L.T("Не удалось сохранить исходные цвета.",
+                "Could not save the original colours.", "无法备份原始色彩。");
+            return new EyeCareOutcome(false, _lutError);
+        }
         var result = PixelTransformation.Apply(ColorModeController.Build(space, mode, hour));
         if (result.Outcome != PixelTransformationOutcome.Applied)
         {
-            // Keep _lutActive as it was: if an earlier LUT was active, it is still loaded on
-            // the display and must still be restored when returning to native or exiting.
+            // A failed driver readback invalidates the cached mode. The disk backup
+            // remains responsible for recovery even when the active state is unknown.
+            _lutActive = false;
+            _lutHourBlock = -1;
             _lutError = result.Outcome == PixelTransformationOutcome.Unavailable
                 ? L.T(
                     "Этот экран не поддерживает цветовые режимы на данной видеокарте.",
@@ -924,7 +943,9 @@ internal sealed class EyeCareService : IDisposable
 
     private EyeCareOutcome RestoreLutLocked()
     {
-        var restored = ColorPipelineBackup.Restore() || PixelTransformation.RestoreNative();
+        var restored = ColorPipelineBackup.Exists
+            ? ColorPipelineBackup.Restore()
+            : PixelTransformation.RestoreNative();
         if (!restored)
         {
             // DI-E4: retain _lutActive and the ICC backup so closing, display changes, and exit
@@ -937,9 +958,10 @@ internal sealed class EyeCareService : IDisposable
             return new EyeCareOutcome(false, _lutError);
         }
 
-        RestoreProfileLocked();
         _lutActive = false;
         _lutHourBlock = -1;
+        if (!RestoreProfileLocked())
+            return ProfileRestoreErrorLocked();
         _lutError = null;
         AppLog.Info("Colour pipeline restored");
         return new EyeCareOutcome(false, null);
@@ -963,10 +985,31 @@ internal sealed class EyeCareService : IDisposable
 
         if (!_profileCaptured)
         {
-            _previousProfile = ColorPipelineBackup.HasProfileBackup
-                ? ColorPipelineBackup.ReadProfileBackup()
-                : DisplayColorProfile.GetAssociated();
+            if (ColorPipelineBackup.HasProfileBackup)
+            {
+                if (!ColorPipelineBackup.TryReadProfileBackup(out _previousProfile))
+                    return;
+            }
+            else
+            {
+                _previousProfile = DisplayColorProfile.GetAssociated();
+            }
+            // A missing name can also mean the query failed. Never replace an association
+            // that we cannot put back, including a legacy empty backup.
+            if (string.IsNullOrWhiteSpace(_previousProfile))
+            {
+                AppLog.Info("Skipping ICC change because the previous profile is unknown or unassigned");
+                return;
+            }
+            if (!File.Exists(_previousProfile))
+            {
+                AppLog.Info("Skipping ICC change because the saved previous profile file is missing");
+                return;
+            }
             ColorPipelineBackup.CaptureProfile(_previousProfile);
+            if (!ColorPipelineBackup.TryReadProfileBackup(out var saved)
+                || !string.Equals(saved, _previousProfile, StringComparison.OrdinalIgnoreCase))
+                return;
             _profileCaptured = true;
         }
 
@@ -974,29 +1017,52 @@ internal sealed class EyeCareService : IDisposable
             AppLog.Error($"Could not associate the colour profile {name}");
     }
 
-    private void RestoreProfileLocked()
+    private EyeCareOutcome ProfileRestoreErrorLocked()
     {
-        var previous = _profileCaptured
-            ? _previousProfile
-            : ColorPipelineBackup.ReadProfileBackup();
-        if (!_profileCaptured && !ColorPipelineBackup.HasProfileBackup)
-            return;
+        _lutError = L.T("Не удалось восстановить цветовой профиль Windows.",
+            "Could not restore the Windows colour profile.", "无法恢复 Windows 色彩配置。");
+        return new EyeCareOutcome(false, _lutError);
+    }
 
-        // DI-E7: keep backup metadata until TryAssociate actually succeeds.
-        if (!string.IsNullOrEmpty(previous))
+    private bool RestoreProfileLocked()
+    {
+        if (!_profileCaptured && !ColorPipelineBackup.HasProfileBackup)
+            return true;
+        string? previous;
+        if (_profileCaptured)
         {
-            if (!DisplayColorProfile.TryAssociate(previous))
-            {
-                AppLog.Error($"Could not restore previous colour profile {previous}; keeping backup");
-                return;
-            }
+            previous = _previousProfile;
         }
-        else
+        else if (!ColorPipelineBackup.TryReadProfileBackup(out previous))
         {
-            AppLog.Info("Previous display colour profile was unassigned; automatic disassociation is not implemented");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(previous))
+        {
+            // Legacy builds wrote an empty file when Windows had no associated ICC.
+            // There is no association to restore; keep the marker so a later Apply does
+            // not mistake our own mode profile for the original one.
+            _profileCaptured = false;
+            _previousProfile = null;
+            return true;
+        }
+        if (!File.Exists(previous))
+        {
+            AppLog.Info($"Previous colour profile {previous} no longer exists; forgetting its backup");
+            _profileCaptured = false;
+            _previousProfile = null;
+            ColorPipelineBackup.ForgetProfileBackup();
+            return !ColorPipelineBackup.HasProfileBackup;
+        }
+        if (!DisplayColorProfile.TryAssociate(previous))
+        {
+            AppLog.Error($"Could not restore previous colour profile {previous}; keeping backup");
+            return false;
         }
         _profileCaptured = false;
         _previousProfile = null;
         ColorPipelineBackup.ForgetProfileBackup();
+        return !ColorPipelineBackup.HasProfileBackup;
     }
 }

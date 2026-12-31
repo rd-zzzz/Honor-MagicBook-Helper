@@ -86,7 +86,6 @@ internal static class GammaRamp
             if (devices.Length == 0)
                 return new GammaRampResult(GammaRampOutcome.NoDisplay, 0);
 
-            var writtenDevices = new List<string>(devices.Length);
             var writeFailures = 0;
             var verified = 0;
             foreach (var device in devices)
@@ -122,7 +121,6 @@ internal static class GammaRamp
                         continue;
                     }
 
-                    writtenDevices.Add(device);
                     var readback = new ushort[Entries * 3];
                     if (GetDeviceGammaRamp(dc, readback) && Matches(readback, curve))
                         verified++;
@@ -134,32 +132,45 @@ internal static class GammaRamp
             }
 
             var outcome = ClassifyApplyResult(devices.Length, writeFailures, verified);
-            if (outcome != GammaRampOutcome.Applied && writtenDevices.Count > 0)
-            {
-                // HWD-01: roll back all displays written in this failed pass so nothing stays tinted.
-                foreach (var device in writtenDevices)
-                    TryRestoreDeviceLocked(device);
-                return new GammaRampResult(outcome, 0);
-            }
+            if (outcome != GammaRampOutcome.Applied && !Restore())
+                AppLog.Error("Gamma rollback incomplete; retaining pending displays");
 
             return new GammaRampResult(outcome, outcome == GammaRampOutcome.Applied ? verified : 0);
         }
     }
 
     /// <summary>Puts each display back to the curve that was there before the first apply.</summary>
+    internal static bool HasPendingOriginals
+    {
+        get { lock (Gate) return Captured.Count != 0; }
+    }
+
     internal static bool Restore()
     {
         lock (Gate)
         {
+            var devices = ActiveDevices();
+            var active = new HashSet<string>(devices, StringComparer.OrdinalIgnoreCase);
+            if (devices.Length > 0)
+            {
+                foreach (var device in Captured.Keys.Where(device => !active.Contains(device)).ToArray())
+                {
+                    // The display is gone. Keeping its pending curve forever would make every
+                    // later restore fail; Windows re-applies a fresh ramp when it reconnects.
+                    AppLog.Info($"GammaRamp dropped pending original for inactive display {device}");
+                    Captured.Remove(device);
+                }
+            }
+
             var allRestored = true;
-            foreach (var device in ActiveDevices())
+            foreach (var device in devices)
             {
                 if (!Captured.ContainsKey(device))
                     continue;
                 if (!TryRestoreDeviceLocked(device))
                     allRestored = false;
             }
-            return allRestored;
+            return allRestored && Captured.Count == 0;
         }
     }
 

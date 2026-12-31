@@ -4,6 +4,13 @@ internal static partial class VerifyMain
 {
     private static void VerifyBrightnessRhythm()
     {
+        AssertEqual(TouchpadBrightnessService.BrightnessDelta(true, true), 10, "Firmware step");
+        AssertEqual(TouchpadBrightnessService.BrightnessDelta(false, false), -3, "WMI step");
+        Assert(RefreshRatePolicy.IsFullScreenState(NativeMethods.QunsBusy), "Borderless fullscreen");
+        Assert(!RefreshRatePolicy.IsFullScreenState(5), "Normal desktop");
+        Assert(!BrightnessRhythm.CanRestore(null, 61), "Unknown brightness cannot be overwritten");
+        Assert(!BrightnessRhythm.CanRestore(63, 61), "Manual adjustment takes priority");
+        Assert(BrightnessRhythm.CanRestore(61, 61), "Restore the last driven brightness");
         AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: true), 60_000, "Paused delay");
         AssertEqual(BrightnessRhythm.ComputeNextDelayMilliseconds(0, 0, 0, 70, paused: false), 15_000, "Plateau read delay");
 

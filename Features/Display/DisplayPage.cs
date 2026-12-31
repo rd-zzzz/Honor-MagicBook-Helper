@@ -140,12 +140,19 @@ internal sealed class DisplayPage : ControlPanelPage
             else
                 Owner.KeepAwake.Stop("panel");
             if (Owner.KeepAwake.IsActive == desired)
+            {
                 SetApplied(_keepAwakeStatus);
+            }
             else
+            {
+                _updating = true;
+                try { _keepAwakeSwitch.Checked = Owner.KeepAwake.IsActive; }
+                finally { _updating = false; }
                 SetStatus(_keepAwakeStatus, L.T(
                     "Не удалось изменить режим «Не усыплять».",
                     "Could not change keep awake state.",
                     "无法切换保持亮屏状态。"), AppTheme.Danger);
+            }
         };
         section.Controls.Add(_keepAwakeSwitch);
 
@@ -981,10 +988,10 @@ internal sealed class DisplayPage : ControlPanelPage
         }
 
         var missing = new List<string>();
-        if (_batteryRates.Count > 0 && HardwareSettings.HasStoredBatteryRefreshRate
+        if (battery != 0 && _batteryRates.Count > 0 && HardwareSettings.HasStoredBatteryRefreshRate
             && _batteryRates.All(pair => pair.Rate != battery))
             missing.Add($"{L.T("от батареи", "on battery", "电池供电")} {battery} Hz");
-        if (_acRates.Count > 0 && HardwareSettings.HasStoredAcRefreshRate
+        if (ac != 0 && _acRates.Count > 0 && HardwareSettings.HasStoredAcRefreshRate
             && _acRates.All(pair => pair.Rate != ac))
             missing.Add($"{L.T("от сети", "on AC", "接通电源")} {ac} Hz");
         _savedUnavailable.Text = missing.Count == 0

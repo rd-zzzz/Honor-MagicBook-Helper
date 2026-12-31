@@ -146,6 +146,16 @@ internal static partial class VerifyMain
             })
         };
         var serializedBackup = Adl.SerializeBackup(backupEntries);
+        Assert(Adl.TryLoadOriginals(() => throw new FileNotFoundException(), out var empty) && empty.Count == 0,
+            "A fresh install has no saved displays");
+        var disk = serializedBackup;
+        foreach (var read in new Func<byte[]>[] { () => throw new IOException(), () => throw new UnauthorizedAccessException(), () => [1] })
+        {
+            if (Adl.TryLoadOriginals(read, out _))
+                disk = [];
+            Assert(Adl.TryLoadOriginals(() => disk, out var recovered) && recovered.Count == 2,
+                "Transient and malformed reads cannot replace the original backup");
+        }
         Assert(Adl.TryDeserializeBackup(serializedBackup, out var parsedBackup) && parsedBackup.Count == 2,
             "ADL white-point backup round-trips");
         AssertEqual(parsedBackup[0].AdapterIndex, 1, "Backup adapter index round-trips");

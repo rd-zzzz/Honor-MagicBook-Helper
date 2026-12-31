@@ -46,10 +46,7 @@ internal static class BrightnessController
         _brightness.Get(); // refresh CurrentBrightness
         var current = Convert.ToInt32(_brightness["CurrentBrightness"]);
         var target = (byte)Math.Clamp(current + delta, 0, 100);
-        foreach (var monitor in _methods)
-            monitor.InvokeMethod("WmiSetBrightness", new object[] { 0u, target });
-
-        return target;
+        return Set(target) ? target : -1;
     }
 
     /// <summary>The current level in percent, or null when the panel does not report one.</summary>

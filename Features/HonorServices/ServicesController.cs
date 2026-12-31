@@ -493,6 +493,11 @@ internal static partial class HonorServicesController
         // SV-F02: give SCM a bounded moment to leave STOP_PENDING after leftover processes are gone
         // before deciding whether a slow service truly settled at Stopped.
         WaitForServicesStopped(names, 3000);
+        if (remaining >= 0 && roots.Count > 0)
+        {
+            remaining = RemainingMatching(roots, false, KnownComponentProcessNames, null).Count;
+            processesOk = remaining == 0;
+        }
         var handled = 0;
         var allDisabled = true;
         var allStopped = true;
@@ -575,6 +580,11 @@ internal static partial class HonorServicesController
         // The service only reaches Stopped after its process is gone; give the
         // SCM a moment to update the record before judging the outcome.
         WaitForServicesStopped(SecurityServiceNames, 3000);
+        remaining = RemainingMatching(roots, true, KnownSecurityProcessNames, targetPids);
+        // A name alone is insufficient to terminate a process. Report uncertainty
+        // instead of claiming the component is absent when ownership is unknown.
+        if (remaining.Count == 0 && AnyProcessRunning(KnownSecurityProcessNames))
+            remaining.Add("unverified process identity");
 
         foreach (var item in remaining)
             AppLog.Error($"QiAnXin process {item} is still running after the kill attempts");
@@ -810,7 +820,14 @@ internal static partial class HonorServicesController
             if (path is not null)
             {
                 var kept = !includeKept && IsKeptProcessPath(path);
-                if (!kept && (IsUnder(path, roots) || fallbackMatch))
+                // With no install roots and no captured service PID, a readable known
+                // process name is the only ownership hint left; do not ignore it just
+                // because its binary path is readable.
+                var knownNameOnly = roots.Count == 0
+                    && (fallbackIds is null || fallbackIds.Count == 0)
+                    && fallbackNames is not null
+                    && IsKnownName(process.ProcessName, fallbackNames);
+                if (!kept && (IsUnder(path, roots) || fallbackMatch || knownNameOnly))
                 {
                     result.Add((process, path));
                     continue;

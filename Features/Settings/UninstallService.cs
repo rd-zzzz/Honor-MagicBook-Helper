@@ -47,6 +47,25 @@ internal static class UninstallService
 
     internal static async Task<UninstallOutcome> RemoveRegistrationAsync()
     {
+        var lease = MaintenanceGate.TryEnter(cleanup: true);
+        if (lease is null)
+            return UninstallOutcome.Busy;
+        var removed = false;
+        try
+        {
+            var result = await RemoveRegistrationCoreAsync();
+            removed = result == UninstallOutcome.Removed;
+            return result;
+        }
+        finally
+        {
+            if (!removed)
+                lease.Dispose();
+        }
+    }
+
+    private static async Task<UninstallOutcome> RemoveRegistrationCoreAsync()
+    {
         // Deleting the task or removing state while a hardware command, self-update or
         // driver transfer is in flight would race with its backup, staging or result files.
         if (IsWorkInFlight())
@@ -150,9 +169,9 @@ internal static class UninstallService
         if (!_removeState)
             return;
 
-        if (ApplicationUpdateService.IsApplying || DriverTransferService.HasActiveTransfer())
+        if (IsWorkInFlight())
         {
-            AppLog.Info("Skipping application state removal because an update or driver transfer is still active");
+            AppLog.Info("Skipping application state removal because work is still active");
             _removeState = false;
             return;
         }

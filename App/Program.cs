@@ -93,6 +93,7 @@ internal static class Program
             // card has already asked the person before the command was sent.
             "--enable-diagnostic-policy" => Interactive(AlsoRegister(EnableDiagnosticPolicy), value),
             PrivilegedHardware.PowerUnlockTaskArgument => Silent(setting => ApplyPowerUnlock(setting, power), value),
+            PrivilegedHardware.ScheduledBacklightElevation => Interactive(AlsoRegister(ApplyKeyboardBacklight), value),
             "--apply-keyboard-backlight" => Silent(ApplyKeyboardBacklight, value),
             "--apply-keyboard-backlight-timeout" => Silent(ApplyKeyboardBacklightTimeout, value),
             "--apply-fn-lock" => Silent(ApplyFnLock, value),
@@ -678,6 +679,10 @@ internal static class Program
     private static bool RemovePrivilegedTask(string? _)
     {
         PrivilegedHardware.RemoveRegistered();
+        // The installed directory may be protected (Program Files); removing legacy
+        // update backups needs this elevated pass because the tray's later cleanup
+        // cannot delete them as a standard user.
+        ApplicationUpdateService.RemoveInstalledBackups();
         return RevokePrivilegedGrantsBestEffort();
     }
 

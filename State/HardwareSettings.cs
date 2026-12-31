@@ -279,8 +279,42 @@ internal static class HardwareSettings
         set => WriteString(OverviewTilesValue, value);
     }
 
+    // Acquire before Gate and only for synchronous registry operations. This lock
+    // must never span a WMI call, UI notification or await.
+    private static readonly Mutex SnapshotMutex = new(false, @"Local\HonorMagicBookHelper.SensorSnapshot");
+
+    internal readonly struct SnapshotLease : IDisposable
+    {
+        public void Dispose() => SnapshotMutex.ReleaseMutex();
+    }
+
+    internal static SnapshotLease LockSnapshot()
+    {
+        try
+        {
+            if (!SnapshotMutex.WaitOne(5000))
+                throw new TimeoutException("Timed out waiting for the sensor snapshot lock");
+        }
+        catch (AbandonedMutexException) { }
+        return new SnapshotLease();
+    }
+
     internal static void RewriteSensorSnapshot(Func<string?, string?> update)
     {
+        SnapshotLease lease;
+        try
+        {
+            lease = LockSnapshot();
+        }
+        catch (TimeoutException exception)
+        {
+            // A successful hardware write must not be reported as failed just because the
+            // cross-process snapshot patch could not be applied in time.
+            AppLog.Error("Could not acquire the sensor snapshot lock; skipping the rewrite", exception);
+            return;
+        }
+
+        using (lease)
         lock (Gate)
         {
             Retry(key =>
@@ -1154,6 +1188,7 @@ internal static class HardwareSettings
     private static void WriteEnum<T>(string name, T? value) where T : struct, Enum
         => WriteString(name, value?.ToString());
 
-    private static T? ParseEnum<T>(string? value) where T : struct, Enum
-        => Enum.TryParse<T>(value, out var parsed) && Enum.IsDefined(parsed) ? parsed : null;
+    internal static T? ParseEnum<T>(string? value) where T : struct, Enum
+        => value is not null && !value.Contains(',') && Enum.TryParse<T>(value, out var parsed)
+            && Enum.IsDefined(parsed) ? parsed : null;
 }

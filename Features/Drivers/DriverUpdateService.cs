@@ -232,7 +232,13 @@ internal sealed partial class DriverUpdateService
             (siteComponents, siteUpdates, siteVersions, supportStatus) = await supportSiteTask;
         }
         var siteCheckComplete = supportStatus is DriverSupportStatus.Skipped or DriverSupportStatus.Matched;
-        var (availableSiteUpdates, _) = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
+        var (availableSiteUpdates, unverifiedSite) = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
+        if (unverifiedSite || availableSiteUpdates.Count < siteUpdates.Count)
+        {
+            siteCheckComplete = false;
+            if (supportStatus == DriverSupportStatus.Matched)
+                supportStatus = DriverSupportStatus.Incomplete;
+        }
         // When several packages map to the same component, prefer one whose version
         // can be compared with the installed driver (and for cameras, prefer the
         // matching branch or newest release date so an older higher-numbered branch
@@ -270,6 +276,12 @@ internal sealed partial class DriverUpdateService
             availableApiUpdates.Select(update => update.Component.Id),
             siteVersions.Keys,
             availableSiteUpdates.Select(update => update.Component.Id));
+        foreach (var missing in apiUpdates.Concat(siteUpdates).Select(item => item.Component.Id)
+                     .Except(updates.Select(item => item.Component.Id)))
+        {
+            answeredIds.Remove(missing);
+            availableVersions.Remove(missing);
+        }
         return new DriverCheckResult(
             components, updates, availableVersions, siteCheckComplete, platformSucceeded, answeredIds,
             platformStatus, supportStatus);
@@ -460,6 +472,8 @@ internal sealed partial class DriverUpdateService
                         + $"{group.Updates[0].Version} returned {(int)response.StatusCode}");
                     return Array.Empty<DriverUpdate>();
                 }
+                if (!response.IsSuccessStatusCode)
+                    Interlocked.Exchange(ref unverified, 1);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -1331,13 +1345,12 @@ internal sealed partial class DriverUpdateService
             if (!TryInt(item, "componentID", out var id) || !byId.TryGetValue(id, out var component))
                 continue;
             var version = Text(item, "version") ?? Text(item, "name") ?? string.Empty;
-            if (!string.IsNullOrWhiteSpace(version)
-                && (!availableVersions.TryGetValue(id, out var availableVersion)
-                    || CompareVersions(version, availableVersion) > 0))
-                availableVersions[id] = version;
             var url = Text(item, "url") ?? string.Empty;
             if (string.IsNullOrWhiteSpace(version) || string.IsNullOrWhiteSpace(url))
                 continue;
+            if (!availableVersions.TryGetValue(id, out var availableVersion)
+                || CompareVersions(version, availableVersion) > 0)
+                availableVersions[id] = version;
             _ = long.TryParse(Text(item, "size"), out var size);
             result.Add(new DriverUpdate(component, version, Text(item, "versionID") ?? string.Empty,
                 url, size, Text(item, "sha256") ?? Text(item, "hash"),
@@ -1411,7 +1424,7 @@ internal sealed partial class DriverUpdateService
                 if (result.Incomplete)
                 {
                     hadFailure = true;
-                    break;
+                    continue;
                 }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -2283,8 +2296,8 @@ internal sealed partial class DriverUpdateService
     private static MachineIdentity ReadMachineIdentity()
     {
         using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\HONOR\BIOS");
-        var deviceName = Convert.ToString(key?.GetValue("DeviceTypeEx"));
-        var cVersion = Convert.ToString(key?.GetValue("CVersion"));
+        var deviceName = NonPlaceholderIdentity(Convert.ToString(key?.GetValue("DeviceTypeEx")));
+        var cVersion = NonPlaceholderIdentity(Convert.ToString(key?.GetValue("CVersion")));
         var identifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         AddIdentity(identifiers, deviceName);
         AddIdentity(identifiers, cVersion);
@@ -2293,8 +2306,8 @@ internal sealed partial class DriverUpdateService
             "SELECT Model, SystemFamily, SystemSKUNumber, TotalPhysicalMemory FROM Win32_ComputerSystem");
         using var systemResults = systemSearcher.Get();
         var system = systemResults.Cast<ManagementObject>().FirstOrDefault();
-        var systemModel = Convert.ToString(system?["Model"]);
-        var systemSku = Convert.ToString(system?["SystemSKUNumber"]);
+        var systemModel = NonPlaceholderIdentity(Convert.ToString(system?["Model"]));
+        var systemSku = NonPlaceholderIdentity(Convert.ToString(system?["SystemSKUNumber"]));
         AddIdentity(identifiers, systemModel);
         AddIdentity(identifiers, Convert.ToString(system?["SystemFamily"]));
         AddIdentity(identifiers, systemSku);
@@ -2333,6 +2346,11 @@ internal sealed partial class DriverUpdateService
             (int)Math.Round(memoryBytes / 1024d / 1024d / 1024d),
             identifiers.ToList());
     }
+
+    internal static string? NonPlaceholderIdentity(string? value)
+        => value?.Trim() is { Length: > 0 } text
+            && !text.Equals("To be filled by O.E.M.", StringComparison.OrdinalIgnoreCase)
+            && !text.Equals("Default string", StringComparison.OrdinalIgnoreCase) ? text : null;
 
     private static void AddIdentity(ISet<string> identifiers, string? value)
     {
@@ -2613,8 +2631,8 @@ internal sealed partial class DriverUpdateService
     [GeneratedRegex("VID_[0-9A-F]{4}&PID_[0-9A-F]{4}", RegexOptions.IgnoreCase)]
     private static partial Regex VidPidPattern();
 
-    private static string? Text(JsonElement element, string name)
-        => element.TryGetProperty(name, out var value) ? value.ToString() : null;
+    internal static string? Text(JsonElement element, string name)
+        => element.TryGetProperty(name, out var value) && value.ToString().Trim() is { Length: > 0 } text ? text : null;
 
     private static bool TryInt(JsonElement element, string name, out int value)
         => int.TryParse(Text(element, name), out value);

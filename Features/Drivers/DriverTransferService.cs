@@ -71,7 +71,8 @@ internal sealed record DriverTransferResult(
     int PackageCount,
     bool RebootRequired,
     string? Error,
-    DateTime? WrittenAtUtc = null);
+    DateTime? WrittenAtUtc = null,
+    bool IsInterim = false);
 
 /// <summary>
 /// Export and import of third-party Windows drivers through pnputil.
@@ -335,7 +336,7 @@ internal static class DriverTransferService
             return false;
 
         // Guard against PID reuse: a recycled PID starts well after the lock was written.
-        return Math.Abs((liveStart.Value - startedAtUtc).TotalMinutes) < 2;
+        return Math.Abs((liveStart.Value - startedAtUtc).TotalSeconds) <= 1;
     }
 
     internal static bool ShouldAcceptResult(
@@ -725,7 +726,7 @@ internal static class DriverTransferService
     internal static Task<DriverTransferResult> StartRestoreAsync(string sourcePath)
         => StartManagedTransferAsync(DriverTransferOperation.Restore, ImportArgument, sourcePath);
 
-    private static Task<DriverTransferResult> StartManagedTransferAsync(
+    private static async Task<DriverTransferResult> StartManagedTransferAsync(
         DriverTransferOperation operation,
         string argument,
         string path)
@@ -736,12 +737,16 @@ internal static class DriverTransferService
             "A previous driver transfer is still running. Wait for it to finish.",
             "上一次驱动程序传输仍在运行，请等待其完成。");
 
+        using var lease = MaintenanceGate.TryEnter();
+        if (lease is null)
+            return new DriverTransferResult(false, 0, false, MaintenanceGate.BusyMessage);
+
         // Check cross-process lock and active handle before claiming the in-process slot.
         if (HasActiveTransfer() || !StateTracker.TryBegin(runId, operation, path, out _))
-            return Task.FromResult(new DriverTransferResult(false, 0, false, busyMessage));
+            return new DriverTransferResult(false, 0, false, busyMessage);
 
         NotifyStateChanged();
-        return Task.Run(() => RunManagedTransferAsync(runId, argument, path));
+        return await Task.Run(() => RunManagedTransferAsync(runId, argument, path)).ConfigureAwait(false);
     }
 
     private static async Task<DriverTransferResult> RunManagedTransferAsync(
@@ -798,7 +803,7 @@ internal static class DriverTransferService
                 var timeoutResult = new DriverTransferResult(false, 0, false, L.T(
                     "Операция продолжается в фоне, результат обновится после завершения.",
                     "Still running in the background; the result will update when it finishes.",
-                    "仍在后台继续处理，完成后会自动更新结果。"));
+                    "仍在后台继续处理，完成后会自动更新结果。"), IsInterim: true);
                 // Keep polling and monitoring the live child until it exits so the UI receives its real outcome.
                 if (StateTracker.TryMarkTimedOut(runId, timeoutResult, out _))
                     NotifyStateChanged();

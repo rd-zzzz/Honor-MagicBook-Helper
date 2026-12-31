@@ -293,6 +293,11 @@ internal static partial class VerifyMain
 
     private static void VerifyMraCatalogAndBoundaries()
     {
+        Assert(DriverUpdateService.NonPlaceholderIdentity(" Default string ") is null, "Skip OEM placeholders");
+        using var missingFields = System.Text.Json.JsonDocument.Parse("""{"a":null,"b":" ","c":5}""");
+        Assert(DriverUpdateService.Text(missingFields.RootElement, "a") is null
+            && DriverUpdateService.Text(missingFields.RootElement, "b") is null, "Missing catalog metadata permits fallback");
+        AssertEqual(DriverUpdateService.Text(missingFields.RootElement, "c"), "5", "Numeric metadata retained");
         var catalog = new Catalog.SupportProduct[]
         {
             new("OFFE_MRA_U5_24", "HONOR MagicBook Art 14 2024 MRA-W5651 Intel Core Ultra 5 125H 16GB"),

@@ -139,6 +139,8 @@ internal static class HardwareSensorController
         if (patch is not null)
             snapshot = patch(snapshot);
 
+        _ = HardwareCapabilitiesReader.GetCurrentIdentity();
+        using var lease = HardwareSettings.LockSnapshot();
         var revisionChanged = HardwareSettings.CurrentStateRevision != startRevision;
         if (revisionChanged)
         {
@@ -190,6 +192,10 @@ internal static class HardwareSensorController
             HardwareSettings.LidOpenPowerOn = lidOpen;
     }
 
+    internal static HardwareSensorSnapshot WithPerformanceSetting(HardwareSensorSnapshot snapshot, bool enabled)
+        => snapshot.PerformanceMode == HunterMode ? snapshot
+            : snapshot with { PerformanceMode = enabled ? PerformanceMode : SmartMode };
+
     internal static HardwareSensorSnapshot ReconcileSnapshotWithRegistry(
         HardwareSensorSnapshot snapshot,
         bool hunterActive,
@@ -224,8 +230,8 @@ internal static class HardwareSensorController
         {
             KeyboardBacklightMode = cached.KeyboardBacklightMode ?? snapshot.KeyboardBacklightMode,
             KeyboardBacklightTimeout = cached.KeyboardBacklightTimeout ?? snapshot.KeyboardBacklightTimeout,
-            ChargeStart = cached.ChargeStart ?? snapshot.ChargeStart,
-            ChargeEnd = cached.ChargeEnd ?? snapshot.ChargeEnd,
+            ChargeStart = cached is { ChargeStart: not null, ChargeEnd: not null } ? cached.ChargeStart : snapshot.ChargeStart,
+            ChargeEnd = cached is { ChargeStart: not null, ChargeEnd: not null } ? cached.ChargeEnd : snapshot.ChargeEnd,
             PerformanceMode = cached.PerformanceMode ?? snapshot.PerformanceMode,
             FnLockMode = cached.FnLockMode ?? snapshot.FnLockMode,
             LidOpenPowerOn = cached.LidOpenPowerOn ?? snapshot.LidOpenPowerOn
@@ -544,7 +550,7 @@ internal static class HardwareSensorController
             var outcome = start.HasValue && end.HasValue
                 ? HardwareProbeOutcome.Supported
                 : HardwareProbeOutcome.Unavailable;
-            return (start, end, outcome);
+            return outcome == HardwareProbeOutcome.Supported ? (start, end, outcome) : (null, null, outcome);
         }
         catch (HonorWmiCommandException)
         {

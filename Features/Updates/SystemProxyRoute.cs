@@ -165,7 +165,7 @@ internal sealed class SystemProxyRoute : IWebProxy
         {
             using var client = new TcpClient();
             using var deadline = new CancellationTokenSource(timeout);
-            await client.ConnectAsync(proxy.Host, proxy.Port, deadline.Token).ConfigureAwait(false);
+            await client.ConnectAsync(proxy.DnsSafeHost, proxy.Port, deadline.Token).ConfigureAwait(false);
             return client.Connected;
         }
         catch (Exception)

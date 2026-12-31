@@ -60,6 +60,67 @@ internal static class AppLog
 
     internal static void TryRotateLog(string filePath, long maxFileSize)
     {
+        // A privileged writer can rotate the same archive while the tray is logging.
+        // Try to open first and create with an explicit Users-visible DACL so whichever
+        // integrity level creates the object, both sides can still write their log line.
+        Mutex? mutex = null;
+        var acquired = false;
+        try
+        {
+            mutex = OpenOrCreateRotationMutex();
+            if (mutex is null)
+                return;
+            try
+            {
+                acquired = mutex.WaitOne(1000);
+            }
+            catch (AbandonedMutexException)
+            {
+                acquired = true;
+            }
+            if (!acquired)
+                return;
+            RotateLocked(filePath, maxFileSize);
+        }
+        catch (Exception)
+        {
+            // Rotation is best effort; never let it prevent the current line from being written.
+        }
+        finally
+        {
+            if (acquired)
+            {
+                try { mutex?.ReleaseMutex(); }
+                catch (Exception) { }
+            }
+            mutex?.Dispose();
+        }
+    }
+
+    private static Mutex? OpenOrCreateRotationMutex()
+    {
+        const string name = @"Local\HonorMagicBookHelper.LogRotation";
+        try
+        {
+            if (Mutex.TryOpenExisting(name, out var existing))
+                return existing;
+        }
+        catch (Exception)
+        {
+        }
+
+        try
+        {
+            return new Mutex(false, name);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static void RotateLocked(string filePath, long maxFileSize)
+    {
         var staged = filePath + ".rotating";
         if (File.Exists(staged))
             PromoteStaged(staged, filePath);

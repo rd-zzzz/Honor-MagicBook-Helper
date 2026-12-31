@@ -260,6 +260,10 @@ internal sealed class ApplicationUpdateService
         IProgress<ApplicationUpdateProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        using var lease = MaintenanceGate.TryEnter();
+        if (lease is null || DriverTransferService.HasActiveTransfer())
+            throw new InvalidOperationException(MaintenanceGate.BusyMessage);
+
         if (Interlocked.CompareExchange(ref _applying, 1, 0) != 0)
             throw new InvalidOperationException(L.T(
                 "Обновление уже загружается.",
@@ -656,6 +660,11 @@ internal sealed class ApplicationUpdateService
             : defaultBackupPath;
     }
 
+    internal static bool IsVersionedBackup(string targetPath, string candidate)
+        => candidate.StartsWith(targetPath + ".", StringComparison.OrdinalIgnoreCase)
+            && System.Text.RegularExpressions.Regex.IsMatch(candidate[(targetPath.Length + 1)..],
+                @"^\d+\.\d+\.\d+(?:-[0-9a-f]+)?\.old$");
+
     private static IEnumerable<string> EnumerateBackups(string targetPath)
     {
         var directory = Path.GetDirectoryName(targetPath);
@@ -745,6 +754,12 @@ internal sealed class ApplicationUpdateService
             ? string.Empty
             : $"if (-not (Test-Path -LiteralPath {PsLiteral(targetPath)}) -and (Test-Path -LiteralPath {PsLiteral(restoreBackupPath)})) {{ Move-Item -LiteralPath {PsLiteral(restoreBackupPath)} -Destination {PsLiteral(targetPath)} -Force }};"
                 + $"if (-not (Test-Path -LiteralPath {PsLiteral(targetPath)})) {{ throw 'missing-target' }};";
+        // The running image may still be locked. Keep this rollback copy hidden until
+        // the next elevated replacement and prune only our versioned backup names.
+        var cleanup = string.Concat(EnumerateBackups(targetPath)
+            .Where(path => !string.Equals(path, backupPath, StringComparison.OrdinalIgnoreCase)
+                && IsVersionedBackup(targetPath, path))
+            .Select(path => $"Remove-Item -LiteralPath {PsLiteral(path)} -Force -ErrorAction SilentlyContinue;"));
         var script = "$ErrorActionPreference='Stop';"
             + "try {"
             + restoreClause
@@ -758,7 +773,9 @@ internal sealed class ApplicationUpdateService
             + "throw }"
             + "} catch {"
             + $"Remove-Item -LiteralPath {PsLiteral(tempPath)} -Force -ErrorAction SilentlyContinue;"
-            + "throw }";
+            + "throw };"
+            + $"try {{ $b=Get-Item -LiteralPath {PsLiteral(backupPath)} -Force; $b.Attributes=$b.Attributes -bor [IO.FileAttributes]::Hidden }} catch {{}};"
+            + cleanup;
         var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         var startInfo = new ProcessStartInfo("powershell.exe")
         {
@@ -837,6 +854,23 @@ internal sealed class ApplicationUpdateService
     /// staging area of a driver download that was interrupted or abandoned (the driver
     /// window removes its own directory after saving, this covers the rest).
     /// </summary>
+    internal static void RemoveInstalledBackups()
+    {
+        try
+        {
+            var targetPath = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(targetPath))
+                return;
+            foreach (var leftover in EnumerateBackups(targetPath))
+                TryDeleteFile(leftover);
+            TryDeleteFile(targetPath + TempSuffix);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not remove installed update backups", exception);
+        }
+    }
+
     internal static void RemoveUpdateLeftovers()
     {
         try

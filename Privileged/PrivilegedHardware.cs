@@ -596,6 +596,12 @@ internal static class PrivilegedHardware
         }
     }
 
+    internal const string ScheduledBacklightArgument = "--apply-scheduled-backlight";
+    internal const string ScheduledBacklightElevation = "--apply-scheduled-backlight-elevated";
+
+    internal static Task<bool> TryRunScheduledBacklightAsync(KeyboardBacklightLevel level, Elevation elevation)
+        => Task.Run(() => TryRunTask(elevation, ScheduledBacklightArgument, level.ToString()));
+
     internal static Task<bool> TryRunBacklightTaskAsync(
         KeyboardBacklightLevel level, Elevation elevation = Elevation.Interactive)
         => Task.Run(() => TryRunTask(elevation, "--apply-keyboard-backlight", level.ToString()));
@@ -739,7 +745,9 @@ internal static class PrivilegedHardware
     private static bool TryReadSensorsTask(Elevation elevation)
     {
         var requestId = Guid.NewGuid().ToString("N");
-        if (!TryRunTask(elevation, "--read-sensors", requestId))
+        // Leave room inside the task's PT5M limit for pickup, result publication and the
+        // snapshot wait below; the body's nominal WMI budget is about 200 seconds.
+        if (!TryRunTask(elevation, "--read-sensors", requestId, resultTimeoutMilliseconds: 280_000))
             return false;
 
         return WaitFor(
@@ -954,7 +962,10 @@ internal static class PrivilegedHardware
     {
         switch (argument)
         {
-            case "--apply-keyboard-backlight" when TryParseDefined<KeyboardBacklightLevel>(value, out var level):
+            case PowerUnlockTaskArgument when bool.TryParse(value, out var performance):
+                return s => HardwareSensorController.WithPerformanceSetting(s, performance);
+
+            case "--apply-keyboard-backlight" or ScheduledBacklightArgument when TryParseDefined<KeyboardBacklightLevel>(value, out var level):
                 return ToBacklightMode(level) is { } m ? s => s with { KeyboardBacklightMode = m } : null;
 
             case "--apply-keyboard-backlight-timeout" when ushort.TryParse(value, out var timeoutSeconds):
@@ -1009,7 +1020,7 @@ internal static class PrivilegedHardware
     {
         switch (argument)
         {
-            case "--apply-keyboard-backlight" when TryParseDefined<KeyboardBacklightLevel>(value, out var level):
+            case "--apply-keyboard-backlight" or ScheduledBacklightArgument when TryParseDefined<KeyboardBacklightLevel>(value, out var level):
                 new KeyboardBacklightController().SetLevel(level);
                 return true;
             case "--apply-keyboard-backlight-timeout" when ushort.TryParse(value, out var seconds):
@@ -1206,9 +1217,15 @@ internal static class PrivilegedHardware
             return false;
         }
 
-        _inFlightArgument = argument;
         try
         {
+            if (MaintenanceGate.CleaningUp)
+            {
+                if (CanElevate(elevation))
+                    throw new HardwareCommandBusyException(MaintenanceGate.BusyMessage);
+                return false;
+            }
+            _inFlightArgument = argument;
             if (!AreTasksAvailable())
                 return CanElevate(elevation) && RunElevatedAndInstall(argument, value);
 
@@ -1219,7 +1236,7 @@ internal static class PrivilegedHardware
             dynamic? folder = null;
             dynamic? task = null;
             dynamic? runningTask = null;
-            var taskStarted = false;
+            var startAttempted = false;
             try
             {
                 // The reservation sits inside the try: it writes the slot before the
@@ -1238,8 +1255,9 @@ internal static class PrivilegedHardware
                     return false;
                 HardwareSettings.HardwareCommandResult = null;
                 _lastTaskArgument = argument;
+                // COM may lose the reply after the scheduler has already launched the worker.
+                startAttempted = true;
                 runningTask = task.Run(null);
-                taskStarted = true;
 
                 if (!WaitForPickup(command, elevation))
                 {
@@ -1266,8 +1284,8 @@ internal static class PrivilegedHardware
             {
                 _tasksVerified = false;
                 AppLog.Error($"Could not run privileged hardware command: {argument} {value}", exception);
-                if (taskStarted)
-                    return ResolveMissingResult(elevation, withdrawn: false);
+                if (startAttempted)
+                    return ResolveMissingResult(elevation, ReleasePendingCommand(requestId));
                 if (CanElevate(elevation))
                 {
                     ReleasePendingCommand(requestId);
@@ -1506,7 +1524,7 @@ internal static class PrivilegedHardware
     /// </summary>
     internal static bool IsCommandPending(bool failClosedOnTaskQueryError = true)
     {
-        if (Volatile.Read(ref _activeElevatedFallbackCount) > 0)
+        if (_inFlightArgument is not null || Volatile.Read(ref _activeElevatedFallbackCount) > 0)
             return true;
 
         if (!string.IsNullOrEmpty(HardwareSettings.PendingHardwareCommand))
@@ -1735,9 +1753,12 @@ internal static class PrivilegedHardware
     private static int _activeElevatedFallbackCount;
 
     internal static string ResolveElevationArgument(string argument)
-        => argument == PowerUnlockTaskArgument
-            ? PowerUnlockElevationArgument
-            : argument.Replace("--apply-", "--set-", StringComparison.Ordinal);
+        => argument switch
+        {
+            PowerUnlockTaskArgument => PowerUnlockElevationArgument,
+            ScheduledBacklightArgument => ScheduledBacklightElevation,
+            _ => argument.Replace("--apply-", "--set-", StringComparison.Ordinal)
+        };
 
     internal static void CheckElevatedPerformanceResult(string argument, int exitCode)
     {

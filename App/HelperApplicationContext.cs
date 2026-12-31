@@ -271,7 +271,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         _callNoiseSync.Start();
         // The tray menu asks whether a touchpad is present every time it opens - let
         // the answer already be in the cache by the moment the user clicks the icon.
-        TouchpadHapticsController.IsSupported();
+        TouchpadVendorLink.IsSupported();
         // The pressure level, vibration level and gestures live in the touchpad firmware
         // and are reset on reboot.
         TouchpadPressureController.Reapply();
@@ -756,7 +756,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule, _winKeyLock,
             (title, icon) => ShowNotification(title, icon));
 
-        if (TouchpadHapticsController.IsSupported())
+        if (TouchpadVendorLink.IsSupported())
         {
             var touchpadSub = menu.AddSubMenu(
                 L.T("Тачпад", "Touchpad", "触控板"));

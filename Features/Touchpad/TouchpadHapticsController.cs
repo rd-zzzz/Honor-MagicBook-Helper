@@ -14,7 +14,7 @@ internal enum TouchpadHapticsLevel
 /// </summary>
 internal static class TouchpadHapticsController
 {
-    internal static bool IsSupported() => TouchpadVendorLink.IsSupported();
+    internal static bool IsSupported() => TouchpadVendorLink.SupportsForcePadFeel;
 
     /// <summary>
     /// Applies the level to the touchpad firmware. Throws if the device
@@ -29,6 +29,9 @@ internal static class TouchpadHapticsController
     /// </summary>
     internal static void Reapply()
     {
+        if (!TouchpadVendorLink.SupportsForcePadFeel)
+            return;
+
         var level = HardwareSettings.TouchpadHaptics;
         if (level is null)
             return;

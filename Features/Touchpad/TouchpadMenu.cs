@@ -9,17 +9,22 @@ internal static class TouchpadMenu
 {
     internal static void Build(NativePopupMenu menu)
     {
-        menu.AddItem(L.T("Чувствительность нажатия", "Press sensitivity", "按压灵敏度"), null, enabled: false);
-        TouchpadPressureMenu.Build(menu);
+        var hasFeel = TouchpadVendorLink.SupportsForcePadFeel;
+        if (hasFeel)
+        {
+            menu.AddItem(L.T("Чувствительность нажатия", "Press sensitivity", "按压灵敏度"), null, enabled: false);
+            TouchpadPressureMenu.Build(menu);
 
-        menu.AddSeparator();
+            menu.AddSeparator();
 
-        menu.AddItem(L.T("Интенсивность вибрации", "Vibration strength", "振动强度"), null, enabled: false);
-        TouchpadHapticsMenu.Build(menu);
+            menu.AddItem(L.T("Интенсивность вибрации", "Vibration strength", "振动强度"), null, enabled: false);
+            TouchpadHapticsMenu.Build(menu);
+        }
 
         if (TouchpadGesturesController.All.Any(TouchpadVendorLink.IsGestureSupported))
         {
-            menu.AddSeparator();
+            if (hasFeel)
+                menu.AddSeparator();
 
             menu.AddItem(L.T("Жесты тачпада", "Touchpad gestures", "触控板手势"), null, enabled: false);
             TouchpadGesturesMenu.Build(menu);

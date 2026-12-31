@@ -11,8 +11,9 @@ internal sealed class TouchpadPage : ControlPanelPage
     private readonly List<(TouchpadHapticsLevel Level, RadioButton Button)> _hapticsButtons = [];
     // The sections are built by methods, so the fields are not readonly; each one is
     // assigned once, and only if the hardware is supported.
-    private Label _feelDefault = null!;
-    private Label _feelStatus = null!;
+    private bool _hasFeelSection;
+    private Label? _feelDefault;
+    private Label? _feelStatus;
     private Card? _touchpadCard;
     private readonly List<Control> _gestureControls = [];
     private TouchpadEdgeGesture[] _builtGestures = [];
@@ -34,7 +35,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         BuildHeader(
             L.T("Сенсорный ввод", "Touch", "触控"));
 
-        var hasTouchpad = TouchpadHapticsController.IsSupported();
+        var hasTouchpad = TouchpadVendorLink.IsSupported();
         var hasTouchscreen = TouchscreenController.IsSupported();
 
         if (hasTouchpad)
@@ -44,7 +45,13 @@ internal sealed class TouchpadPage : ControlPanelPage
             // instead of a second border.
             var card = CreateCard();
             _touchpadCard = card;
-            BuildFeelSection(card);
+            AddSectionHeader(card,
+                L.T("Тачпад", "Touchpad", "触控板"),
+                null,
+                out _, PanelIcon.Touchpad);
+            _hasFeelSection = TouchpadVendorLink.SupportsForcePadFeel;
+            if (_hasFeelSection)
+                BuildFeelSection(card);
             RebuildGestureSection();
         }
 
@@ -89,13 +96,6 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     private void BuildFeelSection(Card card)
     {
-        // The card holds both feel and gestures, so the section header names the device
-        // symmetrically with the Touchscreen card below.
-        AddSectionHeader(card,
-            L.T("Тачпад", "Touchpad", "触控板"),
-            null,
-            out _, PanelIcon.Touchpad);
-
         var pressureChoices = new List<RadioButton>();
         foreach (var (level, ru, en, zh) in new[]
                  {
@@ -190,7 +190,8 @@ internal sealed class TouchpadPage : ControlPanelPage
         if (supported.Length > 0)
         {
             var existing = _touchpadCard.Controls.Cast<Control>().ToHashSet();
-            _touchpadCard.Controls.Add(CreateRule());
+            if (_hasFeelSection)
+                _touchpadCard.Controls.Add(CreateRule());
             BuildGestureSection(_touchpadCard, supported);
             _gestureControls.AddRange(
                 _touchpadCard.Controls.Cast<Control>().Where(control => !existing.Contains(control)));
@@ -300,21 +301,24 @@ internal sealed class TouchpadPage : ControlPanelPage
         _refreshPending = false;
         _updating = true;
 
-        var pressure = HardwareSettings.TouchpadPressure;
-        foreach (var (level, button) in _pressureButtons)
-            button.Checked = pressure == level;
-
-        var haptics = HardwareSettings.TouchpadHaptics;
-        foreach (var (level, button) in _hapticsButtons)
-            button.Checked = haptics == level;
-        if (_feelDefault is not null)
+        if (_hasFeelSection)
         {
-            _feelDefault.Text = pressure is null || haptics is null
-                ? L.T("Невыбранное значение остаётся заводским.",
-                    "An unselected value keeps the factory setting.",
-                    "未选的项保持出厂设置。")
-                : string.Empty;
-            _feelDefault.Visible = _feelDefault.Text.Length > 0;
+            var pressure = HardwareSettings.TouchpadPressure;
+            foreach (var (level, button) in _pressureButtons)
+                button.Checked = pressure == level;
+
+            var haptics = HardwareSettings.TouchpadHaptics;
+            foreach (var (level, button) in _hapticsButtons)
+                button.Checked = haptics == level;
+            if (_feelDefault is not null)
+            {
+                _feelDefault.Text = pressure is null || haptics is null
+                    ? L.T("Невыбранное значение остаётся заводским.",
+                        "An unselected value keeps the factory setting.",
+                        "未选的项保持出厂设置。")
+                    : string.Empty;
+                _feelDefault.Visible = _feelDefault.Text.Length > 0;
+            }
         }
         RebuildGestureSection();
         SynchronizeGesture(TouchpadEdgeGesture.Brightness, _brightnessGesture);
@@ -387,6 +391,8 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     private async Task ApplyPressureAsync(TouchpadPressureSensitivity level)
     {
+        if (!_hasFeelSection || _feelStatus is null)
+            return;
         if (_busy)
         {
             RestorePressureButtons(HardwareSettings.TouchpadPressure);
@@ -430,6 +436,8 @@ internal sealed class TouchpadPage : ControlPanelPage
 
     private async Task ApplyHapticsAsync(TouchpadHapticsLevel level)
     {
+        if (!_hasFeelSection || _feelStatus is null)
+            return;
         if (_busy)
         {
             RestoreHapticsButtons(HardwareSettings.TouchpadHaptics);

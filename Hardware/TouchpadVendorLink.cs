@@ -98,8 +98,27 @@ internal static class TouchpadVendorLink
     internal static readonly (ushort Vendor, ushort Product)[] SupportedDevices =
     [
         (0x27C6, 0x0F9A),
-        (0x35CC, 0x0104)
+        (0x35CC, 0x0104),
+        // 2026 HONOR touchpad generation (e.g. WIN H7 / NWB2-G, ACPI\BLTP785): COL04 vendor
+        // collection with 33-byte reports and report ID 0x0E. The edge gesture subcommands
+        // 0x07-0x0A match the older layout; press sensitivity and haptics are only exposed
+        // for the 9-byte force-pad layout.
+        (0x347D, 0x7853)
     ];
+
+    /// <summary>
+    /// True for the 9-byte force-pad layout that carries press sensitivity (0x01) and
+    /// haptic strength (0x02). The newer 33-byte generation has the same report ID and
+    /// edge gesture commands but not those two subcommands.
+    /// </summary>
+    internal static bool SupportsForcePadFeel
+        => FindDevice() is { } device && IsForcePadReportLength(device.OutputReportLength);
+
+    internal static bool IsForcePadReportLength(int outputReportLength)
+        => outputReportLength is > 0 and <= DefaultReportLength;
+
+    internal static bool UsesSetOutputReport(int outputReportLength)
+        => outputReportLength > DefaultReportLength;
 
     // Enumerating HID devices opens a handle to every device in the system and
     // costs tens of milliseconds, yet the touchpad is queried on every tray menu
@@ -484,6 +503,24 @@ internal static class TouchpadVendorLink
         report[1] = command;
         report[2] = value;
 
+        // The 33-byte 2026 generation rejects WriteFile with ERROR_INVALID_PARAMETER for
+        // the same buffer that HidD_SetOutputReport accepts (verified on VID_347D:7853).
+        // The 9-byte force pad keeps the original WriteFile path.
+        if (UsesSetOutputReport(device.OutputReportLength))
+        {
+            if (!NativeMethods.HidD_SetOutputReport(handle, report, report.Length))
+            {
+                error = new Win32Exception(Marshal.GetLastWin32Error(), L.T(
+                    "Не удалось записать настройку в тачпад.",
+                    "Could not write the setting to the touchpad.",
+                    "设置未能写入触控板。"));
+                return false;
+            }
+
+            error = null!;
+            return true;
+        }
+
         if (!NativeMethods.WriteFile(handle, report, (uint)report.Length, out var written, IntPtr.Zero))
         {
             error = new Win32Exception(Marshal.GetLastWin32Error(), L.T(
@@ -508,7 +545,7 @@ internal static class TouchpadVendorLink
     }
 
     private static SafeFileHandle Open(string path) => NativeMethods.CreateFile(
-        path, NativeMethods.GenericWrite,
+        path, NativeMethods.GenericRead | NativeMethods.GenericWrite,
         NativeMethods.FileShareRead | NativeMethods.FileShareWrite,
         IntPtr.Zero, NativeMethods.OpenExisting, 0, IntPtr.Zero);
 

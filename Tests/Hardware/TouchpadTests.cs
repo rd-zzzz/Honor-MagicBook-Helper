@@ -28,6 +28,14 @@ internal static partial class VerifyMain
         AssertEqual(merged.Length, 3, "MergeCandidates preserves order and deduplicates");
         AssertEqual(merged[0], ((ushort)0x1111, (ushort)0x2222), "Registry candidate stays ahead of fallback");
 
+        Assert(VendorLink.SupportedDevices.Contains(((ushort)0x347D, (ushort)0x7853)),
+            "2026 33-byte touchpad VID/PID is registered");
+        Assert(VendorLink.IsForcePadReportLength(9), "9-byte report supports force-pad feel");
+        Assert(!VendorLink.IsForcePadReportLength(0), "0-byte report does not support force-pad feel");
+        Assert(!VendorLink.IsForcePadReportLength(33), "33-byte report hides force-pad feel");
+        Assert(!VendorLink.UsesSetOutputReport(9), "9-byte report keeps WriteFile path");
+        Assert(VendorLink.UsesSetOutputReport(33), "33-byte report uses HidD_SetOutputReport");
+
         // Live ZQC-P capture of 0E F0 00 response.
         var zqcpReport = ZqcGestureReport();
         var zqcpIds = VendorLink.DecodeSupportedGestureIds(zqcpReport);

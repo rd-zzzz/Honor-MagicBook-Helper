@@ -264,6 +264,12 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool HidD_FreePreparsedData(IntPtr data);
 
+    // Used by the 33-byte 2026 touchpad generation: WriteFile rejects its report with
+    // ERROR_INVALID_PARAMETER while HidD_SetOutputReport accepts the same 33-byte buffer.
+    [LibraryImport("hid.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool HidD_SetOutputReport(SafeFileHandle device, [In] byte[] report, int reportLength);
+
     [DllImport("hid.dll")]
     internal static extern int HidP_GetCaps(IntPtr data, out HidpCaps caps);
 

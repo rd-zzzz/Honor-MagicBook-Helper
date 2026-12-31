@@ -21,7 +21,7 @@ internal enum TouchpadPressureSensitivity : byte
 /// </summary>
 internal static class TouchpadPressureController
 {
-    internal static bool IsSupported() => TouchpadVendorLink.IsSupported();
+    internal static bool IsSupported() => TouchpadVendorLink.SupportsForcePadFeel;
 
     /// <summary>
     /// Applies the level to the touchpad firmware. Throws if the device
@@ -36,6 +36,9 @@ internal static class TouchpadPressureController
     /// </summary>
     internal static void Reapply()
     {
+        if (!TouchpadVendorLink.SupportsForcePadFeel)
+            return;
+
         var level = HardwareSettings.TouchpadPressure;
         if (level is null)
             return;

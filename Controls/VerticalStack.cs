@@ -51,7 +51,7 @@ internal class VerticalStack : Panel
     /// </summary>
     internal void Arrange()
     {
-        if (_arranging || IsDisposed)
+        if (_arranging || IsDisposed || (IsHandleCreated && !Visible))
             return;
 
         _arranging = true;
@@ -127,6 +127,13 @@ internal class VerticalStack : Panel
     {
         base.OnLayout(eventArgs);
         Arrange();
+    }
+
+    protected override void OnVisibleChanged(EventArgs eventArgs)
+    {
+        base.OnVisibleChanged(eventArgs);
+        if (Visible)
+            Arrange();
     }
 
     protected override void OnSizeChanged(EventArgs eventArgs)

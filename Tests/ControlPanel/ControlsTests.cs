@@ -78,6 +78,10 @@ internal static partial class VerifyMain
 
     private static void VerifyShouldSaveBounds()
     {
+        var crossing = new Rectangle(1700, 100, 500, 600);
+        Assert(ControlPanelForm.IntersectionArea(new Rectangle(1920, 0, 1920, 1080), crossing)
+            > ControlPanelForm.IntersectionArea(new Rectangle(0, 0, 1920, 1080), crossing),
+            "Cross-monitor fallback prefers the larger overlap");
         var original = new Rectangle(120, 80, 760, 470);
         var moved = new Rectangle(240, 120, 760, 470);
         var resized = new Rectangle(120, 80, 820, 520);

@@ -326,6 +326,7 @@ internal sealed class ControlPanelForm : Form
         FormClosing += OnFormClosing;
         FormClosed += (_, _) =>
         {
+            _externalBrightness.TopologyChanged -= OnDisplayTopologyChanged;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             ApplicationUpdateWatcher.Changed -= RequestUpdateLinkRefresh;
             ApplicationUpdateService.ActiveStateChanged -= RequestUpdateLinkRefresh;
@@ -338,6 +339,7 @@ internal sealed class ControlPanelForm : Form
             _navAnimator.Dispose();
             _navTooltip.Dispose();
         };
+        _externalBrightness.TopologyChanged += OnDisplayTopologyChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         ApplicationUpdateWatcher.Changed += RequestUpdateLinkRefresh;
         // The link is one of the two places an update can be started from; a download that
@@ -386,7 +388,10 @@ internal sealed class ControlPanelForm : Form
         }
 
         var bounds = new Rectangle(left, top, width, height);
-        var screen = Screen.AllScreens.FirstOrDefault(candidate => candidate.WorkingArea.IntersectsWith(bounds));
+        var center = new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+        var screen = Screen.AllScreens.FirstOrDefault(candidate => candidate.Bounds.Contains(center))
+            ?? Screen.AllScreens.Where(candidate => candidate.WorkingArea.IntersectsWith(bounds))
+                .MaxBy(candidate => IntersectionArea(candidate.WorkingArea, bounds));
         if (screen is null)
             return null;
 
@@ -399,6 +404,12 @@ internal sealed class ControlPanelForm : Form
         bounds.X = Math.Min(Math.Max(bounds.X, area.Left), area.Right - bounds.Width);
         bounds.Y = Math.Min(Math.Max(bounds.Y, area.Top), area.Bottom - bounds.Height);
         return bounds;
+    }
+
+    internal static long IntersectionArea(Rectangle screen, Rectangle bounds)
+    {
+        var overlap = Rectangle.Intersect(screen, bounds);
+        return (long)overlap.Width * overlap.Height;
     }
 
     internal static Rectangle ClampBoundsToWorkingArea(Rectangle desired, Size minimumSize, Rectangle workingArea)
@@ -526,6 +537,12 @@ internal sealed class ControlPanelForm : Form
         if (!animate || !Motion.AnimationsEnabled)
         {
             Top = _dockBounds.Top;
+            if (IsSliding)
+            {
+                _slide = SlidePhase.Showing;
+                FinishSlide();
+                return;
+            }
             // In place and clear of the taskbar: the remembered choice applies again.
             ResumeTopMost();
             return;
@@ -813,6 +830,7 @@ internal sealed class ControlPanelForm : Form
     protected override void OnHandleCreated(EventArgs eventArgs)
     {
         base.OnHandleCreated(eventArgs);
+        RequestUpdateLinkRefresh();
         if (Volatile.Read(ref _audioRefreshPending) != 0)
             QueueAudioSupportDrain();
         if (Volatile.Read(ref _touchpadCapabilitiesRefreshPending) != 0)
@@ -2087,6 +2105,24 @@ internal sealed class ControlPanelForm : Form
         RefreshCurrentAndOverview();
         if (AppTheme.RefreshFromSystem())
             BeginRebuild();
+    }
+
+    private void OnDisplayTopologyChanged()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (IsDisposed || IsSliding || !Visible)
+                    return;
+                if (_selected >= 0 && _pages[_selected] is DisplayPage display)
+                    display.RefreshState();
+                RefreshOverview();
+            });
+        }
+        catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs eventArgs)

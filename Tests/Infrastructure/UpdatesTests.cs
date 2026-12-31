@@ -6,6 +6,17 @@ internal static partial class VerifyMain
     {
         var api = new Uri("https://api.github.com/repos/rd-zzzz/Honor-MagicBook-Helper/releases/latest");
         var plain = new Uri("http://example.com/file");
+        Assert(ApplicationUpdateService.IsVersionedBackup("app.exe", "app.exe.3.3.0-abc.old"), "Owned backup");
+        Assert(!ApplicationUpdateService.IsVersionedBackup("app.exe", "app.exe.mine.old"), "Keep unrelated file");
+        var first = ApplicationUpdateWatcher.BeginCheck();
+        var newer = ApplicationUpdateWatcher.BeginCheck();
+        var asset = new ApplicationUpdate(new Version(3, 4, 0), api, api, 32, "x");
+        Assert(ApplicationUpdateWatcher.Publish(newer, asset), "Accept new check");
+        Assert(!ApplicationUpdateWatcher.Publish(first, null), "Reject late old answer");
+        var replaced = asset with { Sha256 = "y", Size = 33 };
+        ApplicationUpdateWatcher.Publish(ApplicationUpdateWatcher.BeginCheck(), replaced);
+        AssertEqual(ApplicationUpdateWatcher.Available, replaced, "Update same-version metadata");
+        ApplicationUpdateWatcher.Publish(ApplicationUpdateWatcher.BeginCheck(), null);
 
         // The WinINET "ProxyServer" value in the forms the tools actually write.
         AssertEqual(SystemProxyRoute.ParseProxyServer("127.0.0.1:7890", api)?.Port, 7890, "host:port");
@@ -87,6 +98,19 @@ internal static partial class VerifyMain
 
     private static void VerifyUninstallGuards()
     {
+        using (var download = MaintenanceGate.TryEnter())
+        {
+            Assert(download is not null && MaintenanceGate.Busy, "Download owns the process lifetime");
+            Assert(MaintenanceGate.TryEnter(cleanup: true) is null, "Cannot uninstall during download");
+            Assert(MaintenanceGate.TryEnter() is null, "Cannot update during transfer");
+        }
+        using (var cleanup = MaintenanceGate.TryEnter(cleanup: true))
+        {
+            Assert(MaintenanceGate.CleaningUp, "Block commands during elevation");
+            Assert(MaintenanceGate.TryEnter() is null, "Cannot start update during cleanup");
+        }
+        Assert(!MaintenanceGate.Busy, "Declined cleanup releases ownership");
+
         // uninstall cleanup refuses when any in-flight work is active.
         Assert(!UninstallService.HasInFlightWork(false, false, false), "SV: idle allows uninstall");
         Assert(UninstallService.HasInFlightWork(true, false, false), "pending command blocks uninstall");

@@ -573,7 +573,7 @@ internal sealed class DriverManagerForm : Form
                 return;
 
             // Show cross-process busy message when no in-process transfer snapshot was created.
-            if (!result.Succeeded
+            if (!result.Succeeded && !result.IsInterim
                 && !IsDriverTransferActive
                 && !ReferenceEquals(DriverTransferService.CurrentSnapshot.LastResult, result))
             {
@@ -990,6 +990,7 @@ internal sealed class DriverManagerForm : Form
         CancellationToken cancellationToken)
     {
         var driverTask = Task.Run(() => _service.CheckAsync(components, cancellationToken), cancellationToken);
+        var ticket = ApplicationUpdateWatcher.BeginCheck();
         var applicationTask = Task.Run(() => _applicationUpdateService.CheckAsync(cancellationToken), cancellationToken);
         ApplicationUpdateCheck? application = null;
         try { application = await applicationTask; }
@@ -1014,7 +1015,7 @@ internal sealed class DriverManagerForm : Form
         // A check that failed says nothing about the presence of an update, so
         // only a successful one turns the dot on the tray icon off or on.
         if (application is not null)
-            ApplicationUpdateWatcher.Publish(application.Update);
+            ApplicationUpdateWatcher.Publish(ticket, application.Update);
         return new UpdateCheck(await driverTask, application);
     }
 
@@ -1309,6 +1310,13 @@ internal sealed class DriverManagerForm : Form
     {
         if (IsBusyWithTransfer)
             return;
+
+        using var lease = MaintenanceGate.TryEnter();
+        if (lease is null)
+        {
+            MessageBox.Show(this, MaintenanceGate.BusyMessage, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
 
         var versionText = link.Text;
         _showTransferResult = false;

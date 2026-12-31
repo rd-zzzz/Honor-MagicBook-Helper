@@ -30,15 +30,24 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
     /// the check there is fresher than the background one, so its result also clears or
     /// lights the dot on the icon.
     /// </summary>
-    internal static void Publish(ApplicationUpdate? update)
+    private static long _issued;
+    private static long _accepted;
+
+    internal static long BeginCheck() => Interlocked.Increment(ref _issued);
+
+    internal static bool Publish(long ticket, ApplicationUpdate? update)
     {
         lock (Gate)
         {
-            if (_available?.Version == update?.Version)
-                return;
+            if (ticket < _accepted)
+                return false;
+            _accepted = ticket;
+            if (_available == update)
+                return true;
             _available = update;
         }
         Changed?.Invoke();
+        return true;
     }
 
     private readonly ApplicationUpdateService _service = new();
@@ -62,10 +71,11 @@ internal sealed class ApplicationUpdateWatcher : IDisposable
             {
                 await Task.Delay(delay, cancellationToken);
                 // Null - GitHub did not answer substantively: the previous state of the dot remains.
+                var ticket = BeginCheck();
                 var check = await _service.CheckAsync(cancellationToken);
                 _offlineLogged = false;
                 if (check is not null)
-                    Publish(check.Update);
+                    Publish(ticket, check.Update);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

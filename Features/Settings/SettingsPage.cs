@@ -83,6 +83,7 @@ internal sealed class SettingsPage : ControlPanelPage
     private Label _selfTestStatus = null!;
     private SelfTestReport? _selfTestReport;
     private bool _selfTesting;
+    private int _selfTestAttempt;
     private Button _uninstall = null!;
     private FlatActionButton _driverBackup = null!;
     private FlatActionButton _driverRestore = null!;
@@ -114,6 +115,7 @@ internal sealed class SettingsPage : ControlPanelPage
         BuildAboutCard();
         BuildUninstallCard();
 
+        WallpaperSync.AutomaticSwitchFinished += OnWallpaperSwitched;
         ApplicationUpdateWatcher.Changed += OnApplicationUpdateStateChanged;
         ApplicationUpdateService.ActiveStateChanged += OnApplicationUpdateStateChanged;
         DriverTransferService.ActiveStateChanged += OnDriverTransferStateChanged;
@@ -127,11 +129,27 @@ internal sealed class SettingsPage : ControlPanelPage
     {
         if (disposing)
         {
+            WallpaperSync.AutomaticSwitchFinished -= OnWallpaperSwitched;
             ApplicationUpdateWatcher.Changed -= OnApplicationUpdateStateChanged;
             ApplicationUpdateService.ActiveStateChanged -= OnApplicationUpdateStateChanged;
             DriverTransferService.ActiveStateChanged -= OnDriverTransferStateChanged;
         }
         base.Dispose(disposing);
+    }
+
+    private void OnWallpaperSwitched()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (!IsDisposed)
+                    _wallpaperSlideshowNote.Visible = DesktopWallpaper.IsSlideshow;
+            });
+        }
+        catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
     }
 
     protected override void OnHandleCreated(EventArgs eventArgs)
@@ -552,7 +570,7 @@ internal sealed class SettingsPage : ControlPanelPage
                 return;
 
             // Surface a cross-process lock refusal even when no in-process transfer snapshot exists.
-            if (!result.Succeeded
+            if (!result.Succeeded && !result.IsInterim
                 && !DriverTransferService.CurrentSnapshot.IsActive
                 && !DriverTransferService.CurrentSnapshot.StillRunningInBackground
                 && !ReferenceEquals(DriverTransferService.CurrentSnapshot.LastResult, result))
@@ -678,6 +696,7 @@ internal sealed class SettingsPage : ControlPanelPage
             return;
 
         _selfTesting = true;
+        var attempt = ++_selfTestAttempt;
         _selfTestRun.Enabled = false;
         _selfTestCopy.Enabled = false;
         _selfTestOpen.Enabled = false;
@@ -685,8 +704,24 @@ internal sealed class SettingsPage : ControlPanelPage
 
         try
         {
-            var report = await HardwareSelfTestService.RunAsync().WaitAsync(TimeSpan.FromSeconds(30));
-            if (IsDisposed)
+            var run = HardwareSelfTestService.RunAsync();
+            if (await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30))) != run)
+            {
+                // The worker may still be inside a wedged native call. Stop blocking the
+                // page on it, allow a fresh run, and still adopt its report if it finishes.
+                HardwareSelfTestService.ForgetRun(run);
+                if (!IsDisposed)
+                {
+                    SetStatus(_selfTestStatus, L.T(
+                        "Проверка заняла слишком много времени. Попробуйте снова.",
+                        "The self-test is taking too long. Please try again.",
+                        "自检耗时过长，请重试。"), AppTheme.Danger);
+                    _ = ObserveLateSelfTestAsync(run, attempt);
+                }
+                return;
+            }
+            var report = await run;
+            if (IsDisposed || attempt != _selfTestAttempt)
                 return;
 
             _selfTestReport = report;
@@ -724,6 +759,32 @@ internal sealed class SettingsPage : ControlPanelPage
                 _selfTestCopy.Enabled = hasReport;
                 _selfTestOpen.Enabled = hasReport;
             }
+        }
+    }
+
+    private async Task ObserveLateSelfTestAsync(Task<SelfTestReport> run, int attempt)
+    {
+        try
+        {
+            var report = await run;
+            if (IsDisposed || attempt != _selfTestAttempt)
+                return;
+            _selfTestReport = report;
+            SetStatus(_selfTestStatus, FormatSelfTestSummary(report), AppTheme.Accent);
+            if (!_selfTesting)
+            {
+                _selfTestCopy.Enabled = true;
+                _selfTestOpen.Enabled = true;
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Late self-test failed", exception);
+            if (!IsDisposed && attempt == _selfTestAttempt && !_selfTesting)
+                SetStatus(_selfTestStatus, L.T(
+                    "Не удалось выполнить проверку, подробности в журнале.",
+                    "Could not finish the self-test. See the log for details.",
+                    "自检未能完成，详情见日志。"), AppTheme.Danger);
         }
     }
 
@@ -1061,9 +1122,9 @@ internal sealed class SettingsPage : ControlPanelPage
         var generation = ++_wallpaperGeneration;
         HardwareSettings.WallpaperSyncEnabled = enabled;
         _wallpaperRows.Visible = enabled;
+        _wallpaperSlideshowNote.Visible = DesktopWallpaper.IsSlideshow;
         if (!enabled)
         {
-            _wallpaperSlideshowNote.Visible = false;
             SetStatus(_wallpaperStatus, null);
             return;
         }
@@ -1504,6 +1565,8 @@ internal sealed class SettingsPage : ControlPanelPage
         if (_checking)
             return;
 
+        var ticket = ApplicationUpdateWatcher.BeginCheck();
+        var superseded = false;
         _checking = true;
         SyncUpdateButton();
         _updateResult.ForeColor = AppTheme.Muted;
@@ -1513,7 +1576,7 @@ internal sealed class SettingsPage : ControlPanelPage
         {
             var service = new ApplicationUpdateService();
             var check = await service.CheckAsync();
-            if (IsDisposed)
+            if (IsDisposed || _applying || ApplicationUpdateService.IsApplying)
                 return;
 
             if (check is null)
@@ -1530,7 +1593,11 @@ internal sealed class SettingsPage : ControlPanelPage
 
             // The tray icon carries the same state: a manual check that finds an update has
             // to light its dot as well, and one that finds nothing has to clear it.
-            ApplicationUpdateWatcher.Publish(check.Update);
+            if (!ApplicationUpdateWatcher.Publish(ticket, check.Update))
+            {
+                superseded = true;
+                return;
+            }
 
             if (check.Update is { } update)
             {
@@ -1562,7 +1629,7 @@ internal sealed class SettingsPage : ControlPanelPage
         {
             // The address works, the hourly quota does not: that is not a connection problem.
             AppLog.Info("Manual application update check hit the GitHub rate limit");
-            if (IsDisposed)
+            if (IsDisposed || _applying || ApplicationUpdateService.IsApplying)
                 return;
             _updateResult.ForeColor = AppTheme.Danger;
             _updateResult.Text = L.T(
@@ -1573,7 +1640,7 @@ internal sealed class SettingsPage : ControlPanelPage
         catch (Exception exception)
         {
             AppLog.Error("Manual application update check failed", exception);
-            if (IsDisposed)
+            if (IsDisposed || _applying || ApplicationUpdateService.IsApplying)
                 return;
             _updateResult.ForeColor = AppTheme.Danger;
             var reason = exception is TaskCanceledException or OperationCanceledException or TimeoutException
@@ -1586,8 +1653,26 @@ internal sealed class SettingsPage : ControlPanelPage
         finally
         {
             _checking = false;
-            AdoptCachedUpdate();
-            SyncUpdateButton();
+            if (!IsDisposed)
+            {
+                AdoptCachedUpdate();
+                if (superseded && !_applying && !ApplicationUpdateService.IsApplying)
+                {
+                    // A newer check already answered while this older one was in flight.
+                    // Replace the "Checking…" text with the accepted state.
+                    if (_pendingUpdate is { } cached)
+                    {
+                        ShowUpdateAvailable(cached);
+                    }
+                    else
+                    {
+                        _updateResult.ForeColor = AppTheme.Muted;
+                        _updateResult.Text = L.T(
+                            "Обновлений нет.", "There is no newer version.", "没有更新的版本。");
+                    }
+                }
+                SyncUpdateButton();
+            }
         }
     }
 
@@ -1658,7 +1743,10 @@ internal sealed class SettingsPage : ControlPanelPage
             // The window can be closed while the download runs: the update itself carries on,
             // there is simply nothing left to write the outcome into.
             if (!IsDisposed)
+            {
+                AdoptCachedUpdate(clearWhenNone: false);
                 SyncUpdateButton();
+            }
         }
     }
 
@@ -1704,7 +1792,7 @@ internal sealed class SettingsPage : ControlPanelPage
         // A failed download keeps _pendingUpdate, which is what puts "install now" back on
         // the button for a retry; with nothing pending, the watcher's cached answer is what
         // the card should be offering.
-        AdoptCachedUpdate();
+        AdoptCachedUpdate(clearWhenNone: ApplicationUpdateService.LastFailure is null);
         SyncUpdateButton();
     }
 
@@ -1741,16 +1829,20 @@ internal sealed class SettingsPage : ControlPanelPage
     /// the button into the install action instead of asking GitHub the same question again,
     /// which is also one request less against the hourly limit.
     /// </summary>
-    private void AdoptCachedUpdate()
+    private void AdoptCachedUpdate(bool clearWhenNone = true)
     {
-        if (_checking || _applying || _pendingUpdate is not null || ApplicationUpdateService.IsApplying)
+        if (_checking || _applying || ApplicationUpdateService.IsApplying)
             return;
-
-        if (ApplicationUpdateWatcher.Available is not { } cached)
+        var cached = ApplicationUpdateWatcher.Available;
+        if (_pendingUpdate == cached)
             return;
-
+        if (cached is null && !clearWhenNone)
+            return;
         _pendingUpdate = cached;
-        ShowUpdateAvailable(cached);
+        if (cached is not null)
+            ShowUpdateAvailable(cached);
+        else
+            _updateResult.Text = string.Empty;
     }
 
     private void ShowUpdateAvailable(ApplicationUpdate update)

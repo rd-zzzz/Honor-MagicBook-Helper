@@ -322,8 +322,12 @@ internal sealed class FlatActionButton : Button
             // cell it sits in, and a disabled one is not underlined.
             var underlined = Enabled
                 && (Underline == LinkUnderline.Always || (Underline == LinkUnderline.Hover && _hovered));
-            var left = TextAlign is ContentAlignment.MiddleLeft or ContentAlignment.TopLeft
-                or ContentAlignment.BottomLeft;
+            var alignment = TextAlign switch
+            {
+                ContentAlignment.MiddleLeft or ContentAlignment.TopLeft or ContentAlignment.BottomLeft => TextFormatFlags.Left,
+                ContentAlignment.MiddleRight or ContentAlignment.TopRight or ContentAlignment.BottomRight => TextFormatFlags.Right,
+                _ => TextFormatFlags.HorizontalCenter
+            };
             TextRenderer.DrawText(
                 graphics,
                 Text,
@@ -334,7 +338,7 @@ internal sealed class FlatActionButton : Button
                     Math.Max(0, Width - Padding.Horizontal),
                     Math.Max(0, Height - Padding.Vertical)),
                 contentColor,
-                (left ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter)
+                alignment
                     | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
         else if (string.IsNullOrEmpty(Text))

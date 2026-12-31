@@ -57,6 +57,8 @@ internal sealed class FlatProgressBar : Control
         get => _style;
         set
         {
+            if (_style == value)
+                return;
             _style = value;
             UpdateAnimation();
             Invalidate();
@@ -97,6 +99,36 @@ internal sealed class FlatProgressBar : Control
             _value = Math.Clamp(value, _minimum, _maximum);
             Invalidate();
         }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnEffectsChanged;
+        UpdateAnimation();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnEffectsChanged;
+        base.OnHandleDestroyed(e);
+    }
+
+    private void OnEffectsChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (IsDisposed || !IsHandleCreated)
+                    return;
+                UpdateAnimation();
+                Invalidate();
+            });
+        }
+        catch (InvalidOperationException) when (IsDisposed || !IsHandleCreated) { }
     }
 
     protected override void OnVisibleChanged(EventArgs e)
@@ -147,6 +179,8 @@ internal sealed class FlatProgressBar : Control
         {
             // Reset the delta base so the first tick after the bar is shown does not count the
             // time it spent hidden.
+            if (_timer.Enabled)
+                return;
             _lastTickTimestamp = Stopwatch.GetTimestamp();
             _timer.Start();
         }

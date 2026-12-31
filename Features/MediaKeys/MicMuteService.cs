@@ -261,6 +261,8 @@ internal sealed class MicMuteService : IDisposable
     {
         try
         {
+            if (_enumerator is not null && _notificationPointer == IntPtr.Zero)
+                ReleaseEnumerator();
             _enumerator ??= CreateRegisteredEnumerator();
 
             var status = _enumerator.GetDefaultAudioEndpoint(
@@ -282,7 +284,7 @@ internal sealed class MicMuteService : IDisposable
                     return null;
                 }
 
-                if (_volume is not null && id == _endpointId)
+                if (_volume is not null && _callback is not null && id == _endpointId)
                     return _volume;
 
                 Release();

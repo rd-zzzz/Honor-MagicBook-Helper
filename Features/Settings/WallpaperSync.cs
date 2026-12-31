@@ -115,8 +115,14 @@ internal static class WallpaperSync
         if (!HardwareSettings.WallpaperSyncEnabled)
             return;
 
-        _ = Task.Run(() => SwitchToCurrentMode(requireEnabled: true));
+        _ = Task.Run(() =>
+        {
+            SwitchToCurrentMode(requireEnabled: true);
+            AutomaticSwitchFinished?.Invoke();
+        });
     }
+
+    internal static event Action? AutomaticSwitchFinished;
 
     internal static bool ShouldApplyWallpaper(bool requireEnabled, bool syncEnabled)
         => !requireEnabled || syncEnabled;

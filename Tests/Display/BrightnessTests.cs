@@ -19,15 +19,56 @@ internal static partial class VerifyMain
                 lastRead = now;
             if (now >= 30_000 && now <= 60_000)
             {
-                // CI-F03: drive the real production target calculation rather than a copied formula.
+                // drive the real production target calculation rather than a copied formula.
                 var target = BrightnessRhythm.ComputeTarget(70, now / 1000.0);
                 visitedSteps.Add(target - 70);
             }
         }
         for (var s = 0; s <= 5; s++)
             Assert(visitedSteps.Contains(s), $"Rhythm visited step {s}");
-        AssertEqual(BrightnessRhythm.ComputeTarget(70, 0), 70, "CI-F03: plateau start is baseline 70");
-        AssertEqual(BrightnessRhythm.ComputeTarget(70, 40), 75, "CI-F03: peak at 40s is baseline+5");
-        AssertEqual(BrightnessRhythm.ComputeTarget(70, 60), 70, "CI-F03: cycle end returns to baseline 70");
+        AssertEqual(BrightnessRhythm.ComputeTarget(70, 0), 70, "plateau start is baseline 70");
+        AssertEqual(BrightnessRhythm.ComputeTarget(70, 40), 75, "peak at 40s is baseline+5");
+        AssertEqual(BrightnessRhythm.ComputeTarget(70, 60), 70, "cycle end returns to baseline 70");
+    }
+
+    private static void VerifyProbeOrdering()
+    {
+        // stale DDC/CI probe must not overwrite optimistic or pending monitor brightness.
+        var cur = new[]
+        {
+            new ExternalMonitorBrightness.MonitorSnapshot("mon-1", "Ext 1", @"\\.\DISPLAY2", 0, true, 0, 100, 80, null),
+            new ExternalMonitorBrightness.MonitorSnapshot("mon-2", "Ext 2", @"\\.\DISPLAY3", 0, true, 0, 100, 50, null)
+        };
+        var probed = new[]
+        {
+            new ExternalMonitorBrightness.MonitorSnapshot("mon-1", "Ext 1", @"\\.\DISPLAY2", 0, true, 0, 100, 30, null),
+            new ExternalMonitorBrightness.MonitorSnapshot("mon-2", "Ext 2", @"\\.\DISPLAY3", 0, true, 0, 100, 60, null),
+            new ExternalMonitorBrightness.MonitorSnapshot("mon-3", "Ext 3", @"\\.\DISPLAY4", 0, true, 0, 100, 45, null)
+        };
+        var mergedGen = ExternalBrightnessService.MergeProbeResults(cur, probed, preserveCurrentPercents: true, Array.Empty<string>());
+        AssertEqual(mergedGen[0].Percent, 80, "write generation preserves mon-1 optimistic value");
+        AssertEqual(mergedGen[1].Percent, 50, "write generation preserves mon-2 current value");
+        AssertEqual(mergedGen[2].Percent, 45, "newly attached mon-3 keeps probed value");
+
+        var mergedPending = ExternalBrightnessService.MergeProbeResults(cur, probed, preserveCurrentPercents: false, ["mon-1"]);
+        AssertEqual(mergedPending[0].Percent, 80, "pending key preserves mon-1 value");
+        AssertEqual(mergedPending[1].Percent, 60, "non-pending mon-2 adopts probed value");
+    }
+
+    private static void VerifyDdcOutcomes()
+    {
+        // batch DDC aggregation preserves failure when a later display succeeds.
+        var (aggFail, aggErr) = ExternalBrightnessService.AggregateBatchWriteResult(anyFailure: true, firstError: "timeout");
+        AssertEqual(aggFail, 0, "any failure yields failed aggregate");
+        AssertEqual(aggErr, "timeout", "first failure message preserved");
+        var (aggOk, okErr) = ExternalBrightnessService.AggregateBatchWriteResult(anyFailure: false, firstError: null);
+        AssertEqual(aggOk, 1, "all success yields success aggregate");
+        AssertEqual(okErr, (string?)null, "success has no error");
+
+        // coarse 0..10 DDC range accepts nearest representable raw step (45% -> raw 4 -> 40%).
+        Assert(ExternalMonitorBrightness.IsReadbackAccepted(45, 4, 0, 10), "coarse 0..10 accepts nearest raw step");
+        Assert(!ExternalMonitorBrightness.IsReadbackAccepted(45, 2, 0, 10), "coarse 0..10 rejects distant step");
+        Assert(ExternalMonitorBrightness.IsReadbackAccepted(50, 50, 0, 100), "0..100 exact match accepted");
+        Assert(!ExternalMonitorBrightness.IsReadbackAccepted(50, 45, 0, 100), "0..100 5% error rejected");
     }
 }

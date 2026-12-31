@@ -142,4 +142,42 @@ internal static partial class VerifyMain
         AssertEqual(OverviewTileLayout.ComputeInsertDestination(3, 1, false), 1, "drag 3 before 1 lands at 1");
         AssertEqual(OverviewTileLayout.ComputeInsertDestination(3, 1, true), 2, "drag 3 after 1 lands at 2");
     }
+
+    private static void VerifyScalingAndBounds()
+    {
+        // DecodeDwmAccent preserves negative REG_DWORD without OverflowException.
+        var negDwm = unchecked((int)0xFFD06B10);
+        AssertEqual(NotificationOverlay.DecodeDwmAccent(negDwm), (int?)negDwm, "negative DWORD preserved");
+        AssertEqual(NotificationOverlay.DecodeDwmAccent(0xFFD06B10u), (int?)negDwm, "uint DWORD preserved");
+        AssertEqual(NotificationOverlay.DecodeDwmAccent(null), (int?)null, "null returns null");
+        AssertEqual(NotificationOverlay.DecodeDwmAccent("bad"), (int?)null, "non-numeric returns null");
+
+        // menu pixel font size scales proportionally.
+        Assert(Math.Abs(NativePopupMenu.FontPixelSize(9.5F, 1.5F) - NativePopupMenu.FontPixelSize(9.5F, 1.0F) * 1.5F) < 0.01F,
+            "menu font scales linearly with DPI");
+
+        // browse tile layout clamps caption inside height even on mixed DPI.
+        var (_, captionRect) = WallpaperPickerPopup.LayoutBrowseTile(width: 80, height: 45, iconSize: 20, gap: 4, captionHeight: 32);
+        Assert(captionRect.Top >= 0 && captionRect.Bottom <= 45, "caption rect clamped within tile height");
+
+        // ClampBoundsToWorkingArea raises to MinimumSize and re-clamps location inside screen.
+        var raised = ControlPanelForm.ClampBoundsToWorkingArea(
+            desired: new Rectangle(1800, 1000, 500, 350),
+            minimumSize: new Size(900, 645),
+            workingArea: new Rectangle(0, 0, 1920, 1040));
+        AssertEqual(raised.Width, 900, "raised to min width");
+        AssertEqual(raised.Height, 645, "raised to min height");
+        Assert(raised.Right <= 1920 && raised.Bottom <= 1040, "pulled back inside working area");
+    }
+
+    private static void VerifyTitleScaling()
+    {
+        // title line height follows the target monitor scale instead of the static font DPI.
+        var baseTitleHeight = ControlPanelForm.ResolveTitleLineHeight(AppTheme.TitleFont, 1f);
+        var scaledTitleHeight = ControlPanelForm.ResolveTitleLineHeight(AppTheme.TitleFont, 2.25f);
+        Assert(baseTitleHeight > 0, "base title line height is positive");
+        Assert(scaledTitleHeight >= baseTitleHeight * 2, "title line height scales with target DPI");
+        AssertEqual(ControlPanelForm.ResolveTitleLineHeight(AppTheme.TitleFont, 0.5f), baseTitleHeight,
+            "title line height clamps scale below 1");
+    }
 }

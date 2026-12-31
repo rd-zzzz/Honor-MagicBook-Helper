@@ -2,7 +2,7 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
-    private static void VerifyPerformanceCapabilityGating()
+    private static void VerifyCapabilityGating()
     {
         var t0 = new DateTime(2026, 12, 30, 9, 0, 0, DateTimeKind.Utc);
         var mra = new HardwareIdentityInfo("HONOR", "MRA-XXX", "3.05", "MRA-XXX", "C233");
@@ -85,6 +85,22 @@ internal static partial class VerifyMain
         Assert(PowerUnlockController.WriteUnavailableError(mraRejected) != PowerUnlockController.WriteUnavailableError(mraDown),
             "explicit rejection uses distinct message from transient unavailable");
 
+        // HUNTER stays read-only across all models.
+        Assert(mraCaps.Get(HardwareFeature.SpecialPerformance).Write == HardwareCapabilityState.Unsupported,
+            "special performance extension (HUNTER) is always read-only");
+        var hunterCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, hunterModeActive: true, t0);
+        AssertEqual(hunterCaps.Get(HardwareFeature.SpecialPerformance).Read, HardwareCapabilityState.Supported,
+            "active HUNTER is observable independently");
+        Assert(hunterCaps.ShouldExpose(HardwareFeature.SpecialPerformance), "read-only HUNTER indicator can display");
+
+        CheckProbeRetries(mraStale, mraDown, mraRejected, mraCaps, brnFresh, legacyVerifiedFresh);
+        CheckMissingTask(mraDown, mraRejected);
+        CheckElevatedGate(mraDown, mraRejected);
+        CheckPanelPreflight(mraDown, mraRejected, mraCaps);
+    }
+
+    private static void VerifyProbeQueue()
+    {
         var probes = new PerformanceProbeQueue();
         var schedules = 0;
         Assert(!probes.Start(), "existing poll has no performance request");
@@ -94,18 +110,24 @@ internal static partial class VerifyMain
             "concurrent consumers wait for the same follow-up, not the previous poll");
         Assert(probes.Start() && !probes.Start(), "one sampler owns the request");
         probes.Finish(true);
-        Assert(firstProbe.Result && secondProbe.Result, "both consumers observe successful follow-up");
+        Assert(firstProbe.IsCompletedSuccessfully && firstProbe.Result && secondProbe.Result, "both consumers observe successful follow-up");
         var cancelledProbe = probes.Request(() => schedules++);
         probes.Finish(false);
-        Assert(!cancelledProbe.Result && !probes.Start(), "shutdown releases queued waiters");
+        Assert(cancelledProbe.IsCompletedSuccessfully && !cancelledProbe.Result && !probes.Start(), "shutdown releases queued waiters");
+    }
 
+    private static void CheckProbeRetries(
+        HardwareCapabilities mraStale, HardwareCapabilities mraDown, HardwareCapabilities mraRejected,
+        HardwareCapabilities mraCaps, HardwareCapabilities brnFresh, HardwareCapabilities legacyVerifiedFresh)
+    {
         var reads = 0;
         var current = true;
         HardwareCapabilities? cache = null;
         PerformanceReadiness Prepare(bool automatic, params HardwareCapabilities?[] results)
         {
             reads = 0;
-            return PerformanceProbePolicy.PrepareAsync(automatic ? PerformanceProbeIntent.AutomaticEnable : PerformanceProbeIntent.Interactive, () => cache, () => current,
+            var intent = automatic ? PerformanceProbeIntent.AutomaticEnable : PerformanceProbeIntent.Interactive;
+            return PerformanceProbePolicy.PrepareAsync(intent, () => cache, () => current,
                 () =>
                 {
                     cache = results[reads++];
@@ -126,22 +148,28 @@ internal static partial class VerifyMain
             cache = initial;
             Assert(Prepare(true, mraCaps) == PerformanceReadiness.Ready && reads == 1, "auto refresh repairs missing or stale cache");
             Assert(Prepare(true) == PerformanceReadiness.Ready && reads == 0, "reuse current evidence");
-            cache = mraDown;
-            Assert(Prepare(false, mraDown) == PerformanceReadiness.Unavailable && reads == 1, "manual failure stays retryable");
-            Assert(Prepare(false, mraCaps) == PerformanceReadiness.Ready && reads == 1, "manual retry recovers");
-            cache = mraDown;
-            Assert(Prepare(true, null, mraCaps) == PerformanceReadiness.Ready && reads == 2, "transient failure can recover");
-            cache = mraStale;
-            Assert(Prepare(true, mraDown, mraDown) == PerformanceReadiness.Unavailable && reads == 2, "bounded failure");
-            Assert(Prepare(true, mraRejected) == PerformanceReadiness.Unsupported && reads == 1, "stop on explicit rejection");
-            Assert(Prepare(false) == PerformanceReadiness.Unsupported && reads == 0, "never probe a rejected write");
         }
+
+        cache = mraDown;
+        Assert(Prepare(false, mraDown) == PerformanceReadiness.Unavailable && reads == 1, "manual failure stays retryable");
+        Assert(Prepare(false, mraCaps) == PerformanceReadiness.Ready && reads == 1, "manual retry recovers");
+        cache = mraDown;
+        Assert(Prepare(true, null, mraCaps) == PerformanceReadiness.Ready && reads == 2, "transient failure can recover");
+        cache = mraStale;
+        Assert(Prepare(true, mraDown, mraDown) == PerformanceReadiness.Unavailable && reads == 2, "bounded failure");
+        Assert(Prepare(true, mraRejected) == PerformanceReadiness.Unsupported && reads == 1, "stop on explicit rejection");
+        Assert(Prepare(false) == PerformanceReadiness.Unsupported && reads == 0, "never probe a rejected write");
+
         cache = mraDown;
         var changed = PerformanceProbePolicy.PrepareAsync(PerformanceProbeIntent.Interactive, () => cache, () => current,
             () => { current = false; cache = mraCaps; return Task.FromResult(true); }, null).GetAwaiter().GetResult();
         Assert(changed == PerformanceReadiness.Superseded, "power, preference, HUNTER or wake change cancels pending write");
+    }
 
+    private static void CheckMissingTask(HardwareCapabilities mraDown, HardwareCapabilities mraRejected)
+    {
         // No-task / moved-exe matrix: interactive Unavailable reaches UAC fallback; auto & Unsupported never do.
+        HardwareCapabilities? cache;
         var noTaskRefreshes = 0;
         var noTaskDelays = 0;
         var tasksReady = false;
@@ -150,7 +178,8 @@ internal static partial class VerifyMain
             noTaskRefreshes = 0;
             noTaskDelays = 0;
             cache = initial;
-            return PerformanceProbePolicy.PrepareAsync(requireFresh ? PerformanceProbeIntent.AutomaticEnable : PerformanceProbeIntent.Interactive, () => cache, () => true,
+            var intent = requireFresh ? PerformanceProbeIntent.AutomaticEnable : PerformanceProbeIntent.Interactive;
+            return PerformanceProbePolicy.PrepareAsync(intent, () => cache, () => true,
                 () => { noTaskRefreshes++; return Task.FromResult(false); },
                 () => { noTaskDelays++; return Task.CompletedTask; },
                 () => tasksReady).GetAwaiter().GetResult();
@@ -185,7 +214,10 @@ internal static partial class VerifyMain
             () => tasksReady).GetAwaiter().GetResult();
         Assert(droppedDuringDelay == PerformanceReadiness.Unavailable && noTaskRefreshes == 1 && noTaskDelays == 1,
             "losing tasks during retry delay skips second probe");
+    }
 
+    private static void CheckElevatedGate(HardwareCapabilities mraDown, HardwareCapabilities mraRejected)
+    {
         // Elevated re-probe gate after UAC fallback.
         HardwareProbeOutcome? recordedRead = null;
         var elevatedProbes = 0;
@@ -213,208 +245,41 @@ internal static partial class VerifyMain
                 null, () => { throw new InvalidOperationException("should not probe"); }, null, out var nullState)
             && nullState == HardwareCapabilityState.Supported,
             "elevated gate allows null cache by default");
+    }
 
-        // Combined call-chain matrix for ExecuteAutoBestPerformanceAsync.
-        void RunAutoChain(
-            bool hunter, bool canEnable, PowerLineStatus line, bool perfActive, WindowsPowerMode? currentOverlay,
-            bool overlayOnly, PerformanceReadiness probeResult, Action? duringProbe, bool biosEnableResult,
-            bool stillValid, out bool? pendingSet, out WindowsPowerMode? appliedOverlay, out int probesRun,
-            out int biosWrites, out int syncCalls)
+    private static void CheckPanelPreflight(HardwareCapabilities mraDown, HardwareCapabilities mraRejected, HardwareCapabilities mraCaps)
+    {
+        const WindowsPowerMode best = WindowsPowerMode.BestPerformance;
+        const WindowsPowerMode balanced = WindowsPowerMode.Balanced;
+
+        static void Check(string scenario, HardwareCapabilities caps, PerformanceApplyKind? expected,
+            WindowsPowerMode? expectedOverlay, WindowsPowerMode target = best, bool manual = true,
+            bool alive = true, bool hunter = false, bool allowed = true,
+            PerformanceReadiness? readiness = PerformanceReadiness.Unavailable)
         {
-            var h = hunter;
-            var ce = canEnable;
-            var l = line;
-            var pa = perfActive;
-            var ov = currentOverlay;
-            bool? p = null;
-            WindowsPowerMode? ao = null;
-            var pr = 0;
-            var bw = 0;
-            var sc = 0;
-            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
-                () => h, () => ce, () => l, () => pa, () => ov,
-                v => p = v, m => ao = m, () => sc++, overlayOnly,
-                () =>
-                {
-                    pr++;
-                    duringProbe?.Invoke();
-                    return Task.FromResult(probeResult);
-                },
-                () => stillValid,
-                () => { bw++; return Task.FromResult(biosEnableResult); }).GetAwaiter().GetResult();
-            pendingSet = p; appliedOverlay = ao; probesRun = pr; biosWrites = bw; syncCalls = sc;
+            WindowsPowerMode? overlay = null;
+            int notifications = 0, writes = 0;
+            var result = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+                target == best, target, manual,
+                intent => readiness.HasValue ? Task.FromResult(readiness.Value)
+                    : PerformanceProbePolicy.PrepareAsync(intent, () => caps, () => true,
+                        () => throw new Exception("missing task"), null, () => false),
+                () => alive, () => caps, () => hunter, () => (allowed, allowed ? "" : "power unavailable"),
+                mode => { writes++; overlay = mode; return true; }, () => notifications++).GetAwaiter().GetResult();
+            var count = expectedOverlay.HasValue ? 1 : 0;
+            AssertEqual((result?.Kind, overlay, writes, notifications), (expected, expectedOverlay, count, count), scenario);
         }
 
-        // Case 1: HUNTER blocks overlayOnly, normal, and low-battery paths without probing.
-        foreach (var ovOnly in new[] { false, true })
-        {
-            RunAutoChain(true, false, PowerLineStatus.Online, false, WindowsPowerMode.BestPowerEfficiency,
-                ovOnly, PerformanceReadiness.Ready, null, true, true,
-                out var p, out var ao, out var pr, out var bw, out var sc);
-            Assert(p is null && ao is null && pr == 0 && bw == 0 && sc == 0,
-                "HUNTER ignores auto BestPerformance regardless of overlayOnly or battery");
-        }
-
-        // Case 2: Low battery (<20%) on AC blocks BestPerformance even with overlayOnly=true, arms pending, steps saver->balanced.
-        foreach (var ovOnly in new[] { false, true })
-        {
-            RunAutoChain(false, false, PowerLineStatus.Online, false, WindowsPowerMode.BestPowerEfficiency,
-                ovOnly, PerformanceReadiness.Unavailable, null, true, true,
-                out var p, out var ao, out var pr, out var bw, out var sc);
-            Assert(p == true && ao == WindowsPowerMode.Balanced && pr == 0 && bw == 0 && sc == 0,
-                "low battery on AC waits without probing BIOS or setting BestPerformance");
-        }
-
-        // Case 3: Low battery on AC with PerformanceModeActive=true leaves overlay untouched and arms pending.
-        RunAutoChain(false, false, PowerLineStatus.Online, true, WindowsPowerMode.Balanced,
-            true, PerformanceReadiness.Unavailable, null, true, true,
-            out var pActiveWait, out var aoActiveWait, out var prActiveWait, out var bwActiveWait, out _);
-        Assert(pActiveWait == true && aoActiveWait is null && prActiveWait == 0 && bwActiveWait == 0,
-            "low battery exitAttempted keeps pending armed without BestPerformance overlay");
-
-        // Case 4: Eligible AC + overlayOnly=true applies only Windows BestPerformance without probing BIOS.
-        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
-            true, PerformanceReadiness.Ready, null, true, true,
-            out var pOv, out var aoOv, out var prOv, out var bwOv, out var scOv);
-        Assert(pOv == false && aoOv == WindowsPowerMode.BestPerformance && prOv == 0 && bwOv == 0 && scOv == 0,
-            "overlayOnly when eligible sets Windows BestPerformance without probing BIOS");
-
-        // Case 5: Eligible AC + Unavailable probe falls back to Windows BestPerformance only.
-        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
-            false, PerformanceReadiness.Unavailable, null, true, true,
-            out var pUnavail, out var aoUnavail, out var prUnavail, out var bwUnavail, out var scUnavail);
-        Assert(pUnavail == false && aoUnavail == WindowsPowerMode.BestPerformance && prUnavail == 1 && bwUnavail == 0 && scUnavail == 0,
-            "Unavailable BIOS probe falls back to Windows BestPerformance");
-
-        // Case 6: Battery drops below 20% or HUNTER turns on during probe -> re-checked before writing.
-        {
-            var canEn = true;
-            bool? p = null; WindowsPowerMode? ao = null; var bw = 0;
-            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
-                () => false, () => canEn, () => PowerLineStatus.Online, () => false, () => WindowsPowerMode.BestPowerEfficiency,
-                v => p = v, m => ao = m, () => { }, false,
-                () => { canEn = false; return Task.FromResult(PerformanceReadiness.Ready); },
-                () => true, () => { bw++; return Task.FromResult(true); }).GetAwaiter().GetResult();
-            Assert(p == true && ao == WindowsPowerMode.Balanced && bw == 0,
-                "battery drop during probe arms pending and skips BIOS/BestPerformance");
-        }
-        {
-            var hunterOn = false;
-            bool? p = null; WindowsPowerMode? ao = null; var bw = 0;
-            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
-                () => hunterOn, () => true, () => PowerLineStatus.Online, () => false, () => WindowsPowerMode.Balanced,
-                v => p = v, m => ao = m, () => { }, false,
-                () => { hunterOn = true; return Task.FromResult(PerformanceReadiness.Ready); },
-                () => true, () => { bw++; return Task.FromResult(true); }).GetAwaiter().GetResult();
-            Assert(p is null && ao is null && bw == 0,
-                "HUNTER activation during probe aborts auto switch cleanly");
-        }
-
-        // Case 7: Superseded during probe leaves pending untouched.
-        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
-            false, PerformanceReadiness.Superseded, null, true, true,
-            out var pSup, out var aoSup, out _, out var bwSup, out _);
-        Assert(pSup is null && aoSup is null && bwSup == 0,
-            "Superseded probe leaves pending AC flag untouched");
-
-        // Case 8: BIOS enable failure falls back to overlay only when conditions remain valid.
-        RunAutoChain(false, true, PowerLineStatus.Online, false, WindowsPowerMode.Balanced,
-            false, PerformanceReadiness.Ready, null, false, true,
-            out var pFail, out var aoFail, out _, out var bwFail, out _);
-        Assert(pFail == false && aoFail == WindowsPowerMode.BestPerformance && bwFail == 1,
-            "failed BIOS enable falls back to Windows BestPerformance");
-        {
-            var canEn = true; WindowsPowerMode? ao = null;
-            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
-                () => false, () => canEn, () => PowerLineStatus.Online, () => false, () => WindowsPowerMode.Balanced,
-                _ => { }, m => ao = m, () => { }, false,
-                () => Task.FromResult(PerformanceReadiness.Ready),
-                () => true, () => { canEn = false; return Task.FromResult(false); }).GetAwaiter().GetResult();
-            Assert(ao is null, "failed BIOS enable skips BestPerformance overlay once battery drops");
-        }
-
-        // Case 9: Already active BIOS performance syncs overlay without redundant enable write.
-        RunAutoChain(false, true, PowerLineStatus.Online, true, WindowsPowerMode.Balanced,
-            false, PerformanceReadiness.Ready, null, true, true,
-            out var pAlready, out var aoAlready, out var prAlready, out var bwAlready, out var scAlready);
-        Assert(pAlready == false && aoAlready is null && prAlready == 1 && bwAlready == 0 && scAlready == 1,
-            "already-active BIOS performance skips redundant enable and syncs overlay");
-
-        // Preflight call-chain matrix for manual/auto Windows power mode binding (ResolveBeforeBiosWriteAsync).
-        WindowsPowerMode? pfOverlay = null;
-        var pfNotified = 0;
-        var pfRes = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
-            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
-            _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
-            () => mraDown, () => false, () => (true, string.Empty),
-            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfRes is { Kind: PerformanceApplyKind.WindowsOnly }
-            && pfOverlay == WindowsPowerMode.BestPerformance && pfNotified == 1,
-            "manual Windows BestPerformance still applies overlay when BIOS retry stays Unavailable");
-
-        pfOverlay = null; pfNotified = 0;
-        var pfLowBat = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
-            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
-            _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
-            () => mraDown, () => false, () => (false, "low battery"),
-            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfLowBat is { Kind: PerformanceApplyKind.Rejected } && pfOverlay is null && pfNotified == 0,
-            "manual BestPerformance fallback skips overlay when battery dropped below 20%");
-
-        pfOverlay = null; pfNotified = 0;
-        var pfBalHunter = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
-            enablePerformance: false, WindowsPowerMode.Balanced, manual: true,
-            _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
-            () => mraDown, () => true, () => (false, "offline"),
-            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfBalHunter is { Kind: PerformanceApplyKind.WindowsOnly }
-            && pfOverlay == WindowsPowerMode.Balanced && pfNotified == 1,
-            "Balanced overlay fallback still applies during HUNTER or offline");
-
-        pfOverlay = null; pfNotified = 0;
-        var pfNoTask = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
-            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
-            intent => PerformanceProbePolicy.PrepareAsync(intent, () => mraDown, () => true,
-                () => Task.FromResult(false), null, () => false),
-            () => true, () => mraDown, () => false, () => (true, string.Empty),
-            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfNoTask is null && pfOverlay is null,
-            "manual Unavailable without tasks clears preflight so UAC fallback can run");
-
-        var autoExit = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
-            enablePerformance: false, WindowsPowerMode.Balanced, manual: false,
-            intent => PerformanceProbePolicy.PrepareAsync(intent, () => mraDown, () => true,
-                () => throw new Exception("missing task"), null, () => false),
-            () => true, () => mraDown, () => false, () => (false, string.Empty),
-            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(autoExit is { Kind: PerformanceApplyKind.WindowsOnly } && pfOverlay == WindowsPowerMode.Balanced
-            && pfNotified == 1, "panel automatic exit without a task stays independent of UAC repair");
-        pfOverlay = null; pfNotified = 0;
-
-        var pfDead = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
-            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
-            _ => Task.FromResult(PerformanceReadiness.Ready), () => false,
-            () => mraCaps, () => false, () => (true, string.Empty),
-            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfDead is { Kind: PerformanceApplyKind.ConditionsChanged } && pfOverlay is null,
-            "disposed page aborts before overlay or BIOS write");
-
-        pfOverlay = null; pfNotified = 0;
-        var pfRej = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
-            enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
-            _ => Task.FromResult(PerformanceReadiness.Unsupported), () => true,
-            () => mraRejected, () => false, () => (true, string.Empty),
-            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfRej is { Kind: PerformanceApplyKind.WindowsOnly }
-            && pfOverlay == WindowsPowerMode.BestPerformance && pfNotified == 1,
-            "explicit BIOS rejection keeps manual Windows power mode working independently");
-
-        // HUNTER stays read-only across all models.
-        Assert(mraCaps.Get(HardwareFeature.SpecialPerformance).Write == HardwareCapabilityState.Unsupported,
-            "special performance extension (HUNTER) is always read-only");
-        var hunterCaps = HardwareCapabilitiesReader.Evaluate(mra, mraRecord, true, t0, true, false, hunterModeActive: true, t0);
-        AssertEqual(hunterCaps.Get(HardwareFeature.SpecialPerformance).Read, HardwareCapabilityState.Supported,
-            "active HUNTER is observable independently");
-        Assert(hunterCaps.ShouldExpose(HardwareFeature.SpecialPerformance), "read-only HUNTER indicator can display");
+        Check("transient read failure", mraDown, PerformanceApplyKind.WindowsOnly, best);
+        Check("charge dropped", mraDown, PerformanceApplyKind.Rejected, null, allowed: false);
+        Check("balanced during HUNTER", mraDown, PerformanceApplyKind.WindowsOnly, balanced,
+            target: balanced, hunter: true, allowed: false);
+        Check("manual request can repair via UAC", mraDown, null, null, readiness: null);
+        Check("automatic exit avoids UAC", mraDown, PerformanceApplyKind.WindowsOnly, balanced,
+            target: balanced, manual: false, allowed: false, readiness: null);
+        Check("disposed page", mraCaps, PerformanceApplyKind.ConditionsChanged, null,
+            alive: false, readiness: PerformanceReadiness.Ready);
+        Check("explicit rejection", mraRejected, PerformanceApplyKind.WindowsOnly, best,
+            readiness: PerformanceReadiness.Unsupported);
     }
 }

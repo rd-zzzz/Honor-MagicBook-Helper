@@ -1,10 +1,15 @@
+using Gestures = HonorMagicBookHelper.TouchpadBrightnessService;
+using VendorLink = HonorMagicBookHelper.TouchpadVendorLink;
+
 namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
-    private static void VerifyTouchpadDiscovery()
+    private static byte[] ZqcGestureReport() => [0x0E, 0xF0, 0x78, 0x80, 0x15, 0x08, 0x00, 0x00, 0x00];
+
+    private static void VerifyDiscovery()
     {
-        var parsed = TouchpadVendorLink.ParseHardwareIds(
+        var parsed = VendorLink.ParseHardwareIds(
         [
             ("1006GoodixForcePad", @"HID\VID_27C6&PID_0F9A"),
             ("1007goodixforcepad_alt", @"HID\VID_35cc&PID_0104;HID\VID_27C6&PID_0F9A"),
@@ -17,70 +22,73 @@ internal static partial class VerifyMain
         AssertEqual(parsed[0], ((ushort)0x27C6, (ushort)0x0F9A), "First parsed VID/PID");
         AssertEqual(parsed[1], ((ushort)0x35CC, (ushort)0x0104), "Second parsed VID/PID");
 
-        var merged = TouchpadVendorLink.MergeCandidates(
+        var merged = VendorLink.MergeCandidates(
             [((ushort)0x1111, (ushort)0x2222), ((ushort)0x27C6, (ushort)0x0F9A)],
             [((ushort)0x27C6, (ushort)0x0F9A), ((ushort)0x35CC, (ushort)0x0104)]);
         AssertEqual(merged.Length, 3, "MergeCandidates preserves order and deduplicates");
         AssertEqual(merged[0], ((ushort)0x1111, (ushort)0x2222), "Registry candidate stays ahead of fallback");
 
         // Live ZQC-P capture of 0E F0 00 response.
-        byte[] zqcpReport = [0x0E, 0xF0, 0x78, 0x80, 0x15, 0x08, 0x00, 0x00, 0x00];
-        var zqcpIds = TouchpadVendorLink.DecodeSupportedGestureIds(zqcpReport);
+        var zqcpReport = ZqcGestureReport();
+        var zqcpIds = VendorLink.DecodeSupportedGestureIds(zqcpReport);
         Assert(zqcpIds.SequenceEqual([3, 4, 5, 6, 15, 16, 18, 20, 27]), "ZQC-P 0xF0 bitmap decodes expected IDs");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported(zqcpReport, 1), "ZQC-P gesture 1 unsupported");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported(zqcpReport, 2), "ZQC-P gesture 2 unsupported");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported(zqcpReport, 17), "ZQC-P gesture 17 unsupported");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported(zqcpReport, 26), "ZQC-P gesture 26 unsupported");
-        Assert(TouchpadVendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.Brightness), "ZQC-P brightness supported");
-        Assert(TouchpadVendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.Volume), "ZQC-P volume supported");
-        Assert(TouchpadVendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.ControlCenter), "ZQC-P control center supported");
-        Assert(TouchpadVendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.WindowCorners), "ZQC-P window corners supported");
+        Assert(!VendorLink.IsGestureIdSupported(zqcpReport, 1), "ZQC-P gesture 1 unsupported");
+        Assert(!VendorLink.IsGestureIdSupported(zqcpReport, 2), "ZQC-P gesture 2 unsupported");
+        Assert(!VendorLink.IsGestureIdSupported(zqcpReport, 17), "ZQC-P gesture 17 unsupported");
+        Assert(!VendorLink.IsGestureIdSupported(zqcpReport, 26), "ZQC-P gesture 26 unsupported");
+        Assert(VendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.Brightness), "ZQC-P brightness supported");
+        Assert(VendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.Volume), "ZQC-P volume supported");
+        Assert(VendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.ControlCenter), "ZQC-P control center supported");
+        Assert(VendorLink.IsEdgeGestureSupported(zqcpReport, TouchpadEdgeGesture.WindowCorners), "ZQC-P window corners supported");
 
         byte[] cornersOnly = [0x0E, 0xF0, 0x00, 0x80, 0x00];
-        Assert(!TouchpadVendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.Brightness), "Short bitmap hides brightness");
-        Assert(!TouchpadVendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.Volume), "Short bitmap hides volume");
-        Assert(!TouchpadVendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.ControlCenter), "Short bitmap hides control center");
-        Assert(TouchpadVendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.WindowCorners), "Bit 15 enables window corners");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported(cornersOnly, 24), "Out-of-bounds gesture ID rejected by maxBits");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported([0x0E, 0x0E, 0xFF, 0xFF, 0xFF], 3), "Wrong subcommand 0x0E rejected");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported([0x0E, 0xF0], 0), "Truncated 2-byte report rejected");
-        Assert(!TouchpadVendorLink.IsGestureIdSupported(zqcpReport, -1), "Negative gesture ID rejected");
-        Assert(!TouchpadVendorLink.TryStoreCapabilities([0x0E, 0x0E, 0xFF]), "TryStoreCapabilities rejects non-0xF0 report");
+        Assert(!VendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.Brightness), "Short bitmap hides brightness");
+        Assert(!VendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.Volume), "Short bitmap hides volume");
+        Assert(!VendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.ControlCenter), "Short bitmap hides control center");
+        Assert(VendorLink.IsEdgeGestureSupported(cornersOnly, TouchpadEdgeGesture.WindowCorners), "Bit 15 enables window corners");
+        Assert(!VendorLink.IsGestureIdSupported(cornersOnly, 24), "Out-of-bounds gesture ID rejected by maxBits");
+        Assert(!VendorLink.IsGestureIdSupported([0x0E, 0x0E, 0xFF, 0xFF, 0xFF], 3), "Wrong subcommand 0x0E rejected");
+        Assert(!VendorLink.IsGestureIdSupported([0x0E, 0xF0], 0), "Truncated 2-byte report rejected");
+        Assert(!VendorLink.IsGestureIdSupported(zqcpReport, -1), "Negative gesture ID rejected");
+        Assert(!VendorLink.TryStoreCapabilities([0x0E, 0x0E, 0xFF]), "TryStoreCapabilities rejects non-0xF0 report");
         byte[] allZeroCapabilities = [0x0E, 0xF0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
-        Assert(!TouchpadVendorLink.IsPlausibleCapabilityReport([0x0E, 0xF0, 0x00]), "3-byte 0xF0 echo rejected as implausible");
-        Assert(!TouchpadVendorLink.TryStoreCapabilities([0x0E, 0xF0, 0x00]), "3-byte 0xF0 echo is not stored");
-        Assert(TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Rejected echo keeps gestures supported");
-        Assert(!TouchpadVendorLink.IsPlausibleCapabilityReport(allZeroCapabilities), "All-zero capability bitmap rejected");
-        Assert(!TouchpadVendorLink.TryStoreCapabilities(allZeroCapabilities), "All-zero capability bitmap is not stored");
-        Assert(TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.WindowCorners), "Rejected all-zero bitmap keeps gestures supported");
-        Assert(TouchpadVendorLink.IsPlausibleCapabilityReport(cornersOnly), "5-byte cornersOnly bitmap remains plausible");
+        Assert(!VendorLink.IsPlausibleCapabilityReport([0x0E, 0xF0, 0x00]), "3-byte 0xF0 echo rejected as implausible");
+        Assert(!VendorLink.TryStoreCapabilities([0x0E, 0xF0, 0x00]), "3-byte 0xF0 echo is not stored");
+        Assert(VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Rejected echo keeps gestures supported");
+        Assert(!VendorLink.IsPlausibleCapabilityReport(allZeroCapabilities), "All-zero capability bitmap rejected");
+        Assert(!VendorLink.TryStoreCapabilities(allZeroCapabilities), "All-zero capability bitmap is not stored");
+        Assert(VendorLink.IsGestureSupported(TouchpadEdgeGesture.WindowCorners), "Rejected all-zero bitmap keeps gestures supported");
+        Assert(VendorLink.IsPlausibleCapabilityReport(cornersOnly), "5-byte cornersOnly bitmap remains plausible");
 
         // A write that is retried with a fresh enumeration must not drop the bitmap: the
         // reader asks the firmware for it once per run, so it would stay missing until the
         // device changed and every gesture would be shown as supported in the meantime.
-        Assert(TouchpadVendorLink.TryStoreCapabilities(cornersOnly), "TryStoreCapabilities accepts a 0xF0 report");
-        Assert(!TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Stored bitmap hides brightness");
-        TouchpadVendorLink.InvalidateDevicePath();
-        Assert(!TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Write retry keeps the gesture capabilities");
-        Assert(TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.WindowCorners), "Write retry keeps supported gestures visible");
-        TouchpadVendorLink.InvalidateCache();
-        Assert(TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "HID device change drops the gesture capabilities");
+        Assert(VendorLink.TryStoreCapabilities(cornersOnly), "TryStoreCapabilities accepts a 0xF0 report");
+        Assert(!VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Stored bitmap hides brightness");
+        VendorLink.InvalidateDevicePath();
+        Assert(!VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Write retry keeps the gesture capabilities");
+        Assert(VendorLink.IsGestureSupported(TouchpadEdgeGesture.WindowCorners), "Write retry keeps supported gestures visible");
+        VendorLink.InvalidateCache();
+        Assert(VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "HID device change drops the gesture capabilities");
 
         // A reply that was read before an invalidation or reader restart must not overwrite
         // the newer capability state.
-        var staleGeneration = TouchpadVendorLink.CapabilityGeneration;
-        TouchpadVendorLink.InvalidateCache();
-        Assert(!TouchpadVendorLink.TryStoreCapabilities(cornersOnly, staleGeneration), "Reply from before a cache invalidation is rejected");
-        Assert(TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Stale reply does not gate gestures");
-        var restartedGeneration = TouchpadVendorLink.CapabilityGeneration;
-        TouchpadVendorLink.AdvanceCapabilityGeneration();
-        Assert(!TouchpadVendorLink.TryStoreCapabilities(cornersOnly, restartedGeneration), "Reply from before a reader restart is rejected");
-        var currentGeneration = TouchpadVendorLink.CapabilityGeneration;
-        Assert(TouchpadVendorLink.TryStoreCapabilities(cornersOnly, currentGeneration), "Current-generation capability reply is stored");
-        Assert(!TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Current-generation bitmap gates gestures");
-        TouchpadVendorLink.InvalidateCache();
-        Assert(TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Invalidation clears the current-generation bitmap");
+        var staleGeneration = VendorLink.CapabilityGeneration;
+        VendorLink.InvalidateCache();
+        Assert(!VendorLink.TryStoreCapabilities(cornersOnly, staleGeneration), "Reply from before a cache invalidation is rejected");
+        Assert(VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Stale reply does not gate gestures");
+        var restartedGeneration = VendorLink.CapabilityGeneration;
+        VendorLink.AdvanceCapabilityGeneration();
+        Assert(!VendorLink.TryStoreCapabilities(cornersOnly, restartedGeneration), "Reply from before a reader restart is rejected");
+        var currentGeneration = VendorLink.CapabilityGeneration;
+        Assert(VendorLink.TryStoreCapabilities(cornersOnly, currentGeneration), "Current-generation capability reply is stored");
+        Assert(!VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Current-generation bitmap gates gestures");
+        VendorLink.InvalidateCache();
+        Assert(VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "Invalidation clears the current-generation bitmap");
+    }
 
+    private static void VerifyCornerActions()
+    {
         // The corner close follows the official CloseWindowsOrder: tabbed browsers get
         // Ctrl+W (close the tab), the two video players get SC_CLOSE, everything else
         // WM_CLOSE.
@@ -93,31 +101,31 @@ internal static partial class VerifyMain
         AssertEqual(WindowCornerActions.ClassifyCloseTarget("explorer"), CornerCloseAction.CloseWindow, "Explorer closes the window");
         AssertEqual(WindowCornerActions.ClassifyCloseTarget(null), CornerCloseAction.CloseWindow, "Unknown name closes the window");
 
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0xF0, 0x78), TouchpadBrightnessService.TouchpadReportKind.Capabilities, "0xF0 report classified as Capabilities");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x0E, 0x08), TouchpadBrightnessService.TouchpadReportKind.TelemetryStatus, "0x0E status report classified as TelemetryStatus");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x08, 0x00), TouchpadBrightnessService.TouchpadReportKind.TopLeftCorner, "0x08 0x00 classified as TopLeftCorner");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x09, 0x00), TouchpadBrightnessService.TouchpadReportKind.TopRightCorner, "0x09 0x00 classified as TopRightCorner");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x0A, 0x03), TouchpadBrightnessService.TouchpadReportKind.ControlCenter, "0x0A 0x03 classified as ControlCenter");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x03, 0x01), TouchpadBrightnessService.TouchpadReportKind.BrightnessUp, "0x03 0x01 classified as BrightnessUp");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x03, 0x02), TouchpadBrightnessService.TouchpadReportKind.BrightnessDown, "0x03 0x02 classified as BrightnessDown");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x04, 0x01), TouchpadBrightnessService.TouchpadReportKind.VolumeUp, "0x04 0x01 classified as VolumeUp");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x04, 0x02), TouchpadBrightnessService.TouchpadReportKind.VolumeDown, "0x04 0x02 classified as VolumeDown");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x04, 0x00), TouchpadBrightnessService.TouchpadReportKind.Unknown, "0x04 0x00 stays Unknown");
-        AssertEqual(TouchpadBrightnessService.ClassifyReport(0x0A, 0x01), TouchpadBrightnessService.TouchpadReportKind.Unknown, "0x0A 0x01 stays Unknown");
+        AssertEqual(Gestures.ClassifyReport(0xF0, 0x78), Gestures.TouchpadReportKind.Capabilities, "0xF0 report classified as Capabilities");
+        AssertEqual(Gestures.ClassifyReport(0x0E, 0x08), Gestures.TouchpadReportKind.TelemetryStatus, "0x0E status report classified as TelemetryStatus");
+        AssertEqual(Gestures.ClassifyReport(0x08, 0x00), Gestures.TouchpadReportKind.TopLeftCorner, "0x08 0x00 classified as TopLeftCorner");
+        AssertEqual(Gestures.ClassifyReport(0x09, 0x00), Gestures.TouchpadReportKind.TopRightCorner, "0x09 0x00 classified as TopRightCorner");
+        AssertEqual(Gestures.ClassifyReport(0x0A, 0x03), Gestures.TouchpadReportKind.ControlCenter, "0x0A 0x03 classified as ControlCenter");
+        AssertEqual(Gestures.ClassifyReport(0x03, 0x01), Gestures.TouchpadReportKind.BrightnessUp, "0x03 0x01 classified as BrightnessUp");
+        AssertEqual(Gestures.ClassifyReport(0x03, 0x02), Gestures.TouchpadReportKind.BrightnessDown, "0x03 0x02 classified as BrightnessDown");
+        AssertEqual(Gestures.ClassifyReport(0x04, 0x01), Gestures.TouchpadReportKind.VolumeUp, "0x04 0x01 classified as VolumeUp");
+        AssertEqual(Gestures.ClassifyReport(0x04, 0x02), Gestures.TouchpadReportKind.VolumeDown, "0x04 0x02 classified as VolumeDown");
+        AssertEqual(Gestures.ClassifyReport(0x04, 0x00), Gestures.TouchpadReportKind.Unknown, "0x04 0x00 stays Unknown");
+        AssertEqual(Gestures.ClassifyReport(0x0A, 0x01), Gestures.TouchpadReportKind.Unknown, "0x0A 0x01 stays Unknown");
 
         // Repeat suppression is tracked per report type, so an interleaved volume or
         // Control Center report cannot let a duplicate brightness report through.
         var repeatState = new Dictionary<byte, (byte Direction, long Time)>();
-        Assert(!TouchpadBrightnessService.IsRepeatReport(repeatState, 0x03, 0x01, 1_000, 150), "First brightness report accepted");
-        Assert(TouchpadBrightnessService.IsRepeatReport(repeatState, 0x03, 0x01, 1_100, 150), "Repeated brightness within 150 ms suppressed");
-        Assert(!TouchpadBrightnessService.IsRepeatReport(repeatState, 0x04, 0x01, 1_110, 150), "Interleaved volume report accepted");
-        Assert(TouchpadBrightnessService.IsRepeatReport(repeatState, 0x03, 0x01, 1_120, 150), "Brightness repeat stays suppressed after interleaved volume report");
-        Assert(!TouchpadBrightnessService.IsRepeatReport(repeatState, 0x03, 0x02, 1_130, 150), "Opposite brightness direction accepted");
-        Assert(!TouchpadBrightnessService.IsRepeatReport(repeatState, 0x0A, 0x03, 1_140, 150), "First Control Center report accepted");
-        Assert(!TouchpadBrightnessService.IsRepeatReport(repeatState, 0x03, 0x01, 1_150, 150), "Interleaved brightness direction accepted");
-        Assert(TouchpadBrightnessService.IsRepeatReport(repeatState, 0x0A, 0x03, 1_160, 150), "Control Center repeat stays suppressed after interleaved brightness");
-        Assert(TouchpadBrightnessService.IsRepeatReport(repeatState, 0x03, 0x01, 1_290, 150), "Brightness repeat within window stays suppressed");
-        Assert(!TouchpadBrightnessService.IsRepeatReport(repeatState, 0x03, 0x01, 1_301, 150), "Brightness after suppression window accepted");
+        Assert(!Gestures.IsRepeatReport(repeatState, 0x03, 0x01, 1_000, 150), "First brightness report accepted");
+        Assert(Gestures.IsRepeatReport(repeatState, 0x03, 0x01, 1_100, 150), "Repeated brightness within 150 ms suppressed");
+        Assert(!Gestures.IsRepeatReport(repeatState, 0x04, 0x01, 1_110, 150), "Interleaved volume report accepted");
+        Assert(Gestures.IsRepeatReport(repeatState, 0x03, 0x01, 1_120, 150), "Brightness repeat stays suppressed after interleaved volume report");
+        Assert(!Gestures.IsRepeatReport(repeatState, 0x03, 0x02, 1_130, 150), "Opposite brightness direction accepted");
+        Assert(!Gestures.IsRepeatReport(repeatState, 0x0A, 0x03, 1_140, 150), "First Control Center report accepted");
+        Assert(!Gestures.IsRepeatReport(repeatState, 0x03, 0x01, 1_150, 150), "Interleaved brightness direction accepted");
+        Assert(Gestures.IsRepeatReport(repeatState, 0x0A, 0x03, 1_160, 150), "Control Center repeat stays suppressed after interleaved brightness");
+        Assert(Gestures.IsRepeatReport(repeatState, 0x03, 0x01, 1_290, 150), "Brightness repeat within window stays suppressed");
+        Assert(!Gestures.IsRepeatReport(repeatState, 0x03, 0x01, 1_301, 150), "Brightness after suppression window accepted");
 
         // Runtime handlers require both the stored switch and the capability bitmap.
         Assert(!TouchpadGesturesController.ShouldHandleGesture(false, true), "Disabled gesture is inactive even when supported");
@@ -159,28 +167,63 @@ internal static partial class VerifyMain
         AssertEqual(heldWinW.Length, 0, "Held left Win skips Ctrl+W");
         var heldWinRightW = WindowCornerActions.BuildCtrlWInputs(true, false, false, false, true, false, false, true);
         AssertEqual(heldWinRightW.Length, 0, "Held right Win skips Ctrl+W even with other modifiers");
+    }
 
+    private static void VerifyCapabilityChanges()
+    {
         // Storing a bitmap raises the change event the control panel listens to; a rejected
         // report must not.
         var capabilityNotifications = 0;
         Action capabilityHandler = () => capabilityNotifications++;
-        TouchpadVendorLink.CapabilitiesChanged += capabilityHandler;
+        VendorLink.CapabilitiesChanged += capabilityHandler;
         try
         {
-            Assert(!TouchpadVendorLink.TryStoreCapabilities([0x0E, 0x0E, 0xFF]), "Non-0xF0 report still rejected");
+            Assert(!VendorLink.TryStoreCapabilities([0x0E, 0x0E, 0xFF]), "Non-0xF0 report still rejected");
             AssertEqual(capabilityNotifications, 0, "Rejected report does not raise CapabilitiesChanged");
-            Assert(TouchpadVendorLink.TryStoreCapabilities(zqcpReport), "0xF0 report stored");
+            Assert(VendorLink.TryStoreCapabilities(ZqcGestureReport()), "0xF0 report stored");
             AssertEqual(capabilityNotifications, 1, "Stored bitmap raises CapabilitiesChanged");
-            TouchpadVendorLink.InvalidateCache();
+            VendorLink.InvalidateCache();
             AssertEqual(capabilityNotifications, 2, "Clearing a stored bitmap raises CapabilitiesChanged");
-            Assert(TouchpadVendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "InvalidateCache drops the stored bitmap");
-            TouchpadVendorLink.InvalidateCache();
+            Assert(VendorLink.IsGestureSupported(TouchpadEdgeGesture.Brightness), "InvalidateCache drops the stored bitmap");
+            VendorLink.InvalidateCache();
             AssertEqual(capabilityNotifications, 2, "InvalidateCache without a stored bitmap does not raise CapabilitiesChanged");
         }
         finally
         {
-            TouchpadVendorLink.CapabilitiesChanged -= capabilityHandler;
-            TouchpadVendorLink.InvalidateCache();
+            VendorLink.CapabilitiesChanged -= capabilityHandler;
+            VendorLink.InvalidateCache();
         }
+    }
+
+    private static void VerifyDevicePaths()
+    {
+        AssertEqual(
+            Gestures.ExtractDeviceIdPrefix(@"\\?\HID#TOPS010&COL07#5&1234abcd&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
+            "TOPS010&COL07",
+            "I2C HID interface path extracts hardware ID segment");
+        Gestures.RememberDeviceIds([@"\\?\HID#TOPS010&COL07#5&1234abcd&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"]);
+        Assert(
+            Gestures.IsSupportedDevicePath(@"\\?\HID#TOPS010&COL07#5&9999&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
+            "I2C touchpad without VID/PID matches remembered device ID");
+        Assert(
+            !Gestures.IsSupportedDevicePath(@"\\?\HID#TOPS0100&COL07#5&9999&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"),
+            "Prefix match is exact and does not accept unrelated device ID");
+        // cold-plug I2C touchpad path is accepted and remembered when present in live enumeration.
+        var learned = new List<string>();
+        var i2cPath = @"\\?\HID#TOPS010&COL07#5&12345678&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        var foreignPath = @"\\?\HID#OTHERDEV&COL01#5&12345678&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}";
+        var matched = Gestures.IsSupportedDevicePath(
+            i2cPath,
+            [(0x27C6, 0x0F9A)],
+            Array.Empty<string>(),
+            () => [i2cPath],
+            paths => learned.AddRange(paths));
+        Assert(matched && learned.Count == 1, "cold-plug I2C touchpad matched and remembered");
+        var foreignMatched = Gestures.IsSupportedDevicePath(
+            foreignPath,
+            [(0x27C6, 0x0F9A)],
+            Array.Empty<string>(),
+            () => [i2cPath]);
+        Assert(!foreignMatched, "foreign I2C device remains rejected");
     }
 }

@@ -1,3 +1,7 @@
+using Probe = HonorMagicBookHelper.HardwareProbeOutcome;
+using Feature = HonorMagicBookHelper.HardwareFeature;
+using State = HonorMagicBookHelper.HardwareCapabilityState;
+
 namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
@@ -16,108 +20,106 @@ internal static partial class VerifyMain
         var freshMra = HardwareCapabilitiesReader.Evaluate(
             mraIdentity, null, snapshotFresh: false, sampledAtUtc: null,
             legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false);
-        AssertEqual(freshMra.Get(HardwareFeature.BatteryThresholds).Read, HardwareCapabilityState.Unknown,
+        AssertEqual(freshMra.Get(Feature.BatteryThresholds).Read, State.Unknown,
             "fresh install battery read starts Unknown");
-        Assert(freshMra.ShouldExpose(HardwareFeature.BatteryThresholds),
-            "existing core feature stays visible when Unknown");
-        Assert(!freshMra.ShouldExpose(HardwareFeature.FnLock), "FnLock hidden until probed");
-        Assert(!freshMra.ShouldExpose(HardwareFeature.KeyboardBacklightAuto), "Auto backlight hidden when Unverified");
-        Assert(!freshMra.ShouldExpose(HardwareFeature.MagneticCamera), "Magnetic camera hidden when Unknown");
-        Assert(freshMra.ShouldExpose(HardwareFeature.PerformanceMode),
+        Assert(freshMra.ShouldExpose(Feature.BatteryThresholds), "existing core feature stays visible when Unknown");
+        Assert(!freshMra.ShouldExpose(Feature.FnLock), "FnLock hidden until probed");
+        Assert(!freshMra.ShouldExpose(Feature.KeyboardBacklightAuto), "Auto backlight hidden when Unverified");
+        Assert(!freshMra.ShouldExpose(Feature.MagneticCamera), "Magnetic camera hidden when Unknown");
+        Assert(freshMra.ShouldExpose(Feature.PerformanceMode),
             "performance mode is exposed by default across HONOR models");
-        Assert(freshMra.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: false),
+        Assert(freshMra.CanAuthorizeWrite(Feature.PerformanceMode, requireFresh: false),
             "interactive performance mode write is allowed by default across HONOR models");
-        Assert(!freshMra.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
-            "automatic performance mode write still requires a fresh capability snapshot");
+        Assert(!freshMra.CanAuthorizeWrite(Feature.PerformanceMode, requireFresh: true),
+            "automatic performance activation requires a fresh capability snapshot");
 
         // 2. Legacy v3.2.5 upgrade (null capability cache, legacy FnLock/LidOpen flags present).
         var upgradedZqc = HardwareCapabilitiesReader.Evaluate(
             zqcIdentity, null, snapshotFresh: false, sampledAtUtc: null,
             legacyFnLockSupported: true, legacyLidOpenSupported: false, hunterModeActive: false);
-        AssertEqual(upgradedZqc.Get(HardwareFeature.FnLock).Read, HardwareCapabilityState.Supported,
+        AssertEqual(upgradedZqc.Get(Feature.FnLock).Read, State.Supported,
             "legacy FnLockSupported=true preserved on upgrade");
-        Assert(upgradedZqc.ShouldExpose(HardwareFeature.FnLock), "legacy FnLock remains visible");
-        AssertEqual(upgradedZqc.Get(HardwareFeature.LidOpenPowerOn).Read, HardwareCapabilityState.Unsupported,
+        Assert(upgradedZqc.ShouldExpose(Feature.FnLock), "legacy FnLock remains visible");
+        AssertEqual(upgradedZqc.Get(Feature.LidOpenPowerOn).Read, State.Unsupported,
             "legacy LidOpenPowerOnSupported=false preserved on upgrade");
-        Assert(!upgradedZqc.ShouldExpose(HardwareFeature.LidOpenPowerOn), "legacy unsupported LidOpen remains hidden");
-        Assert(upgradedZqc.ShouldExpose(HardwareFeature.PerformanceMode), "ZQC-P performance mode remains visible on upgrade");
+        Assert(!upgradedZqc.ShouldExpose(Feature.LidOpenPowerOn), "legacy unsupported LidOpen remains hidden");
+        Assert(upgradedZqc.ShouldExpose(Feature.PerformanceMode), "ZQC-P performance mode remains visible on upgrade");
 
         // 3. Upgrade from model-whitelisted build: PerformanceWriteEvidence.None on MRA still enables 0x0F04.
         var t0 = new DateTime(2026, 12, 30, 8, 0, 0, DateTimeKind.Utc);
         var mraReadOnly = HardwareCapabilityRecord.Create(
             mraIdentity.Fingerprint, t0,
-            HardwareProbeOutcome.Supported,
-            HardwareProbeOutcome.Supported,
-            HardwareProbeOutcome.Supported,
-            HardwareProbeOutcome.Supported,
+            Probe.Supported,
+            Probe.Supported,
+            Probe.Supported,
+            Probe.Supported,
             PerformanceWriteEvidence.None,
-            HardwareProbeOutcome.Supported,
-            HardwareProbeOutcome.Unsupported,
+            Probe.Supported,
+            Probe.Unsupported,
             hunterModeObserved: false);
         var mraEvaluated = HardwareCapabilitiesReader.Evaluate(
             mraIdentity, mraReadOnly, snapshotFresh: true, sampledAtUtc: t0,
             legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false, utcNow: t0);
-        AssertEqual(mraEvaluated.Get(HardwareFeature.PerformanceMode).Read, HardwareCapabilityState.Supported,
+        AssertEqual(mraEvaluated.Get(Feature.PerformanceMode).Read, State.Supported,
             "MRA 0x0E04 read reports Supported");
-        AssertEqual(mraEvaluated.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Supported,
+        AssertEqual(mraEvaluated.Get(Feature.PerformanceMode).Write, State.Supported,
             "MRA 0x0F04 write is enabled across HONOR models");
-        Assert(mraEvaluated.ShouldExpose(HardwareFeature.PerformanceMode), "MRA performance toggle is shown");
-        Assert(mraEvaluated.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+        Assert(mraEvaluated.ShouldExpose(Feature.PerformanceMode), "MRA performance toggle is shown");
+        Assert(mraEvaluated.CanAuthorizeWrite(Feature.PerformanceMode, requireFresh: true),
             "fresh matching MRA snapshot authorizes performance write");
-        Assert(mraEvaluated.CanAuthorizeWrite(HardwareFeature.BatteryThresholds, requireFresh: true),
+        Assert(mraEvaluated.CanAuthorizeWrite(Feature.BatteryThresholds, requireFresh: true),
             "fresh supported core battery read allows existing write path");
 
         // 4. Transient failure (Unavailable) -> retryable, blocks new write authorization, then recovers.
         var zqcUnavailableRecord = HardwareCapabilityRecord.Create(
             zqcIdentity.Fingerprint, t0,
-            HardwareProbeOutcome.Unavailable,
-            HardwareProbeOutcome.Unavailable,
-            HardwareProbeOutcome.Unavailable,
-            HardwareProbeOutcome.Unavailable,
+            Probe.Unavailable,
+            Probe.Unavailable,
+            Probe.Unavailable,
+            Probe.Unavailable,
             PerformanceWriteEvidence.ConfirmedWrite,
-            HardwareProbeOutcome.Unavailable,
-            HardwareProbeOutcome.Unavailable,
+            Probe.Unavailable,
+            Probe.Unavailable,
             hunterModeObserved: false);
         var zqcUnavailable = HardwareCapabilitiesReader.Evaluate(
             zqcIdentity, zqcUnavailableRecord, snapshotFresh: true, sampledAtUtc: t0,
             legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false, utcNow: t0);
-        AssertEqual(zqcUnavailable.Get(HardwareFeature.BatteryThresholds).Read, HardwareCapabilityState.Unavailable,
+        AssertEqual(zqcUnavailable.Get(Feature.BatteryThresholds).Read, State.Unavailable,
             "transient battery failure maps to Unavailable");
-        Assert(zqcUnavailable.ShouldExpose(HardwareFeature.BatteryThresholds),
+        Assert(zqcUnavailable.ShouldExpose(Feature.BatteryThresholds),
             "single transient failure does not permanently hide battery protection");
-        Assert(zqcUnavailable.ShouldExpose(HardwareFeature.PerformanceMode),
+        Assert(zqcUnavailable.ShouldExpose(Feature.PerformanceMode),
             "transient failure keeps performance entry visible for retry");
-        Assert(!zqcUnavailable.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+        Assert(!zqcUnavailable.CanAuthorizeWrite(Feature.PerformanceMode, requireFresh: true),
             "Unavailable blocks performance write authorization");
-        Assert(!zqcUnavailable.CanAuthorizeWrite(HardwareFeature.BatteryThresholds, requireFresh: true),
+        Assert(!zqcUnavailable.CanAuthorizeWrite(Feature.BatteryThresholds, requireFresh: true),
             "Unavailable blocks battery write authorization");
-        AssertEqual(zqcUnavailable.Get(HardwareFeature.FnLock).Read, HardwareCapabilityState.Unavailable,
+        AssertEqual(zqcUnavailable.Get(Feature.FnLock).Read, State.Unavailable,
             "fresh Unavailable probe overrides legacy FnLock flag");
 
         var zqcRecoveredRecord = zqcUnavailableRecord with
         {
             SampledAtUtc = t0.AddSeconds(10),
-            BatteryThresholdsRead = HardwareProbeOutcome.Supported,
-            BacklightFixedRead = HardwareProbeOutcome.Supported,
-            PerformanceModeRead = HardwareProbeOutcome.Supported,
-            FnLockRead = HardwareProbeOutcome.Supported
+            BatteryThresholdsRead = Probe.Supported,
+            BacklightFixedRead = Probe.Supported,
+            PerformanceModeRead = Probe.Supported,
+            FnLockRead = Probe.Supported
         };
         var zqcRecovered = HardwareCapabilitiesReader.Evaluate(
             zqcIdentity, zqcRecoveredRecord, snapshotFresh: true, sampledAtUtc: t0.AddSeconds(10),
             legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false, utcNow: t0.AddSeconds(11));
-        Assert(zqcRecovered.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+        Assert(zqcRecovered.CanAuthorizeWrite(Feature.PerformanceMode, requireFresh: true),
             "recovery after transient failure restores write authorization");
-        AssertEqual(zqcRecovered.Get(HardwareFeature.FnLock).Read, HardwareCapabilityState.Supported,
-            "recovery restores FnLock read");
+        AssertEqual(zqcRecovered.Get(Feature.FnLock).Read, State.Supported, "recovery restores FnLock read");
 
         // 5. Stale snapshot must not authorize fresh-required writes.
         var zqcStale = HardwareCapabilitiesReader.Evaluate(
             zqcIdentity, zqcRecoveredRecord, snapshotFresh: false, sampledAtUtc: t0,
             legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false);
         Assert(!zqcStale.IsFresh, "stale snapshot clears IsFresh");
-        Assert(!zqcStale.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: true),
+        Assert(!zqcStale.CanAuthorizeWrite(Feature.PerformanceMode, requireFresh: true),
             "stale snapshot cannot authorize fresh-required write");
-        Assert(zqcStale.CanAuthorizeWrite(HardwareFeature.PerformanceMode, requireFresh: false),
+        Assert(zqcStale.CanAuthorizeWrite(Feature.PerformanceMode, requireFresh: false),
             "performance mode remains interactively actionable when poll is merely aged");
 
         // 6. Explicit rejection hides entry until BIOS update invalidates record.
@@ -125,16 +127,16 @@ internal static partial class VerifyMain
         var zqcRejected = HardwareCapabilitiesReader.Evaluate(
             zqcIdentity, rejectedRecord, snapshotFresh: true, sampledAtUtc: t0,
             legacyFnLockSupported: true, legacyLidOpenSupported: true, hunterModeActive: false, utcNow: t0);
-        AssertEqual(zqcRejected.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Unsupported,
+        AssertEqual(zqcRejected.Get(Feature.PerformanceMode).Write, State.Unsupported,
             "explicit BIOS rejection disables performance write");
-        Assert(!zqcRejected.ShouldExpose(HardwareFeature.PerformanceMode), "rejected performance write hides entry");
+        Assert(!zqcRejected.ShouldExpose(Feature.PerformanceMode), "rejected performance write hides entry");
 
         var afterBiosUpdate = HardwareCapabilitiesReader.Evaluate(
             zqcBiosNext, rejectedRecord, snapshotFresh: true, sampledAtUtc: t0,
             legacyFnLockSupported: null, legacyLidOpenSupported: null, hunterModeActive: false, utcNow: t0);
-        AssertEqual(afterBiosUpdate.Get(HardwareFeature.PerformanceMode).Read, HardwareCapabilityState.Unknown,
+        AssertEqual(afterBiosUpdate.Get(Feature.PerformanceMode).Read, State.Unknown,
             "BIOS version change invalidates cached probe results");
-        AssertEqual(afterBiosUpdate.Get(HardwareFeature.PerformanceMode).Write, HardwareCapabilityState.Supported,
+        AssertEqual(afterBiosUpdate.Get(Feature.PerformanceMode).Write, State.Supported,
             "BIOS version change clears stale rejection and restores default support");
         Assert(!afterBiosUpdate.IsFresh, "mismatched fingerprint cannot produce a fresh capability view");
 
@@ -154,10 +156,10 @@ internal static partial class VerifyMain
             "out-of-range ticks rejected");
         Assert(!HardwareCapabilityRecord.TryParse("1|FP|1|Bogus|Supported|Supported|Supported|None|Supported|Supported|0", out _),
             "invalid enum rejected");
-        AssertEqual(HardwareCapabilityPolicy.MergeProbeOutcome(HardwareProbeOutcome.Supported, HardwareProbeOutcome.Unknown),
-            HardwareProbeOutcome.Supported, "Unknown does not overwrite prior probe outcome");
-        AssertEqual(HardwareCapabilityPolicy.MergeProbeOutcome(HardwareProbeOutcome.Supported, HardwareProbeOutcome.Unavailable),
-            HardwareProbeOutcome.Unavailable, "Unavailable replaces stale success until retry succeeds");
+        AssertEqual(HardwareCapabilityPolicy.MergeProbeOutcome(Probe.Supported, Probe.Unknown),
+            Probe.Supported, "Unknown does not overwrite prior probe outcome");
+        AssertEqual(HardwareCapabilityPolicy.MergeProbeOutcome(Probe.Supported, Probe.Unavailable),
+            Probe.Unavailable, "Unavailable replaces stale success until retry succeeds");
         Assert(mraEvaluated.FormatSummaryLines().Count == 10, "summary formats all 10 hardware features");
     }
 }

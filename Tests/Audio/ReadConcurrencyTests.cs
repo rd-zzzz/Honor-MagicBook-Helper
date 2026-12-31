@@ -5,7 +5,7 @@ internal static partial class VerifyMain
     private static void VerifyCallNoiseToggleRead()
     {
         var reader = new CallNoiseReductionController.SingleFlightBoolReader();
-        using var release = new System.Threading.ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         var live = reader.ReadSharedAsync(() =>
         {
             Assert(release.Wait(TimeSpan.FromSeconds(5)), "live call noise read was not released");
@@ -63,11 +63,11 @@ internal static partial class VerifyMain
     private static void VerifyMicMuteReadBurst()
     {
         var reads = new MicMuteService.MuteStateReads();
-        using var release = new System.Threading.ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         var count = 0;
         bool? Read()
         {
-            if (System.Threading.Interlocked.Increment(ref count) == 1)
+            if (Interlocked.Increment(ref count) == 1)
             {
                 Assert(release.Wait(TimeSpan.FromSeconds(5)), "microphone read was not released");
                 throw new InvalidOperationException("simulated capture error");
@@ -98,5 +98,34 @@ internal static partial class VerifyMain
         }
         AssertEqual(followUp.GetAwaiter().GetResult(), (bool?)true, "the queued read runs after a fault");
         AssertEqual(count, 2, "only the initial microphone read and one follow-up run");
+    }
+
+    private static void VerifyTimeoutAndReentry()
+    {
+        // timeouts map to Busy (unconfirmed), not deterministic rejection, and microphone single-flight rejects re-entry.
+        var (dtsTimeoutOutcome, dtsTimeoutError) = AudioController.MapDtsWriteException(new TimeoutException());
+        AssertEqual(dtsTimeoutOutcome, HardwareApplyOutcome.Busy, "DTS timeout maps to Busy");
+        Assert(dtsTimeoutError is not null && !dtsTimeoutError.Contains("did not accept", StringComparison.OrdinalIgnoreCase)
+            && !dtsTimeoutError.Contains("没有接受", StringComparison.Ordinal),
+            "DTS timeout wording does not claim rejection");
+        var (dtsFailOutcome, _) = AudioController.MapDtsWriteException(new InvalidOperationException("boom"));
+        AssertEqual(dtsFailOutcome, HardwareApplyOutcome.Failed, "DTS non-timeout exception maps to Failed");
+
+        var (micTimeoutOutcome, _) = AudioController.MapMicrophoneWriteException(new TimeoutException());
+        AssertEqual(micTimeoutOutcome, HardwareApplyOutcome.Busy, "mic timeout maps to Busy");
+        var (micFailOutcome, _) = AudioController.MapMicrophoneWriteException(new InvalidOperationException("boom"));
+        AssertEqual(micFailOutcome, HardwareApplyOutcome.Failed, "mic non-timeout maps to Failed");
+
+        Assert(AudioController.TryBeginMicrophoneWrite(), "first mic write acquires single-flight");
+        try
+        {
+            Assert(!AudioController.TryBeginMicrophoneWrite(), "concurrent mic write rejected while active");
+        }
+        finally
+        {
+            AudioController.EndMicrophoneWrite();
+        }
+        Assert(AudioController.TryBeginMicrophoneWrite(), "mic single-flight released after end");
+        AudioController.EndMicrophoneWrite();
     }
 }

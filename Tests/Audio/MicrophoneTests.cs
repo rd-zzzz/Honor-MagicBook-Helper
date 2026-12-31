@@ -201,4 +201,45 @@ internal static partial class VerifyMain
         Assert(!ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 4, "BTHENUM"), "Bluetooth mic excluded");
         Assert(!ForteMediaRpc.IsBuiltInCaptureEndpoint(false, 4, "BTHHFENUM"), "Bluetooth HFP mic excluded");
     }
+
+    private static void VerifyToggleReconciliation()
+    {
+        // Toggle keeps success when live endpoint still matches target after delayed notification.
+        Assert(MicMuteService.ShouldKeepToggleAfterSupersede(true, true), "stale notification keeps true toggle");
+        Assert(!MicMuteService.ShouldKeepToggleAfterSupersede(false, true), "real external flip cancels toggle");
+        Assert(!MicMuteService.ShouldKeepToggleAfterSupersede(null, true), "unreadable endpoint cancels toggle");
+    }
+
+    private static void VerifyProbeReconciliation()
+    {
+        // stale background probe results dropped when active probe ID has advanced.
+        Assert(MicrophoneSceneController.ShouldAcceptProbeResult(2, 2, MicrophoneBackendKind.None),
+            "active probe accepted when cache empty");
+        Assert(!MicrophoneSceneController.ShouldAcceptProbeResult(1, 2, MicrophoneBackendKind.None),
+            "stale probe rejected");
+        Assert(MicrophoneSceneController.ShouldAcceptProbeResult(0, 2, MicrophoneBackendKind.None),
+            "direct probe (0) accepted when cache empty");
+        Assert(!MicrophoneSceneController.ShouldAcceptProbeResult(2, 2, MicrophoneBackendKind.RealtekCom),
+            "probe rejected when cache already populated");
+
+        // self-test backend reconciliation keeps cache consistent with Read/Write.
+        AssertEqual(MicrophoneSceneController.ReconcileSelfTestBackend(
+                MicrophoneBackendKind.ForteMediaRpc, MicrophoneBackendKind.None, out var keepFlag),
+            MicrophoneBackendKind.ForteMediaRpc, "failed re-probe keeps cached backend");
+        Assert(!keepFlag, "failed re-probe does not replace cache");
+        AssertEqual(MicrophoneSceneController.ReconcileSelfTestBackend(
+                MicrophoneBackendKind.ForteMediaRpc, MicrophoneBackendKind.RealtekCom, out var replaceFlag),
+            MicrophoneBackendKind.RealtekCom, "new backend replaces cached backend");
+        Assert(replaceFlag, "new backend marks cache replacement");
+        AssertEqual(MicrophoneSceneController.ReconcileSelfTestBackend(
+                MicrophoneBackendKind.RealtekCom, MicrophoneBackendKind.RealtekCom, out var sameFlag),
+            MicrophoneBackendKind.RealtekCom, "matching backend stays same");
+        Assert(!sameFlag, "matching backend does not churn cache");
+
+        // ReconcileSelfTestBackend does not downgrade a higher-priority cached backend.
+        AssertEqual(MicrophoneSceneController.ReconcileSelfTestBackend(
+                MicrophoneBackendKind.RealtekCom, MicrophoneBackendKind.ForteMediaRpc, out var downgradeFlag),
+            MicrophoneBackendKind.RealtekCom, "cached RealtekCom is not downgraded to ForteMediaRpc");
+        Assert(!downgradeFlag, "rejected downgrade does not churn cache");
+    }
 }

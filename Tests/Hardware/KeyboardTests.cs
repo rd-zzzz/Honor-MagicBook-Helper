@@ -101,4 +101,156 @@ internal static partial class VerifyMain
         AssertEqual(Change(true, () => Result(HardwareApplyOutcome.Applied)), HardwareApplyOutcome.Applied, "a later retry can restore scheduling");
         Assert(persisted == true && timerArmed, "the timer can be re-armed after recovery");
     }
+
+    private static void VerifyModeTransitions()
+    {
+        // cross-mode Down/Repeat/Up sequences must keep OS Down and Up paired.
+        var filter = new WinKeyHookFilter();
+        var nDown = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, true, false, false, 0, false, false, false, false);
+        Assert(!nDown.Suppress, "Normal LWin down passes through");
+        var bRepeat = filter.ProcessKey(WinKeyLockMode.BlockAll, true, WinKeyHookFilter.VkLWin, true, false, false, 0, false, false, false, true);
+        Assert(bRepeat.Suppress, "BlockAll repeat after Normal down may be swallowed");
+        var bUpAfterN = filter.ProcessKey(WinKeyLockMode.BlockAll, true, WinKeyHookFilter.VkLWin, false, true, false, 0, false, false, false, true);
+        Assert(!bUpAfterN.Suppress, "KeyUp after Normal down must pass through under BlockAll");
+
+        filter.Reset();
+        var bDown = filter.ProcessKey(WinKeyLockMode.BlockAll, true, WinKeyHookFilter.VkRWin, true, false, false, 0, false, false, false, false);
+        Assert(bDown.Suppress, "BlockAll RWin down suppressed");
+        var nRepeat = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkRWin, true, false, false, 0, false, false, false, true);
+        Assert(nRepeat.Suppress, "Normal repeat after BlockAll down stays suppressed");
+        var nUpAfterB = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkRWin, false, true, false, 0, false, false, false, true);
+        Assert(nUpAfterB.Suppress, "KeyUp after BlockAll down stays suppressed under Normal");
+
+        // Ctrl+Win held in Normal, Ctrl lifted toggles to BlockAll, Win Up still releases + masks.
+        filter.Reset();
+        _ = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLWin, true, false, false, 0, true, false, false, false);
+        var ctrlToggle = filter.ProcessKey(WinKeyLockMode.Normal, true, WinKeyHookFilter.VkLControl, false, true, false, 0, false, false, false, false);
+        Assert(ctrlToggle.ToggleLockMode, "Ctrl release triggers toggle");
+        var winUpAfterToggle = filter.ProcessKey(WinKeyLockMode.BlockAll, true, WinKeyHookFilter.VkLWin, false, true, false, 0, false, false, false, true);
+        Assert(!winUpAfterToggle.Suppress && winUpAfterToggle.EmitMaskKeyBeforePassThrough,
+            "Win Up after Ctrl+Win toggle to BlockAll releases and masks");
+    }
+
+    private static void VerifyScheduleEdges()
+    {
+        // all-day schedule (on == off) uses DateTime.MaxValue instead of next day's same hour.
+        var sampleNow = new DateTime(2026, 12, 27, 10, 0, 0);
+        AssertEqual(BacklightScheduleService.ComputeManualOverrideUntil(true, 18, 18, sampleNow),
+            (DateTime?)DateTime.MaxValue, "all-day schedule keeps manual override indefinitely");
+        AssertEqual(BacklightScheduleService.ComputeManualOverrideUntil(true, 18, 6, sampleNow),
+            (DateTime?)new DateTime(2026, 12, 27, 18, 0, 0), "normal schedule expires at next boundary");
+        AssertEqual(BacklightScheduleService.ComputeManualOverrideUntil(false, 18, 6, sampleNow),
+            (DateTime?)null, "disabled schedule returns null");
+    }
+
+    private static void VerifyScheduleFeedback()
+    {
+        // tray schedule outcome formatting distinguishes Busy, Declined, and Failed.
+        var busyText = BacklightScheduleService.FormatMenuOutcome(HardwareApplyOutcome.Busy, null);
+        var declinedText = BacklightScheduleService.FormatMenuOutcome(HardwareApplyOutcome.Declined, null);
+        var failedText = BacklightScheduleService.FormatMenuOutcome(HardwareApplyOutcome.Failed, "exit 1");
+        Assert(!string.IsNullOrWhiteSpace(busyText) && !string.IsNullOrWhiteSpace(declinedText) && failedText.Contains("exit 1"),
+            "schedule menu outcomes produce distinct non-empty text");
+        Assert(!string.Equals(busyText, declinedText, StringComparison.Ordinal)
+            && !string.Equals(busyText, failedText, StringComparison.Ordinal),
+            "Busy text differs from Declined and Failed");
+    }
+
+    private static void VerifyScheduleRecovery()
+    {
+        // a failed schedule toggle must drop any queued parameter/toggle pass instead of
+        // reporting a green Applied result from the rolled-back state.
+        Assert(!BacklightScheduleService.ShouldDiscardPendingApply(HardwareApplyOutcome.Applied),
+            "applied schedule change keeps its pending continuation");
+        foreach (var outcome in new[]
+                 {
+                     HardwareApplyOutcome.Busy,
+                     HardwareApplyOutcome.Failed,
+                     HardwareApplyOutcome.Declined
+                 })
+        {
+            Assert(BacklightScheduleService.ShouldDiscardPendingApply(outcome),
+                $"schedule outcome {outcome} discards queued work");
+        }
+
+        // reads started before a write cannot overwrite the committed scene, and an elevated
+        // write updates the parent process cache/version.
+        Assert(MicrophoneSceneController.CanCommitRead(7, 7), "same scene version commits a read");
+        Assert(!MicrophoneSceneController.CanCommitRead(7, 8), "scene version changed drops the read");
+        MicrophoneSceneController.CommitAppliedWrite(MicrophoneScene.Group);
+        AssertEqual(MicrophoneSceneController.CachedScene, (MicrophoneScene?)MicrophoneScene.Group,
+            "elevated write commits the parent scene cache");
+    }
+
+    private static void VerifyMuteIndicator()
+    {
+        // Mic mute LED epoch guard prevents stale updates from overwriting newer mute transitions.
+        Assert(MicMuteService.ShouldApplyLedUpdate(capturedEpoch: 2, currentEpoch: 2, currentLedState: 0, targetMuted: true, force: false),
+            "Matching epoch with changed mute state applies LED update");
+        Assert(!MicMuteService.ShouldApplyLedUpdate(capturedEpoch: 2, currentEpoch: 2, currentLedState: 1, targetMuted: true, force: false),
+            "Matching epoch with unchanged LED skips duplicate write");
+        Assert(MicMuteService.ShouldApplyLedUpdate(capturedEpoch: 2, currentEpoch: 2, currentLedState: 1, targetMuted: true, force: true),
+            "Matching epoch with force rewrites LED");
+        Assert(!MicMuteService.ShouldApplyLedUpdate(capturedEpoch: 1, currentEpoch: 2, currentLedState: -1, targetMuted: true, force: false),
+            "Stale epoch update is dropped");
+        Assert(!MicMuteService.ShouldApplyLedUpdate(capturedEpoch: 1, currentEpoch: 2, currentLedState: 0, targetMuted: true, force: true),
+            "Stale epoch update is dropped even when force is true");
+        Assert(MicMuteService.IsStableEpochSnapshot(7, 7), "Equal epoch before/after mute read is stable");
+        Assert(!MicMuteService.IsStableEpochSnapshot(7, 8), "Epoch advancing during mute read is rejected");
+        AssertEqual(MicMuteService.EvaluateLedUpdate(capturedEpoch: 2, currentEpoch: 2, currentLedState: 0, targetMuted: true, force: false),
+            MicLedUpdateDecision.Apply, "Matching epoch and changed state applies");
+        AssertEqual(MicMuteService.EvaluateLedUpdate(capturedEpoch: 2, currentEpoch: 2, currentLedState: 1, targetMuted: true, force: false),
+            MicLedUpdateDecision.AlreadyCurrent, "Matching epoch and same state is already current");
+        AssertEqual(MicMuteService.EvaluateLedUpdate(capturedEpoch: 1, currentEpoch: 2, currentLedState: 1, targetMuted: true, force: true),
+            MicLedUpdateDecision.Superseded, "Stale epoch reports supersession");
+        Assert(!MicMuteService.ShouldReportToggle(MicLedUpdateDecision.Superseded),
+            "Superseded toggle suppresses stale notification");
+        Assert(MicMuteService.ShouldReportToggle(MicLedUpdateDecision.Apply)
+            && MicMuteService.ShouldReportToggle(MicLedUpdateDecision.AlreadyCurrent),
+            "Applied and already-current toggles still notify");
+    }
+
+    private static void VerifyFirmwareEvents()
+    {
+        AssertEqual(HotkeyBindings.Default(HotkeyKey.F10), HotkeyAction.ControlPanel, "F10 defaults to ControlPanel");
+        AssertEqual(HotkeyBindings.Default(HotkeyKey.Yoyo), HotkeyAction.ControlPanel, "YOYO defaults to ControlPanel");
+
+        static void Check(bool enabled, PowerModeEventService.HotkeyEventAction expected, params uint[] codes)
+        {
+            foreach (var code in codes)
+                AssertEqual(PowerModeEventService.ClassifyEvent(code, enabled), expected,
+                    $"event 0x{code:X}, hotkeys enabled={enabled}");
+        }
+
+        Check(true, PowerModeEventService.HotkeyEventAction.Handle, 0x287, 0x2B2, 0x2C0);
+        Check(false, PowerModeEventService.HotkeyEventAction.Ignore, 0x287, 0x28A, 0x28B, 0x2A7, 0x2A3, 0x2C0);
+        Check(false, PowerModeEventService.HotkeyEventAction.SyncOnly,
+            0x2B2, 0x2A5, 0x2A6, 0x2B4, 0x296, 0x293, 0x2C2, 0x2E0, 0x2E1, 0x2E2, 0x2E3, 0x2E5, 0x2E8);
+        Check(true, PowerModeEventService.HotkeyEventAction.SyncOnly, 0x2A5, 0x2A6, 0x2A8, 0x2B4);
+
+        foreach (var diagCode in new uint[]
+        {
+            0x297, 0x298, 0x299, 0x29A, 0x29B, 0x29C, 0x29D, 0x29E, 0x29F,
+            0x2A9, 0x2AA, 0x2E9, 0x279, 0x27A, 0x27B, 0x27C
+        })
+        {
+            Assert(!string.IsNullOrWhiteSpace(PowerModeEventService.DescribeDiagnosticEvent(diagCode)),
+                $"Diagnostic event 0x{diagCode:X} has semantic label");
+            AssertEqual(PowerModeEventService.ClassifyEvent(diagCode, true), PowerModeEventService.HotkeyEventAction.SyncOnly,
+                $"Diagnostic event 0x{diagCode:X} stays SyncOnly when hotkeys enabled");
+            AssertEqual(PowerModeEventService.ClassifyEvent(diagCode, false), PowerModeEventService.HotkeyEventAction.SyncOnly,
+                $"Diagnostic event 0x{diagCode:X} stays SyncOnly when hotkeys disabled");
+            Assert(PowerModeEventService.TryMapChargerEvent(diagCode) is null,
+                $"Diagnostic event 0x{diagCode:X} is log-only and not mapped to charger alert");
+        }
+        Assert(PowerModeEventService.DescribeDiagnosticEvent(0x2FF) is null, "Unknown code 0x2FF has no diagnostic label");
+        AssertEqual(PowerModeEventService.ClassifyEvent(0x2FF, false), PowerModeEventService.HotkeyEventAction.Ignore, "Unknown code 0x2FF ignored when hotkeys disabled");
+        AssertEqual(PowerModeEventService.TryMapChargerEvent(0x296), ChargerEventKind.WeakCharger, "0x296 maps to WeakCharger");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x293) is null, "0x293 is log-only due to KEY_KBDILLUMTOGGLE/ALS collision");
+        AssertEqual(PowerModeEventService.TryMapChargerEvent(0x2C2), ChargerEventKind.ThunderboltPowerError, "0x2C2 maps to ThunderboltPowerError");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2A5) is null, "0x2A5 is not a charger event");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2A6) is null, "0x2A6 is not a charger event");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2B4) is null, "0x2B4 is not a charger event");
+        Assert(PowerModeEventService.TryMapChargerEvent(0x2A7) is null, "0x2A7 is not a charger event");
+    }
 }

@@ -50,22 +50,25 @@ internal static partial class VerifyMain
             maxReadErrorRetries: 2,
             timeProvider: clock);
 
+        void AdvanceAndCheck(int milliseconds, int expected, string scenario)
+        {
+            clock.Advance(milliseconds);
+            AssertEqual(calls, expected, scenario);
+        }
+
         void ScheduleAndRun(string reason)
         {
             calls = 0;
             service.ScheduleSync(reason);
-            clock.Advance(19);
-            AssertEqual(calls, 0, "sync cannot run before debounce expires");
-            clock.Advance(1);
-            AssertEqual(calls, 1, "sync runs at the scheduled debounce boundary");
+            AdvanceAndCheck(19, 0, "sync cannot run before debounce expires");
+            AdvanceAndCheck(1, 1, "sync runs at the scheduled debounce boundary");
         }
 
         service.Start();
         AssertEqual(subscriptions, 0, "failed start leaves no active subscription");
         AssertEqual(unsubscriptions, 1, "failed start unsubscribes");
         service.ScheduleSync("failed-start");
-        clock.Advance(100);
-        AssertEqual(calls, 0, "failed start cannot schedule replay");
+        AdvanceAndCheck(100, 0, "failed start cannot schedule replay");
         service.Start();
         service.Start();
         AssertEqual(subscriptions, 1, "start can recover and subscribes only once");
@@ -81,20 +84,17 @@ internal static partial class VerifyMain
             CallNoiseSyncAttemptResult.DeferredNoBackend, CallNoiseProbeScheduleStatus.Started);
         probeInFlight = true;
         ScheduleAndRun("starts-probe");
-        clock.Advance(200);
-        AssertEqual(calls, 1, "a running probe does not schedule a blind retry");
+        AdvanceAndCheck(200, 1, "a running probe does not schedule a blind retry");
         probeInFlight = false;
         probeFailed!.Invoke();
-        clock.Advance(200);
-        AssertEqual(calls, 1, "failure of the event's own probe ends replay");
+        AdvanceAndCheck(200, 1, "failure of the event's own probe ends replay");
 
         probeInFlight = true;
         ScheduleAndRun("starts-successful-probe");
         backendAvailable = true;
         probeInFlight = false;
         backendResolved!.Invoke();
-        clock.Advance(20);
-        AssertEqual(calls, 2, "backend resolution replays once");
+        AdvanceAndCheck(20, 2, "backend resolution replays once");
 
         // Failure of an earlier probe allows one retry after its remaining cooldown.
         backendAvailable = false;
@@ -104,55 +104,40 @@ internal static partial class VerifyMain
         ScheduleAndRun("existing-probe");
         probeInFlight = false;
         probeFailed!.Invoke();
-        clock.Advance(59);
-        AssertEqual(calls, 1, "an existing probe's retry waits for the remaining cooldown");
+        AdvanceAndCheck(59, 1, "an existing probe's retry waits for the remaining cooldown");
         probeInFlight = true;
-        clock.Advance(1);
-        AssertEqual(calls, 2, "the delayed retry fires at the cooldown boundary");
+        AdvanceAndCheck(1, 2, "the delayed retry fires at the cooldown boundary");
         probeInFlight = false;
         probeFailed!.Invoke();
-        clock.Advance(200);
-        AssertEqual(calls, 2, "failure of the retried probe does not schedule another retry");
+        AdvanceAndCheck(200, 2, "failure of the retried probe does not schedule another retry");
 
         writeInFlight = true;
         runSync = () => writeInFlight ? new(CallNoiseSyncAttemptResult.DeferredBusy) : completed;
         ScheduleAndRun("write-in-flight");
         writeInFlight = false;
         writeCompleted!.Invoke(true, CallNoiseReductionWriteStatus.Applied);
-        clock.Advance(20);
-        AssertEqual(calls, 2, "write completion replays at the debounce boundary");
-        clock.Advance(200);
-        AssertEqual(calls, 2, "write completion replaces the pending busy retry");
+        AdvanceAndCheck(20, 2, "write completion replays at the debounce boundary");
+        AdvanceAndCheck(200, 2, "write completion replaces the pending busy retry");
 
         writeInFlight = true;
         ScheduleAndRun("stuck-busy");
-        clock.Advance(24);
-        AssertEqual(calls, 1, "busy replay waits for the retry delay");
-        clock.Advance(1);
-        AssertEqual(calls, 2, "first busy retry fires");
-        clock.Advance(25);
-        AssertEqual(calls, 3, "second busy retry fires");
-        clock.Advance(200);
-        AssertEqual(calls, 3, "busy replay stops at its retry limit");
+        AdvanceAndCheck(24, 1, "busy replay waits for the retry delay");
+        AdvanceAndCheck(1, 2, "first busy retry fires");
+        AdvanceAndCheck(25, 3, "second busy retry fires");
+        AdvanceAndCheck(200, 3, "busy replay stops at its retry limit");
         writeInFlight = false;
 
         runSync = () => new(CallNoiseSyncAttemptResult.DeferredNoBackend, CallNoiseProbeScheduleStatus.Cooldown, 60);
         ScheduleAndRun("stay-cooldown");
-        clock.Advance(59);
-        AssertEqual(calls, 1, "the reported cooldown takes precedence over the default");
-        clock.Advance(1);
-        AssertEqual(calls, 2, "backend cooldown retries once");
-        clock.Advance(200);
-        AssertEqual(calls, 2, "backend cooldown respects its retry limit");
+        AdvanceAndCheck(59, 1, "the reported cooldown takes precedence over the default");
+        AdvanceAndCheck(1, 2, "backend cooldown retries once");
+        AdvanceAndCheck(200, 2, "backend cooldown respects its retry limit");
 
         runSync = () => new(CallNoiseSyncAttemptResult.DeferredReadError);
         ScheduleAndRun("read-error");
-        clock.Advance(25);
-        AssertEqual(calls, 2, "first read-error retry fires");
-        clock.Advance(25);
-        AssertEqual(calls, 3, "second read-error retry fires");
-        clock.Advance(200);
-        AssertEqual(calls, 3, "read-error replay stops at its retry limit");
+        AdvanceAndCheck(25, 2, "first read-error retry fires");
+        AdvanceAndCheck(25, 3, "second read-error retry fires");
+        AdvanceAndCheck(200, 3, "read-error replay stops at its retry limit");
 
         service.ScheduleSync("pending-at-dispose");
         service.Dispose();
@@ -162,8 +147,7 @@ internal static partial class VerifyMain
         probeFailed!.Invoke();
         writeCompleted!.Invoke(true, CallNoiseReductionWriteStatus.Applied);
         service.ScheduleSync("after-dispose");
-        clock.Advance(200);
-        AssertEqual(calls, 3, "dispose cancels pending replay and drops late callbacks");
+        AdvanceAndCheck(200, 3, "dispose cancels pending replay and drops late callbacks");
     }
 
     private static void VerifyCallNoiseSyncSystemTimer()

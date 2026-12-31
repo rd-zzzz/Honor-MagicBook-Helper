@@ -2,13 +2,6 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
-    private static void VerifyOverviewReadAndScheduleRecovery()
-    {
-        VerifyCallNoiseToggleRead();
-        VerifyMicMuteReadBurst();
-        VerifyBacklightScheduleRecovery();
-    }
-
     private static async Task VerifyTouchscreenTileReplacement()
     {
         var originalWrite = new TaskCompletionSource<(HardwareApplyOutcome, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -56,5 +49,48 @@ internal static partial class VerifyMain
         Assert(await tile.RefreshAsync(), "the current tile accepts its own reading");
         removedRead.SetResult(false);
         Assert(!await obsoleteRefresh && tile.Enabled == true, "a delayed read cannot update a re-added tile");
+    }
+
+    private static void VerifySnapshotFreshness()
+    {
+        // OverviewPage freshness uses the same 30s window and preserves non-firmware settings.
+        var now = new DateTime(2026, 12, 27, 9, 0, 0, DateTimeKind.Utc);
+        Assert(HardwareSensorSnapshot.IsFreshAt(now.AddSeconds(-29.9), now), "29.9s snapshot is fresh");
+        Assert(!HardwareSensorSnapshot.IsFreshAt(now.AddSeconds(-30), now), "30s snapshot is stale");
+        Assert(!HardwareSensorSnapshot.IsFreshAt(now.AddSeconds(1), now), "Future snapshot is stale");
+        Assert(OverviewPage.HasFreshSnapshot(true, now.AddSeconds(-10), now), "HasFreshSnapshot true inside window");
+        Assert(!OverviewPage.HasFreshSnapshot(true, now.AddSeconds(-31), now), "HasFreshSnapshot false after 30s");
+        Assert(!OverviewPage.HasFreshSnapshot(false, now, now), "HasFreshSnapshot false when flag unset");
+
+        var freshState = new DeviceState(
+            HasHardwareState: true,
+            SampledAt: now.AddSeconds(-31),
+            Backlight: KeyboardBacklightLevel.Low,
+            BatteryMode: BatteryProtectionMode.Office,
+            ChargeStart: 70,
+            ChargeEnd: 90,
+            PerformanceModeActive: true,
+            HunterModeActive: false,
+            CpuTemperature: 62,
+            BatteryTemperature: 35,
+            Fan1Rpm: 2400,
+            Fan2Rpm: 2100,
+            Fan1TargetRpm: 2500,
+            Fan2TargetRpm: 2200,
+            FnLock: FnLockMode.FunctionKeys);
+        var expiredState = OverviewPage.ExpireIfStale(freshState, now);
+        Assert(!expiredState.HasHardwareState, "Expired state clears HasHardwareState");
+        AssertEqual(expiredState.SampledAt, (DateTime?)null, "Expired state clears SampledAt");
+        AssertEqual(expiredState.CpuTemperature, (int?)null, "Expired state clears CPU temperature");
+        AssertEqual(expiredState.BatteryTemperature, (int?)null, "Expired state clears battery temperature");
+        AssertEqual(expiredState.Fan1Rpm, (int?)null, "Expired state clears fan 1 RPM");
+        AssertEqual(expiredState.Fan2Rpm, (int?)null, "Expired state clears fan 2 RPM");
+        AssertEqual(expiredState.Backlight, (KeyboardBacklightLevel?)KeyboardBacklightLevel.Low, "Expired state preserves backlight");
+        AssertEqual(expiredState.BatteryMode, (BatteryProtectionMode?)BatteryProtectionMode.Office, "Expired state preserves battery mode");
+        Assert(expiredState.PerformanceModeActive, "Expired state preserves performance mode");
+
+        // Still fresh state is returned unchanged.
+        var stillFresh = freshState with { SampledAt = now.AddSeconds(-5) };
+        AssertEqual(OverviewPage.ExpireIfStale(stillFresh, now).CpuTemperature, (int?)62, "Fresh state keeps firmware readings");
     }
 }

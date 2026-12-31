@@ -2,7 +2,7 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
-    private static void VerifyBiosColorCalibration()
+    private static void VerifyReadRequests()
     {
         // Request encoding matches OemWMIfunEx 4128-byte layout.
         var req0 = BiosColorCalibration.BuildReadBlockRequest(0);
@@ -19,10 +19,8 @@ internal static partial class VerifyMain
         var req127 = BiosColorCalibration.BuildReadBlockRequest(127);
         AssertEqual(req127[4], (byte)127, "Block index 127 allowed");
 
-        var threw = false;
-        try { _ = BiosColorCalibration.BuildReadBlockRequest(128); }
-        catch (ArgumentOutOfRangeException) { threw = true; }
-        Assert(threw, "Out-of-range block index rejected");
+        AssertThrows<ArgumentOutOfRangeException>(() => BiosColorCalibration.BuildReadBlockRequest(128),
+            "Out-of-range block index rejected");
 
         // Block 0 header parsing (matches live ZQC-P capture: 00 CC DD 61 03 D5).
         Assert(BiosColorCalibration.TryParseBlock0Header(new byte[] { 0x00, 0xCC, 0xDD, 0x61, 0x03, 0xD5 }, out var blocks, out var lastBytes)
@@ -83,7 +81,7 @@ internal static partial class VerifyMain
 
         static byte[] BuildNestedZip(string innerEntryName, byte[] innerPayload, string? outerEntryName = @"xml\icc.zip")
         {
-            using var innerMs = new System.IO.MemoryStream();
+            using var innerMs = new MemoryStream();
             using (var innerZip = new System.IO.Compression.ZipArchive(innerMs, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
             {
                 var entry = innerZip.CreateEntry(innerEntryName);
@@ -92,7 +90,7 @@ internal static partial class VerifyMain
             }
             var innerBytes = innerMs.ToArray();
 
-            using var outerMs = new System.IO.MemoryStream();
+            using var outerMs = new MemoryStream();
             using (var outerZip = new System.IO.Compression.ZipArchive(outerMs, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
             {
                 if (outerEntryName is not null)
@@ -135,126 +133,77 @@ internal static partial class VerifyMain
         Assert(!BiosColorCalibration.TryExtractNativeIcc(Array.Empty<byte>(), out _, out _), "Empty zip rejected");
 
         // Atomic install, rollback on read/checksum failure, and backup retention when restore fails.
-        var ioDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "HonorBiosIccTest_" + Guid.NewGuid().ToString("N"));
+    }
+
+    private static void VerifyRestoreFiles()
+    {
+        var ioDir = Path.Combine(Path.GetTempPath(), "HonorBiosIccTest_" + Guid.NewGuid().ToString("N"));
         try
         {
-            System.IO.Directory.CreateDirectory(ioDir);
-            var target = System.IO.Path.Combine(ioDir, BiosColorCalibration.NativeIccName);
+            Directory.CreateDirectory(ioDir);
+            var target = Path.Combine(ioDir, BiosColorCalibration.NativeIccName);
             var original = new byte[] { 1, 2, 3, 4 };
             var replacement = new byte[] { 5, 6, 7, 8, 9 };
 
             // 1. Success removes backup.
-            System.IO.File.WriteAllBytes(target, original);
+            File.WriteAllBytes(target, original);
             _ = BiosColorCalibration.WriteAtomicallyWithVerify(target, replacement);
-            Assert(System.IO.File.ReadAllBytes(target).SequenceEqual(replacement), "Atomic write installed replacement");
-            Assert(System.IO.Directory.GetFiles(ioDir, "*.bak").Length == 0, "Backup removed after verified install");
+            Assert(File.ReadAllBytes(target).SequenceEqual(replacement), "Atomic write installed replacement");
+            Assert(Directory.GetFiles(ioDir, "*.bak").Length == 0, "Backup removed after verified install");
 
-            // 2. Readback exception rolls back original and removes backup.
-            System.IO.File.WriteAllBytes(target, original);
-            var readExThrew = false;
-            try
-            {
-                _ = BiosColorCalibration.WriteAtomicallyWithVerify(
-                    target,
-                    replacement,
-                    readBack: _ => throw new System.IO.IOException("simulated read failure"));
-            }
-            catch (PrivilegedCommandException) { readExThrew = true; }
-            Assert(readExThrew, "Readback exception surfaced as PrivilegedCommandException");
-            Assert(System.IO.File.ReadAllBytes(target).SequenceEqual(original), "Original restored after readback exception");
-            Assert(System.IO.Directory.GetFiles(ioDir, "*.bak").Length == 0, "Backup removed after successful rollback");
+            static byte[] FailRead(string _) => throw new IOException("simulated read failure");
+            static byte[] Mismatch(string _) => [9, 9, 9];
 
-            // 3. Checksum mismatch rolls back original and removes backup.
-            System.IO.File.WriteAllBytes(target, original);
-            var mismatchThrew = false;
-            try
+            void CheckRollback(string destination, Func<string, byte[]> readBack, bool existing)
             {
-                _ = BiosColorCalibration.WriteAtomicallyWithVerify(
-                    target,
-                    replacement,
-                    readBack: _ => new byte[] { 9, 9, 9 });
+                if (existing)
+                    File.WriteAllBytes(destination, original);
+                var scenario = $"{readBack.Method.Name} on {destination}";
+                AssertThrows<PrivilegedCommandException>(() =>
+                    BiosColorCalibration.WriteAtomicallyWithVerify(destination, replacement, readBack: readBack), scenario);
+                if (existing)
+                    Assert(File.ReadAllBytes(destination).SequenceEqual(original), $"restore original after {scenario}");
+                else
+                    Assert(!File.Exists(destination), $"remove unverified new file after {scenario}");
+                AssertEqual(Directory.GetFiles(ioDir, "*.bak").Length, 0, $"no stray backup after {scenario}");
             }
-            catch (PrivilegedCommandException) { mismatchThrew = true; }
-            Assert(mismatchThrew, "Checksum mismatch surfaced as PrivilegedCommandException");
-            Assert(System.IO.File.ReadAllBytes(target).SequenceEqual(original), "Original restored after checksum mismatch");
-            Assert(System.IO.Directory.GetFiles(ioDir, "*.bak").Length == 0, "Backup removed after mismatch rollback");
 
-            // 4. Failed restore keeps .bak on disk for manual recovery.
-            System.IO.File.WriteAllBytes(target, original);
-            var restoreFailThrew = false;
-            try
-            {
-                _ = BiosColorCalibration.WriteAtomicallyWithVerify(
-                    target,
-                    replacement,
-                    readBack: _ => new byte[] { 9, 9, 9 },
-                    restoreBackup: (_, _) => throw new System.IO.IOException("simulated restore failure"));
-            }
-            catch (PrivilegedCommandException) { restoreFailThrew = true; }
-            Assert(restoreFailThrew, "Restore failure surfaced as PrivilegedCommandException");
-            var remainingBaks = System.IO.Directory.GetFiles(ioDir, "*.bak");
-            Assert(remainingBaks.Length == 1 && System.IO.File.ReadAllBytes(remainingBaks[0]).SequenceEqual(original),
+            CheckRollback(target, FailRead, existing: true);
+            CheckRollback(target, Mismatch, existing: true);
+
+            File.WriteAllBytes(target, original);
+            AssertThrows<PrivilegedCommandException>(() => BiosColorCalibration.WriteAtomicallyWithVerify(
+                target, replacement, readBack: Mismatch,
+                restoreBackup: (_, _) => throw new IOException("simulated restore failure")), "rollback failure");
+            var remainingBaks = Directory.GetFiles(ioDir, "*.bak");
+            Assert(remainingBaks.Length == 1 && File.ReadAllBytes(remainingBaks[0]).SequenceEqual(original),
                 "Backup preserved with original bytes when rollback fails");
-            System.IO.File.Delete(remainingBaks[0]);
+            File.Delete(remainingBaks[0]);
 
-            // 5. Newly created target removed when verification fails (no prior file).
-            var freshTarget = System.IO.Path.Combine(ioDir, "FreshHonorNative.icc");
-            var freshFailThrew = false;
-            try
-            {
-                _ = BiosColorCalibration.WriteAtomicallyWithVerify(
-                    freshTarget,
-                    replacement,
-                    readBack: _ => new byte[] { 9, 9, 9 });
-            }
-            catch (PrivilegedCommandException) { freshFailThrew = true; }
-            Assert(freshFailThrew, "New-file checksum mismatch surfaced as PrivilegedCommandException");
-            Assert(!System.IO.File.Exists(freshTarget), "Unverified newly created target removed on failure");
-            Assert(System.IO.Directory.GetFiles(ioDir, "*.bak").Length == 0, "No stray backup for new target");
+            var freshTarget = Path.Combine(ioDir, "FreshHonorNative.icc");
+            CheckRollback(freshTarget, Mismatch, existing: false);
+            CheckRollback(freshTarget, FailRead, existing: false);
 
-            // 6. Newly created target removed when readback throws.
-            var freshReadFailThrew = false;
-            try
-            {
-                _ = BiosColorCalibration.WriteAtomicallyWithVerify(
-                    freshTarget,
-                    replacement,
-                    readBack: _ => throw new System.IO.IOException("simulated read failure"));
-            }
-            catch (PrivilegedCommandException) { freshReadFailThrew = true; }
-            Assert(freshReadFailThrew, "New-file readback failure surfaced as PrivilegedCommandException");
-            Assert(!System.IO.File.Exists(freshTarget), "Newly created target removed after readback exception");
-
-            // 7. Partial File.Replace failure after original moved to .bak rolls back target.
-            // CI-F05: leave source intact when throwing so production finally truly cleans up .tmp.
-            System.IO.File.WriteAllBytes(target, original);
-            var partialReplaceThrew = false;
+            // Leave the temporary source intact so production cleanup has to remove it.
+            File.WriteAllBytes(target, original);
             var sourceExistedOnThrow = false;
-            try
-            {
-                _ = BiosColorCalibration.WriteAtomicallyWithVerify(
-                    target,
-                    replacement,
-                    replaceFile: (source, destination, backup) =>
-                    {
-                        System.IO.File.Move(destination, backup);
-                        sourceExistedOnThrow = System.IO.File.Exists(source);
-                        throw new System.IO.IOException("simulated partial replace failure");
-                    });
-            }
-            catch (PrivilegedCommandException) { partialReplaceThrew = true; }
-            Assert(partialReplaceThrew, "Partial File.Replace failure surfaced as PrivilegedCommandException");
-            Assert(sourceExistedOnThrow, "CI-F05: temp source still existed when fake threw");
-            Assert(System.IO.File.ReadAllBytes(target).SequenceEqual(original),
+            AssertThrows<PrivilegedCommandException>(() => BiosColorCalibration.WriteAtomicallyWithVerify(
+                target, replacement, replaceFile: (source, destination, backup) =>
+                {
+                    File.Move(destination, backup);
+                    sourceExistedOnThrow = File.Exists(source);
+                    throw new IOException("simulated partial replace failure");
+                }), "partial replacement");
+            Assert(sourceExistedOnThrow, "temp source still existed when fake threw");
+            Assert(File.ReadAllBytes(target).SequenceEqual(original),
                 "Original restored after partial File.Replace failure");
-            Assert(System.IO.Directory.GetFiles(ioDir, "*.bak").Length == 0,
-                "Backup removed after partial replace rollback");
-            Assert(System.IO.Directory.GetFiles(ioDir, "*.tmp").Length == 0,
+            Assert(Directory.GetFiles(ioDir, "*.bak").Length == 0, "Backup removed after partial replace rollback");
+            Assert(Directory.GetFiles(ioDir, "*.tmp").Length == 0,
                 "Temporary file cleaned after partial replace failure");
         }
         finally
         {
-            try { System.IO.Directory.Delete(ioDir, recursive: true); } catch { }
+            try { Directory.Delete(ioDir, recursive: true); } catch { }
         }
 
         DisplayColorProfile.InvalidateCache();

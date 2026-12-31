@@ -79,4 +79,21 @@ internal static partial class VerifyMain
         Assert(DisplayColorProfile.ParseEdidPrimaries(zeroed) is null, "zeroed EDID chromaticity rejected");
         Assert(DisplayColorProfile.ParseEdidPrimaries(new byte[128]) is null, "bad EDID header rejected");
     }
+
+    private static void VerifyGammaAndRefresh()
+    {
+        // GammaRamp outcome classification distinguishes write failure from HDR mismatch.
+        AssertEqual(GammaRamp.ClassifyApplyResult(0, 0, 0), GammaRampOutcome.NoDisplay, "0 screens is NoDisplay");
+        AssertEqual(GammaRamp.ClassifyApplyResult(2, 1, 1), GammaRampOutcome.WriteFailed, "1 DC/Set failure is WriteFailed");
+        AssertEqual(GammaRamp.ClassifyApplyResult(2, 0, 1), GammaRampOutcome.Unsupported, "readback mismatch is Unsupported");
+        AssertEqual(GammaRamp.ClassifyApplyResult(2, 0, 2), GammaRampOutcome.Applied, "all verified is Applied");
+        Assert(!string.Equals(
+            EyeCareService.DescribeGammaFailure(GammaRampOutcome.WriteFailed),
+            EyeCareService.DescribeGammaFailure(GammaRampOutcome.Unsupported),
+            StringComparison.Ordinal), "write failure does not reuse HDR/ACM message");
+
+        // NormalizeRates keeps 24 Hz and 25 Hz distinct while folding NTSC twins.
+        var keptVideoRates = RefreshRateController.NormalizeRates([24u, 25u, 30u, 59u, 60u, 119u, 120u, 239u, 240u]);
+        Assert(keptVideoRates.SequenceEqual([24u, 25u, 30u, 60u, 120u, 240u]), "24/25 kept while NTSC twins folded");
+    }
 }

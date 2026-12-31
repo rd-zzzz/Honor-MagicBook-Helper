@@ -94,4 +94,86 @@ internal static partial class VerifyMain
         Assert(!WallpaperSync.ShouldReconcileAtStartup(true, true, true, @"C:\w\light.jpg", @"C:\w\light.jpg", @"C:\w\dark.jpg"), "Slideshow is left untouched");
         Assert(!WallpaperSync.ShouldReconcileAtStartup(false, true, false, @"C:\w\light.jpg", @"C:\w\light.jpg", @"C:\w\dark.jpg"), "Disabled sync skips");
     }
+
+    private static void VerifySlotConflicts()
+    {
+        // Z5: conflict argument falls back to in-flight command after slot pickup.
+        AssertEqual(
+            PrivilegedHardware.ResolveConflictArgument("req1\u001F--apply-battery-mode\u001FOffice", "--read-sensors"),
+            "--apply-battery-mode",
+            "Slot occupant takes priority over fallback");
+        AssertEqual(PrivilegedHardware.ResolveConflictArgument(null, "--read-sensors"),
+            "--read-sensors",
+            "Fallback in-flight argument used when slot already cleared");
+        AssertEqual(PrivilegedHardware.ResolveConflictArgument(null, null),
+            "unknown",
+            "Missing occupant and fallback resolves to unknown");
+    }
+
+    private static void VerifyArgumentValidation()
+    {
+        // Enum parsing rejects undefined numbers and comma-separated combinations.
+        Assert(PrivilegedHardware.TryParseDefined<AudioProfile>("Smart", out var parsedSmart) && parsedSmart == AudioProfile.Smart,
+            "Defined enum name accepted");
+        Assert(PrivilegedHardware.TryParseDefined<AudioProfile>("4", out var parsedCall) && parsedCall == AudioProfile.Call,
+            "Defined enum number accepted");
+        foreach (var bad in new string?[] { null, "", "5", "99", "-1", "1,2", "Smart,Movie" })
+            Assert(!PrivilegedHardware.TryParseDefined<AudioProfile>(bad, out _), $"Undefined audio profile '{bad}' rejected");
+        Assert(!PrivilegedHardware.TryParseDefined<BatteryProtectionMode>("99", out _), "Undefined battery mode rejected");
+        Assert(!PrivilegedHardware.TryParseDefined<KeyboardBacklightLevel>("1,2", out _), "Combined backlight enum rejected");
+        Assert(PrivilegedHardware.SnapshotPatchFor("--apply-battery-mode", "99") is null,
+            "SnapshotPatchFor rejects undefined battery mode");
+        AssertThrows<ArgumentOutOfRangeException>(() => NahimicAudio.ProfileId((AudioProfile)99),
+            "NahimicAudio.ProfileId rejects undefined enum");
+        AssertThrows<ArgumentOutOfRangeException>(() => SpeakerEffectController.HistenValueFor((AudioProfile)99),
+            "SpeakerEffectController.HistenValueFor rejects undefined enum");
+    }
+
+    private static void VerifyTaskReadiness()
+    {
+        // distinct messages for cancelled (not picked up) vs genuinely unconfirmed commands.
+        Assert(!string.Equals(
+                PrivilegedHardware.NotPickedUpCommandMessage(),
+                PrivilegedHardware.UnconfirmedCommandMessage(),
+                StringComparison.Ordinal),
+            "not-picked-up wording differs from unconfirmed wording");
+
+        // EvaluateTaskReadiness rejects disabled, non-elevated, wrong logon type, and cross-account tasks.
+        AssertEqual(PrivilegedHardware.EvaluateTaskReadiness(true, true, true, 3, 1, "S-1-5-21-1-1000", "S-1-5-21-1-1000", @"PC\User"),
+            PrivilegedTaskState.Ready, "matching SID/elevated/interactive/enabled is Ready");
+        AssertEqual(PrivilegedHardware.EvaluateTaskReadiness(true, true, false, 3, 1, "S-1-5-21-1-1000", "S-1-5-21-1-1000", @"PC\User"),
+            PrivilegedTaskState.Disabled, "disabled task rejected");
+        AssertEqual(PrivilegedHardware.EvaluateTaskReadiness(true, true, true, 3, 0, "S-1-5-21-1-1000", "S-1-5-21-1-1000", @"PC\User"),
+            PrivilegedTaskState.NotElevated, "non-highest RunLevel rejected");
+        AssertEqual(PrivilegedHardware.EvaluateTaskReadiness(true, true, true, 2, 1, "S-1-5-21-1-1000", "S-1-5-21-1-1000", @"PC\User"),
+            PrivilegedTaskState.PrincipalMismatch, "non-interactive LogonType rejected");
+        AssertEqual(PrivilegedHardware.EvaluateTaskReadiness(true, true, true, 3, 1, "S-1-5-21-1-2000", "S-1-5-21-1-1000", @"PC\User"),
+            PrivilegedTaskState.PrincipalMismatch, "different SID rejected");
+        AssertEqual(PrivilegedHardware.EvaluateTaskReadiness(true, true, true, 3, 1, @"OTHER\Admin", "S-1-5-21-1-1000", @"PC\User"),
+            PrivilegedTaskState.PrincipalMismatch, "different domain\\user rejected");
+        AssertEqual(PrivilegedHardware.EvaluateTaskReadiness(true, true, true, 3, 1, "User", "S-1-5-21-1-1000", @"PC\User"),
+            PrivilegedTaskState.PrincipalMismatch, "unresolved bare username rejected instead of leaf-name match");
+        Assert(PrivilegedHardware.IsSamePrincipal("User", "S-1-5-21-1-1000", @"PC\User", _ => "S-1-5-21-1-1000"),
+            "bare username matching current SID via resolver accepted");
+        Assert(!PrivilegedHardware.IsSamePrincipal("Administrator", "S-1-5-21-1-1000", @"CORP\Administrator", _ => "S-1-5-21-1-500"),
+            "bare username resolving to different SID rejected");
+
+        // RunAppliedCallbackSafely isolates callback exceptions without rethrowing.
+        Exception? logged = null;
+        HardwareCommand.RunAppliedCallbackSafely(
+            () => throw new InvalidOperationException("post-apply boom"),
+            ex => logged = ex);
+        Assert(logged is InvalidOperationException, "callback exception logged and contained");
+    }
+
+    private static void VerifyRecordedPermissions()
+    {
+        // ShouldRevokeRecordedAce only deletes the exact recorded SID.
+        Assert(HonorAcpiDirect.ShouldRevokeRecordedAce("S-1-5-21-1-1000", "S-1-5-21-1-1000"),
+            "recorded SID matches for cross-account revoke");
+        Assert(!HonorAcpiDirect.ShouldRevokeRecordedAce(null, "S-1-5-21-1-1000"),
+            "missing recorded SID preserves pre-existing ACE");
+        Assert(!HonorAcpiDirect.ShouldRevokeRecordedAce("S-1-5-21-1-1000", "S-1-5-21-1-2000"),
+            "other account SID is never removed");
+    }
 }

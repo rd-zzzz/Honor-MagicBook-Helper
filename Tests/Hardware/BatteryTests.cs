@@ -29,29 +29,20 @@ internal static partial class VerifyMain
     private static void VerifyBatteryPercent()
     {
         // Unknown is 0xFF (all bits set): bitwise AND must not treat High/Low/Critical/Charging as unknown.
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.High | BatteryChargeStatus.Charging, 0.9f), 90,
-            "High | Charging reports percentage");
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Charging, 0.5f), 50,
-            "Charging reports percentage");
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.High, 0.85f), 85,
-            "High reports percentage");
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Low, 0.25f), 25,
-            "Low reports percentage");
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Critical, 0.04f), 4,
-            "Critical reports percentage");
-        AssertEqual(DeviceState.BatteryPercent(0, 0.55f), 55,
-            "Zero flag reports percentage");
+        static void Check(BatteryChargeStatus flags, float charge, int? expected)
+            => AssertEqual(DeviceState.BatteryPercent(flags, charge), expected, $"battery flags={flags}, charge={charge}");
 
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.Unknown, 1.0f), null,
-            "Unknown (0xFF) returns null even though WinForms clamps 255 to 1.0");
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.NoSystemBattery, 0.0f), null,
-            "NoSystemBattery returns null");
-        AssertEqual(DeviceState.BatteryPercent(BatteryChargeStatus.High | BatteryChargeStatus.NoSystemBattery, 0.8f), null,
-            "NoSystemBattery flag combined with other bits still returns null");
-        AssertEqual(DeviceState.BatteryPercent(0, -0.01f), null,
-            "Negative life percent returns null");
-        AssertEqual(DeviceState.BatteryPercent(0, 1.01f), null,
-            "Out-of-range life percent returns null");
+        Check(BatteryChargeStatus.High | BatteryChargeStatus.Charging, 0.9f, 90);
+        Check(BatteryChargeStatus.Charging, 0.5f, 50);
+        Check(BatteryChargeStatus.High, 0.85f, 85);
+        Check(BatteryChargeStatus.Low, 0.25f, 25);
+        Check(BatteryChargeStatus.Critical, 0.04f, 4);
+        Check(0, 0.55f, 55);
+        Check(BatteryChargeStatus.Unknown, 1.0f, null);
+        Check(BatteryChargeStatus.NoSystemBattery, 0.0f, null);
+        Check(BatteryChargeStatus.High | BatteryChargeStatus.NoSystemBattery, 0.8f, null);
+        Check(0, -0.01f, null);
+        Check(0, 1.01f, null);
     }
 
     private static void VerifyBatteryCapacityIoctl()
@@ -109,5 +100,65 @@ internal static partial class VerifyMain
         Assert(service.TryClaimChargerAlert(ChargerEventKind.WeakCharger), "Weak charger resets after unplug");
         Assert(service.TryClaimChargerAlert(ChargerEventKind.UsbCPowerError), "USB-C alert resets after unplug");
         Assert(service.TryClaimChargerAlert(ChargerEventKind.ThunderboltPowerError), "Thunderbolt alert resets after unplug");
+    }
+
+    private static void VerifyReportPaths()
+    {
+        // BatteryReport accepts only the canonical output path.
+        var allowed = BatteryReport.OutputPath;
+        Assert(BatteryReport.IsAllowedOutputPath(allowed), "Exact BatteryReport.OutputPath allowed");
+        Assert(BatteryReport.IsAllowedOutputPath(allowed.ToUpperInvariant()), "Case-insensitive canonical path allowed");
+        Assert(!BatteryReport.IsAllowedOutputPath(null), "Null report path rejected");
+        Assert(!BatteryReport.IsAllowedOutputPath(""), "Empty report path rejected");
+        Assert(!BatteryReport.IsAllowedOutputPath("battery-report.html"), "Relative report path rejected");
+        Assert(!BatteryReport.IsAllowedOutputPath(@"C:\Windows\Temp\evil.html"), "Foreign report path rejected");
+        Assert(!BatteryReport.IsAllowedOutputPath(@"\\?\" + allowed), "Extended-length device path rejected");
+        Assert(!BatteryReport.IsAllowedOutputPath(@"\\.\pipe\test"), "Device pipe path rejected");
+        AssertThrows<InvalidOperationException>(() => BatteryReport.Write(@"C:\Windows\Temp\evil-honor-report.html"),
+            "BatteryReport.Write rejects foreign path before touching filesystem");
+    }
+
+    private static void VerifyRestoreGeneration()
+    {
+        // BC-PROT-01: one-time full charge restore guard rejects changed generation or cleared/replaced mode.
+        Assert(BatteryProtectionService.ShouldCommitOneTimeRestore(5, 5, BatteryProtectionMode.Office, BatteryProtectionMode.Office),
+            "BC-PROT-01: matching one-time restore commits");
+        Assert(!BatteryProtectionService.ShouldCommitOneTimeRestore(5, 6, BatteryProtectionMode.Office, BatteryProtectionMode.Office),
+            "BC-PROT-01: preference change during await aborts restore");
+        Assert(!BatteryProtectionService.ShouldCommitOneTimeRestore(5, 5, BatteryProtectionMode.Office, null),
+            "BC-PROT-01: cleared one-time flag aborts restore");
+        Assert(!BatteryProtectionService.ShouldCommitOneTimeRestore(5, 5, BatteryProtectionMode.Office, BatteryProtectionMode.Home),
+            "BC-PROT-01: replaced restore target aborts restore");
+    }
+
+    private static void VerifyRelativeCapacity()
+    {
+        // BC-CAP-01: 0xFFFFFFFF (-1) rate and BATTERY_CAPACITY_RELATIVE flag rejected.
+        var negOneBuf = new byte[16];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(negOneBuf.AsSpan(12, 4), -1);
+        AssertEqual(BatteryCapacityReader.ParseBatteryStatusRate(negOneBuf), (double?)null, "BC-CAP-01: 0xFFFFFFFF rejected");
+        Assert(BatteryCapacityReader.IsRelativeCapacity(0x40000000u), "BC-CAP-01: relative flag detected");
+        Assert(!BatteryCapacityReader.IsRelativeCapacity(0x80000000u), "BC-CAP-01: system battery flag is not relative");
+    }
+
+    private static void VerifyChargerPolicy()
+    {
+        Assert(PowerAlertService.IsLowPowerCharger(45), "45 W charger triggers low-power alert");
+        Assert(PowerAlertService.IsLowPowerCharger(20), "20 W charger triggers low-power alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(60), "60 W charger does not trigger alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(65), "65 W charger does not trigger alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(100), "100 W charger does not trigger alert");
+        Assert(!PowerAlertService.IsLowPowerCharger(null), "Unknown wattage does not trigger alert");
+        AssertEqual(PowerAlertService.ChargerAlertCeiling(false, null), 100,
+            "Unknown or transitional battery mode uses a 100% charger alert ceiling");
+        AssertEqual(PowerAlertService.ChargerAlertCeiling(false, BatteryProtectionMode.Home), 70,
+            "Home charge limit uses its 70% ceiling");
+        AssertEqual(PowerAlertService.ChargerAlertCeiling(false, BatteryProtectionMode.Office), 90,
+            "Office charge limit uses its 90% ceiling");
+        AssertEqual(PowerAlertService.ChargerAlertCeiling(true, BatteryProtectionMode.Home), 100,
+            "One-time full charge overrides the stored limit with a 100% ceiling");
+        Assert(PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Offline, PowerLineStatus.Online), "Offline->Online triggers one-shot charger check");
+        Assert(!PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Online, PowerLineStatus.Online), "Online->Online does not re-check charger");
+        Assert(!PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Online, PowerLineStatus.Offline), "Online->Offline does not check charger");
     }
 }

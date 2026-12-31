@@ -79,4 +79,12 @@ internal static partial class VerifyMain
         AssertEqual(n, MagneticCameraNotificationKind.ConnectedPrivacyOff, "out-of-order attach reports connected with privacy off");
         Assert(MagneticCameraPolicy.NotificationText(n) is not null, "all emitted notifications have localized text");
     }
+
+    private static void VerifyCameraMuteAvailability()
+    {
+        // absent ASvidDMFT rejects writes loudly.
+        CameraMuteController.EnsureSupported(true);
+        AssertThrows<PrivilegedCommandException>(() => CameraMuteController.EnsureSupported(false),
+            "unsupported camera throws PrivilegedCommandException");
+    }
 }

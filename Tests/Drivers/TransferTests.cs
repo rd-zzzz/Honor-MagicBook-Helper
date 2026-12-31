@@ -2,43 +2,22 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
-    private static void VerifyDriverTransferProgressAndState()
+    private static void VerifyExportProgress()
     {
         // Language-independent published/original INF line parsing (EN / ZH / RU / edge cases).
-        Assert(DriverTransferService.TryParseOemInfLine(
-            "Exporting driver package:   oem12.inf (igdlh64.inf)", out var enOem, out var enOrig),
-            "EN export line parsed");
-        AssertEqual(enOem, "oem12.inf", "EN oem name");
-        AssertEqual(enOrig, "igdlh64.inf", "EN original name");
+        static void CheckInf(string line, string published, string? original)
+        {
+            Assert(DriverTransferService.TryParseOemInfLine(line, out var oem, out var inf), line);
+            AssertEqual((oem, inf), (published, original), line);
+        }
 
-        Assert(DriverTransferService.TryParseOemInfLine(
-            "正在导出驱动程序包:   OEM7.INF (rtkvhd64.inf)", out var zhOem, out var zhOrig),
-            "ZH export line parsed");
-        AssertEqual(zhOem, "oem7.inf", "ZH oem name normalized to lowercase");
-        AssertEqual(zhOrig, "rtkvhd64.inf", "ZH original name");
+        CheckInf("Exporting driver package:   oem12.inf (igdlh64.inf)", "oem12.inf", "igdlh64.inf");
+        CheckInf("正在导出驱动程序包:   OEM7.INF (rtkvhd64.inf)", "oem7.inf", "rtkvhd64.inf");
+        CheckInf("Экспорт пакета драйвера:   oem103.inf (heci.inf)", "oem103.inf", "heci.inf");
+        CheckInf("Published Name:     oem5.inf", "oem5.inf", null);
 
-        Assert(DriverTransferService.TryParseOemInfLine(
-            "Экспорт пакета драйвера:   oem103.inf (heci.inf)", out var ruOem, out var ruOrig),
-            "RU export line parsed");
-        AssertEqual(ruOem, "oem103.inf", "RU oem name");
-        AssertEqual(ruOrig, "heci.inf", "RU original name");
-
-        Assert(DriverTransferService.TryParseOemInfLine(
-            "Published Name:     oem5.inf", out var bareOem, out var bareOrig),
-            "line without original INF parsed");
-        AssertEqual(bareOem, "oem5.inf", "bare oem name");
-        AssertEqual(bareOrig, (string?)null, "bare line has null original name");
-
-        Assert(!DriverTransferService.TryParseOemInfLine("Original Name: igdlh64.inf", out _, out _),
-            "original-only line rejected");
-        Assert(!DriverTransferService.TryParseOemInfLine("myoem12.inf (foo.inf)", out _, out _),
-            "prefixed non-oem token rejected");
-        Assert(!DriverTransferService.TryParseOemInfLine("oem12.inf.bak", out _, out _),
-            "backup suffix token rejected");
-        Assert(!DriverTransferService.TryParseOemInfLine("oemabc.inf", out _, out _),
-            "non-numeric oem token rejected");
-        Assert(!DriverTransferService.TryParseOemInfLine("   ", out _, out _),
-            "blank line rejected");
+        foreach (var invalid in new[] { "Original Name: igdlh64.inf", "myoem12.inf (foo.inf)", "oem12.inf.bak", "oemabc.inf", "   " })
+            Assert(!DriverTransferService.TryParseOemInfLine(invalid, out _, out _), $"rejected INF line '{invalid}'");
 
         // Deduplicated count across /enum-drivers output.
         var enumOutput = string.Join('\n',
@@ -56,32 +35,23 @@ internal static partial class VerifyMain
         AssertEqual(DriverTransferService.CountUniqueOemInfs(""), 0, "empty enum output yields 0");
 
         // Percent mapping reserves 90..100 for archive packing.
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Preparing, 0, 10), (int?)null,
-            "preparing percent is indeterminate");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Exporting, 0, 10), (int?)null,
-            "exporting 0 processed is indeterminate");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Exporting, 5, 0), (int?)null,
-            "exporting unknown total is indeterminate");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Exporting, 1, 1000), (int?)1,
-            "exporting positive progress clamps floor to 1");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Exporting, 5, 10), (int?)45,
-            "exporting half maps to 45");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Exporting, 15, 10), (int?)90,
-            "exporting overflow caps at 90");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Packing, 0, 10), (int?)90,
-            "packing 0/N starts at 90 without regressing");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Packing, 0, 0), (int?)95,
-            "packing with unknown total falls back to 95");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Packing, 5, 10), (int?)95,
-            "packing half maps to 95");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Packing, 10, 10), (int?)99,
-            "packing completion maps to 99");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Saving, 1, 100), (int?)90,
-            "saving start maps to 90");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Saving, 100, 100), (int?)99,
-            "saving completion maps to 99");
-        AssertEqual(DriverTransferService.ComputeBackupPercent(DriverTransferPhase.Installing, 1, 2), (int?)null,
-            "installing stays indeterminate");
+        static void CheckPercent(DriverTransferPhase phase, int done, int total, int? expected)
+            => AssertEqual(DriverTransferService.ComputeBackupPercent(phase, done, total), expected,
+                $"{phase} progress at {done}/{total}");
+
+        CheckPercent(DriverTransferPhase.Preparing, 0, 10, null);
+        CheckPercent(DriverTransferPhase.Exporting, 0, 10, null);
+        CheckPercent(DriverTransferPhase.Exporting, 5, 0, null);
+        CheckPercent(DriverTransferPhase.Exporting, 1, 1000, 1);
+        CheckPercent(DriverTransferPhase.Exporting, 5, 10, 45);
+        CheckPercent(DriverTransferPhase.Exporting, 15, 10, 90);
+        CheckPercent(DriverTransferPhase.Packing, 0, 10, 90);
+        CheckPercent(DriverTransferPhase.Packing, 0, 0, 95);
+        CheckPercent(DriverTransferPhase.Packing, 5, 10, 95);
+        CheckPercent(DriverTransferPhase.Packing, 10, 10, 99);
+        CheckPercent(DriverTransferPhase.Saving, 1, 100, 90);
+        CheckPercent(DriverTransferPhase.Saving, 100, 100, 99);
+        CheckPercent(DriverTransferPhase.Installing, 1, 2, null);
 
         Assert(DriverTransferService.IsZipArchiveTarget(@"C:\drivers.zip"), "zip extension detected");
         Assert(DriverTransferService.IsZipArchiveTarget(@"C:\DRIVERS.ZIP"), "ZIP extension case-insensitive");
@@ -99,7 +69,10 @@ internal static partial class VerifyMain
                 @"D:\Backup", "ZQC-P-drivers-2026-12-30", existingPaths.Contains),
             @"D:\Backup\ZQC-P-drivers-2026-12-30-3",
             "unique backup folder skips existing suffixes");
+    }
 
+    private static void VerifyTransferLifecycle()
+    {
         // Progress payload validation.
         var started = new DateTime(2026, 12, 30, 10, 0, 0, DateTimeKind.Utc);
         Assert(DriverTransferService.ShouldAcceptProgress(
@@ -184,8 +157,7 @@ internal static partial class VerifyMain
 
         // Soft timeout keeps tracking the live child until final exit.
         var timeoutResult = new DriverTransferResult(false, 0, false, "still running");
-        Assert(tracker.TryBegin("run5", DriverTransferOperation.Backup, @"C:\slow.zip", out _),
-            "begin run5 succeeds");
+        Assert(tracker.TryBegin("run5", DriverTransferOperation.Backup, @"C:\slow.zip", out _), "begin run5 succeeds");
         Assert(tracker.TryMarkTimedOut("run5", timeoutResult, out snap), "run5 enters background tracking");
         Assert(!snap.IsActive && snap.StillRunningInBackground && snap.Percent is null,
             "timed-out snapshot marks background tracking");
@@ -320,6 +292,163 @@ internal static partial class VerifyMain
         {
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static void VerifyArchivePaths()
+    {
+        // DriverArchive rejects symlink/reparse attributes and refuses overwriting existing files.
+        Assert(DriverArchive.IsUnsafeEntryAttributes(unchecked((int)0xA1FF0000)), "Unix symlink rejected");
+        Assert(DriverArchive.IsUnsafeEntryAttributes((int)System.IO.FileAttributes.ReparsePoint), "Windows reparse point rejected");
+        Assert(!DriverArchive.IsUnsafeEntryAttributes(unchecked((int)0x81A40000)), "regular Unix file allowed");
+        Assert(!DriverArchive.IsUnsafeEntryAttributes((int)System.IO.FileAttributes.Archive), "regular Windows file allowed");
+
+        var csbDir = Path.Combine(Path.GetTempPath(), "HonorCsb01_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(csbDir);
+        try
+        {
+            var zipPath = Path.Combine(csbDir, "sample.zip");
+            using (var zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("driver.inf");
+                using var s = entry.Open();
+                s.Write(System.Text.Encoding.UTF8.GetBytes("data"));
+            }
+            var destDir = Path.Combine(csbDir, "out");
+            Directory.CreateDirectory(destDir);
+            File.WriteAllText(Path.Combine(destDir, "driver.inf"), "existing");
+            AssertThrows<IOException>(() => DriverArchive.Extract(zipPath, destDir),
+                "CreateNew refuses to overwrite existing file");
+            AssertEqual(File.ReadAllText(Path.Combine(destDir, "driver.inf")), "existing",
+                "pre-existing file untouched");
+
+            // Symlink entry is rejected before creating output file.
+            var symZip = Path.Combine(csbDir, "sym.zip");
+            using (var zip = System.IO.Compression.ZipFile.Open(symZip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("link");
+                entry.ExternalAttributes = unchecked((int)0xA1FF0000);
+                using var s = entry.Open();
+                s.Write(System.Text.Encoding.UTF8.GetBytes("target"));
+            }
+            var symDest = Path.Combine(csbDir, "symout");
+            Directory.CreateDirectory(symDest);
+            AssertThrows<InvalidDataException>(() => DriverArchive.Extract(symZip, symDest),
+                "symlink zip entry rejected");
+            Assert(!File.Exists(Path.Combine(symDest, "link")), "symlink entry not extracted");
+
+            // shared ExtractionBudget fails across multiple nested zips whose sum exceeds the budget.
+            var nestedRoot = Path.Combine(csbDir, "nested");
+            Directory.CreateDirectory(nestedRoot);
+            for (var i = 0; i < 2; i++)
+            {
+                var innerZip = Path.Combine(nestedRoot, $"part{i}.zip");
+                using var zip = System.IO.Compression.ZipFile.Open(innerZip, System.IO.Compression.ZipArchiveMode.Create);
+                var entry = zip.CreateEntry("blob.bin");
+                using var s = entry.Open();
+                s.Write(new byte[60]);
+            }
+            var sharedBudget = new DriverArchive.ExtractionBudget(maxTotalBytes: 100);
+            AssertThrows<InvalidDataException>(() => DriverUpdateService.ExtractNestedArchivesSafely(nestedRoot, sharedBudget),
+                "combined nested zip bytes exceeding shared budget throws");
+            Assert(sharedBudget.TotalBytes > 100, "budget tracked combined bytes across zips");
+        }
+        finally
+        {
+            try { Directory.Delete(csbDir, recursive: true); } catch { }
+        }
+
+        // DriverArchive.EnsureNoReparsePoints accepts legitimate filenames starting with "..".
+        var tempRoot = Path.Combine(Path.GetTempPath(), "HonorArchiveDotDot_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            DriverArchive.EnsureNoReparsePoints(tempRoot, Path.Combine(tempRoot, "..notes.txt"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static void VerifyOwnershipAndResults()
+    {
+        // transfer lock liveness rejects dead and recycled PIDs.
+        var baseTime = new DateTime(2026, 12, 27, 10, 0, 0, DateTimeKind.Utc);
+        Assert(DriverTransferService.IsTransferLockActive(42, baseTime, _ => baseTime.AddSeconds(1)),
+            "matching live PID start time is active");
+        Assert(!DriverTransferService.IsTransferLockActive(42, baseTime, _ => null), "dead PID is inactive");
+        Assert(!DriverTransferService.IsTransferLockActive(42, baseTime, _ => baseTime.AddMinutes(10)),
+            "recycled PID with distant start time is inactive");
+        Assert(!DriverTransferService.IsTransferLockActive(0, baseTime, _ => baseTime), "zero PID is inactive");
+
+        // trusted owner SIDs and authoritative exit-code check.
+        var adminSid = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null);
+        var sysSid = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null);
+        var usersSid = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+        Assert(DriverTransferService.IsTrustedOwnerSid(adminSid), "Administrators trusted");
+        Assert(DriverTransferService.IsTrustedOwnerSid(sysSid), "SYSTEM trusted");
+        Assert(!DriverTransferService.IsTrustedOwnerSid(usersSid), "Users untrusted");
+        Assert(!DriverTransferService.IsTrustedOwnerSid(null), "null owner untrusted");
+
+        var startUtc = new DateTime(2026, 12, 27, 10, 0, 0, DateTimeKind.Utc);
+        var forgedSuccess = new DriverTransferResult(true, 10, false, null, startUtc.AddSeconds(1));
+        Assert(!DriverTransferService.ShouldAcceptResult(forgedSuccess, processExitCode: 1, startUtc),
+            "success JSON rejected when exit code is non-zero");
+        Assert(DriverTransferService.ShouldAcceptResult(forgedSuccess, processExitCode: 0, startUtc),
+            "success JSON accepted when exit code is zero");
+        Assert(!DriverTransferService.ShouldAcceptResult(forgedSuccess with { WrittenAtUtc = startUtc.AddSeconds(-1) }, 0, startUtc),
+            "stale JSON rejected");
+        Assert(DriverTransferService.ShouldAcceptResult(new DriverTransferResult(false, 0, false, "err", startUtc.AddSeconds(1)), 1, startUtc),
+            "failure JSON accepted with failing exit code");
+    }
+
+    private static void VerifyAtomicCopy()
+    {
+        // CopyFileAtomically leaves existing destination untouched on copy/replace failure and cleans temp files.
+        var atomDir = Path.Combine(Path.GetTempPath(), "HonorAtom_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(atomDir);
+        try
+        {
+            var src = Path.Combine(atomDir, "src.bin");
+            var dst = Path.Combine(atomDir, "dst.bin");
+            var newDst = Path.Combine(atomDir, "new.bin");
+            File.WriteAllText(src, "NEW_CONTENT");
+            File.WriteAllText(dst, "OLD_CONTENT");
+
+            static void PartialCopy(string _, string temp)
+            {
+                File.WriteAllText(temp, "HALF");
+                throw new IOException("disk");
+            }
+
+            void CheckFailure<T>(Action operation, string scenario) where T : Exception
+            {
+                AssertThrows<T>(operation, scenario);
+                AssertEqual(File.ReadAllText(dst), "OLD_CONTENT", $"original preserved after {scenario}");
+                Assert(!File.Exists(newDst), $"no partial destination after {scenario}");
+                AssertEqual(Directory.GetFiles(atomDir, "*.tmp").Length, 0, $"no temp file after {scenario}");
+            }
+
+            CheckFailure<IOException>(() => DriverUpdateService.CopyFileAtomically(src, dst, copyAction: PartialCopy),
+                "partial copy");
+            CheckFailure<IOException>(() => DriverUpdateService.CopyFileAtomically(src, dst,
+                replaceAction: (_, _) => throw new IOException("replace failed")), "failed replacement");
+            CheckFailure<IOException>(() => DriverUpdateService.CopyFileAtomically(src, newDst, copyAction: PartialCopy),
+                "partial copy to new file");
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+            CheckFailure<OperationCanceledException>(() =>
+                DriverUpdateService.CopyFileAtomically(src, dst, cancellationToken: cts.Token), "cancelled copy");
+
+            DriverUpdateService.CopyFileAtomically(src, dst);
+            AssertEqual(File.ReadAllText(dst), "NEW_CONTENT", "atomic replace updates target");
+            AssertEqual(Directory.GetFiles(atomDir, "*.tmp").Length, 0, "temp deleted after success");
+        }
+        finally
+        {
+            try { Directory.Delete(atomDir, recursive: true); } catch { }
         }
     }
 }

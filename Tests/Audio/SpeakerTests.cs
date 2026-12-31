@@ -2,7 +2,7 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
-    private static void VerifySpeakerEffectBackends()
+    private static void VerifySpeakerProtocols()
     {
         AssertEqual(SpeakerEffectController.ResolveBackendKind(true, true, true), SpeakerBackendKind.Nahimic, "Nahimic priority 1");
         AssertEqual(SpeakerEffectController.ResolveBackendKind(false, true, true), SpeakerBackendKind.HonorHisten, "Histen priority 2");
@@ -68,7 +68,10 @@ internal static partial class VerifyMain
         Assert(!DtsAudioRpc.ShouldAllowBackgroundProbeRetry(1_000, 5_000, 0), "Active DTS probe does not retry early");
         Assert(DtsAudioRpc.ShouldAllowBackgroundProbeRetry(1_000, 20_000, 0), "Stalled DTS probe allows bounded retry");
         Assert(!DtsAudioRpc.ShouldAllowBackgroundProbeRetry(1_000, 20_000, DtsAudioRpc.MaxStuckBackgroundProbes), "Stalled DTS probe stops at retry cap");
+    }
 
+    private static void VerifyBackendSelection()
+    {
         // Operating mode boundary: PC Manager accepts 0..8 and treats 9+ as not ready.
         Assert(DtsAudioRpc.IsSupportedMode(0) && DtsAudioRpc.IsSupportedMode(8), "DTS modes 0 and 8 are supported");
         Assert(!DtsAudioRpc.IsSupportedMode(9) && !DtsAudioRpc.IsSupportedMode(10), "DTS modes above 8 are not ready");
@@ -145,7 +148,10 @@ internal static partial class VerifyMain
         Assert(!SpeakerEffectController.IsValidHistenMode(-1) && !SpeakerEffectController.IsValidHistenMode(19), "Histen out-of-range rejected");
         Assert(SpeakerEffectController.IsValidAwinicMode(0) && SpeakerEffectController.IsValidAwinicMode(15), "Awinic bounds 0..15");
         Assert(!SpeakerEffectController.IsValidAwinicMode(-1) && !SpeakerEffectController.IsValidAwinicMode(16), "Awinic out-of-range rejected");
+    }
 
+    private static void VerifyNahimicWrites()
+    {
         // NahimicAudio.WriteCore prefers NSControl COM and falls back only on failure or readback mismatch.
         var fallbackCalls = 0;
         Guid seenGuid = Guid.Empty;
@@ -193,5 +199,81 @@ internal static partial class VerifyMain
             invalidThrew = true;
         }
         Assert(invalidThrew && comCalls == 0 && fallbackCalls == 0, "Undefined AudioProfile rejected before COM or fallback");
+    }
+
+    private static void VerifyProfileRollback()
+    {
+        // Histen + Awinic write rolls back Histen when Awinic fails, or logs partial commit.
+        var histenWrites = new List<int>();
+        var awinicWrites = new List<int>();
+        var logs = new List<string>();
+        var rollbackThrew = false;
+        try
+        {
+            SpeakerEffectController.WriteHistenWithAwinic(
+                previousHisten: 1, value: 3, syncAwinic: true,
+                writeHisten: histenWrites.Add,
+                writeAwinic: _ => throw new InvalidOperationException("awinic fail"),
+                logError: logs.Add);
+        }
+        catch (PrivilegedCommandException) { rollbackThrew = true; }
+        Assert(rollbackThrew, "Awinic failure throws PrivilegedCommandException");
+        Assert(histenWrites.SequenceEqual([3, 1]), "Histen rolled back to previous value 1");
+        Assert(logs.Any(l => l.Contains("rolled back", StringComparison.OrdinalIgnoreCase)), "rollback logged");
+
+        histenWrites.Clear();
+        logs.Clear();
+        var partialThrew = false;
+        try
+        {
+            SpeakerEffectController.WriteHistenWithAwinic(
+                previousHisten: null, value: 3, syncAwinic: true,
+                writeHisten: histenWrites.Add,
+                writeAwinic: _ => throw new InvalidOperationException("awinic fail"),
+                logError: logs.Add);
+        }
+        catch (PrivilegedCommandException) { partialThrew = true; }
+        Assert(partialThrew && histenWrites.SequenceEqual([3]), "no previous value skips rollback");
+        Assert(logs.Any(l => l.Contains("partial commit", StringComparison.OrdinalIgnoreCase)),
+            "partial commit logged");
+
+        histenWrites.Clear();
+        awinicWrites.Clear();
+        SpeakerEffectController.WriteHistenWithAwinic(
+            previousHisten: 1, value: 2, syncAwinic: true,
+            writeHisten: histenWrites.Add,
+            writeAwinic: awinicWrites.Add,
+            logError: logs.Add);
+        Assert(histenWrites.SequenceEqual([2]) && awinicWrites.SequenceEqual([2]), "success writes both keys once");
+    }
+
+    private static void VerifyDtsRecovery()
+    {
+        // RecordConfirmedProfile restores availability after NotReady/Stopped.
+        var stateField = typeof(DtsAudioRpc).GetField("_state", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var previousDtsState = stateField.GetValue(null);
+        var eventCount = 0;
+        Action dtsHandler = () => eventCount++;
+        DtsAudioRpc.BackendResolved += dtsHandler;
+        try
+        {
+            var notReady = DtsAudioRpc.ApplyProbeOutcome(
+                new DtsAvailabilityState(false, true, false, AudioProfile.Music, "ready", 0),
+                DtsProbeOutcome.NotReady, "not ready", null, 1000);
+            Assert(!notReady.Available, "NotReady clears Available");
+            stateField.SetValue(null, notReady);
+            DtsAudioRpc.RecordConfirmedProfile(AudioProfile.Movie);
+            Assert(DtsAudioRpc.IsConfirmedAvailable, "RecordConfirmedProfile restores Available");
+            AssertEqual(DtsAudioRpc.CachedProfile, (AudioProfile?)AudioProfile.Movie,
+                "RecordConfirmedProfile stores new profile");
+            AssertEqual(eventCount, 1, "NotReady -> confirmed transition raises BackendResolved once");
+            DtsAudioRpc.RecordConfirmedProfile(AudioProfile.Game);
+            AssertEqual(eventCount, 1, "already-available update does not re-raise BackendResolved");
+        }
+        finally
+        {
+            DtsAudioRpc.BackendResolved -= dtsHandler;
+            stateField.SetValue(null, previousDtsState);
+        }
     }
 }

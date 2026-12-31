@@ -59,4 +59,83 @@ internal static partial class VerifyMain
         Assert(!ApplicationUpdateService.IsRateLimited(System.Net.HttpStatusCode.OK, "0"),
             "a successful answer is never a limit");
     }
+
+    private static void VerifyOfflineRevocation()
+    {
+        // WinTrust offline revocation classification (never accepts CERT_E_REVOKED).
+        Assert(WinTrust.IsOfflineRevocationStatus(0x800B010E), "CERT_E_REVOCATION_FAILURE is offline status");
+        Assert(WinTrust.IsOfflineRevocationStatus(0x80092013), "CRYPT_E_REVOCATION_OFFLINE is offline status");
+        Assert(!WinTrust.IsOfflineRevocationStatus(0x800B010C), "CERT_E_REVOKED must not be treated as offline");
+        Assert(!WinTrust.IsOfflineRevocationStatus(0x800B0100), "TRUST_E_NOSIGNATURE must not be treated as offline");
+    }
+
+    private static void VerifyReleaseAssets()
+    {
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const string tag = "v2.24.0";
+        const string asset = "HonorMagicBookHelper.exe";
+        const string releases = "https://github.com/rd-zzzz/Honor-MagicBook-Helper/releases/download";
+        static bool Valid(string version = tag, string urlVersion = tag, int size = 1024 * 1024, string? digest = hash)
+            => ApplicationUpdateService.IsValidReleaseAsset(version, asset, $"{releases}/{urlVersion}/{asset}", size, digest);
+
+        Assert(Valid(), "exact release asset URL with valid size and hash");
+        Assert(!Valid(urlVersion: "v1.0.0"), "mismatched tag URL rejected");
+        Assert(!Valid(size: 0), "zero asset size rejected");
+        Assert(!Valid(digest: null), "missing sha256 rejected");
+        Assert(!Valid("v2.24.0/../evil", "v2.24.0/../evil"), "path traversal tag rejected");
+    }
+
+    private static void VerifyUninstallGuards()
+    {
+        // uninstall cleanup refuses when any in-flight work is active.
+        Assert(!UninstallService.HasInFlightWork(false, false, false), "SV: idle allows uninstall");
+        Assert(UninstallService.HasInFlightWork(true, false, false), "pending command blocks uninstall");
+        Assert(UninstallService.HasInFlightWork(false, true, false), "applying update blocks uninstall");
+        Assert(UninstallService.HasInFlightWork(false, false, true), "active transfer blocks uninstall");
+    }
+
+    private static void VerifyRestoreCandidates()
+    {
+        // restore candidate discovery runs before deleting backups.
+        var target = @"C:\Apps\Honor.exe";
+        var defOld = @"C:\Apps\Honor.exe.3.1.0.old";
+        var uniqOld = @"C:\Apps\Honor.exe.3.1.0-abc.old";
+        AssertEqual(ApplicationUpdateService.FindRestoreCandidate(target, defOld, p => p == target || p == defOld, _ => [defOld]),
+            (string?)null, "existing target needs no restore");
+        AssertEqual(ApplicationUpdateService.FindRestoreCandidate(target, defOld, p => p == defOld, _ => [uniqOld]),
+            defOld, "missing target prefers default .old");
+        AssertEqual(ApplicationUpdateService.FindRestoreCandidate(target, defOld, p => p == uniqOld, _ => [uniqOld]),
+            uniqOld, "missing target falls back to unique .old");
+
+        var deletedPaths = new List<string>();
+        var keptOnMissing = ApplicationUpdateService.SelectBackupPath(
+            target, "3.1.0", "ff", targetExists: false,
+            tryDelete: p => { deletedPaths.Add(p); return true; },
+            exists: p => p == defOld);
+        AssertEqual(deletedPaths.Count, 0, "missing target must never delete default backup");
+        AssertEqual(keptOnMissing, @"C:\Apps\Honor.exe.3.1.0-ff.old", "missing target picks unique backup name");
+
+        var chosenNormal = ApplicationUpdateService.SelectBackupPath(
+            target, "3.1.0", "ff", targetExists: true,
+            tryDelete: p => { deletedPaths.Add(p); return true; },
+            exists: _ => false);
+        AssertEqual(deletedPaths.Count, 1, "existing target cleans old default backup");
+        AssertEqual(chosenNormal, defOld, "existing target reuses default backup name");
+
+        var chosenLocked = ApplicationUpdateService.SelectBackupPath(
+            target, "3.1.0", "ff", targetExists: true,
+            tryDelete: _ => false,
+            exists: p => p == defOld);
+        AssertEqual(chosenLocked, @"C:\Apps\Honor.exe.3.1.0-ff.old", "locked default backup picks unique name");
+    }
+
+    private static void VerifyRedirectBypass()
+    {
+        // SystemProxyRoute evaluates bypass rules per redirect hop.
+        var route = new SystemProxyRoute(new Uri("http://127.0.0.1:7890"), "github.com");
+        Assert(route.IsBypassed(new Uri("https://github.com/releases")), "first hop bypassed");
+        Assert(!route.IsBypassed(new Uri("https://release-assets.githubusercontent.com/asset")), "redirected asset hop NOT bypassed");
+        AssertEqual(route.GetProxy(new Uri("https://release-assets.githubusercontent.com/asset")),
+            new Uri("http://127.0.0.1:7890"), "redirected hop gets proxy");
+    }
 }

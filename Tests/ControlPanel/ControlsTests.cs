@@ -117,4 +117,60 @@ internal static partial class VerifyMain
         AssertEqual(leftDock, new Rectangle(112, 330, 620, 690),
             "Left dock bounds align to the working area left edge with matching bottom and side gaps");
     }
+
+    private static void VerifyHourStepperSizing()
+    {
+        // HourStepper explicit ButtonWidth scaling.
+        using var stepper = new HourStepper { ButtonWidth = 26 };
+        AssertEqual(stepper.ButtonWidth, 26, "HourStepper ButtonWidth setter applies directly");
+    }
+
+    private static void VerifyContrastAndAccessibility()
+    {
+        // RangeBar 95-100% and narrow edge ranges never overlap across panel widths.
+        foreach (var width in new[] { 487, 609, 730, 974, 1096 })
+        {
+            var startX = (int)Math.Round((width - 1) * 0.95);
+            var endX = width - 1;
+            var (startRect, endRect) = RangeBar.ResolveLabelLayout(width, startX, endX, 29, 35, 16, 6);
+            Assert(!startRect.IntersectsWith(endRect), $"95-100% labels must not overlap at width {width}");
+            Assert(startRect.Left >= 0 && endRect.Right <= width, $"95-100% labels stay inside width {width}");
+        }
+        var (zeroS, zeroE) = RangeBar.ResolveLabelLayout(487, 0, 24, 22, 22, 16, 6);
+        Assert(!zeroS.IntersectsWith(zeroE) && zeroS.Left >= 0 && zeroE.Right <= 487, "0-5% separated");
+        var (fullS, fullE) = RangeBar.ResolveLabelLayout(487, 0, 486, 22, 35, 16, 6);
+        Assert(!fullS.IntersectsWith(fullE), "0-100% separated");
+
+        // FlatSwitch enabled-off knob/border maintain >= 3:1 contrast in dark and light themes.
+        var darkOff = FlatSwitch.ResolveColors(
+            enabled: true, position: 0f, hovered: false, isDark: true,
+            card: Color.FromArgb(38, 38, 38), surface: Color.FromArgb(48, 48, 48),
+            background: Color.FromArgb(32, 32, 32), separator: Color.FromArgb(52, 52, 52),
+            muted: Color.FromArgb(160, 160, 160), accent: Color.FromArgb(96, 205, 255));
+        Assert(StatusLine.ContrastRatio(darkOff.Knob, darkOff.TrackFill) >= 3.0, "dark off knob >= 3:1");
+        Assert(StatusLine.ContrastRatio(darkOff.TrackBorder, Color.FromArgb(38, 38, 38)) >= 3.0, "dark off border >= 3:1");
+
+        var lightOff = FlatSwitch.ResolveColors(
+            enabled: true, position: 0f, hovered: false, isDark: false,
+            card: Color.White, surface: Color.FromArgb(232, 232, 232),
+            background: Color.FromArgb(243, 243, 243), separator: Color.FromArgb(224, 224, 224),
+            muted: Color.FromArgb(96, 96, 96), accent: Color.FromArgb(0, 95, 184));
+        Assert(StatusLine.ContrastRatio(lightOff.Knob, lightOff.TrackFill) >= 3.0, "light off knob >= 3:1");
+        Assert(StatusLine.ContrastRatio(lightOff.TrackBorder, Color.White) >= 3.0, "light off border >= 3:1");
+
+        // StatusLine badge inner mark chooses the higher-contrast polarity.
+        var darkCyan = Color.FromArgb(96, 205, 255);
+        var markOnCyan = StatusLine.BadgeMarkColor(darkCyan, Color.FromArgb(32, 32, 32), Color.White);
+        AssertEqual(markOnCyan, Color.FromArgb(32, 32, 32), "dark mark on bright cyan accent");
+        Assert(StatusLine.ContrastRatio(darkCyan, markOnCyan) >= 3.0, "dark cyan badge mark >= 3:1");
+        var markOnBlue = StatusLine.BadgeMarkColor(Color.FromArgb(0, 95, 184), Color.FromArgb(32, 32, 32), Color.White);
+        AssertEqual(markOnBlue, Color.White, "white mark on light-theme blue accent");
+
+        // InfoRow exposes Text, AccessibleName, and StaticText role.
+        using var infoRow = new InfoRow();
+        infoRow.SetText("Battery limited to 80%");
+        AssertEqual(infoRow.Text, "Battery limited to 80%", "InfoRow.Text updated");
+        AssertEqual(infoRow.AccessibleName, "Battery limited to 80%", "InfoRow.AccessibleName updated");
+        AssertEqual(infoRow.AccessibleRole, AccessibleRole.StaticText, "InfoRow role is StaticText");
+    }
 }

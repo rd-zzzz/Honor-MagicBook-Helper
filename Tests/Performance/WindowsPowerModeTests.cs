@@ -4,12 +4,10 @@ internal static partial class VerifyMain
 {
     private static void VerifyWindowsPowerModeBinding()
     {
-        AssertEqual(
-            WindowsPowerModeService.NormalizeBatteryMode(WindowsPowerMode.BestPerformance),
+        AssertEqual(WindowsPowerModeService.NormalizeBatteryMode(WindowsPowerMode.BestPerformance),
             WindowsPowerMode.Balanced,
             "Battery clamps legacy BestPerformance to Balanced");
-        AssertEqual(
-            WindowsPowerModeService.NormalizeBatteryMode(WindowsPowerMode.BestPowerEfficiency),
+        AssertEqual(WindowsPowerModeService.NormalizeBatteryMode(WindowsPowerMode.BestPowerEfficiency),
             WindowsPowerMode.BestPowerEfficiency,
             "Battery preserves BestPowerEfficiency");
 
@@ -67,17 +65,26 @@ internal static partial class VerifyMain
                 true, true, WindowsPowerMode.BestPerformance, PowerLineStatus.Online, PowerLineStatus.Online, false),
             "Pending AC BestPerformance stays deferred below 20%");
 
-        Assert(
-            !WindowsPowerModeService.CanApplyOverlayForPerformanceMode(false, false),
+        Assert(!WindowsPowerModeService.CanApplyOverlayForPerformanceMode(false, false),
             "No overlay API and no Balanced scheme: overlay is skipped");
-        Assert(
-            !WindowsPowerModeService.CanApplyOverlayForPerformanceMode(false, true),
+        Assert(!WindowsPowerModeService.CanApplyOverlayForPerformanceMode(false, true),
             "No overlay API on a Balanced scheme: overlay is skipped");
-        Assert(
-            !WindowsPowerModeService.CanApplyOverlayForPerformanceMode(true, false),
+        Assert(!WindowsPowerModeService.CanApplyOverlayForPerformanceMode(true, false),
             "Non-Balanced plan such as Honor Performance: overlay is skipped");
-        Assert(
-            WindowsPowerModeService.CanApplyOverlayForPerformanceMode(true, true),
+        Assert(WindowsPowerModeService.CanApplyOverlayForPerformanceMode(true, true),
             "Supported overlay on a Balanced scheme: overlay is applied");
+    }
+
+    private static void VerifyAutoSwitchGeneration()
+    {
+        // auto power mode commit guard rejects stale generation, disabled switch, or changed target.
+        Assert(WindowsPowerModeService.ShouldCommitAutoSwitch(1, 1, true, WindowsPowerMode.BestPerformance, WindowsPowerMode.BestPerformance),
+            "unchanged auto-switch state commits");
+        Assert(!WindowsPowerModeService.ShouldCommitAutoSwitch(1, 2, true, WindowsPowerMode.BestPerformance, WindowsPowerMode.BestPerformance),
+            "rule edit during await aborts commit");
+        Assert(!WindowsPowerModeService.ShouldCommitAutoSwitch(1, 1, false, WindowsPowerMode.BestPerformance, WindowsPowerMode.BestPerformance),
+            "disabling auto-switch during await aborts commit");
+        Assert(!WindowsPowerModeService.ShouldCommitAutoSwitch(1, 1, true, WindowsPowerMode.BestPerformance, WindowsPowerMode.Balanced),
+            "target change during await aborts commit");
     }
 }

@@ -13,4 +13,11 @@ internal static partial class VerifyMain
         if (!EqualityComparer<T>.Default.Equals(actual, expected))
             throw new InvalidOperationException($"{message}: expected <{expected}>, got <{actual}>.");
     }
+
+    private static void AssertThrows<T>(Action action, string scenario) where T : Exception
+    {
+        try { action(); }
+        catch (T) { return; }
+        throw new InvalidOperationException($"{scenario}: expected {typeof(T).Name}.");
+    }
 }

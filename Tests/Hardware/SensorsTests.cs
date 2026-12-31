@@ -1,3 +1,5 @@
+using Sensors = HonorMagicBookHelper.HardwareSensorController;
+
 namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
@@ -22,25 +24,25 @@ internal static partial class VerifyMain
         Assert(HardwareSensorSnapshot.TryParse(legacy13, out var parsed13) && parsed13.LidOpenPowerOn is null && parsed13.ChargerWatts is null && parsed13.KeyboardBacklightTimeout is null,
             "13-field legacy snapshot parses with null LidOpenPowerOn, ChargerWatts, and KeyboardBacklightTimeout");
 
-        AssertEqual(HardwareSensorController.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x00, 0x00 }), (ushort)0, "0x1206 never timeout");
-        AssertEqual(HardwareSensorController.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x3C, 0x00 }), (ushort)60, "0x1206 60s timeout");
-        AssertEqual(HardwareSensorController.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x2C, 0x01 }), (ushort)300, "0x1206 300s LE uint16 timeout");
-        AssertEqual(HardwareSensorController.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x58, 0x02 }), (ushort)600, "0x1206 accepts values above the UI 300s offer");
-        AssertEqual(HardwareSensorController.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0xFF, 0xFF }), (ushort)65535, "0x1206 accepts the full uint16 boundary");
+        AssertEqual(Sensors.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x00, 0x00 }), (ushort)0, "0x1206 never timeout");
+        AssertEqual(Sensors.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x3C, 0x00 }), (ushort)60, "0x1206 60s timeout");
+        AssertEqual(Sensors.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x2C, 0x01 }), (ushort)300, "0x1206 300s LE uint16 timeout");
+        AssertEqual(Sensors.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x58, 0x02 }), (ushort)600, "0x1206 accepts values above the UI 300s offer");
+        AssertEqual(Sensors.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0xFF, 0xFF }), (ushort)65535, "0x1206 accepts the full uint16 boundary");
         AssertEqual(KeyboardBacklightController.ClampTimeout(600), (ushort)300, "Write timeout clamps values above 300s");
         AssertEqual(KeyboardBacklightController.ClampTimeout(65535), (ushort)300, "Write timeout clamps the uint16 boundary");
         AssertEqual(KeyboardBacklightController.ClampTimeout(0), (ushort)0, "Write timeout keeps never");
-        Assert(HardwareSensorController.ParseKeyboardBacklightTimeout(new byte[] { 0x01, 0x3C, 0x00 }) is null, "0x1206 non-zero status rejected");
-        Assert(HardwareSensorController.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x3C }) is null, "0x1206 short response rejected");
+        Assert(Sensors.ParseKeyboardBacklightTimeout(new byte[] { 0x01, 0x3C, 0x00 }) is null, "0x1206 non-zero status rejected");
+        Assert(Sensors.ParseKeyboardBacklightTimeout(new byte[] { 0x00, 0x3C }) is null, "0x1206 short response rejected");
 
         var cachedLegacy = new HardwareSensorSnapshot(now, 2100, 2200, 48, 32, 1, 70, 90, 2000, 2000, 0, 1, 1, 100);
         var freshlyRead = cachedLegacy with { KeyboardBacklightTimeout = 60 };
-        AssertEqual(HardwareSensorController.KeepWrittenSettings(freshlyRead, cachedLegacy).KeyboardBacklightTimeout, 60,
+        AssertEqual(Sensors.KeepWrittenSettings(freshlyRead, cachedLegacy).KeyboardBacklightTimeout, 60,
             "Keep with a legacy snapshot without timeout preserves the fresh 0x1206 reading");
         var cachedTimeout = cachedLegacy with { KeyboardBacklightTimeout = 30 };
-        AssertEqual(HardwareSensorController.KeepWrittenSettings(freshlyRead, cachedTimeout).KeyboardBacklightTimeout, 30,
+        AssertEqual(Sensors.KeepWrittenSettings(freshlyRead, cachedTimeout).KeyboardBacklightTimeout, 30,
             "Keep uses the cached timeout when it has one");
-        AssertEqual(HardwareSensorController.KeepWrittenSettings(cachedLegacy, cachedTimeout).KeyboardBacklightTimeout, 30,
+        AssertEqual(Sensors.KeepWrittenSettings(cachedLegacy, cachedTimeout).KeyboardBacklightTimeout, 30,
             "Keep still fills a missing fresh timeout from the cache");
 
         var legacyMissingGated = cachedLegacy with
@@ -63,7 +65,7 @@ internal static partial class VerifyMain
             LidOpenPowerOn = 1,
             KeyboardBacklightTimeout = 60
         };
-        var keptLegacyGated = HardwareSensorController.KeepWrittenSettings(freshGated, legacyMissingGated);
+        var keptLegacyGated = Sensors.KeepWrittenSettings(freshGated, legacyMissingGated);
         AssertEqual(keptLegacyGated.KeyboardBacklightMode, 4, "Keep legacy snapshot preserves fresh backlight mode");
         AssertEqual(keptLegacyGated.ChargeStart, 40, "Keep legacy snapshot preserves fresh charge start");
         AssertEqual(keptLegacyGated.ChargeEnd, 70, "Keep legacy snapshot preserves fresh charge end");
@@ -92,41 +94,23 @@ internal static partial class VerifyMain
         AssertEqual(HelperApplicationContext.SilentModeRefreshDelayMilliseconds(5000, 9000, 5000), 5000,
             "Silent mode refresh delay is capped by the interval");
 
-        Assert(HardwareSensorController.NormalizeCpuTemperature(0) is null, "0 C CPU temperature treated as unknown");
-        Assert(HardwareSensorController.NormalizeCpuTemperature(-1) is null, "Negative CPU temperature treated as unknown");
-        AssertEqual(HardwareSensorController.NormalizeCpuTemperature(52), 52, "Positive CPU temperature kept");
+        Assert(Sensors.NormalizeCpuTemperature(0) is null, "0 C CPU temperature treated as unknown");
+        Assert(Sensors.NormalizeCpuTemperature(-1) is null, "Negative CPU temperature treated as unknown");
+        AssertEqual(Sensors.NormalizeCpuTemperature(52), 52, "Positive CPU temperature kept");
 
-        AssertEqual(HardwareSensorController.ComputeChargerWatts(20000L * 5000L), 100, "20V x 5A = 100 W");
-        Assert(HardwareSensorController.ComputeChargerWatts(0) is null, "0 uW returns null");
-        Assert(HardwareSensorController.ComputeChargerWatts(500_000_000L) is null, ">400 W rejected");
+        AssertEqual(Sensors.ComputeChargerWatts(20000L * 5000L), 100, "20V x 5A = 100 W");
+        Assert(Sensors.ComputeChargerWatts(0) is null, "0 uW returns null");
+        Assert(Sensors.ComputeChargerWatts(500_000_000L) is null, ">400 W rejected");
 
-        AssertEqual(HardwareSensorController.ParseCharger200WFlag(new byte[] { 0x00, 0x01 }), 200, "0x3C06 [00 01] returns 200 W");
-        Assert(HardwareSensorController.ParseCharger200WFlag(new byte[] { 0x00, 0x00 }) is null, "0x3C06 [00 00] returns null");
-        Assert(HardwareSensorController.ParseCharger200WFlag(new byte[] { 0x01, 0x01 }) is null, "0x3C06 non-zero status rejected");
-        Assert(HardwareSensorController.ParseCharger200WFlag(new byte[] { 0x00 }) is null, "0x3C06 short response rejected");
+        AssertEqual(Sensors.ParseCharger200WFlag(new byte[] { 0x00, 0x01 }), 200, "0x3C06 [00 01] returns 200 W");
+        Assert(Sensors.ParseCharger200WFlag(new byte[] { 0x00, 0x00 }) is null, "0x3C06 [00 00] returns null");
+        Assert(Sensors.ParseCharger200WFlag(new byte[] { 0x01, 0x01 }) is null, "0x3C06 non-zero status rejected");
+        Assert(Sensors.ParseCharger200WFlag(new byte[] { 0x00 }) is null, "0x3C06 short response rejected");
 
-        AssertEqual(HardwareSensorController.ParseSignedTemperature(new byte[] { 0x00, 0x00, 48 }), 48, "Positive temperature");
-        AssertEqual(HardwareSensorController.ParseSignedTemperature(new byte[] { 0x00, 0x00, 0 }), 0, "Zero temperature");
-        AssertEqual(HardwareSensorController.ParseSignedTemperature(new byte[] { 0x00, 0x01, 5 }), -5, "Negative temperature sign byte");
-        Assert(HardwareSensorController.ParseSignedTemperature(new byte[] { 0x00, 0x00 }) is null, "Short temperature response rejected");
-
-        Assert(PowerAlertService.IsLowPowerCharger(45), "45 W charger triggers low-power alert");
-        Assert(PowerAlertService.IsLowPowerCharger(20), "20 W charger triggers low-power alert");
-        Assert(!PowerAlertService.IsLowPowerCharger(60), "60 W charger does not trigger alert");
-        Assert(!PowerAlertService.IsLowPowerCharger(65), "65 W charger does not trigger alert");
-        Assert(!PowerAlertService.IsLowPowerCharger(100), "100 W charger does not trigger alert");
-        Assert(!PowerAlertService.IsLowPowerCharger(null), "Unknown wattage does not trigger alert");
-        AssertEqual(PowerAlertService.ChargerAlertCeiling(false, null), 100,
-            "Unknown or transitional battery mode uses a 100% charger alert ceiling");
-        AssertEqual(PowerAlertService.ChargerAlertCeiling(false, BatteryProtectionMode.Home), 70,
-            "Home charge limit uses its 70% ceiling");
-        AssertEqual(PowerAlertService.ChargerAlertCeiling(false, BatteryProtectionMode.Office), 90,
-            "Office charge limit uses its 90% ceiling");
-        AssertEqual(PowerAlertService.ChargerAlertCeiling(true, BatteryProtectionMode.Home), 100,
-            "One-time full charge overrides the stored limit with a 100% ceiling");
-        Assert(PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Offline, PowerLineStatus.Online), "Offline->Online triggers one-shot charger check");
-        Assert(!PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Online, PowerLineStatus.Online), "Online->Online does not re-check charger");
-        Assert(!PowerAlertService.ShouldCheckChargerOnPowerChange(PowerLineStatus.Online, PowerLineStatus.Offline), "Online->Offline does not check charger");
+        AssertEqual(Sensors.ParseSignedTemperature(new byte[] { 0x00, 0x00, 48 }), 48, "Positive temperature");
+        AssertEqual(Sensors.ParseSignedTemperature(new byte[] { 0x00, 0x00, 0 }), 0, "Zero temperature");
+        AssertEqual(Sensors.ParseSignedTemperature(new byte[] { 0x00, 0x01, 5 }), -5, "Negative temperature sign byte");
+        Assert(Sensors.ParseSignedTemperature(new byte[] { 0x00, 0x00 }) is null, "Short temperature response rejected");
 
         var future = snap with { SampledAt = DateTime.UtcNow.AddMinutes(5) };
         Assert(!future.IsFresh, "Future snapshot is not fresh");
@@ -145,27 +129,63 @@ internal static partial class VerifyMain
 
     private static void VerifyFanRpmFilter()
     {
-        AssertEqual(HardwareSensorController.NormalizeFanRpm(0), 0, "0 RPM (fan stopped) kept");
-        AssertEqual(HardwareSensorController.NormalizeFanRpm(2450), 2450, "Normal RPM kept");
-        AssertEqual(HardwareSensorController.NormalizeFanRpm(8000), 8000, "Boundary 8000 RPM kept");
-        Assert(HardwareSensorController.NormalizeFanRpm(8001) is null, "8001 RPM rejected");
-        Assert(HardwareSensorController.NormalizeFanRpm(12269) is null, "Torn reading 12269 rejected");
-        Assert(HardwareSensorController.NormalizeFanRpm(53645) is null, "Torn reading 53645 rejected");
-        Assert(HardwareSensorController.NormalizeFanRpm(-1) is null, "Negative RPM rejected");
+        AssertEqual(Sensors.NormalizeFanRpm(0), 0, "0 RPM (fan stopped) kept");
+        AssertEqual(Sensors.NormalizeFanRpm(2450), 2450, "Normal RPM kept");
+        AssertEqual(Sensors.NormalizeFanRpm(8000), 8000, "Boundary 8000 RPM kept");
+        Assert(Sensors.NormalizeFanRpm(8001) is null, "8001 RPM rejected");
+        Assert(Sensors.NormalizeFanRpm(12269) is null, "Torn reading 12269 rejected");
+        Assert(Sensors.NormalizeFanRpm(53645) is null, "Torn reading 53645 rejected");
+        Assert(Sensors.NormalizeFanRpm(-1) is null, "Negative RPM rejected");
 
         // Response 02 08: actual speed in bytes 1-2, target in 3-4; both take the torn-read
         // filter because both come from the same EC update.
-        AssertEqual(HardwareSensorController.ParseFanResponse([0x00, 0x40, 0x09, 0x50, 0x0C]),
+        AssertEqual(Sensors.ParseFanResponse([0x00, 0x40, 0x09, 0x50, 0x0C]),
             ((int?)0x0940, (int?)0x0C50), "Fan response parses actual and target");
-        AssertEqual(HardwareSensorController.ParseFanResponse([0x00, 0x40, 0x09, 0x01, 0x39]),
+        AssertEqual(Sensors.ParseFanResponse([0x00, 0x40, 0x09, 0x01, 0x39]),
             ((int?)0x0940, (int?)null), "Torn target speed is rejected");
-        AssertEqual(HardwareSensorController.ParseFanResponse([0x00, 0x40, 0x09]),
+        AssertEqual(Sensors.ParseFanResponse([0x00, 0x40, 0x09]),
             ((int?)0x0940, (int?)null), "Short fan response leaves the target unknown");
 
         // 0x0902/0x1902/0x100902/0x110902 signed word parsing (HotInterface::GetVoltageUSB*/GetCurrentUSB*).
-        AssertEqual(HardwareSensorController.ParseSignedWord([0x00, 0x00, 0x20, 0x4E]), 20000, "Positive signed word parsed");
-        AssertEqual(HardwareSensorController.ParseSignedWord([0x00, 0x01, 0xE8, 0x03]), -1000, "Negative sign byte negates magnitude");
-        AssertEqual(HardwareSensorController.ParseSignedWord([0x01, 0x00, 0x20, 0x4E]), 0, "Non-zero status returns 0");
-        AssertEqual(HardwareSensorController.ParseSignedWord([0x00, 0x00, 0x20]), 0, "Short buffer returns 0");
+        AssertEqual(Sensors.ParseSignedWord([0x00, 0x00, 0x20, 0x4E]), 20000, "Positive signed word parsed");
+        AssertEqual(Sensors.ParseSignedWord([0x00, 0x01, 0xE8, 0x03]), -1000, "Negative sign byte negates magnitude");
+        AssertEqual(Sensors.ParseSignedWord([0x01, 0x00, 0x20, 0x4E]), 0, "Non-zero status returns 0");
+        AssertEqual(Sensors.ParseSignedWord([0x00, 0x00, 0x20]), 0, "Short buffer returns 0");
+    }
+
+    private static void VerifyWatcherRecovery()
+    {
+        // initial WMI subscribe failure schedules reconnect only when throwOnError is false.
+        Assert(ResilientWmiWatcher.ShouldScheduleInitialReconnect(throwOnError: false, maxAttempts: 5),
+            "non-throwing initial subscribe schedules reconnect");
+        Assert(!ResilientWmiWatcher.ShouldScheduleInitialReconnect(throwOnError: true, maxAttempts: 5),
+            "throwing initial subscribe delegates retry to caller");
+        Assert(!ResilientWmiWatcher.ShouldScheduleInitialReconnect(throwOnError: false, maxAttempts: 0),
+            "zero retry budget does not schedule");
+    }
+
+    private static void VerifySamplingGaps()
+    {
+        // large sampling gap triggers baseline reset.
+        Assert(!SystemStateReader.ShouldResetForGap(1_000), "1s gap keeps baseline");
+        Assert(SystemStateReader.ShouldResetForGap(600_000), "10m gap resets baseline");
+    }
+
+    private static void VerifyModeReconciliation()
+    {
+        // mode refresh readback effects are gated by FunctionHotkeysEnabled.
+        Assert(HelperApplicationContext.ShouldApplyModeRefreshEffects(true), "hotkeys on applies mode effects");
+        Assert(!HelperApplicationContext.ShouldApplyModeRefreshEffects(false), "hotkeys off skips mode effects");
+
+        // snapshot reconciliation preserves newer event-driven performance/backlight state.
+        var staleSnap = new HardwareSensorSnapshot(
+            DateTime.UtcNow, 2000, 1800, 50, 34,
+            KeyboardBacklightMode: 0x02, ChargeStart: 70, ChargeEnd: 90,
+            Fan1TargetRpm: 2100, Fan2TargetRpm: 1900, PerformanceMode: 0x00, FnLockMode: 1, LidOpenPowerOn: 1);
+        var reconciled = Sensors.ReconcileSnapshotWithRegistry(
+            staleSnap, hunterActive: false, performanceActive: true, backlight: KeyboardBacklightLevel.High);
+        AssertEqual(reconciled.PerformanceMode, (int?)0x01, "preserves newer PerformanceMode");
+        AssertEqual(reconciled.KeyboardBacklightMode, (int?)0x04, "preserves newer backlight High");
+        AssertEqual(reconciled.CpuTemperature, (int?)50, "keeps unrelated temperature reading");
     }
 }

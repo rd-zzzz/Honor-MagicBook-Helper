@@ -4,6 +4,10 @@ internal static partial class VerifyMain
 {
     private static void VerifySenaryMicrophoneBackends()
     {
+        Assert(SenaryElevocRpc.UplinkSupport("[]") is null, "Wrong response root is a query failure");
+        Assert(SenaryElevocRpc.UplinkSupport("{}") is null, "Missing functions are unknown");
+        Assert(SenaryElevocRpc.UplinkSupport("""{"Content":{"supported_functions":[]}}""") == false,
+            "Valid empty functions explicitly exclude uplink");
         // Senary IPropertyStore decode mapping.
         AssertEqual(SenaryPropertyStore.DecodeScene(0, 0), MicrophoneScene.Ambient, "PID 11=0, PID 30=0 -> Ambient");
         AssertEqual(SenaryPropertyStore.DecodeScene(0, 1), MicrophoneScene.Ambient, "PID 11=0, PID 30=1 -> Ambient");
@@ -129,6 +133,19 @@ internal static partial class VerifyMain
 
     private static void VerifyForteMediaMicrophoneBackend()
     {
+        var states = new List<int>();
+        using (var rollback = new AudioWriteRollback())
+        {
+            rollback.Record(() => { states.Add(1); return true; });
+            rollback.Record(() => { states.Add(2); return false; });
+        }
+        Assert(states.SequenceEqual([2, 1]), "Rollback continues in reverse order after a failed restore");
+        using (var rollback = new AudioWriteRollback())
+        {
+            rollback.Record(() => { states.Clear(); return true; });
+            rollback.Complete();
+        }
+        AssertEqual(states.Count, 2, "Successful writes stay committed");
         AssertEqual(LocalRpcClient.RpcOptCallTimeout, 12u, "RPC_C_OPT_CALL_TIMEOUT must equal 12");
 
         // Truth table across all 8 (beamforming, noiseReduction, bypass) combinations.

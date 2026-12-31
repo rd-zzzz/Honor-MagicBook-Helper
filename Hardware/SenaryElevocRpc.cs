@@ -71,21 +71,23 @@ internal static class SenaryElevocRpc
         _ => null
     };
 
-    internal static bool TryParseSupportsUplink(string? json)
+    internal static bool TryParseSupportsUplink(string? json) => UplinkSupport(json) == true;
+
+    internal static bool? UplinkSupport(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
-            return false;
+            return null;
 
         try
         {
             using var document = JsonDocument.Parse(json);
-            if (!document.RootElement.TryGetProperty("Content", out var content)
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("Content", out var content)
                 || content.ValueKind != JsonValueKind.Object)
-                return false;
+                return null;
 
             if (!content.TryGetProperty("supported_functions", out var functions)
                 || functions.ValueKind != JsonValueKind.Array)
-                return false;
+                return null;
 
             foreach (var item in functions.EnumerateArray())
             {
@@ -98,7 +100,7 @@ internal static class SenaryElevocRpc
         }
         catch (JsonException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -378,7 +380,12 @@ internal static class SenaryElevocRpc
             foreach (var (endpointId, isHeadset35mm) in CandidateEndpoints())
             {
                 if (!TryCallJson(binding, BuildGetFunctionsRequest(endpointId), out var fnJson, out _)
-                    || !TryParseSupportsUplink(fnJson))
+                    || UplinkSupport(fnJson) is not { } supported)
+                {
+                    failedEndpoints.Add(endpointId);
+                    continue;
+                }
+                if (!supported)
                     continue;
 
                 var effectiveScene = SenaryPropertyStore.EffectiveScene(scene, isHeadset35mm);

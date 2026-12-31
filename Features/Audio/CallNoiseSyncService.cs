@@ -278,6 +278,7 @@ internal sealed class CallNoiseSyncService : IDisposable
     private void SubscribeEventsWithDisposeGuard()
     {
         _subscribeEvents(OnBackendResolved, OnBackgroundProbeFailed, OnWriteCompleted);
+        AudioController.CallNoiseSlotReleased += OnSlotReleased;
         bool disposedDuringSubscribe;
         lock (_gate)
             disposedDuringSubscribe = _disposed;
@@ -290,6 +291,7 @@ internal sealed class CallNoiseSyncService : IDisposable
     {
         try
         {
+            AudioController.CallNoiseSlotReleased -= OnSlotReleased;
             _unsubscribeEvents(OnBackendResolved, OnBackgroundProbeFailed, OnWriteCompleted);
         }
         catch (Exception exception)
@@ -371,6 +373,8 @@ internal sealed class CallNoiseSyncService : IDisposable
             }
         }
     }
+
+    private void OnSlotReleased() => OnWriteCompleted(default, default);
 
     private void OnWriteCompleted(bool target, CallNoiseReductionWriteStatus status)
     {
@@ -500,6 +504,7 @@ internal sealed class CallNoiseSyncService : IDisposable
                         }
                         break;
 
+                    case CallNoiseSyncAttemptResult.DeferredWriteError:
                     case CallNoiseSyncAttemptResult.DeferredReadError:
                         _pendingReplayAfterResolve = false;
                         _waitingForOwnProbe = false;

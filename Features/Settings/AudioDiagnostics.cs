@@ -94,7 +94,8 @@ internal static class AudioDiagnostics
         bool hardware, bool component, bool registry, bool timedOut)
     {
         // A readable preset may be left behind by an uninstalled APO.
-        var selected = probe?.Backend == backend;
+        var selected = probe?.Backend == backend
+            || (backend == SpeakerBackendKind.Awinic && registry && probe?.Backend == SpeakerBackendKind.HonorHisten);
         var evidence = new AudioStackEvidence(name, true, hardware, component, registry || selected,
             false, false, false, timedOut && (registry || component || selected));
         if (!timedOut && selected && probe?.RegistryValueValid == true && component)
@@ -163,7 +164,7 @@ internal static class AudioDiagnostics
                 LiveInterfaceSupported: micBackend is MicrophoneBackendKind.SenaryPropertyStore
                     or MicrophoneBackendKind.SenaryElevocRpc
                     || callNoiseBackend == CallNoiseReductionBackendKind.SenaryElevocRpc,
-                LiveProbeTimedOut: false)),
+                LiveProbeTimedOut: micTimedOut || callNoiseTimedOut)),
             Classify(new AudioStackEvidence(
                 "Elevoc",
                 IsAdapted: true,
@@ -212,24 +213,20 @@ internal static class AudioDiagnostics
     private static List<string> QueryClassTexts(params string[] pnpClasses)
     {
         var values = new List<string>();
-        try
+        var filter = string.Join(" OR ", pnpClasses.Select(cls => $"PNPClass='{cls}'"));
+        using var searcher = new ManagementObjectSearcher($"SELECT Name, Manufacturer FROM Win32_PnPEntity WHERE {filter}");
+        searcher.Scope.Options.Timeout = TimeSpan.FromSeconds(4);
+        searcher.Options.Timeout = TimeSpan.FromSeconds(4);
+        using var results = searcher.Get();
+        foreach (ManagementBaseObject item in results)
         {
-            var filter = string.Join(" OR ", pnpClasses.Select(cls => $"PNPClass='{cls}'"));
-            using var searcher = new ManagementObjectSearcher($"SELECT Name, Manufacturer FROM Win32_PnPEntity WHERE {filter}");
-            using var results = searcher.Get();
-            foreach (ManagementBaseObject item in results)
+            using (item)
             {
-                using (item)
-                {
-                    if (item["Name"]?.ToString() is { Length: > 0 } name)
-                        values.Add(name);
-                    if (item["Manufacturer"]?.ToString() is { Length: > 0 } maker)
-                        values.Add(maker);
-                }
+                if (item["Name"]?.ToString() is { Length: > 0 } name)
+                    values.Add(name);
+                if (item["Manufacturer"]?.ToString() is { Length: > 0 } maker)
+                    values.Add(maker);
             }
-        }
-        catch (Exception)
-        {
         }
         return values;
     }
@@ -241,11 +238,7 @@ internal static class AudioDiagnostics
             using var service = new ServiceController(serviceName);
             return (true, service.Status == ServiceControllerStatus.Running);
         }
-        catch (InvalidOperationException)
-        {
-            return (false, false);
-        }
-        catch (Exception)
+        catch (InvalidOperationException error) when (error.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 1060 })
         {
             return (false, false);
         }
@@ -253,14 +246,7 @@ internal static class AudioDiagnostics
 
     private static bool RegistryKeyExists(string subKeyPath)
     {
-        try
-        {
-            using var key = Registry.LocalMachine.OpenSubKey(subKeyPath);
-            return key is not null;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
+        using var key = Registry.LocalMachine.OpenSubKey(subKeyPath);
+        return key is not null;
     }
 }

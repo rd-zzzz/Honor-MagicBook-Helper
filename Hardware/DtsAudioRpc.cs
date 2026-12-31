@@ -326,16 +326,19 @@ internal static class DtsAudioRpc
     /// Synchronous probe that always reports the current backend state and becomes the newest
     /// probe generation, so an older background probe cannot overwrite its result.
     /// </summary>
-    internal static DtsProbeResult ProbeDiagnostics()
+    internal static DtsProbeResult ProbeDiagnostics(bool publish = true)
     {
-        int probeId;
-        lock (CacheGate)
-            probeId = ++_activeProbeId;
+        var probeId = 0;
+        if (publish)
+        {
+            lock (CacheGate)
+                probeId = ++_activeProbeId;
+        }
 
-        return ProbeDiagnostics(probeId);
+        return ProbeDiagnostics(probeId, publish);
     }
 
-    private static DtsProbeResult ProbeDiagnostics(int probeId)
+    private static DtsProbeResult ProbeDiagnostics(int probeId, bool publish = true)
     {
         DtsProbeOutcome outcome;
         var summary = string.Empty;
@@ -404,9 +407,12 @@ internal static class DtsAudioRpc
             profile = null;
         }
 
-        var stored = StoreProbe(probeId, outcome, summary, profile);
-        if (stored is { } accepted)
-            return new DtsProbeResult(accepted.Available, accepted.NeedsElevation, accepted.Profile, summary);
+        if (publish)
+        {
+            var stored = StoreProbe(probeId, outcome, summary, profile);
+            if (stored is { } accepted)
+                return new DtsProbeResult(accepted.Available, accepted.NeedsElevation, accepted.Profile, summary);
+        }
 
         var available = outcome is DtsProbeOutcome.Ready or DtsProbeOutcome.NeedsElevation;
         return new DtsProbeResult(available, outcome == DtsProbeOutcome.NeedsElevation, profile, summary);
@@ -460,21 +466,19 @@ internal static class DtsAudioRpc
 
                     if (!IsSupportedMode(rawMode))
                     {
-                        StoreReadObservation(
+                        return StoreReadObservation(
                             profileGeneration,
                             DtsProbeOutcome.NotReady,
                             $"not ready (raw={rawMode})",
                             null);
-                        return null;
                     }
 
                     var profile = ProfileFromMode(rawMode);
-                    StoreReadObservation(
+                    return StoreReadObservation(
                         profileGeneration,
                         DtsProbeOutcome.Ready,
                         $"ready (raw={rawMode}, profile={profile?.ToString() ?? "other"})",
                         profile);
-                    return profile;
                 }
                 finally
                 {
@@ -589,7 +593,7 @@ internal static class DtsAudioRpc
             profile);
     }
 
-    private static void StoreReadObservation(
+    private static AudioProfile? StoreReadObservation(
         long profileGeneration,
         DtsProbeOutcome outcome,
         string summary,
@@ -599,7 +603,7 @@ internal static class DtsAudioRpc
         lock (CacheGate)
         {
             if (!ShouldStoreCachedProfile(profileGeneration, _profileGeneration))
-                return;
+                return CachedProfile;
 
             _activeProbeId++;
             var previous = _state;
@@ -611,6 +615,7 @@ internal static class DtsAudioRpc
 
         if (availabilityChanged)
             RaiseBackendResolved();
+        return profile;
     }
 
     private static DtsAvailabilityState? StoreProbe(int probeId, DtsProbeOutcome outcome, string summary, AudioProfile? profile)

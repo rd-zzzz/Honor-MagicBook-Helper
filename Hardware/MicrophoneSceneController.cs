@@ -235,10 +235,13 @@ internal static class MicrophoneSceneController
     /// stalled background probe, and keeps the reported backend aligned with the cache that
     /// Read/Write actually use.
     /// </summary>
-    internal static MicrophoneSelfTestProbe ProbeForSelfTest()
+    internal static MicrophoneSelfTestProbe ProbeForSelfTest(bool publish = true)
     {
-        lock (ProbeStateGate)
-            _activeProbeId++;
+        if (publish)
+        {
+            lock (ProbeStateGate)
+                _activeProbeId++;
+        }
 
         var realtek = ProbeRealtekSupport();
         var (elevocSupported, elevocSummary) = SenaryElevocRpc.ProbeDiagnostics();
@@ -261,6 +264,8 @@ internal static class MicrophoneSceneController
         {
             var cached = (MicrophoneBackendKind)Volatile.Read(ref _cachedBackendRaw);
             effective = ReconcileSelfTestBackend(cached, fresh, out var replaceCache);
+            if (!publish)
+                return new MicrophoneSelfTestProbe(effective, detail);
             if (replaceCache)
             {
                 Volatile.Write(ref _cachedBackendRaw, (int)fresh);
@@ -283,7 +288,7 @@ internal static class MicrophoneSceneController
     }
 
     /// <summary>The mode reported by the active microphone backend.</summary>
-    internal static MicrophoneScene? Read()
+    internal static MicrophoneScene? Read(bool commit = true)
     {
         // DI-A1: ncalrpc timeouts are ineffective, so avoid stacking blocked read threads.
         if (Interlocked.Exchange(ref _readInFlight, 1) != 0)
@@ -314,8 +319,10 @@ internal static class MicrophoneSceneController
                 }
 
                 // HB-F10: clear stale cached selection when the backend reports an unmapped mode
-                // (such as Elevoc special/voiceid) or when the read fails.
-                Volatile.Write(ref _cachedScene, scene is { } resolved ? (int)resolved : -1);
+                // (such as Elevoc special/voiceid) or when the read fails. A bounded self-test
+                // probe must not publish a late result after its caller already gave up.
+                if (commit)
+                    Volatile.Write(ref _cachedScene, scene is { } resolved ? (int)resolved : -1);
                 return scene;
             }
         }

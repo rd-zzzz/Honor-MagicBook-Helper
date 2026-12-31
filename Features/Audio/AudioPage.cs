@@ -23,6 +23,7 @@ internal sealed class AudioPage : ControlPanelPage
     private bool _callNoiseBusy;
     private bool _callNoiseReadFailed;
     private bool _callNoiseHasActionError;
+    private bool _callNoiseReadRetryArmed;
     private int _speakerRefreshGeneration;
     private int _microphoneRefreshGeneration;
     private int _callNoiseRefreshGeneration;
@@ -30,6 +31,7 @@ internal sealed class AudioPage : ControlPanelPage
     private int _microphoneGeneration;
     private int _callNoiseGeneration;
     private AudioProfile? _pendingDtsProfile;
+    private AudioProfile? _pendingDtsNeedsElevationProfile;
     private int _pendingDtsGeneration;
     private bool? _pendingCallNoiseTarget;
     private int _pendingCallNoiseGeneration;
@@ -80,6 +82,17 @@ internal sealed class AudioPage : ControlPanelPage
                 if (IsDisposed || _pendingDtsProfile != profile || _pendingDtsGeneration != _speakerGeneration)
                     return;
 
+                if (status == SpeakerWriteStatus.NeedsElevation)
+                {
+                    if (_busy)
+                    {
+                        _pendingDtsNeedsElevationProfile = profile;
+                        return;
+                    }
+                    _pendingDtsProfile = null;
+                    _ = CompleteLateDtsNeedsElevationAsync(profile);
+                    return;
+                }
                 _pendingDtsProfile = null;
                 if (_speakerStatus is { } statusLabel)
                 {
@@ -295,7 +308,7 @@ internal sealed class AudioPage : ControlPanelPage
         MicrophoneScene? scene;
         try
         {
-            scene = await Task.Run(() => AudioController.Microphone);
+            scene = await AudioController.ReadMicrophoneAsync();
         }
         catch (Exception exception)
         {
@@ -324,7 +337,7 @@ internal sealed class AudioPage : ControlPanelPage
         bool? enabled;
         try
         {
-            enabled = await Task.Run(() => AudioController.CallNoiseReduction);
+            enabled = await AudioController.ReadCallNoiseReductionAsync();
         }
         catch (Exception exception)
         {
@@ -345,8 +358,14 @@ internal sealed class AudioPage : ControlPanelPage
                     "Could not read current state.",
                     "无法读取当前状态。"));
             }
+            if (!_callNoiseReadRetryArmed && !_callNoiseBusy)
+            {
+                _callNoiseReadRetryArmed = true;
+                _ = RetryCallNoiseReadAsync();
+            }
             return;
         }
+        _callNoiseReadRetryArmed = false;
 
         if (_callNoiseReadFailed && _callNoiseStatus is { } clearedLabel)
         {
@@ -355,6 +374,15 @@ internal sealed class AudioPage : ControlPanelPage
         }
 
         SetCallNoiseSwitchSilently(value);
+    }
+
+    private async Task RetryCallNoiseReadAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        if (!IsDisposed && !_callNoiseBusy)
+            await RefreshCallNoiseAsync();
+        else
+            _callNoiseReadRetryArmed = false;
     }
 
     private void SetCallNoiseSwitchSilently(bool value)
@@ -448,9 +476,12 @@ internal sealed class AudioPage : ControlPanelPage
                         _pendingCallNoiseTarget = activeTarget;
                         _pendingCallNoiseGeneration = generation;
                     }
-                    else
+                    else if (_pendingCallNoiseTarget is null)
                     {
-                        _pendingCallNoiseTarget = null;
+                        // Completion already rendered the final status. Otherwise keep
+                        // the pre-registered target for the queued completion callback.
+                        RefreshState();
+                        return;
                     }
                 }
                 else if (_pendingCallNoiseGeneration == generation)
@@ -491,7 +522,10 @@ internal sealed class AudioPage : ControlPanelPage
         string? error = null;
         try
         {
-            (outcome, error) = await AudioController.ApplyMicrophoneAsync(scene);
+            Task<MicrophoneWriteStatus>? pending = null;
+            (outcome, error) = await AudioController.ApplyMicrophoneAsync(scene, worker => pending = worker);
+            if (pending is not null)
+                _ = CompleteLateMicrophoneAsync(pending, scene, generation);
         }
         catch (Exception exception)
         {
@@ -522,6 +556,76 @@ internal sealed class AudioPage : ControlPanelPage
         }
 
         RefreshState();
+    }
+
+    private async Task CompleteLateMicrophoneAsync(
+        Task<MicrophoneWriteStatus> worker, MicrophoneScene scene, int generation)
+    {
+        MicrophoneWriteStatus result;
+        try
+        {
+            result = await worker;
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Late microphone write failed", exception);
+            result = MicrophoneWriteStatus.Failed;
+        }
+        if (IsDisposed || generation != _microphoneGeneration)
+            return;
+        if (result == MicrophoneWriteStatus.NeedsElevation)
+        {
+            if (!_microphoneBusy)
+                await ApplyMicrophoneAsync(scene);
+            return;
+        }
+        if (_microphoneBusy)
+            return;
+
+        var outcome = result == MicrophoneWriteStatus.Applied
+            ? HardwareApplyOutcome.Applied
+            : HardwareApplyOutcome.Failed;
+        var error = outcome == HardwareApplyOutcome.Applied ? null : L.T(
+            "Не удалось изменить режим микрофона.",
+            "Could not change the microphone mode.", "无法更改麦克风模式。");
+        if (_microphoneStatus is not null)
+        {
+            if (outcome == HardwareApplyOutcome.Applied)
+                SetApplied(_microphoneStatus);
+            else
+                SetStatus(_microphoneStatus, DescribeOutcome(outcome, error), AppTheme.Danger);
+        }
+        RefreshState();
+    }
+
+    private async Task CompleteLateDtsNeedsElevationAsync(AudioProfile profile)
+    {
+        if (IsDisposed || _busy)
+            return;
+        _busy = true;
+        try
+        {
+            var (outcome, error) = await AudioController.EscalateDtsProfileAsync(profile);
+            if (IsDisposed)
+                return;
+            if (_speakerStatus is { } status)
+            {
+                if (outcome == HardwareApplyOutcome.Applied)
+                    SetApplied(status);
+                else
+                    SetStatus(status, DescribeOutcome(outcome, error),
+                        outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
+            }
+            _ = RefreshSpeakerAsync();
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Late DTS escalation failed", exception);
+        }
+        finally
+        {
+            _busy = false;
+        }
     }
 
     private async Task ApplyProfileAsync(AudioProfile profile)
@@ -555,9 +659,19 @@ internal sealed class AudioPage : ControlPanelPage
 
         HardwareApplyOutcome outcome = HardwareApplyOutcome.Failed;
         string? error = null;
+        var escalatedAfterTimeout = false;
         try
         {
             (outcome, error) = await AudioController.ApplyAsync(profile);
+            var lateElevation = _pendingDtsNeedsElevationProfile == profile;
+            _pendingDtsNeedsElevationProfile = null;
+            if (outcome == HardwareApplyOutcome.Busy && isDts && lateElevation)
+            {
+                var escalated = await AudioController.EscalateDtsProfileAsync(profile);
+                outcome = escalated.Outcome;
+                error = escalated.Error;
+                escalatedAfterTimeout = true;
+            }
         }
         catch (Exception exception)
         {
@@ -588,7 +702,9 @@ internal sealed class AudioPage : ControlPanelPage
             }
             else
             {
-                if (outcome == HardwareApplyOutcome.Busy && isDts)
+                if (escalatedAfterTimeout && _pendingDtsGeneration == generation)
+                    _pendingDtsProfile = null;
+                if (outcome == HardwareApplyOutcome.Busy && isDts && !escalatedAfterTimeout)
                 {
                     // Only track this profile if it is the write actually in flight; an immediate
                     // Busy rejection must not overwrite reconciliation for an earlier timed-out write.
@@ -608,9 +724,12 @@ internal sealed class AudioPage : ControlPanelPage
                         _pendingDtsProfile = activeProfile;
                         _pendingDtsGeneration = generation;
                     }
-                    else
+                    else if (_pendingDtsProfile is null)
                     {
-                        _pendingDtsProfile = null;
+                        // Completion already rendered the final status. Otherwise keep
+                        // the pre-registered target for the queued completion callback.
+                        RefreshState();
+                        return;
                     }
                 }
                 else if (_pendingDtsGeneration == generation)

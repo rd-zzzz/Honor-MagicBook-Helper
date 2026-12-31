@@ -72,6 +72,19 @@ internal static partial class VerifyMain
         Assert(syncedValues[0], "replayed sync applies saved true preference");
         AssertEqual(completedEvents.Count, 1, "replayed sync notifies listeners");
 
+        foreach (var sync in new Func<bool, CallNoiseReductionWriteStatus?>[]
+                 { _ => CallNoiseReductionWriteStatus.Failed, _ => throw new IOException(), _ => null })
+        {
+            var released = false;
+            var notified = false;
+            var attempt = AudioController.SyncCallNoiseForDeviceChangeCore("replay", () => backendKind,
+                () => true, () => (CallNoiseProbeScheduleStatus.Started, 0L), () => true, _ => { },
+                sync, () => released = true, (_, _) => notified = true, _ => { }, (_, _) => { });
+            Assert(released, "Every replay releases ownership");
+            AssertEqual(attempt.Result, notified ? CallNoiseSyncAttemptResult.DeferredWriteError
+                : CallNoiseSyncAttemptResult.Completed, "Only failed backend writes need a bounded retry");
+        }
+
         // Explicit disable applied -> encodes 0; replay switches to false.
         rawPref = HardwareSettings.EncodeCallNoiseReductionPreferred(false);
         AssertEqual(rawPref, (int?)0, "preferred false encodes to 0");

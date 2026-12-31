@@ -41,7 +41,7 @@ internal static class AudioMenu
             var microphone = menu.AddSubMenu(
                 L.T("Микрофон", "Microphone", "麦克风拾音"));
             var scene = AudioController.CachedMicrophone;
-            _ = Task.Run(MicrophoneSceneController.Read);
+            _ = AudioController.ReadMicrophoneAsync();
             foreach (var value in new[] { MicrophoneScene.Single, MicrophoneScene.Group, MicrophoneScene.Ambient })
             {
                 var target = value;

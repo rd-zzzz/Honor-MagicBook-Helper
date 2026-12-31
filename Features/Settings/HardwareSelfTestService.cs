@@ -260,7 +260,8 @@ internal static class HardwareSelfTestService
         else
             AddAttention("Internal WmiMonitorBrightness", brightErr);
 
-        var batteryWatts = SafeCall(() => PowerSensors.BatteryWatts(allowBlocking: true), out _);
+        var batteryWatts = SafeCallWithTimeout(
+            () => PowerSensors.BatteryWatts(allowBlocking: true), RpcProbeTimeout, out _, out _);
         if (batteryWatts is { } watts)
             AddOk("Battery telemetry", FormatWatts(watts));
         else
@@ -310,7 +311,7 @@ internal static class HardwareSelfTestService
         var speakerProbe = SafeCallStructWithTimeout(
             SpeakerEffectController.ProbeForSelfTest, RpcProbeTimeout, out var speakerTimedOut, out var speakerProbeError);
         var microphoneProbe = SafeCallStructWithTimeout(
-            MicrophoneSceneController.ProbeForSelfTest, RpcProbeTimeout, out var microphoneTimedOut, out var microphoneProbeError);
+            () => MicrophoneSceneController.ProbeForSelfTest(publish: false), RpcProbeTimeout, out var microphoneTimedOut, out var microphoneProbeError);
         if (microphoneTimedOut)
         {
             AddUnavailable("Microphone pickup scenes", "probe timed out");
@@ -318,7 +319,9 @@ internal static class HardwareSelfTestService
         else if (microphoneProbe is { } microphone && microphone.Backend != MicrophoneBackendKind.None)
         {
             var backend = MicrophoneSceneController.BackendDisplayName(microphone.Backend);
-            var scene = SafeCallWithTimeout(MicrophoneSceneController.Read, RpcProbeTimeout, out var readTimedOut, out _);
+            var scene = SafeCallWithTimeout(
+                () => AudioController.ReadMicrophoneAsync(commit: false).GetAwaiter().GetResult(), RpcProbeTimeout,
+                out var readTimedOut, out _);
             var currentText = readTimedOut ? "timed out" : scene?.ToString() ?? "unknown";
             AddOk(
                 "Microphone pickup scenes",
@@ -334,7 +337,7 @@ internal static class HardwareSelfTestService
         }
 
         var callNoiseProbe = SafeCallStructWithTimeout(
-            CallNoiseReductionController.ProbeForSelfTest, RpcProbeTimeout, out var callNoiseTimedOut, out var callNoiseProbeError);
+            () => CallNoiseReductionController.ProbeForSelfTest(publish: false), RpcProbeTimeout, out var callNoiseTimedOut, out var callNoiseProbeError);
         if (callNoiseTimedOut)
         {
             AddUnavailable("Call noise reduction", "probe timed out");
@@ -356,7 +359,7 @@ internal static class HardwareSelfTestService
                 AddUnsupported("Call noise reduction", detail);
         }
 
-        var audioStackResults = SafeCall(
+        var audioStackResults = SafeCallWithTimeout(
             () => AudioDiagnostics.Collect(
                 speakerProbe,
                 speakerTimedOut,
@@ -364,7 +367,7 @@ internal static class HardwareSelfTestService
                 microphoneTimedOut,
                 callNoiseProbe?.Backend ?? CallNoiseReductionBackendKind.None,
                 callNoiseTimedOut),
-            out var audioDiagErr);
+            TimeSpan.FromSeconds(12), out _, out var audioDiagErr);
         if (speakerTimedOut)
         {
             AddUnavailable("Speaker effect presets", "probe timed out");
@@ -460,32 +463,35 @@ internal static class HardwareSelfTestService
             var scope = new ManagementScope(@"\\.\root\wmi");
             scope.Options.Timeout = TimeSpan.FromSeconds(20);
             scope.Connect();
-            using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT * FROM OemWMIMethod"));
+            using var searcher = new ManagementObjectSearcher(
+                scope,
+                new ObjectQuery("SELECT * FROM OemWMIMethod"),
+                new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(20) });
             using var instances = searcher.Get();
             classFound = instances.Cast<ManagementObject>().Any();
         }
         catch (ManagementException exception) when (exception.ErrorCode == ManagementStatus.InvalidClass)
         {
             addUnsupported("BIOS WMI (OemWMIMethod)", "class not found");
-            return false;
+            return ReportCachedOnly();
         }
         catch (Exception exception) when (HonorAcpiDirect.IsAccessDenied(exception))
         {
             var state = DeviceState.Read();
             var snapshotInfo = state.HasHardwareState ? "cached telemetry fresh" : "no live direct access without elevation";
             addUnavailable("BIOS WMI (OemWMIMethod)", $"present, direct user read denied ({snapshotInfo})");
-            return false;
+            return ReportCachedOnly();
         }
         catch (Exception exception)
         {
             addUnavailable("BIOS WMI (OemWMIMethod)", $"query error ({exception.Message})");
-            return false;
+            return ReportCachedOnly();
         }
 
         if (!classFound)
         {
             addUnsupported("BIOS WMI (OemWMIMethod)", "no WMI instance");
-            return false;
+            return ReportCachedOnly();
         }
 
         var directAccessible = false;
@@ -543,23 +549,35 @@ internal static class HardwareSelfTestService
             AppendCachedSnapshotSummary(addOk, addUnavailable);
         }
 
-        AppendUnknownEventCodes(addOk, addUnsupported);
-        AppendDiagnosticEventCodes(addOk, addUnsupported);
+        AppendEvidence();
 
-        if (HardwareSettings.FnLockSupported is { } fnLockKnown)
+        bool ReportCachedOnly()
         {
-            if (fnLockKnown)
-                addOk("FnLock feature flag", $"supported (mode={HardwareSettings.FnLock})");
-            else
-                addUnsupported("FnLock feature flag", "unsupported on this BIOS");
+            AppendCachedSnapshotSummary(addOk, addUnavailable);
+            AppendEvidence();
+            return false;
         }
 
-        if (HardwareSettings.LidOpenPowerOnSupported is { } lidOpenKnown)
+        void AppendEvidence()
         {
-            if (lidOpenKnown)
-                addOk("Lid-open power-on flag", $"supported (enabled={HardwareSettings.LidOpenPowerOn})");
-            else
-                addUnsupported("Lid-open power-on flag", "unsupported on this BIOS");
+            AppendUnknownEventCodes(addOk, addUnsupported);
+            AppendDiagnosticEventCodes(addOk, addUnsupported);
+
+            if (HardwareSettings.FnLockSupported is { } fnLockKnown)
+            {
+                if (fnLockKnown)
+                    addOk("FnLock feature flag", $"supported (mode={HardwareSettings.FnLock})");
+                else
+                    addUnsupported("FnLock feature flag", "unsupported on this BIOS");
+            }
+
+            if (HardwareSettings.LidOpenPowerOnSupported is { } lidOpenKnown)
+            {
+                if (lidOpenKnown)
+                    addOk("Lid-open power-on flag", $"supported (enabled={HardwareSettings.LidOpenPowerOn})");
+                else
+                    addUnsupported("Lid-open power-on flag", "unsupported on this BIOS");
+            }
         }
 
         return directAccessible;
@@ -598,7 +616,7 @@ internal static class HardwareSelfTestService
         try
         {
             var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using var searcher = new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass='Sensor' OR PNPDeviceID LIKE '%ACPI0008%'");
+            using var searcher = TimedSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPClass='Sensor' OR PNPDeviceID LIKE '%ACPI0008%'");
             using var results = searcher.Get();
             foreach (ManagementBaseObject item in results)
             {
@@ -796,7 +814,7 @@ internal static class HardwareSelfTestService
             addOk("Advanced colour / HDR", "off");
 
         var hasIcc = File.Exists(DisplayColorProfile.NativeProfilePath);
-        var hasPrimaries = DisplayColorProfile.IsAvailable();
+        var hasPrimaries = DisplayColorProfile.HasNativeIccPrimaries();
         if (hasIcc && hasPrimaries)
         {
             var associated = FormatAssociatedIccForReport(DisplayColorProfile.GetAssociated());
@@ -994,7 +1012,7 @@ internal static class HardwareSelfTestService
 
     private static string? ReadProcessorName()
     {
-        using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Processor");
+        using var searcher = TimedSearcher("SELECT Name FROM Win32_Processor");
         using var results = searcher.Get();
         foreach (ManagementBaseObject item in results)
         {
@@ -1257,7 +1275,7 @@ internal static class HardwareSelfTestService
     private static List<string> QueryPnpHardwareIdTokens(string query)
     {
         var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using var searcher = new ManagementObjectSearcher(query);
+        using var searcher = TimedSearcher(query);
         using var results = searcher.Get();
         foreach (ManagementBaseObject item in results)
         {
@@ -1375,7 +1393,7 @@ internal static class HardwareSelfTestService
 
         try
         {
-            using var csSearcher = new ManagementObjectSearcher("SELECT Manufacturer, Model, SystemFamily, SystemSKUNumber FROM Win32_ComputerSystem");
+            using var csSearcher = TimedSearcher("SELECT Manufacturer, Model, SystemFamily, SystemSKUNumber FROM Win32_ComputerSystem");
             using var csResults = csSearcher.Get();
             var cs = csResults.Cast<ManagementObject>().FirstOrDefault();
             if (cs is not null)
@@ -1406,7 +1424,7 @@ internal static class HardwareSelfTestService
 
         try
         {
-            using var boardSearcher = new ManagementObjectSearcher("SELECT Product FROM Win32_BaseBoard");
+            using var boardSearcher = TimedSearcher("SELECT Product FROM Win32_BaseBoard");
             using var boardResults = boardSearcher.Get();
             var board = boardResults.Cast<ManagementObject>().FirstOrDefault();
             if (board is not null)
@@ -1421,7 +1439,7 @@ internal static class HardwareSelfTestService
 
         try
         {
-            using var biosSearcher = new ManagementObjectSearcher("SELECT SMBIOSBIOSVersion FROM Win32_BIOS");
+            using var biosSearcher = TimedSearcher("SELECT SMBIOSBIOSVersion FROM Win32_BIOS");
             using var biosResults = biosSearcher.Get();
             var b = biosResults.Cast<ManagementObject>().FirstOrDefault();
             if (b is not null)
@@ -1566,13 +1584,49 @@ internal static class HardwareSelfTestService
         }
     }
 
+    internal static void ForgetRun(Task<SelfTestReport> run)
+    {
+        lock (RunGate)
+        {
+            if (ReferenceEquals(_activeRun, run))
+                _activeRun = null;
+        }
+    }
+
+    private static ManagementObjectSearcher TimedSearcher(string query, int timeoutSeconds = 5)
+    {
+        var searcher = new ManagementObjectSearcher(query);
+        var timeout = TimeSpan.FromSeconds(timeoutSeconds);
+        searcher.Options.Timeout = timeout;
+        searcher.Scope.Options.Timeout = timeout;
+        return searcher;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Reflection.MethodInfo, byte> RunningProbes = new();
+
+    private static T RunBoundedProbe<T>(Func<T> func, TimeSpan timeout)
+    {
+        // The timeout only bounds the caller. Keep the native worker registered until
+        // it really exits so retrying a report cannot accumulate hung RPC calls.
+        if (!RunningProbes.TryAdd(func.Method, 0))
+            throw new TimeoutException();
+        var worker = Task.Run(() =>
+        {
+            try { return func(); }
+            finally { RunningProbes.TryRemove(func.Method, out _); }
+        });
+        _ = worker.ContinueWith(failed => _ = failed.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return worker.WaitAsync(timeout).GetAwaiter().GetResult();
+    }
+
     internal static T? SafeCallWithTimeout<T>(Func<T> func, TimeSpan timeout, out bool timedOut, out string? error)
     {
         timedOut = false;
         error = null;
         try
         {
-            return Task.Run(func).WaitAsync(timeout).GetAwaiter().GetResult();
+            return RunBoundedProbe(func, timeout);
         }
         catch (TimeoutException)
         {
@@ -1593,7 +1647,7 @@ internal static class HardwareSelfTestService
         error = null;
         try
         {
-            return Task.Run(func).WaitAsync(timeout).GetAwaiter().GetResult();
+            return RunBoundedProbe(func, timeout);
         }
         catch (TimeoutException)
         {

@@ -8,6 +8,19 @@ internal static partial class VerifyMain
             "atomically withdrawn wake command can retry");
         Assert(!PrivilegedHardware.ResolveMissingResult(Elevation.Never, withdrawn: false),
             "ordinary silent reads retain their best-effort contract");
+        foreach (var withdrawn in new[] { false, true })
+        {
+            try
+            {
+                PrivilegedHardware.ResolveMissingResult(Elevation.Interactive, withdrawn);
+                Assert(false, "An ambiguous launch must stop interactive fallback");
+            }
+            catch (HardwareCommandUnconfirmedException error)
+            {
+                AssertEqual(error.Message, withdrawn ? PrivilegedHardware.NotPickedUpCommandMessage()
+                    : PrivilegedHardware.UnconfirmedCommandMessage(), "Launch failure reflects slot ownership");
+            }
+        }
         foreach (var elevation in new[] { Elevation.Recovery, Elevation.AutomaticPower, Elevation.Interactive })
         foreach (var result in new string[]?[] { null, ["id"], ["id", "unexpected"] })
         {

@@ -190,6 +190,7 @@ internal static class SenaryPropertyStore
                 if (!opened.Any(item => !item.IsHeadset35mm))
                     return MicrophoneWriteStatus.Unsupported;
 
+                using var rollback = new AudioWriteRollback();
                 foreach (var entry in opened)
                 {
                     activeDeviceId = entry.DeviceId;
@@ -212,8 +213,26 @@ internal static class SenaryPropertyStore
                             }
                         }
 
+                        if (!TryReadUInt32(entry.Store, key, out var original))
+                        {
+                            AppLog.Error($"Missing original microphone property {pid} on {entry.DeviceId}");
+                            return MicrophoneWriteStatus.Failed;
+                        }
                         var variant = CoreAudio.PropVariant.FromUInt32(value);
                         var setHr = entry.Store.SetValue(ref key, ref variant);
+                        if (setHr == 0)
+                        {
+                            rollback.Record(() =>
+                            {
+                                var undoKey = key;
+                                var undo = CoreAudio.PropVariant.FromUInt32(original);
+                                var checkKey = key;
+                                return entry.Store.SetValue(ref undoKey, ref undo) == 0
+                                    && entry.Store.Commit() == 0
+                                    && TryReadUInt32(entry.Store, checkKey, out var restored)
+                                    && restored == original;
+                            });
+                        }
                         if (setHr == CoreAudio.ErrorAccessDenied)
                         {
                             LogPartialCommit(scene, writtenTargets, entry.DeviceId);
@@ -249,6 +268,19 @@ internal static class SenaryPropertyStore
                     writtenTargets.Add((entry.DeviceId, entry.IsHeadset35mm));
                     activeDeviceId = null;
                 }
+
+                // Read back every written endpoint with STGM_READ to confirm the driver accepted it.
+                foreach (var target in writtenTargets)
+                {
+                    var expected = EffectiveScene(scene, target.IsHeadset35mm);
+                    if (!TryReadScene(target.DeviceId, out var actual) || actual != expected)
+                    {
+                        AppLog.Error($"Senary microphone readback mismatch on {target.DeviceId}: expected {expected}, got {actual}");
+                        return MicrophoneWriteStatus.Failed;
+                    }
+                }
+
+                rollback.Complete();
             }
             finally
             {
@@ -260,17 +292,6 @@ internal static class SenaryPropertyStore
                 }
 
                 Marshal.ReleaseComObject(enumerator);
-            }
-
-            // Read back every written endpoint with STGM_READ to confirm the driver accepted it.
-            foreach (var target in writtenTargets)
-            {
-                var expected = EffectiveScene(scene, target.IsHeadset35mm);
-                if (!TryReadScene(target.DeviceId, out var actual) || actual != expected)
-                {
-                    AppLog.Error($"Senary microphone readback mismatch on {target.DeviceId}: expected {expected}, got {actual}");
-                    return MicrophoneWriteStatus.Failed;
-                }
             }
 
             return MicrophoneWriteStatus.Applied;

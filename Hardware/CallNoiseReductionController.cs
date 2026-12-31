@@ -300,10 +300,13 @@ internal static class CallNoiseReductionController
         return CallNoiseProbeScheduleStatus.Started;
     }
 
-    internal static CallNoiseReductionSelfTestProbe ProbeForSelfTest()
+    internal static CallNoiseReductionSelfTestProbe ProbeForSelfTest(bool publish = true)
     {
-        lock (ProbeStateGate)
-            _activeProbeId++;
+        if (publish)
+        {
+            lock (ProbeStateGate)
+                _activeProbeId++;
+        }
 
         var probeStateGen = StateCache.CaptureGeneration();
         var (realtekSupported, realtekEnabled, realtekSummary) = ProbeRealtekDiagnostics();
@@ -327,6 +330,8 @@ internal static class CallNoiseReductionController
         {
             var cached = (CallNoiseReductionBackendKind)Volatile.Read(ref _cachedBackendRaw);
             effective = ReconcileSelfTestBackend(cached, fresh, out var replaceCache);
+            if (!publish)
+                return new CallNoiseReductionSelfTestProbe(effective, freshEnabled, detail);
             if (replaceCache)
             {
                 Volatile.Write(ref _cachedBackendRaw, (int)fresh);
@@ -1138,7 +1143,7 @@ internal static class CallNoiseReductionController
         {
             using var client = MicrophoneSceneController.OpenRealtekService();
             if (client is null)
-                return null;
+                return CallNoiseReductionWriteStatus.Failed;
 
             var (endpoints, defaultEndpointId) = ActiveRenderEndpoints();
             var appliedCount = 0;
@@ -1383,13 +1388,13 @@ internal static class CallNoiseReductionController
             return null;
 
         if (!SenaryElevocRpc.TryOpenBinding(out var binding, out _))
-            return null;
+            return CallNoiseReductionWriteStatus.Failed;
 
         try
         {
             var listenStatus = LocalRpcClient.CheckServerListening(binding);
             if (listenStatus != LocalRpcClient.RpcSuccess && listenStatus != LocalRpcClient.RpcAccessDenied)
-                return null;
+                return CallNoiseReductionWriteStatus.Failed;
 
             var appliedCount = 0;
             var failedCount = 0;

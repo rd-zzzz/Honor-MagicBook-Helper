@@ -399,7 +399,7 @@ internal sealed class OverviewPage : ControlPanelPage
 
             try
             {
-                if (_state.HasHardwareState && !HasFreshSnapshot(_state.HasHardwareState, _state.SampledAt, DateTime.UtcNow))
+                if (!HasFreshSnapshot(_state.HasHardwareState, _state.SampledAt, DateTime.UtcNow))
                 {
                     // Re-read the registry snapshot without running RefreshRateController.Query():
                     // if the tray polled meanwhile we get the fresh values; if not, blank the stale
@@ -836,7 +836,7 @@ internal sealed class OverviewPage : ControlPanelPage
             or OverviewTileKind.TouchpadGestureVolume
             or OverviewTileKind.TouchpadGestureControlCenter
             or OverviewTileKind.TouchpadGestureWindowCorners => OverviewTileLayout.IsGestureTileSupported(
-            TouchpadHapticsController.IsSupported(),
+            TouchpadVendorLink.IsSupported(),
             TouchpadVendorLink.IsGestureSupported(EdgeGestureOf(kind))),
         OverviewTileKind.TouchpadPressure
             or OverviewTileKind.TouchpadHaptics => TouchpadHapticsController.IsSupported(),
@@ -2205,7 +2205,7 @@ internal sealed class OverviewPage : ControlPanelPage
                 case OverviewTileKind.TouchpadGestureControlCenter:
                 case OverviewTileKind.TouchpadGestureWindowCorners:
                     if (!OverviewTileLayout.IsGestureTileSupported(
-                        TouchpadHapticsController.IsSupported(),
+                        TouchpadVendorLink.IsSupported(),
                         TouchpadVendorLink.IsGestureSupported(EdgeGestureOf(kind))))
                         ShowUnavailableTileStatus(kind);
                     else
@@ -2515,7 +2515,9 @@ internal sealed class OverviewPage : ControlPanelPage
 
     private void ShowHardwareOutcome(Label statusLabel, OverviewTileKind kind, HardwareApplyOutcome outcome, string? error)
     {
-        if (outcome == HardwareApplyOutcome.Applied)
+        if (outcome == HardwareApplyOutcome.Applied && error is not null)
+            ShowTileStatus(kind, error, AppTheme.Danger);
+        else if (outcome == HardwareApplyOutcome.Applied)
             ShowTileApplied(kind);
         else
             ShowTileStatus(kind, DescribeOutcome(outcome, error), outcome == HardwareApplyOutcome.Declined ? null : AppTheme.Danger);
@@ -3330,7 +3332,7 @@ internal sealed class OverviewPage : ControlPanelPage
             var currentScene = _micSceneCache;
             if (currentScene is null)
             {
-                currentScene = await Task.Run(() => AudioController.Microphone);
+                currentScene = await AudioController.ReadMicrophoneAsync();
                 if (IsDisposed)
                     return;
                 if (currentScene is not { } readScene)
@@ -3628,10 +3630,11 @@ internal sealed class OverviewPage : ControlPanelPage
             return;
         }
 
+        var currentMode = DeviceState.Read().BatteryMode;
         var restore = HardwareSettings.OneTimeFullChargeRestoreMode;
-        if (!OverviewTileLayout.CanToggleOneTimeFullCharge(_state.BatteryMode, restore))
+        if (!OverviewTileLayout.CanToggleOneTimeFullCharge(currentMode, restore))
         {
-            if (_state.BatteryMode == BatteryProtectionMode.Disabled)
+            if (currentMode == BatteryProtectionMode.Disabled)
                 ShowTileStatus(kind, L.T("Лимит заряда уже выключен", "Charge limit is already off", "当前未开启充电限制"), null);
             else
                 ShowUnavailableTileStatus(kind);
@@ -3645,7 +3648,7 @@ internal sealed class OverviewPage : ControlPanelPage
         {
             var (outcome, error) = restore is { } restoreMode
                 ? await BatteryApplyService.ApplyBatteryModeAsync(restoreMode)
-                : await BatteryApplyService.ApplyOneTimeFullChargeAsync(_state.BatteryMode!.Value);
+                : await BatteryApplyService.ApplyOneTimeFullChargeAsync(currentMode!.Value);
             if (IsDisposed)
                 return;
             ShowHardwareOutcome(_statusLabel, kind, outcome, error);
@@ -3763,7 +3766,7 @@ internal sealed class OverviewPage : ControlPanelPage
         MicrophoneScene? read;
         try
         {
-            read = await Task.Run(() => AudioController.Microphone);
+            read = await AudioController.ReadMicrophoneAsync();
         }
         catch (Exception ex)
         {
@@ -4383,6 +4386,7 @@ internal sealed class OverviewPage : ControlPanelPage
         DtsAudioRpc.BackendResolved += OnAudioBackendAvailabilityChanged;
         TouchpadVendorLink.CapabilitiesChanged += OnTouchpadCapabilitiesChanged;
         AudioController.DtsWriteCompleted += OnOverviewDtsWriteCompleted;
+        AudioController.SpeakerProfileChanged += OnSpeakerProfileChanged;
         AudioController.CallNoiseWriteCompleted += OnOverviewCallNoiseWriteCompleted;
     }
 
@@ -4400,6 +4404,7 @@ internal sealed class OverviewPage : ControlPanelPage
         DtsAudioRpc.BackendResolved -= OnAudioBackendAvailabilityChanged;
         TouchpadVendorLink.CapabilitiesChanged -= OnTouchpadCapabilitiesChanged;
         AudioController.DtsWriteCompleted -= OnOverviewDtsWriteCompleted;
+        AudioController.SpeakerProfileChanged -= OnSpeakerProfileChanged;
         AudioController.CallNoiseWriteCompleted -= OnOverviewCallNoiseWriteCompleted;
     }
 
@@ -4470,6 +4475,17 @@ internal sealed class OverviewPage : ControlPanelPage
 
     private void OnOverviewDtsWriteCompleted(AudioProfile profile, SpeakerWriteStatus status)
         => PostFromService(() => HandleDtsWriteCompletedOnUi(profile, status));
+
+    private void OnSpeakerProfileChanged()
+        => PostFromService(() =>
+        {
+            if (IsDisposed || _busyTiles.Contains(OverviewTileKind.SpeakerProfile))
+                return;
+            _lastSpeakerQueryUtc = DateTime.MinValue;
+            _speakerProfileCache = null;
+            _speakerEverRead = false;
+            _ = RunCacheRefreshSafeAsync(RefreshSpeakerCacheAsync, true);
+        });
 
     private void HandleDtsWriteCompletedOnUi(AudioProfile profile, SpeakerWriteStatus status)
     {
@@ -4564,7 +4580,13 @@ internal sealed class OverviewPage : ControlPanelPage
         UpdateSystemSampling();
         EnsureTileAnimTimer();
         if (Visible)
+        {
+            // Another page can have changed a preset inside the normal throttle window.
+            _lastSpeakerQueryUtc = DateTime.MinValue;
+            _speakerProfileCache = null;
+            _speakerEverRead = false;
             RequestSensorRefreshIfStale();
+        }
         else
             CancelTileDrag();
     }

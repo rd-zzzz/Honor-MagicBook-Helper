@@ -74,6 +74,20 @@ internal static partial class VerifyMain
         AssertEqual(keptLegacyGated.LidOpenPowerOn, 1, "Keep legacy snapshot preserves fresh lid-open power-on");
         AssertEqual(keptLegacyGated.KeyboardBacklightTimeout, 60, "Keep legacy snapshot preserves fresh timeout");
 
+        foreach (var partial in new[] { snap with { ChargeStart = null }, snap with { ChargeEnd = null } })
+        {
+            var kept = Sensors.KeepWrittenSettings(freshGated, partial);
+            AssertEqual((kept.ChargeStart, kept.ChargeEnd), (freshGated.ChargeStart, freshGated.ChargeEnd),
+                "Incomplete cached thresholds cannot split the fresh pair");
+        }
+        var enable = PrivilegedHardware.SnapshotPatchFor("--apply-power-unlock", "True")!;
+        var disable = PrivilegedHardware.SnapshotPatchFor("--apply-power-unlock", "False")!;
+        var enabled = enable(Sensors.KeepWrittenSettings(freshGated, snap));
+        AssertEqual(enabled.PerformanceMode, 1, "Performance write overrides cached smart mode");
+        AssertEqual(disable(enabled).PerformanceMode, 0, "Smart mode restored");
+        AssertEqual(disable(enable(snap with { PerformanceMode = 3 })).PerformanceMode, 3, "Preserve HUNTER");
+        Assert(PrivilegedHardware.SnapshotPatchFor("--apply-power-unlock", "bad") is null, "Reject invalid mode");
+
         var summaryWithTimeout = HardwareSelfTestService.FormatCachedSnapshotSummary(freshlyRead);
         Assert(summaryWithTimeout.Contains("timeout=60", StringComparison.Ordinal),
             "Self-test cached snapshot summary includes the timeout");

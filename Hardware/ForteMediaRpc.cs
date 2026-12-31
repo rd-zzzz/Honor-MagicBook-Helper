@@ -253,9 +253,10 @@ internal static class ForteMediaRpc
             try
             {
                 string? targetGuid = null;
+                bool oldBf = false, oldNr = false, oldBypass = false;
                 foreach (var candidate in candidates)
                 {
-                    if (TryReadFlags(binding, context, candidate, out _, out _, out _, out _))
+                    if (TryReadFlags(binding, context, candidate, out oldBf, out oldNr, out oldBypass, out _))
                     {
                         targetGuid = candidate;
                         break;
@@ -265,8 +266,15 @@ internal static class ForteMediaRpc
                 if (targetGuid is null)
                     return MicrophoneWriteStatus.Unsupported;
 
+                using var rollback = new AudioWriteRollback();
                 foreach (var (funcId, enable) in calls)
                 {
+                    var old = funcId == FuncByPass ? oldBypass : funcId == FuncBeamforming ? oldBf : oldNr;
+                    var undo = EncodeSetStatusRequest(context, targetGuid, funcId, old ? 1u : 0u);
+                    rollback.Record(() => LocalRpcClient.TryCall(
+                        binding, InterfaceUuid, InterfaceMajorVersion, InterfaceMinorVersion,
+                        ProcSetFunctionStatus, undo, MaxResponseBytes, out var response, out _)
+                        && TryDecodeSetStatusResponse(response, out var code) && code != 0);
                     var req = EncodeSetStatusRequest(context, targetGuid, funcId, enable);
                     if (!LocalRpcClient.TryCall(
                             binding, InterfaceUuid, InterfaceMajorVersion, InterfaceMinorVersion,
@@ -292,6 +300,7 @@ internal static class ForteMediaRpc
                     return MicrophoneWriteStatus.Failed;
                 }
 
+                rollback.Complete();
                 return MicrophoneWriteStatus.Applied;
             }
             finally

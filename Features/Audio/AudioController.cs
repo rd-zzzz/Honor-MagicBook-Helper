@@ -6,6 +6,7 @@ internal enum CallNoiseSyncAttemptResult
     DeferredNoBackend,
     DeferredBusy,
     DeferredReadError,
+    DeferredWriteError,
     Completed
 }
 
@@ -83,10 +84,25 @@ internal static class AudioController
     internal static bool TryBeginCallNoiseWrite()
         => Interlocked.CompareExchange(ref _callNoiseWriteInFlight, 1, 0) == 0;
 
+    internal static event Action? CallNoiseSlotReleased;
+    internal static event Action? SpeakerProfileChanged;
+
+    private static void NotifySpeakerProfileChanged()
+    {
+        if (SpeakerProfileChanged is not { } handlers)
+            return;
+        foreach (var handler in handlers.GetInvocationList())
+        {
+            try { ((Action)handler)(); }
+            catch (Exception exception) { AppLog.Error("Speaker profile change handler failed", exception); }
+        }
+    }
+
     internal static void EndCallNoiseWrite()
     {
         Volatile.Write(ref _callNoiseInFlightTargetRaw, -1);
         Volatile.Write(ref _callNoiseWriteInFlight, 0);
+        CallNoiseSlotReleased?.Invoke();
     }
 
     internal static (HardwareApplyOutcome Outcome, string? Error) MapDtsWriteException(Exception exception)
@@ -188,7 +204,7 @@ internal static class AudioController
         return task.WaitAsync(DtsOperationTimeout);
     }
 
-    private static Task<MicrophoneWriteStatus> StartMicrophoneWriteWithTimeout(MicrophoneScene scene)
+    private static Task<MicrophoneWriteStatus> StartMicrophoneWrite(MicrophoneScene scene)
     {
         Task<MicrophoneWriteStatus> task;
         try
@@ -211,7 +227,7 @@ internal static class AudioController
             throw;
         }
 
-        return task.WaitAsync(MicrophoneOperationTimeout);
+        return task;
     }
 
     private static Task<CallNoiseReductionWriteStatus> StartCallNoiseWriteWithTimeout(bool enabled)
@@ -257,7 +273,22 @@ internal static class AudioController
 
     internal static AudioProfile? Current => SpeakerEffectController.Current;
 
-    internal static MicrophoneScene? Microphone => MicrophoneSceneController.Read();
+    private static readonly Lock SceneReadGate = new();
+    private static Task<MicrophoneScene?>? _sceneRead;
+
+    internal static Task<MicrophoneScene?> ReadMicrophoneAsync(bool commit = true)
+    {
+        lock (SceneReadGate)
+        {
+            if (_sceneRead is not { IsCompleted: false })
+            {
+                _sceneRead = Task.Run(() => MicrophoneSceneController.Read(commit));
+                _ = _sceneRead.ContinueWith(failed => AppLog.Error("Microphone read failed", failed.Exception),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            }
+            return _sceneRead.WaitAsync(MicrophoneOperationTimeout);
+        }
+    }
 
     internal static MicrophoneScene? CachedMicrophone => MicrophoneSceneController.CachedScene;
 
@@ -319,7 +350,10 @@ internal static class AudioController
             }
 
             if (status == SpeakerWriteStatus.Applied)
+            {
+                NotifySpeakerProfileChanged();
                 return (HardwareApplyOutcome.Applied, null);
+            }
             if (status != SpeakerWriteStatus.NeedsElevation)
                 return (HardwareApplyOutcome.Failed, L.T(
                     "Служба DTS:X Ultra не приняла профиль звука.",
@@ -329,20 +363,29 @@ internal static class AudioController
         }
 
         if (dtsEscalation)
-        {
-            var result = await HardwareCommand.ApplyInlineAsync(
-                () => PrivilegedHardware.TryRunAudioProfileTaskAsync(profile),
-                "--set-audio-profile",
-                profile.ToString());
-            if (result.Outcome == HardwareApplyOutcome.Applied)
-                DtsAudioRpc.RecordConfirmedProfile(profile);
-            return result;
-        }
+            return await EscalateDtsProfileAsync(profile);
 
-        return await HardwareCommand.ApplyInlineAsync(
+        var applied = await HardwareCommand.ApplyInlineAsync(
             () => PrivilegedHardware.TryRunAudioProfileTaskAsync(profile),
             "--set-audio-profile",
             profile.ToString());
+        if (applied.Outcome == HardwareApplyOutcome.Applied)
+            NotifySpeakerProfileChanged();
+        return applied;
+    }
+
+    internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> EscalateDtsProfileAsync(AudioProfile profile)
+    {
+        var result = await HardwareCommand.ApplyInlineAsync(
+            () => PrivilegedHardware.TryRunAudioProfileTaskAsync(profile),
+            "--set-audio-profile",
+            profile.ToString());
+        if (result.Outcome == HardwareApplyOutcome.Applied)
+        {
+            DtsAudioRpc.RecordConfirmedProfile(profile);
+            NotifySpeakerProfileChanged();
+        }
+        return result;
     }
 
     internal static async Task ApplyFromMenuAsync(AudioProfile profile)
@@ -383,7 +426,10 @@ internal static class AudioController
             }
 
             if (status == SpeakerWriteStatus.Applied)
+            {
+                NotifySpeakerProfileChanged();
                 return;
+            }
             if (status != SpeakerWriteStatus.NeedsElevation)
             {
                 AppLog.Error($"Could not apply DTS:X Ultra profile from menu: {profile} (status={status})");
@@ -406,6 +452,7 @@ internal static class AudioController
                     // The privileged task verified its write, so keep the new value even if
                     // user-mode Read still fails (for example Proc 0 access denied).
                     DtsAudioRpc.RecordConfirmedProfile(profile);
+                    NotifySpeakerProfileChanged();
                     _ = Task.Run(DtsAudioRpc.Read);
                 });
             return;
@@ -418,7 +465,7 @@ internal static class AudioController
             L.T("Не удалось применить звуковой профиль.",
                 "Could not apply the audio profile.",
                 "无法应用音效模式。"),
-            () => { });
+            NotifySpeakerProfileChanged);
     }
 
     /// <summary>
@@ -426,7 +473,7 @@ internal static class AudioController
     /// task only when the active backend reports <see cref="MicrophoneWriteStatus.NeedsElevation"/>
     /// (for example <c>E_ACCESSDENIED</c> on Senary <c>IPropertyStore</c>).
     /// </summary>
-    internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyMicrophoneAsync(MicrophoneScene scene)
+    internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyMicrophoneAsync(MicrophoneScene scene, Action<Task<MicrophoneWriteStatus>>? late = null)
     {
         AppLog.Info($"Microphone pickup scene requested: {scene}");
         if (!TryBeginMicrophoneWrite())
@@ -441,7 +488,16 @@ internal static class AudioController
         MicrophoneWriteStatus status;
         try
         {
-            status = await StartMicrophoneWriteWithTimeout(scene);
+            var worker = StartMicrophoneWrite(scene);
+            try
+            {
+                status = await worker.WaitAsync(MicrophoneOperationTimeout);
+            }
+            catch (TimeoutException)
+            {
+                late?.Invoke(worker);
+                throw;
+            }
         }
         catch (TimeoutException exception)
         {
@@ -490,7 +546,7 @@ internal static class AudioController
         MicrophoneWriteStatus status;
         try
         {
-            status = await StartMicrophoneWriteWithTimeout(scene);
+            status = await StartMicrophoneWrite(scene).WaitAsync(MicrophoneOperationTimeout);
         }
         catch (TimeoutException exception)
         {
@@ -712,6 +768,7 @@ internal static class AudioController
             }
             catch (Exception exception)
             {
+                result = CallNoiseReductionWriteStatus.Failed;
                 logError($"Call noise reduction device-change sync failed ({reason})", exception);
             }
         }
@@ -727,6 +784,7 @@ internal static class AudioController
         if (result is { } status)
             raiseCompleted(target, status);
 
-        return new CallNoiseSyncOutcome(CallNoiseSyncAttemptResult.Completed);
+        return new CallNoiseSyncOutcome(result == CallNoiseReductionWriteStatus.Failed
+            ? CallNoiseSyncAttemptResult.DeferredWriteError : CallNoiseSyncAttemptResult.Completed);
     }
 }

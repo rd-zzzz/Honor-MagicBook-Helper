@@ -189,7 +189,7 @@ internal static class SpeakerEffectController
                 $"nahimic={(nahimic ? "ok" : "no")}; histen={(histen ? "ok" : "no")}; histenHp={(histenHp ? "ok" : "no")}; awinic={(awinic ? "ok" : "no")}; dts=skipped (registry backend)", valid);
         }
 
-        var dts = DtsAudioRpc.ProbeDiagnostics();
+        var dts = DtsAudioRpc.ProbeDiagnostics(publish: false);
         if (dts.Available)
             return new SpeakerSelfTestProbe(SpeakerBackendKind.DtsXUltra, dts.Profile, $"dts={dts.Summary}");
 

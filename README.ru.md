@@ -265,6 +265,7 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 | `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | Задаёт режим ограничения заряда |
 | `--set-battery-thresholds <начало,конец>` | Задаёт диапазон заряда, например `40,80`. Оба значения целые, от 0 до 100. Начало ≤ конец. Пара `0,0` недопустима |
 | `--set-keyboard-backlight <Off\|Low\|High>` | Задаёт уровень подсветки |
+| `--apply-scheduled-backlight-elevated <Off\|Low\|High>` | Внутренняя команда расписания с повышенными правами сохраняет ручную настройку подсветки |
 | `--set-keyboard-backlight-timeout <секунды>` | Принимает целое число секунд от 0 до 65535. При `0` подсветка не гаснет. Значения свыше 300 ограничиваются 300 секундами |
 | `--set-fn-lock <Multimedia\|FunctionKeys>` | Переключает режим клавиш F1–F12 |
 | `--set-power-unlock <true\|false>` | Включает или выключает производительный режим и сохраняет ручной выбор |

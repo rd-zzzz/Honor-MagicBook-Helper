@@ -7,6 +7,42 @@ internal static class TouchpadApplyService
 {
     private static readonly SemaphoreSlim _touchpadGate = new(1, 1);
 
+    internal static (HardwareApplyOutcome Outcome, string? Error) SavePreference(Action save)
+    {
+        try
+        {
+            save();
+            return (HardwareApplyOutcome.Applied, null);
+        }
+        catch (Exception error)
+        {
+            AppLog.Error("Touchpad firmware accepted the setting but persistence failed", error);
+            return (HardwareApplyOutcome.Applied, L.T("Применено, но настройка не сохранена.",
+                "Applied, but the setting could not be saved.", "已应用，但未能保存设置。"));
+        }
+    }
+
+    internal static async Task<bool> ReplayAsync(Func<bool> current)
+    {
+        await _touchpadGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(() =>
+            {
+                if (!current() || !TouchpadVendorLink.IsSupported())
+                    return false;
+                return TouchpadPressureController.Reapply() & TouchpadHapticsController.Reapply()
+                    & TouchpadGesturesController.Reapply();
+            }).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            AppLog.Error("Touchpad replay failed", error);
+            return false;
+        }
+        finally { _touchpadGate.Release(); }
+    }
+
     private static (HardwareApplyOutcome Outcome, string? Error) BusyResult()
         => (HardwareApplyOutcome.Busy, L.T(
             "Предыдущее изменение тачпада ещё применяется",
@@ -23,8 +59,7 @@ internal static class TouchpadApplyService
             try
             {
                 await Task.Run(() => TouchpadPressureController.SetLevel(level));
-                HardwareSettings.TouchpadPressure = level;
-                return (HardwareApplyOutcome.Applied, null);
+                return SavePreference(() => HardwareSettings.TouchpadPressure = level);
             }
             catch (Exception ex)
             {
@@ -48,8 +83,7 @@ internal static class TouchpadApplyService
             try
             {
                 await Task.Run(() => TouchpadHapticsController.SetLevel(level));
-                HardwareSettings.TouchpadHaptics = level;
-                return (HardwareApplyOutcome.Applied, null);
+                return SavePreference(() => HardwareSettings.TouchpadHaptics = level);
             }
             catch (Exception ex)
             {
@@ -72,8 +106,8 @@ internal static class TouchpadApplyService
         {
             try
             {
-                await Task.Run(() => TouchpadGesturesController.Apply(gesture, enabled));
-                return (HardwareApplyOutcome.Applied, null);
+                await Task.Run(() => TouchpadGesturesController.SetEnabled(gesture, enabled));
+                return SavePreference(() => HardwareSettings.SetTouchpadEdgeGesture(gesture, enabled));
             }
             catch (Exception ex)
             {

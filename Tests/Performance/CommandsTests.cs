@@ -134,6 +134,8 @@ internal static partial class VerifyMain
 
     private static void VerifyPerformanceRollback()
     {
+        Assert(PerformanceApplyService.PreferenceSuperseded(10, 11), "Fn+P supersedes a pending write");
+        Assert(!PerformanceApplyService.PreferenceSuperseded(10, 10), "Current command can commit");
         var active = true;
         WindowsPowerMode? snapshot = WindowsPowerMode.BestPowerEfficiency;
         var readbacks = 0;

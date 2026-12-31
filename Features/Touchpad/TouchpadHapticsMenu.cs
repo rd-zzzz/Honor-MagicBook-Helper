@@ -17,18 +17,10 @@ internal static class TouchpadHapticsMenu
         menu.AddItem(text, () => Apply(level), @checked: current == level);
     }
 
-    private static void Apply(TouchpadHapticsLevel level)
+    private static async void Apply(TouchpadHapticsLevel level)
     {
-        try
-        {
-            TouchpadHapticsController.SetLevel(level);
-            HardwareSettings.TouchpadHaptics = level;
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Failed to set touchpad haptics level", exception);
-            MessageBox.Show(exception.Message, "Honor MagicBook Helper",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        var (_, error) = await TouchpadApplyService.ApplyHapticsAsync(level);
+        if (error is not null)
+            MessageBox.Show(error, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

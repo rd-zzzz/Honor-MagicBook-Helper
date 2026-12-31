@@ -265,6 +265,7 @@ For scripted use, run the following commands from an elevated terminal. The `--s
 | `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | Sets the charge limit |
 | `--set-battery-thresholds <start,end>` | Sets the charge range, e.g. `40,80`. Use integers from 0 to 100 with start ≤ end. The pair `0,0` is invalid |
 | `--set-keyboard-backlight <Off\|Low\|High>` | Sets the backlight level |
+| `--apply-scheduled-backlight-elevated <Off\|Low\|High>` | Internal elevated schedule action that preserves the manual backlight preference |
 | `--set-keyboard-backlight-timeout <seconds>` | Accepts whole seconds from 0 to 65535. `0` keeps the backlight on. Values above 300 are capped at 300 seconds |
 | `--set-fn-lock <Multimedia\|FunctionKeys>` | Switches F1–F12 hotkey mode |
 | `--set-power-unlock <true\|false>` | Turns performance mode on or off and saves the manual preference |

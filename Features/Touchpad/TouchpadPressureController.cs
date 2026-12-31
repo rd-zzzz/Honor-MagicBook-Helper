@@ -34,22 +34,24 @@ internal static class TouchpadPressureController
     /// Reapplies the saved level: the firmware resets it
     /// when the device reconnects and after waking from sleep.
     /// </summary>
-    internal static void Reapply()
+    internal static bool Reapply()
     {
         if (!TouchpadVendorLink.SupportsForcePadFeel)
-            return;
+            return true;
 
         var level = HardwareSettings.TouchpadPressure;
         if (level is null)
-            return;
+            return true;
 
         try
         {
             SetLevel(level.Value);
+            return true;
         }
         catch (Exception exception)
         {
             AppLog.Error("Failed to reapply touchpad press sensitivity", exception);
+            return false;
         }
     }
 }

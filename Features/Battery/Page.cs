@@ -60,6 +60,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private CheckBox _lowBatteryAlertSwitch = null!;
     private CheckBox _lowChargerAlertSwitch = null!;
     private Label _alertsStatus = null!;
+    private Card? _lidOpenCard;
     private CheckBox? _lidOpenSwitch;
     private Label? _lidOpenStatus;
     private bool _lidOpenBusy;
@@ -240,6 +241,7 @@ internal sealed class BatteryPage : ControlPanelPage
                 "打开屏幕盖子时自动开机。"),
             PanelIcon.Power);
 
+        _lidOpenCard = section;
         _lidOpenSwitch = CreateSwitch(
             L.T("Включать при открытии крышки", "Enable power on when lid opens", "启用开盖开机"),
             PanelIcon.Power);
@@ -261,7 +263,10 @@ internal sealed class BatteryPage : ControlPanelPage
 
     private void RefreshLidOpenPowerOn(DeviceState state)
     {
-        if (!LidOpenPowerOnController.IsSupported())
+        var supported = LidOpenPowerOnController.IsSupported();
+        if (_lidOpenCard is not null)
+            _lidOpenCard.Visible = supported;
+        if (!supported)
             return;
 
         if (_lidOpenSwitch is null)
@@ -279,7 +284,7 @@ internal sealed class BatteryPage : ControlPanelPage
 
     private async Task ApplyLidOpenPowerOnAsync(bool enabled)
     {
-        if (_lidOpenBusy || _lidOpenSwitch is null || _lidOpenStatus is null)
+        if (_lidOpenBusy || _lidOpenSwitch is null || _lidOpenStatus is null || !LidOpenPowerOnController.IsSupported())
             return;
 
         var previous = HardwareSettings.LidOpenPowerOn;
@@ -394,8 +399,10 @@ internal sealed class BatteryPage : ControlPanelPage
             }
             else if (HardwareSettings.PerformanceModeActive)
             {
-                WindowsPowerModeService.SyncForPerformanceMode(true, "balanced");
-                SetApplied(_powerModeStatus!);
+                if (WindowsPowerModeService.SyncForPerformanceMode(true, "balanced"))
+                    SetApplied(_powerModeStatus!);
+                else
+                    SetStatus(_powerModeStatus!, PerformanceApplyService.PowerModeSyncError(), AppTheme.Danger);
                 RefreshWindowsPowerMode();
             }
             else

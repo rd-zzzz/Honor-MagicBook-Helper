@@ -109,7 +109,11 @@ internal static partial class VerifyMain
         Assert(firstProbe == secondProbe && schedules == 1 && !firstProbe.IsCompleted,
             "concurrent consumers wait for the same follow-up, not the previous poll");
         Assert(probes.Start() && !probes.Start(), "one sampler owns the request");
+        var later = probes.Request(() => schedules++);
         probes.Finish(true);
+        Assert(!later.IsCompleted && schedules == 2 && probes.Start(), "Later request owns a new sample");
+        probes.Finish(false);
+        Assert(!later.Result, "First successful sample cannot mask later failure");
         Assert(firstProbe.IsCompletedSuccessfully && firstProbe.Result && secondProbe.Result, "both consumers observe successful follow-up");
         var cancelledProbe = probes.Request(() => schedules++);
         probes.Finish(false);

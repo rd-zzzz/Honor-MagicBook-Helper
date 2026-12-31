@@ -403,12 +403,16 @@ internal sealed class PowerModeEventService : IDisposable
                 0x2B2 => KeyboardBacklightLevel.Low,
                 _ => KeyboardBacklightLevel.High
             };
-            HardwareSettings.KeyboardBacklight = level;
-            HardwareSettings.PreferredKeyboardBacklight = level;
-            // The firmware changed the level; the cached snapshot still holds the previous
-            // one and is preferred while fresh, so the panel and the tooltip would show the
-            // old level until the next sensor read.
-            HardwareSensorController.NoteWrittenBacklight(level);
+            using (HardwareSettings.LockSnapshot())
+            {
+                HardwareSettings.KeyboardBacklight = level;
+                HardwareSettings.PreferredKeyboardBacklight = level;
+                // The firmware changed the level; the cached snapshot still holds the previous
+                // one and is preferred while fresh, so the panel and the tooltip would show the
+                // old level until the next sensor read.
+                HardwareSensorController.NoteWrittenBacklight(level);
+                HardwareSettings.BumpCurrentStateRevision();
+            }
             _onBacklightChanged(level);
             return;
         }
@@ -465,11 +469,14 @@ internal sealed class PowerModeEventService : IDisposable
         }
 
         var newState = code == 0x2A1;
-        HardwareSettings.HunterModeActive = false;
-        HardwareSettings.PerformanceModeActive = newState;
-        // CS-09: do not persist PreferredPerformanceMode before policy check; the handler
-        // records it only after verifying AC / >=20% / HUNTER constraints.
-        HardwareSettings.BumpCurrentStateRevision();
+        using (HardwareSettings.LockSnapshot())
+        {
+            HardwareSettings.HunterModeActive = false;
+            HardwareSettings.PerformanceModeActive = newState;
+            // CS-09: do not persist PreferredPerformanceMode before policy check; the handler
+            // records it only after verifying AC / >=20% / HUNTER constraints.
+            HardwareSettings.BumpCurrentStateRevision();
+        }
         if (eventAction == HotkeyEventAction.Handle)
             _onModeChanged(newState);
         else

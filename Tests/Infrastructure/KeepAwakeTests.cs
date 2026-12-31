@@ -4,6 +4,9 @@ internal static partial class VerifyMain
 {
     private static void VerifyExpiration()
     {
+        var saved = TouchpadApplyService.SavePreference(() => throw new IOException());
+        Assert(saved.Outcome == HardwareApplyOutcome.Applied && saved.Error is not null,
+            "Preference failure cannot reverse confirmed firmware success");
         // monotonic expiration helpers are immune to wall-clock adjustments.
         Assert(!KeepAwakeService.IsExpiredAt(999, 1_000), "Before monotonic deadline is not expired");
         Assert(KeepAwakeService.IsExpiredAt(1_000, 1_000), "Exact monotonic deadline is expired");

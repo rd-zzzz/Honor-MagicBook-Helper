@@ -17,18 +17,10 @@ internal static class TouchpadPressureMenu
         menu.AddItem(text, () => Apply(level), @checked: current == level);
     }
 
-    private static void Apply(TouchpadPressureSensitivity level)
+    private static async void Apply(TouchpadPressureSensitivity level)
     {
-        try
-        {
-            TouchpadPressureController.SetLevel(level);
-            HardwareSettings.TouchpadPressure = level;
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error("Failed to set touchpad press sensitivity", exception);
-            MessageBox.Show(exception.Message, "Honor MagicBook Helper",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        var (_, error) = await TouchpadApplyService.ApplyPressureAsync(level);
+        if (error is not null)
+            MessageBox.Show(error, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

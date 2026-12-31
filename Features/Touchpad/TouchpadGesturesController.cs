@@ -103,8 +103,9 @@ internal static class TouchpadGesturesController
     /// Reapplies the saved gesture states and writes the default-on state once on first run so the
     /// firmware never holds an uninitialized value that disagrees with the UI toggles.
     /// </summary>
-    internal static void Reapply()
+    internal static bool Reapply()
     {
+        var success = true;
         foreach (var gesture in All)
         {
             // Do not write or persist a gesture the firmware bitmap says is unsupported.
@@ -123,8 +124,10 @@ internal static class TouchpadGesturesController
             }
             catch (Exception exception)
             {
+                success = false;
                 AppLog.Error($"Failed to reapply touchpad edge gesture {gesture}", exception);
             }
         }
+        return success;
     }
 }

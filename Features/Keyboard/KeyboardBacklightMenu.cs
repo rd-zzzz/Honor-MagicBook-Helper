@@ -132,13 +132,10 @@ internal static class KeyboardBacklightMenu
                 L.T(ru, en, zh),
                 async () =>
                 {
-                    var previous = HardwareSettings.BacklightScheduleLevel;
-                    HardwareSettings.BacklightScheduleLevel = value;
-                    var (outcome, error) = await scheduleService.ApplySettingsInlineAsync();
+                    var (outcome, error) = await scheduleService.ChangeParameterAsync(
+                        () => HardwareSettings.BacklightScheduleLevel, level => HardwareSettings.BacklightScheduleLevel = level, value);
                     if (outcome != HardwareApplyOutcome.Applied)
                     {
-                        HardwareSettings.BacklightScheduleLevel = previous;
-                        scheduleService.RestoreScheduleTimer();
                         notify(BacklightScheduleService.FormatMenuOutcome(outcome, error), null);
                     }
                 },
@@ -161,13 +158,9 @@ internal static class KeyboardBacklightMenu
                 $"{hour:00}:00",
                 async () =>
                 {
-                    var previous = read();
-                    save(value);
-                    var (outcome, error) = await scheduleService.ApplySettingsInlineAsync();
+                    var (outcome, error) = await scheduleService.ChangeParameterAsync(read, save, value);
                     if (outcome != HardwareApplyOutcome.Applied)
                     {
-                        save(previous);
-                        scheduleService.RestoreScheduleTimer();
                         notify(BacklightScheduleService.FormatMenuOutcome(outcome, error), null);
                     }
                 },
@@ -177,7 +170,7 @@ internal static class KeyboardBacklightMenu
 
     private static Task ApplyLevelAsync(
         KeyboardBacklightLevel level, BacklightScheduleService scheduleService)
-        => HardwareCommand.ApplyAsync(
+        => scheduleService.RunManualAsync(() => HardwareCommand.ApplyAsync(
             () => PrivilegedHardware.TryRunBacklightTaskAsync(level),
             "--set-keyboard-backlight",
             level.ToString(),
@@ -189,7 +182,7 @@ internal static class KeyboardBacklightMenu
                 HardwareSettings.KeyboardBacklight = level;
                 HardwareSettings.PreferredKeyboardBacklight = level;
                 scheduleService.SetManualOverride();
-            });
+            }));
 
     private static Task ApplyTimeoutAsync(ushort seconds)
         => HardwareCommand.ApplyAsync(

@@ -4,7 +4,9 @@ internal sealed class BacklightScheduleService : IDisposable
 {
     private readonly SemaphoreSlim _applyLock = new(1, 1);
     private readonly Lock _timerLock = new();
+    private const int RetryDelayMilliseconds = 5000;
     private readonly System.Threading.Timer _timer;
+    private readonly System.Threading.Timer _retryTimer;
     private DateTime? _manualOverrideUntil;
     private int _manualOverrideGeneration;
     private volatile bool _disposed;
@@ -13,6 +15,7 @@ internal sealed class BacklightScheduleService : IDisposable
     internal BacklightScheduleService()
     {
         _timer = new System.Threading.Timer(OnTimer, null, Timeout.Infinite, Timeout.Infinite);
+        _retryTimer = new System.Threading.Timer(OnRetryTimer, null, Timeout.Infinite, Timeout.Infinite);
     }
 
     internal void Start() => _ = ApplyIfNeededAsync();
@@ -23,7 +26,7 @@ internal sealed class BacklightScheduleService : IDisposable
         get
         {
             lock (_timerLock)
-                return _manualOverrideUntil is { } until && until > DateTime.Now;
+                return IsManualOverrideActive(DateTime.Now, _manualOverrideUntil);
         }
     }
 
@@ -31,9 +34,10 @@ internal sealed class BacklightScheduleService : IDisposable
     {
         lock (_timerLock)
         {
-            // IN-K02: only clear an expired override; preserve an active manual choice
-            // across display-off, lock screen, or sleep until the next schedule boundary.
-            if (_manualOverrideUntil is { } until && until <= DateTime.Now)
+            // IN-K02: only clear an expired/invalid override; preserve an active manual
+            // choice across display-off, lock screen, or sleep until the next boundary.
+            if (_manualOverrideUntil is { } until
+                && !IsManualOverrideActive(DateTime.Now, until))
                 _manualOverrideUntil = null;
         }
     }
@@ -82,27 +86,58 @@ internal sealed class BacklightScheduleService : IDisposable
 
     internal async Task FinishResumeRestoreAsync(KeyboardBacklightLevel? appliedLevel, bool restored)
     {
+        bool hadOverride;
         int generation;
         lock (_timerLock)
         {
-            if (_disposed || (_manualOverrideUntil is { } until && until > DateTime.Now))
+            if (_disposed)
                 return;
 
+            hadOverride = IsManualOverrideActive(DateTime.Now, _manualOverrideUntil);
             generation = _manualOverrideGeneration;
         }
 
-        if (restored && appliedLevel is { } level)
-            TryCommitBacklightIfNoOverride(level);
-
-        lock (_timerLock)
+        if (restored)
         {
-            if (generation == _manualOverrideGeneration)
-                _manualOverrideUntil = null;
+            if (hadOverride)
+                return;
+            if (appliedLevel is { } level)
+                TryCommitBacklightIfNoOverride(level);
+
+            lock (_timerLock)
+            {
+                if (generation == _manualOverrideGeneration)
+                    _manualOverrideUntil = null;
+            }
+
+            await ApplyIfNeededAsync(force: false, waitForLock: true);
+            return;
         }
 
-        // Avoid forcing an extra child launch when the level already matches the schedule;
-        // ApplyIfNeededAsync still arms the next boundary timer and only writes if the hour flipped.
-        await ApplyIfNeededAsync(force: false);
+        // The wake restore failed. Retry the level that is actually desired now, including
+        // schedule-disabled and manual-override cases that ApplyIfNeededAsync skips.
+        var desired = DesiredResumeLevel();
+        if (desired is { } target)
+        {
+            try
+            {
+                if (!await PrivilegedHardware.TryRunScheduledBacklightAsync(target, Elevation.Never))
+                {
+                    ScheduleRetryAfterFailure();
+                }
+                else if (!_disposed)
+                {
+                    await ReconcileManualAfterScheduledWriteAsync(target, Elevation.Never);
+                }
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Backlight resume retry failed", exception);
+                ScheduleRetryAfterFailure();
+            }
+        }
+        if (!_disposed)
+            await ApplyIfNeededAsync(force: false, waitForLock: true);
     }
 
     private static KeyboardBacklightLevel? DesiredLevel(DateTime now)
@@ -162,7 +197,25 @@ internal sealed class BacklightScheduleService : IDisposable
     /// Interactive schedule change from the control panel or tray menu: reports the real
     /// hardware outcome instead of swallowing failures behind a background-style catch.
     /// </summary>
-    internal async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplySettingsInlineAsync()
+    internal async Task<T> RunManualAsync<T>(Func<Task<T>> apply)
+    {
+        await _applyLock.WaitAsync();
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return await apply();
+        }
+        finally
+        {
+            _applyLock.Release();
+        }
+    }
+
+    internal Task RunManualAsync(Func<Task> apply)
+        => RunManualAsync(async () => { await apply(); return true; });
+
+    internal async Task<(HardwareApplyOutcome Outcome, string? Error)> ChangeParameterAsync<T>(
+        Func<T> read, Action<T> write, T value)
     {
         if (_disposed)
             return (HardwareApplyOutcome.Failed, null);
@@ -172,7 +225,7 @@ internal sealed class BacklightScheduleService : IDisposable
         {
             if (_disposed)
                 return (HardwareApplyOutcome.Failed, null);
-            return await ApplyScheduleChangeWithTimerAsync(null);
+            return await ChangeParameterCoreAsync(read, write, value, ApplySettingsInlineCoreAsync, RestoreScheduleTimer);
         }
         finally
         {
@@ -181,6 +234,43 @@ internal sealed class BacklightScheduleService : IDisposable
     }
 
     /// <summary>Runs the schedule apply body. The caller must already hold <see cref="_applyLock"/>.</summary>
+    internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ChangeParameterCoreAsync<T>(
+        Func<T> read, Action<T> write, T value,
+        Func<Task<(HardwareApplyOutcome Outcome, string? Error)>> apply, Action restoreTimer)
+    {
+        var previous = read();
+        var applied = false;
+        try
+        {
+            write(value);
+            var result = await apply();
+            applied = result.Outcome == HardwareApplyOutcome.Applied;
+            return result;
+        }
+        finally
+        {
+            if (!applied && EqualityComparer<T>.Default.Equals(read(), value))
+            {
+                try
+                {
+                    write(previous);
+                }
+                catch (Exception exception)
+                {
+                    AppLog.Error("Could not restore the previous backlight schedule setting", exception);
+                }
+            }
+            try
+            {
+                restoreTimer();
+            }
+            catch (Exception exception)
+            {
+                AppLog.Error("Could not reconcile the backlight schedule timer", exception);
+            }
+        }
+    }
+
     private async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplySettingsInlineCoreAsync()
     {
         if (_disposed)
@@ -210,15 +300,15 @@ internal sealed class BacklightScheduleService : IDisposable
                 : KeyboardBacklightLevel.Off;
 
             var result = await HardwareCommand.ApplyInlineAsync(
-                () => PrivilegedHardware.TryRunBacklightTaskAsync(level),
-                "--set-keyboard-backlight",
+                () => PrivilegedHardware.TryRunScheduledBacklightAsync(level, Elevation.Interactive),
+                PrivilegedHardware.ScheduledBacklightElevation,
                 level.ToString());
             applied = result.Outcome == HardwareApplyOutcome.Applied;
             if (applied)
             {
-                HardwareCommand.RunAppliedCallbackSafely(
-                    () => TryCommitBacklightIfNoOverride(level),
-                    exception => AppLog.Error("Could not cache the applied scheduled backlight level", exception));
+                await ReconcileManualAfterScheduledWriteAsync(level, Elevation.Never);
+                if (!_disposed && DesiredLevel(DateTime.Now) != level)
+                    _ = ApplyIfNeededAsync(force: true, waitForLock: true);
             }
             return result;
         }
@@ -334,12 +424,59 @@ internal sealed class BacklightScheduleService : IDisposable
         // IN-K04: check override and commit cached backlight atomically under _timerLock.
         lock (_timerLock)
         {
-            if (_manualOverrideUntil is { } until && until > DateTime.Now)
+            if (IsManualOverrideActive(DateTime.Now, _manualOverrideUntil))
                 return false;
 
             HardwareSettings.KeyboardBacklight = level;
             return true;
         }
+    }
+
+    private async Task ReconcileManualAfterScheduledWriteAsync(KeyboardBacklightLevel scheduled, Elevation elevation)
+    {
+        if (TryCommitBacklightIfNoOverride(scheduled))
+            return;
+
+        KeyboardBacklightLevel? manual;
+        lock (_timerLock)
+        {
+            if (_disposed || !IsManualOverrideActive(DateTime.Now, _manualOverrideUntil))
+                return;
+            manual = HardwareSettings.PreferredKeyboardBacklight ?? HardwareSettings.KeyboardBacklight;
+        }
+        if (manual is not { } target || target == scheduled)
+            return;
+
+        try
+        {
+            if (!await PrivilegedHardware.TryRunScheduledBacklightAsync(target, elevation))
+            {
+                AppLog.Error($"Could not restore manual backlight level {target} after a scheduled write");
+                return;
+            }
+            lock (_timerLock)
+            {
+                if (!_disposed && IsManualOverrideActive(DateTime.Now, _manualOverrideUntil)
+                    && (HardwareSettings.PreferredKeyboardBacklight ?? HardwareSettings.KeyboardBacklight) == target)
+                    HardwareSettings.KeyboardBacklight = target;
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Could not restore manual backlight level after a scheduled write", exception);
+        }
+    }
+
+    private static bool IsManualOverrideActive(DateTime now, DateTime? until)
+    {
+        if (until is not { } value || value <= now)
+            return false;
+        var onHour = HardwareSettings.BacklightOnHour;
+        var offHour = HardwareSettings.BacklightOffHour;
+        // Equal hours are the all-day case whose override legitimately lives forever.
+        // Otherwise a valid override can only last until the next boundary; a stale
+        // DateTime.MaxValue left by an interrupted all-day edit must not poison the timer.
+        return onHour == offHour || value <= GetNextBoundary(now, onHour, offHour);
     }
 
     internal void CommitManualBacklight(KeyboardBacklightLevel level)
@@ -416,7 +553,7 @@ internal sealed class BacklightScheduleService : IDisposable
                 var now = DateTime.Now;
                 lock (_timerLock)
                 {
-                    if (_manualOverrideUntil is { } until && now < until)
+                    if (_manualOverrideUntil is { } until && IsManualOverrideActive(now, until))
                     {
                         ScheduleNextCheckLocked(now);
                         return;
@@ -428,19 +565,29 @@ internal sealed class BacklightScheduleService : IDisposable
                     ? HardwareSettings.BacklightScheduleLevel
                     : KeyboardBacklightLevel.Off;
 
-                try
+                var needed = force || rerun || HardwareSettings.KeyboardBacklight != level;
+                if (needed)
                 {
-                    var needed = force || rerun || HardwareSettings.KeyboardBacklight != level;
-                    if (needed && await PrivilegedHardware.TryRunBacklightTaskAsync(level, elevation))
+                    try
                     {
-                        // A manual choice made while the command was in flight wins. Check and
-                        // commit under _timerLock so a concurrent SetManualOverride cannot lose.
-                        TryCommitBacklightIfNoOverride(level);
+                        if (!await PrivilegedHardware.TryRunScheduledBacklightAsync(level, elevation))
+                        {
+                            ScheduleRetryAfterFailure();
+                            return;
+                        }
                     }
-                }
-                catch (Exception exception)
-                {
-                    AppLog.Error("Backlight schedule hardware command failed", exception);
+                    catch (Exception exception)
+                    {
+                        AppLog.Error("Backlight schedule hardware command failed", exception);
+                        ScheduleRetryAfterFailure();
+                        return;
+                    }
+
+                    // A manual choice made while the command was in flight wins. Check and
+                    // restore that choice under _timerLock so a concurrent override cannot lose.
+                    await ReconcileManualAfterScheduledWriteAsync(level, elevation);
+                    if (!_disposed && DesiredLevel(DateTime.Now) != level)
+                        _pendingSettingsChange = true;
                 }
 
                 // The command may have crossed a boundary: schedule from the current time,
@@ -455,6 +602,29 @@ internal sealed class BacklightScheduleService : IDisposable
         }
     }
 
+    private void ScheduleRetryAfterFailure()
+    {
+        lock (_timerLock)
+        {
+            if (!_disposed && HardwareSettings.BacklightScheduleEnabled)
+                _retryTimer.Change(RetryDelayMilliseconds, Timeout.Infinite);
+        }
+    }
+
+    private async void OnRetryTimer(object? state)
+    {
+        try
+        {
+            if (_disposed)
+                return;
+            await ApplyIfNeededAsync(force: true, waitForLock: true);
+        }
+        catch (Exception exception)
+        {
+            AppLog.Error("Backlight schedule retry failed", exception);
+        }
+    }
+
     public void Dispose()
     {
         lock (_timerLock)
@@ -463,6 +633,7 @@ internal sealed class BacklightScheduleService : IDisposable
                 return;
             _disposed = true;
             _timer.Dispose();
+            _retryTimer.Dispose();
         }
     }
 
@@ -470,7 +641,7 @@ internal sealed class BacklightScheduleService : IDisposable
     {
         try
         {
-            await ApplyIfNeededAsync(force: true);
+            await ApplyIfNeededAsync(force: true, waitForLock: true);
             if (!_disposed && HardwareSettings.BacklightScheduleEnabled)
                 ScheduleNextCheck(DateTime.Now);
         }
@@ -508,7 +679,7 @@ internal sealed class BacklightScheduleService : IDisposable
             _timer.Change(Timeout.Infinite, Timeout.Infinite);
             return;
         }
-        else if (_manualOverrideUntil is { } until && until > now)
+        else if (_manualOverrideUntil is { } until && IsManualOverrideActive(now, until))
         {
             next = until;
         }

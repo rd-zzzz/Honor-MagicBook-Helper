@@ -4,6 +4,16 @@ internal static partial class VerifyMain
 {
     private static void VerifyBatteryProtection()
     {
+        foreach (var raw in new string?[] { null, "Home", "Home, Office", "1", "Disabled", "Home" })
+        {
+            var parsed = HardwareSettings.ParseEnum<BatteryProtectionMode>(raw);
+            AssertEqual(parsed, raw switch
+            {
+                "Home" or "1" => BatteryProtectionMode.Home,
+                "Disabled" => BatteryProtectionMode.Disabled,
+                _ => (BatteryProtectionMode?)null
+            }, "Stored battery mode must be a single defined value");
+        }
         AssertEqual(BatteryProtectionController.Thresholds(BatteryProtectionMode.Home), (40, 70), "Home thresholds");
         AssertEqual(BatteryProtectionController.Thresholds(BatteryProtectionMode.Office), (70, 90), "Office thresholds");
         AssertEqual(BatteryProtectionController.Thresholds(BatteryProtectionMode.Travel), (95, 100), "Travel thresholds");

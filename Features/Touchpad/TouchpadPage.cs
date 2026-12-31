@@ -14,6 +14,7 @@ internal sealed class TouchpadPage : ControlPanelPage
     private bool _hasFeelSection;
     private Label? _feelDefault;
     private Label? _feelStatus;
+    private Label? _empty;
     private Card? _touchpadCard;
     private readonly List<Control> _gestureControls = [];
     private TouchpadEdgeGesture[] _builtGestures = [];
@@ -39,21 +40,7 @@ internal sealed class TouchpadPage : ControlPanelPage
         var hasTouchscreen = TouchscreenController.IsSupported();
 
         if (hasTouchpad)
-        {
-            // One card, two groups: press feedback and the edge gestures belong to the
-            // same device and to the same register block, so a rule separates them
-            // instead of a second border.
-            var card = CreateCard();
-            _touchpadCard = card;
-            AddSectionHeader(card,
-                L.T("Тачпад", "Touchpad", "触控板"),
-                null,
-                out _, PanelIcon.Touchpad);
-            _hasFeelSection = TouchpadVendorLink.SupportsForcePadFeel;
-            if (_hasFeelSection)
-                BuildFeelSection(card);
-            RebuildGestureSection();
-        }
+            BuildTouchpadCard();
 
         // A different device with its own controller and its own on/off switch: it gets
         // its own card, not a third group under the touchpad's gestures.
@@ -62,7 +49,7 @@ internal sealed class TouchpadPage : ControlPanelPage
 
         if (!hasTouchpad && !hasTouchscreen)
         {
-            AddToStack(new Label
+            AddToStack(_empty = new Label
             {
                 Text = L.T(
                     "Этот компьютер не предоставляет настроек тачпада или сенсорного экрана.",
@@ -73,6 +60,23 @@ internal sealed class TouchpadPage : ControlPanelPage
                 AutoSize = true
             });
         }
+    }
+
+    private void BuildTouchpadCard()
+    {
+        // One card, two groups: press feedback and the edge gestures belong to the
+        // same device and to the same register block, so a rule separates them
+        // instead of a second border.
+        var card = CreateCard();
+        _touchpadCard = card;
+        AddSectionHeader(card,
+            L.T("Тачпад", "Touchpad", "触控板"),
+            null,
+            out _, PanelIcon.Touchpad);
+        _hasFeelSection = TouchpadVendorLink.SupportsForcePadFeel;
+        if (_hasFeelSection)
+            BuildFeelSection(card);
+        RebuildGestureSection();
     }
 
     /// <summary>
@@ -299,6 +303,16 @@ internal sealed class TouchpadPage : ControlPanelPage
         }
 
         _refreshPending = false;
+        if (_touchpadCard is null && TouchpadVendorLink.IsSupported())
+        {
+            if (_empty is not null)
+            {
+                RemoveFromStack(_empty);
+                _empty.Dispose();
+                _empty = null;
+            }
+            BuildTouchpadCard();
+        }
         _updating = true;
 
         if (_hasFeelSection)
@@ -346,8 +360,13 @@ internal sealed class TouchpadPage : ControlPanelPage
             enabled = null;
         }
 
-        if (IsDisposed || generation != _touchscreenGeneration || _touchscreen is null || _busy)
+        if (IsDisposed || generation != _touchscreenGeneration || _touchscreen is null)
             return;
+        if (_busy)
+        {
+            _refreshPending = true;
+            return;
+        }
 
         _updating = true;
         try
@@ -410,8 +429,11 @@ internal sealed class TouchpadPage : ControlPanelPage
                 return;
             if (outcome == HardwareApplyOutcome.Applied)
             {
-                applied = true;
-                SetApplied(_feelStatus);
+                applied = error is null;
+                if (error is null)
+                    SetApplied(_feelStatus);
+                else
+                    SetStatus(_feelStatus, error, AppTheme.Danger);
             }
             else if (outcome == HardwareApplyOutcome.Busy)
             {
@@ -455,8 +477,11 @@ internal sealed class TouchpadPage : ControlPanelPage
                 return;
             if (outcome == HardwareApplyOutcome.Applied)
             {
-                applied = true;
-                SetApplied(_feelStatus);
+                applied = error is null;
+                if (error is null)
+                    SetApplied(_feelStatus);
+                else
+                    SetStatus(_feelStatus, error, AppTheme.Danger);
             }
             else if (outcome == HardwareApplyOutcome.Busy)
             {
@@ -514,9 +539,14 @@ internal sealed class TouchpadPage : ControlPanelPage
                 return;
             if (outcome == HardwareApplyOutcome.Applied)
             {
-                applied = true;
+                applied = error is null;
                 if (_gestureStatus is not null)
-                    SetApplied(_gestureStatus);
+                {
+                    if (error is null)
+                        SetApplied(_gestureStatus);
+                    else
+                        SetStatus(_gestureStatus, error, AppTheme.Danger);
+                }
             }
             else if (outcome == HardwareApplyOutcome.Busy)
             {

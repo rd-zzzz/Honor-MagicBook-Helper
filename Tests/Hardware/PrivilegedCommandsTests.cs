@@ -168,6 +168,13 @@ internal static partial class VerifyMain
 
     private static void VerifyRecordedPermissions()
     {
+        object? grants = null;
+        AssertEqual(HonorAcpiDirect.RecordedAccounts(grants).Length, 0, "Fresh ACPI grant list");
+        grants = "S-1-5-21-1-1000";
+        grants = HonorAcpiDirect.RecordedAccounts(grants).Append("S-1-5-21-1-2000").ToArray();
+        AssertEqual(HonorAcpiDirect.RecordedAccounts(grants).Length, 2, "Legacy and new grant survive together");
+        grants = HonorAcpiDirect.RecordedAccounts(grants).Where(sid => !sid.EndsWith("1000")).ToArray();
+        AssertEqual(HonorAcpiDirect.RecordedAccounts(grants).Single(), "S-1-5-21-1-2000", "Other user preserved");
         // ShouldRevokeRecordedAce only deletes the exact recorded SID.
         Assert(HonorAcpiDirect.ShouldRevokeRecordedAce("S-1-5-21-1-1000", "S-1-5-21-1-1000"),
             "recorded SID matches for cross-account revoke");

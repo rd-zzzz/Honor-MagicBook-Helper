@@ -259,7 +259,30 @@ internal static class HonorAcpiDirect
            && string.Equals(recordedSid, candidateSid, StringComparison.OrdinalIgnoreCase);
 
     // Runs in the privileged instance of the application.
-    internal static void GrantAccess()
+    internal static string[] RecordedAccounts(object? raw) => raw switch
+    {
+        null => [],
+        string legacy => [legacy],
+        string[] accounts => accounts,
+        _ => throw new InvalidDataException("Unknown ACPI grant record format")
+    };
+
+    private static void ChangeGrant(Action action)
+    {
+        using var mutex = new Mutex(false, @"Global\HonorMagicBookHelper.AcpiGrant");
+        try
+        {
+            if (!mutex.WaitOne(5000))
+                throw new TimeoutException("ACPI grant record is busy");
+        }
+        catch (AbandonedMutexException) { }
+        try { action(); }
+        finally { mutex.ReleaseMutex(); }
+    }
+
+    internal static void GrantAccess() => ChangeGrant(GrantLocked);
+
+    private static void GrantLocked()
     {
         var sid = WindowsIdentity.GetCurrent().User
             ?? throw new InvalidOperationException("Не удалось определить SID пользователя.");
@@ -268,7 +291,8 @@ internal static class HonorAcpiDirect
             ?? throw new InvalidOperationException("Не удалось открыть ветку безопасности WMI.");
 
         RawSecurityDescriptor descriptor;
-        if (key.GetValue(DataBlockGuid) is byte[] existing && existing.Length > 0)
+        var original = key.GetValue(DataBlockGuid);
+        if (original is byte[] existing && existing.Length > 0)
         {
             try
             {
@@ -313,16 +337,34 @@ internal static class HonorAcpiDirect
         {
             // CSB-04 / HWT-F07: record the SID only after the ACE write succeeds so uninstall
             // cleans up the right account without removing pre-existing entries or dangling on error.
-            RecordGrantedSid(GrantedSidValueName, sid.Value);
+            try
+            {
+                using var records = Registry.LocalMachine.CreateSubKey(HelperMachineKeyPath, true)
+                    ?? throw new IOException("ACPI permission record unavailable");
+                var accounts = RecordedAccounts(records.GetValue(GrantedSidValueName));
+                records.SetValue(GrantedSidValueName,
+                    accounts.Append(sid.Value).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), RegistryValueKind.MultiString);
+            }
+            catch
+            {
+                if (original is null)
+                    key.DeleteValue(DataBlockGuid, false);
+                else
+                    key.SetValue(DataBlockGuid, original);
+                throw;
+            }
         }
     }
 
     // Runs in the elevated uninstall cleanup instance: removes only the ACE recorded by GrantAccess
     // while keeping SYSTEM, Administrators, and any pre-existing entries intact.
-    internal static void RevokeAccess()
+    internal static void RevokeAccess() => ChangeGrant(RevokeLocked);
+
+    private static void RevokeLocked()
     {
-        var recordedSid = ReadGrantedSid(GrantedSidValueName);
-        if (string.IsNullOrEmpty(recordedSid))
+        using var records = Registry.LocalMachine.OpenSubKey(HelperMachineKeyPath);
+        var accounts = RecordedAccounts(records?.GetValue(GrantedSidValueName));
+        if (accounts.Length == 0)
             return;
 
         using var key = Registry.LocalMachine.OpenSubKey(SecurityKeyPath, true);
@@ -351,7 +393,7 @@ internal static class HonorAcpiDirect
         {
             if (dacl[i] is CommonAce ace
                 && ace.AceType == AceType.AccessAllowed
-                && ShouldRevokeRecordedAce(recordedSid, ace.SecurityIdentifier?.Value)
+                && accounts.Any(account => ShouldRevokeRecordedAce(account, ace.SecurityIdentifier?.Value))
                 && ace.AceFlags == AceFlags.None
                 && ace.AccessMask == 0x2001f)
             {

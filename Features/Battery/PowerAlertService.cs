@@ -137,10 +137,10 @@ internal sealed class PowerAlertService
         var offline = power.PowerLineStatus == PowerLineStatus.Offline;
 
         CheckLowBattery(percent, online, offline);
-        if (HardwareSettings.LowPowerChargerAlertEnabled)
+        if (online && HardwareSettings.LowPowerChargerAlertEnabled)
         {
             var generation = Volatile.Read(ref _chargerCheckGeneration);
-            _ = Task.Run(() => CheckLowPowerCharger(percent, online, generation));
+            _ = Task.Run(() => CheckLowPowerCharger(percent, generation));
         }
         else if (!online)
             ResetChargerState();
@@ -182,13 +182,8 @@ internal sealed class PowerAlertService
         }
     }
 
-    private void CheckLowPowerCharger(int percent, bool online, int generation)
+    private void CheckLowPowerCharger(int percent, int generation)
     {
-        if (!online)
-        {
-            ResetChargerState();
-            return;
-        }
 
         if (!HardwareSettings.LowPowerChargerAlertEnabled
             || generation != Volatile.Read(ref _chargerCheckGeneration))
@@ -204,6 +199,8 @@ internal sealed class PowerAlertService
         {
             lock (_gate)
             {
+                if (generation != Volatile.Read(ref _chargerCheckGeneration))
+                    return;
                 _wasOnline = true;
                 _acBaselinePercent = percent;
                 _firstDrainTick = 0;

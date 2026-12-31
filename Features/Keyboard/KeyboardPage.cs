@@ -234,8 +234,9 @@ internal sealed class KeyboardPage : ControlPanelPage
                 RestoreScheduleParameterSelection();
                 return;
             }
-            HardwareSettings.BacklightOnHour = _onHour.Value;
-            _ = ApplyScheduleAsync();
+            var requested = _onHour.Value;
+            _ = ApplyScheduleAsync(change: () => _schedule.ChangeParameterAsync(
+                () => HardwareSettings.BacklightOnHour, value => HardwareSettings.BacklightOnHour = value, requested));
         };
         _offHour.ValueChanged += (_, _) =>
         {
@@ -246,8 +247,9 @@ internal sealed class KeyboardPage : ControlPanelPage
                 RestoreScheduleParameterSelection();
                 return;
             }
-            HardwareSettings.BacklightOffHour = _offHour.Value;
-            _ = ApplyScheduleAsync();
+            var requested = _offHour.Value;
+            _ = ApplyScheduleAsync(change: () => _schedule.ChangeParameterAsync(
+                () => HardwareSettings.BacklightOffHour, value => HardwareSettings.BacklightOffHour = value, requested));
         };
 
         var levelChoices = new List<RadioButton>();
@@ -268,8 +270,9 @@ internal sealed class KeyboardPage : ControlPanelPage
                     RestoreScheduleParameterSelection();
                     return;
                 }
-                HardwareSettings.BacklightScheduleLevel = level;
-                _ = ApplyScheduleAsync();
+                var requested = level;
+                _ = ApplyScheduleAsync(change: () => _schedule.ChangeParameterAsync(
+                    () => HardwareSettings.BacklightScheduleLevel, value => HardwareSettings.BacklightScheduleLevel = value, requested));
             };
             _scheduleLevelButtons.Add((level, button));
             levelChoices.Add(button);
@@ -716,7 +719,8 @@ internal sealed class KeyboardPage : ControlPanelPage
         RefreshState();
     }
 
-    private async Task ApplyScheduleAsync(bool? toggleTarget = null)
+    private async Task ApplyScheduleAsync(bool? toggleTarget = null,
+        Func<Task<(HardwareApplyOutcome Outcome, string? Error)>>? change = null)
     {
         if (_busy)
         {
@@ -738,7 +742,9 @@ internal sealed class KeyboardPage : ControlPanelPage
             }
             else
             {
-                (outcome, error) = await _schedule.ApplySettingsInlineAsync();
+                if (change is null)
+                    return;
+                (outcome, error) = await change();
             }
 
             if (IsDisposed)
@@ -776,7 +782,10 @@ internal sealed class KeyboardPage : ControlPanelPage
         finally
         {
             if (!IsDisposed)
+            {
+                RestoreScheduleParameterSelection();
                 SyncScheduleSwitch();
+            }
             FinishBusy();
         }
     }

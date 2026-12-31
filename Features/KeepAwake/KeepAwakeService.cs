@@ -70,16 +70,19 @@ internal sealed class KeepAwakeService : IDisposable
         }
     }
 
-    internal void Start(KeepAwakeDuration duration)
+    internal void Start(KeepAwakeDuration duration) => _runOnUiThread(() => StartOnUi(duration));
+
+    private void StartOnUi(KeepAwakeDuration duration)
     {
-        int generation;
         lock (_gate)
         {
             if (_disposed)
                 return;
 
+            if (!TryApplyExecutionState(true))
+                return;
             _active = true;
-            generation = ++_stateGeneration;
+            _stateGeneration++;
             _duration = duration;
             if (duration == KeepAwakeDuration.Indefinite)
             {
@@ -94,29 +97,28 @@ internal sealed class KeepAwakeService : IDisposable
             }
         }
 
-        ApplyExecutionState(generation);
         AppLog.Info($"Keep awake started ({duration})");
         Changed?.Invoke();
     }
 
-    internal void Stop(string reason = "manual")
+    internal void Stop(string reason = "manual") => _runOnUiThread(() => StopOnUi(reason));
+
+    private void StopOnUi(string reason)
     {
-        int generation;
         lock (_gate)
         {
             // KA-01: do not advance _stateGeneration on a redundant stop, otherwise it
             // cancels an already-queued ES_CONTINUOUS clear from an earlier transition.
-            if (!_active)
+            if (!_active || !TryApplyExecutionState(false))
                 return;
 
             _active = false;
-            generation = ++_stateGeneration;
+            _stateGeneration++;
             _expiresAtTick = null;
             if (!_disposed)
                 _timer.Change(Timeout.Infinite, Timeout.Infinite);
         }
 
-        ApplyExecutionState(generation);
         AppLog.Info($"Keep awake stopped ({reason})");
         Changed?.Invoke();
     }
@@ -126,14 +128,16 @@ internal sealed class KeepAwakeService : IDisposable
         if (IsActive)
         {
             Stop("toggle");
-            return false;
+            return IsActive;
         }
 
         Start(HardwareSettings.KeepAwakeDuration);
-        return true;
+        return IsActive;
     }
 
-    internal void OnPowerStatusChanged()
+    internal void OnPowerStatusChanged() => _runOnUiThread(OnPowerStatusChangedOnUi);
+
+    private void OnPowerStatusChangedOnUi()
     {
         if (!HardwareSettings.KeepAwakeStopOnUnplug || !IsActive)
             return;
@@ -141,7 +145,9 @@ internal sealed class KeepAwakeService : IDisposable
         if (SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Offline)
             return;
 
-        Stop("unplugged");
+        StopOnUi("unplugged");
+        if (IsActive)
+            return;
         _notify(L.T(
             "Питание отключено: режим «Не усыплять» выключен",
             "Unplugged: keep awake turned off",
@@ -165,7 +171,6 @@ internal sealed class KeepAwakeService : IDisposable
     public void Dispose()
     {
         bool wasActive;
-        int generation;
         lock (_gate)
         {
             if (_disposed)
@@ -173,19 +178,21 @@ internal sealed class KeepAwakeService : IDisposable
             _disposed = true;
             wasActive = _active;
             _active = false;
-            generation = ++_stateGeneration;
+            _stateGeneration++;
             _expiresAtTick = null;
             _timer.Dispose();
         }
 
         if (wasActive)
-            ApplyExecutionState(generation, allowDisposed: true);
+            _runOnUiThread(() => TryApplyExecutionState(false));
     }
 
     internal static bool ShouldEmitExpiryEffects(int capturedGeneration, int currentGeneration, bool isActive)
         => capturedGeneration == currentGeneration && !isActive;
 
-    private void OnTimerExpired(object? state)
+    private void OnTimerExpired(object? state) => _runOnUiThread(ExpireOnUi);
+
+    private void ExpireOnUi()
     {
         bool wasActive;
         int generation;
@@ -202,6 +209,11 @@ internal sealed class KeepAwakeService : IDisposable
                 return;
             }
 
+            if (!TryApplyExecutionState(false))
+            {
+                _timer.Change(5000, Timeout.Infinite);
+                return;
+            }
             wasActive = _active;
             _active = false;
             generation = ++_stateGeneration;
@@ -211,7 +223,6 @@ internal sealed class KeepAwakeService : IDisposable
         if (!wasActive)
             return;
 
-        ApplyExecutionState(generation);
         // KA-04: skip stale log/Changed/notification if a new Start took over after unlocking.
         bool stillExpired;
         lock (_gate)
@@ -227,41 +238,13 @@ internal sealed class KeepAwakeService : IDisposable
             "定时结束，保持亮屏已关闭"));
     }
 
-    private void ApplyExecutionState(int generation, bool allowDisposed = false)
+    private static bool TryApplyExecutionState(bool active)
     {
-        _runOnUiThread(() =>
-        {
-            bool active;
-            lock (_gate)
-            {
-                if ((!allowDisposed && _disposed) || generation != _stateGeneration)
-                    return;
-                active = _active;
-            }
-
-            var flags = active
-                ? EsContinuous | EsSystemRequired | EsDisplayRequired
-                : EsContinuous;
-            if (SetThreadExecutionState(flags) == 0)
-            {
-                var error = Marshal.GetLastWin32Error();
-                AppLog.Error($"SetThreadExecutionState(0x{flags:X8}) failed (error {error})");
-                // KA-02: roll back committed state so UI never claims an unapplied hold/release succeeded.
-                var rolledBack = false;
-                lock (_gate)
-                {
-                    if (!_disposed && generation == _stateGeneration)
-                    {
-                        _active = !active;
-                        _expiresAtTick = null;
-                        _timer.Change(Timeout.Infinite, Timeout.Infinite);
-                        rolledBack = true;
-                    }
-                }
-                if (rolledBack)
-                    Changed?.Invoke();
-            }
-        });
+        var flags = active ? EsContinuous | EsSystemRequired | EsDisplayRequired : EsContinuous;
+        if (SetThreadExecutionState(flags) != 0)
+            return true;
+        AppLog.Error($"SetThreadExecutionState(0x{flags:X8}) failed");
+        return false;
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]

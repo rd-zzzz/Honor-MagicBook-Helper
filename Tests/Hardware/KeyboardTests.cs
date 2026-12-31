@@ -133,6 +133,19 @@ internal static partial class VerifyMain
 
     private static void VerifyScheduleEdges()
     {
+        AssertEqual(PrivilegedHardware.ResolveElevationArgument(PrivilegedHardware.ScheduledBacklightArgument),
+            PrivilegedHardware.ScheduledBacklightElevation, "Scheduled elevation preserves manual preferences");
+        var hour = 8;
+        var armed = 0;
+        foreach (var result in new[] { HardwareApplyOutcome.Busy, HardwareApplyOutcome.Applied,
+                     HardwareApplyOutcome.Declined, HardwareApplyOutcome.Failed, HardwareApplyOutcome.Applied })
+        {
+            var previous = hour;
+            BacklightScheduleService.ChangeParameterCoreAsync(() => hour, v => hour = v, hour + 1,
+                () => Task.FromResult((result, (string?)null)), () => armed = hour).GetAwaiter().GetResult();
+            AssertEqual(hour, result == HardwareApplyOutcome.Applied ? previous + 1 : previous, "Schedule rollback");
+            AssertEqual(armed, hour, "Timer follows committed schedule");
+        }
         // all-day schedule (on == off) uses DateTime.MaxValue instead of next day's same hour.
         var sampleNow = new DateTime(2026, 12, 27, 10, 0, 0);
         AssertEqual(BacklightScheduleService.ComputeManualOverrideUntil(true, 18, 18, sampleNow),

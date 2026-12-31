@@ -68,9 +68,6 @@ internal static class PowerUnlockMenu
         }
 
         var performanceGen = HardwareSettings.PerformancePreferenceGeneration;
-        if (target)
-            WindowsPowerModeService.RememberCurrentBeforePerformance();
-
         var applied = false;
         await HardwareCommand.ApplyAsync(
             () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(target),
@@ -79,23 +76,33 @@ internal static class PowerUnlockMenu
             L.T("Не удалось изменить режим производительности.",
                 "Could not change performance mode.",
                 "无法切换性能模式。"),
-            () => applied = true);
+            () =>
+            {
+                applied = true;
+                // Remember only after the firmware accepted the enable. A declined,
+                // cancelled or failed attempt must not leave a stale restore snapshot.
+                if (target)
+                    WindowsPowerModeService.RememberCurrentBeforePerformance();
+            });
 
         if (!applied)
         {
-            // PA-02: never leave a stale pre-performance snapshot behind after a failed or cancelled enable.
-            if (target && !HardwareSettings.PerformanceModeActive)
-                HardwareSettings.WindowsPowerModeBeforePerformance = null;
+            // Busy and unconfirmed commands can still have an owner using the restore snapshot.
+            requestReadback();
             return;
         }
 
-        // PA-01: re-verify power, battery threshold, HUNTER and preference generation after awaiting elevation.
+        if (PerformanceApplyService.PreferenceSuperseded(performanceGen, HardwareSettings.PerformancePreferenceGeneration))
+        {
+            requestReadback();
+            return;
+        }
         if (target && (SystemInformation.PowerStatus.PowerLineStatus != PowerLineStatus.Online
                 || !PerformanceModePolicy.CanEnable(out _)
-                || HardwareSettings.HunterModeActive
-                || HardwareSettings.PerformancePreferenceGeneration != performanceGen))
+                || HardwareSettings.HunterModeActive))
         {
-            var rollback = await PerformanceApplyService.RollbackInvalidEnableAsync("menu", requestReadback);
+            var rollback = await PerformanceApplyService.RollbackInvalidEnableAsync(
+                "menu", requestReadback, performanceGen);
             HardwareCommand.RunAppliedCallbackSafely(modeChanged);
             if (rollback.Error is { } error)
                 MessageBox.Show(error, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -104,7 +111,9 @@ internal static class PowerUnlockMenu
 
         HardwareSettings.PerformanceModeActive = target;
         HardwareSettings.PreferredPerformanceMode = target;
-        _ = WindowsPowerModeService.SyncForPerformanceMode(target, "menu");
+        if (!WindowsPowerModeService.SyncForPerformanceMode(target, "menu"))
+            MessageBox.Show(PerformanceApplyService.PowerModeSyncError(), "Honor MagicBook Helper",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
         modeChanged();
     }
 }

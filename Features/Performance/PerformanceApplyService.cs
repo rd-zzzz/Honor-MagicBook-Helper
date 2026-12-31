@@ -85,16 +85,20 @@ internal static class PerformanceApplyService
                     HardwareSettings.WindowsPowerModeAutoSwitch,
                     targetWindowsMode,
                     currentTarget);
-                var manualStillValid = !manual
-                    || HardwareSettings.PerformancePreferenceGeneration == startPerformanceGen;
+                if (PreferenceSuperseded(startPerformanceGen, HardwareSettings.PerformancePreferenceGeneration))
+                {
+                    HardwareCommand.RunAppliedCallbackSafely(requestReadback);
+                    return new PerformanceApplyResult(PerformanceApplyKind.ConditionsChanged, HardwareApplyOutcome.Failed, null);
+                }
                 var powerStillValid = !enablePerformance
                     || (SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Online
                         && PerformanceModePolicy.CanEnable(out _)
                         && !HardwareSettings.HunterModeActive);
 
-                if (enablePerformance && (!powerStillValid || !autoStillValid || !manualStillValid))
+                if (enablePerformance && (!powerStillValid || !autoStillValid))
                 {
-                    var rollback = await RollbackInvalidEnableAsync(trigger, requestReadback);
+                    var rollback = await RollbackInvalidEnableAsync(
+                        trigger, requestReadback, startPerformanceGen);
                     HardwareCommand.RunAppliedCallbackSafely(notifyPerformanceModeChanged);
                     return rollback;
                 }
@@ -217,18 +221,21 @@ internal static class PerformanceApplyService
         return null;
     }
 
-    internal static Task<PerformanceApplyResult> RollbackInvalidEnableAsync(string trigger, Action requestReadback)
+    internal static Task<PerformanceApplyResult> RollbackInvalidEnableAsync(
+        string trigger, Action requestReadback, int? expectedPreferenceGeneration = null)
         => RollbackInvalidEnableAsync(
             () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, Elevation.Never),
             active => HardwareSettings.PerformanceModeActive = active,
             () => WindowsPowerModeService.SyncForPerformanceMode(false, trigger),
-            requestReadback);
+            requestReadback,
+            expectedPreferenceGeneration);
 
     internal static async Task<PerformanceApplyResult> RollbackInvalidEnableAsync(
         Func<Task<bool>> tryDisable,
         Action<bool> publishActive,
         Func<bool> restoreWindowsMode,
-        Action requestReadback)
+        Action requestReadback,
+        int? expectedPreferenceGeneration = null)
     {
         // The enable was confirmed. Keep that state until the rollback or a readback confirms otherwise.
         HardwareCommand.RunAppliedCallbackSafely(() => publishActive(true));
@@ -252,6 +259,16 @@ internal static class PerformanceApplyService
                 "条件已变化，无法确认已退出高性能模式。"));
         }
 
+        if (expectedPreferenceGeneration is { } expected
+            && PreferenceSuperseded(expected, HardwareSettings.PerformancePreferenceGeneration))
+        {
+            // A newer enable/disable took ownership while the old rollback was awaiting
+            // the firmware. Do not let the obsolete continuation overwrite its state.
+            AppLog.Info("Performance rollback completion was superseded by a newer preference change");
+            HardwareCommand.RunAppliedCallbackSafely(requestReadback);
+            return new PerformanceApplyResult(PerformanceApplyKind.ConditionsChanged, HardwareApplyOutcome.Failed, null);
+        }
+
         HardwareCommand.RunAppliedCallbackSafely(() => publishActive(false));
         try
         {
@@ -266,6 +283,8 @@ internal static class PerformanceApplyService
         return new PerformanceApplyResult(PerformanceApplyKind.PowerModeSyncFailed, HardwareApplyOutcome.Failed, PowerModeSyncError());
     }
 
-    private static string PowerModeSyncError()
+    internal static bool PreferenceSuperseded(int before, int after) => before != after;
+
+    internal static string PowerModeSyncError()
         => L.T("Не удалось применить режим питания.", "Could not apply the power mode.", "无法应用电源模式。");
 }

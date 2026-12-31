@@ -90,8 +90,29 @@ internal static class WindowsPowerModeService
         }
 
         var current = WindowsPowerModeController.GetCurrentMode();
-        HardwareSettings.WindowsPowerModeBeforePerformance =
-            current is { } mode && mode != WindowsPowerMode.BestPerformance ? mode : null;
+        if (current is null)
+        {
+            // A transient query failure must not erase a saved restore value.
+            if (HardwareSettings.WindowsPowerModeBeforePerformance.HasValue)
+                return;
+            HardwareSettings.WindowsPowerModeBeforePerformance = null;
+            return;
+        }
+        if (current == WindowsPowerMode.BestPerformance)
+        {
+            // A firmware event and a delayed poll may both report the same transition
+            // after the overlay was already switched. Keep the original mode saved by
+            // the first event instead of overwriting it with null.
+            if (HardwareSettings.WindowsPowerModeBeforePerformance.HasValue)
+                return;
+            HardwareSettings.WindowsPowerModeBeforePerformance = null;
+            return;
+        }
+
+        // While not in the performance overlay, refresh any stale snapshot from a
+        // previous failed attempt so leaving performance restores the actual mode
+        // that was active immediately before the successful enable.
+        HardwareSettings.WindowsPowerModeBeforePerformance = current;
     }
 
     internal static bool TrySetOverlayIfBalanced(WindowsPowerMode mode, string trigger)

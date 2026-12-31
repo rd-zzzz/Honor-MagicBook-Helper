@@ -67,7 +67,7 @@ internal static class PerformanceProbePolicy
 internal sealed class PerformanceProbeQueue
 {
     private TaskCompletionSource<bool>? _pending;
-    private bool _started;
+    private TaskCompletionSource<bool>? _running;
 
     internal Task<bool> Request(Action schedule)
     {
@@ -81,16 +81,28 @@ internal sealed class PerformanceProbeQueue
 
     internal bool Start()
     {
-        if (_pending is null || _started)
+        if (_pending is null || _running is not null)
             return false;
-        _started = true;
+        _running = _pending;
+        _pending = null;
         return true;
     }
 
     internal void Finish(bool succeeded)
     {
-        _pending?.TrySetResult(succeeded);
-        _pending = null;
-        _started = false;
+        if (_running is not null)
+        {
+            _running.TrySetResult(succeeded);
+            _running = null;
+        }
+        else
+            CancelAll();
+    }
+
+    internal void CancelAll()
+    {
+        _running?.TrySetResult(false);
+        _pending?.TrySetResult(false);
+        _running = _pending = null;
     }
 }

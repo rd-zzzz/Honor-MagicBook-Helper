@@ -10,6 +10,10 @@ internal static class KeyboardApplyService
 {
     internal static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyBacklightLevelAsync(
         KeyboardBacklightLevel level, BacklightScheduleService schedule)
+        => await schedule.RunManualAsync(() => ApplyManualLevelAsync(level, schedule));
+
+    private static async Task<(HardwareApplyOutcome Outcome, string? Error)> ApplyManualLevelAsync(
+        KeyboardBacklightLevel level, BacklightScheduleService schedule)
     {
         try
         {

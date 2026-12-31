@@ -43,17 +43,10 @@ internal static class TouchpadGesturesMenu
         menu.AddItem(text, () => Toggle(gesture, !enabled), @checked: enabled, tooltip: tooltip);
     }
 
-    private static void Toggle(TouchpadEdgeGesture gesture, bool enabled)
+    private static async void Toggle(TouchpadEdgeGesture gesture, bool enabled)
     {
-        try
-        {
-            TouchpadGesturesController.Apply(gesture, enabled);
-        }
-        catch (Exception exception)
-        {
-            AppLog.Error($"Failed to set touchpad edge gesture {gesture}", exception);
-            MessageBox.Show(exception.Message, "Honor MagicBook Helper",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        var (_, error) = await TouchpadApplyService.ApplyGestureAsync(gesture, enabled);
+        if (error is not null)
+            MessageBox.Show(error, "Honor MagicBook Helper", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 }

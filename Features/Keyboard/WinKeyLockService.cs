@@ -54,14 +54,12 @@ internal sealed class WinKeyLockService : IDisposable
             if (_mode != WinKeyLockMode.Normal)
             {
                 _mode = WinKeyLockMode.Normal;
-                HardwareSettings.WinKeyLockMode = WinKeyLockMode.Normal;
             }
             // Without a hook the Ctrl+Win toggle shortcut cannot work either: the switch
             // must not claim it does until the hook can be installed again.
             if (_toggleShortcutEnabled)
             {
                 _toggleShortcutEnabled = false;
-                HardwareSettings.WinKeyToggleShortcutEnabled = false;
             }
         }
     }

@@ -265,6 +265,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 | `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | 设置充电限制档位 |
 | `--set-battery-thresholds <下限,上限>` | 设置充电区间，如 `40,80`。两值均为 0–100 的整数，下限不能大于上限，禁止 `0,0` |
 | `--set-keyboard-backlight <Off\|Low\|High>` | 设置背光亮度 |
+| `--apply-scheduled-backlight-elevated <Off\|Low\|High>` | 内部定时背光提权入口，仅应用亮度，保留手动偏好 |
 | `--set-keyboard-backlight-timeout <秒>` | 接受 0–65535 的整数秒数。`0` 表示常亮，超过 300 秒按 300 秒处理 |
 | `--set-fn-lock <Multimedia\|FunctionKeys>` | 切换 F1–F12 快捷键模式 |
 | `--set-power-unlock <true\|false>` | 开关高性能模式并保存手动偏好 |

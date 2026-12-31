@@ -1,4 +1,4 @@
-## Unreleased
+## Honor MagicBook Helper 3.3.0
 
 Added:
 

@@ -292,7 +292,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 .\build.ps1
 ```
 
-构建产物位于 `dist\HonorMagicBookHelper.exe`。运行 `.\verify.ps1` 可执行自动化验证测试。
+构建产物位于 `dist\HonorMagicBookHelper.exe`。运行 `.\verify.ps1` 可执行自动化验证测试。测试源码按功能放在 [Tests/](Tests/)，仅由验证脚本编译，不会打包到正式程序中。
 
 - **反馈机型兼容性 / 提 Issue**：欢迎提交 [Issue](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues) 或 Pull Request。反馈新机型支持情况时，建议在面板「设置」页运行一次**硬件兼容性自检**并附上脱敏报告。
 - 代码约定、架构规则与提交流程见 [`AGENTS.md`](AGENTS.md)。

@@ -292,7 +292,7 @@ Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). F
 .\build.ps1
 ```
 
-The output binary is `dist\HonorMagicBookHelper.exe`. Run `.\verify.ps1` to execute automated checks.
+The output binary is `dist\HonorMagicBookHelper.exe`. Run `.\verify.ps1` to execute automated checks. Test sources are grouped by feature in [Tests/](Tests/). Only the verification script compiles them. They are excluded from the application.
 
 - **Model compatibility & issues**: [Issues](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues) and Pull Requests are welcome. When reporting compatibility on another MagicBook model, please run the **hardware compatibility self-test** in Settings and attach the sanitized report.
 - Code conventions, architecture rules, and commit workflow: [`AGENTS.md`](AGENTS.md) (in Chinese).

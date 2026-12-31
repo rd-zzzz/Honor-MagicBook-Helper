@@ -292,7 +292,7 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 .\build.ps1
 ```
 
-Результат — `dist\HonorMagicBookHelper.exe`. Для автоматической проверки запустите `.\verify.ps1`.
+Результат — `dist\HonorMagicBookHelper.exe`. Для автоматической проверки запустите `.\verify.ps1`. Исходный код тестов сгруппирован по функциям в [Tests/](Tests/). Он компилируется только при проверке и не входит в приложение.
 
 - **Совместимость моделей и предложения**: приветствуются [Issues](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues) и Pull Request. При сообщении о работе на другой модели MagicBook запустите **проверку совместимости оборудования** в «Настройках» и приложите обезличенный отчёт.
 - Соглашения по коду, правила архитектуры и порядок коммитов: [`AGENTS.md`](AGENTS.md) (на китайском).

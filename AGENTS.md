@@ -54,10 +54,10 @@
 
 - 一律用 `pwsh`，不用 Windows PowerShell 5.1（编码、`ConvertFrom-Json` 等行为不同）。例外：`ApplicationUpdateService.ReplaceElevatedAsync` 故意调自带的 `powershell.exe`，勿改。从 PS 5.1 调 `pwsh -Command` 会提前展开 `$变量` 与剥离内层双引号，带变量一律用 `-File` 或单引号。
 - 多数硬件命令依赖管理员权限与荣耀真机，改硬件代码须在回复里说明他机或无响应时的降级行为。
-- 不依赖 WinForms/WMI 的纯逻辑写成静态纯函数并纳入 `.\verify.ps1`；临时运行探针放仓库外（见 `docs/control-panel-design.md` §29.8），跑完即删。离屏验证异步 UI 前先装 `WindowsFormsSynchronizationContext`。
+- 不依赖 WinForms/WMI 的纯逻辑写成静态纯函数并在 `Tests/` 对应功能目录补测试，注册到 `Tests/VerifyMain.cs` 后用 `.\verify.ps1` 运行；临时运行探针放仓库外（见 `docs/control-panel-design.md` §29.8），跑完即删。离屏验证异步 UI 前先装 `WindowsFormsSynchronizationContext`。
 - 离屏渲染测不出真实点击、焦点与其他缩放，未真机验证的须在回复与设计文档注明。
 - **异步/并发/生命周期改动**提交前必做 diff 调用链对抗自审（调用线程、`await` 后 `_busy`/代数守卫、外层 `catch` 是否吞取消或错配异常、提前 `return` 漏收尾、`Dispose` 与工作协程先后）。
-- **持久化状态与守卫改动**：按「全新安装 / 上个已发布版本旧状态 / 混合或外部改写」列矩阵，在 `verify.ps1` 用内存读写测多步闭环（如旧版写入 → 升级 → 恢复 → 再禁用 → 再恢复），不能只测单步纯函数。判定不确定时勿顺手删原始备份记录，显式恢复操作须留兜底出口，不能静默死锁。
+- **持久化状态与守卫改动**：按「全新安装 / 上个已发布版本旧状态 / 混合或外部改写」列矩阵，在 `Tests/` 用内存读写测多步闭环（如旧版写入 → 升级 → 恢复 → 再禁用 → 再恢复），不能只测单步纯函数。判定不确定时勿顺手删原始备份记录，显式恢复操作须留兜底出口，不能静默死锁。
 
 ### 3. 替换本机正在运行的版本
 

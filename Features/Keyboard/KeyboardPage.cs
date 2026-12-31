@@ -253,6 +253,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         var levelChoices = new List<RadioButton>();
         foreach (var (level, icon, ru, en, zh) in new[]
                  {
+                     (KeyboardBacklightLevel.Off, PanelIcon.BacklightOff, "Выкл", "Off", "关闭"),
                      (KeyboardBacklightLevel.Low, PanelIcon.BacklightLow, "Слабая", "Weak", "弱"),
                      (KeyboardBacklightLevel.High, PanelIcon.BacklightHigh, "Сильная", "Strong", "强")
                  })

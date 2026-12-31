@@ -233,14 +233,17 @@ internal sealed class EyeCareService : IDisposable
 
                 if (enabled)
                 {
-                    _rhythm.Start();
-                    if (!_rhythm.IsActive)
+                    if (!_rhythm.Start(validateConditions: true, out var failure, out var brightness))
                     {
+                        if (ticket != Volatile.Read(ref _naturalLightTicket))
+                            return null;
                         HardwareSettings.EyeCareNaturalLight = false;
-                        return new EyeCareOutcome(false, L.T(
-                            "Управление яркостью недоступно на этом экране.",
-                            "Brightness control is unavailable on this display.",
-                            "当前屏幕不支持亮度调节。"));
+                        return new EyeCareOutcome(false, DescribeNaturalLightFailure(failure, brightness));
+                    }
+                    if (ticket != Volatile.Read(ref _naturalLightTicket))
+                    {
+                        _rhythm.Stop();
+                        return null;
                     }
                 }
                 else
@@ -251,6 +254,31 @@ internal sealed class EyeCareService : IDisposable
             }
         });
     }
+
+    internal static string DescribeNaturalLightFailure(NaturalLightStartFailure? failure, int? brightness)
+        => failure switch
+        {
+            NaturalLightStartFailure.BrightnessOutOfRange => L.T(
+                $"Природный свет работает при яркости {BrightnessRhythm.Minimum}–{BrightnessRhythm.Maximum - 1} %, сейчас {brightness} %.",
+                $"Natural light runs at {BrightnessRhythm.Minimum}–{BrightnessRhythm.Maximum - 1}% brightness, currently {brightness}%.",
+                $"类自然光仅在 {BrightnessRhythm.Minimum}%–{BrightnessRhythm.Maximum - 1}% 亮度下生效，当前为 {brightness}%。"),
+            NaturalLightStartFailure.PowerUnavailable => L.T(
+                "Не удалось прочитать состояние питания.",
+                "Could not read power status.",
+                "无法读取电源状态。"),
+            NaturalLightStartFailure.BatterySaver => L.T(
+                "Природный свет недоступен при экономии заряда.",
+                "Natural light cannot run while battery saver is on.",
+                "节电模式下类自然光无法开启。"),
+            NaturalLightStartFailure.BatteryTooLow => L.T(
+                "Природный свет работает от сети или при заряде от 60 %.",
+                "Natural light needs AC power or at least 60% battery.",
+                "类自然光需要接通电源或电量不低于 60%。"),
+            _ => L.T(
+                "Управление яркостью недоступно на этом экране.",
+                "Brightness control is unavailable on this display.",
+                "当前屏幕不支持亮度调节。")
+        };
 
     /// <summary>
     /// E-book applies the time-of-day paper matrix via the 3D LUT; comfort display combines its

@@ -141,6 +141,14 @@ internal static partial class VerifyMain
             (DateTime?)new DateTime(2026, 12, 27, 18, 0, 0), "normal schedule expires at next boundary");
         AssertEqual(BacklightScheduleService.ComputeManualOverrideUntil(false, 18, 6, sampleNow),
             (DateTime?)null, "disabled schedule returns null");
+
+        // Scheduled Off level is honored during startup restore checks (raw 0x02).
+        Assert(!BacklightScheduleService.ShouldRestoreBacklightAtStartup(
+            KeyboardBacklightLevel.Off, snapshotBacklightMode: 0x02, hasStoredTimeout: false),
+            "Off schedule skips redundant write when firmware is already Off (0x02)");
+        Assert(BacklightScheduleService.ShouldRestoreBacklightAtStartup(
+            KeyboardBacklightLevel.Off, snapshotBacklightMode: 0x03, hasStoredTimeout: false),
+            "Off schedule restores firmware from Low (0x03) to Off");
     }
 
     private static void VerifyScheduleFeedback()

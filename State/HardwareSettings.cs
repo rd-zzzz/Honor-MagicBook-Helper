@@ -539,15 +539,11 @@ internal static class HardwareSettings
         set => WriteInt(BacklightOffHourValue, Math.Clamp(value, 0, 23));
     }
 
-    /// <summary>Level the schedule turns on. Off makes no sense here, so it is replaced with Low.</summary>
+    /// <summary>Level applied during the active schedule window.</summary>
     internal static KeyboardBacklightLevel BacklightScheduleLevel
     {
-        get => ReadEnum<KeyboardBacklightLevel>(BacklightScheduleLevelValue) is { } level
-            && level != KeyboardBacklightLevel.Off
-            ? level
-            : KeyboardBacklightLevel.Low;
-        set => WriteEnum<KeyboardBacklightLevel>(BacklightScheduleLevelValue,
-            value == KeyboardBacklightLevel.Off ? KeyboardBacklightLevel.Low : value);
+        get => ReadEnum<KeyboardBacklightLevel>(BacklightScheduleLevelValue) ?? KeyboardBacklightLevel.Low;
+        set => WriteEnum<KeyboardBacklightLevel>(BacklightScheduleLevelValue, value);
     }
 
     /// <summary>

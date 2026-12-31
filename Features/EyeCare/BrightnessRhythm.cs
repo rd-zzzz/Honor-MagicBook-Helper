@@ -2,6 +2,15 @@ using System.Runtime.InteropServices;
 
 namespace HonorMagicBookHelper;
 
+internal enum NaturalLightStartFailure
+{
+    BrightnessUnavailable,
+    BrightnessOutOfRange,
+    PowerUnavailable,
+    BatterySaver,
+    BatteryTooLow
+}
+
 /// <summary>
 /// The "natural light" rhythm PC Manager calls 类自然光护眼: the backlight rises a few percent
 /// and falls back over a minute, so the panel never sits at one brightness for hours.
@@ -13,10 +22,10 @@ namespace HonorMagicBookHelper;
 /// </summary>
 internal sealed class BrightnessRhythm : IDisposable
 {
-    private const int Minimum = 53;
-    private const int Maximum = 93;
-    private const int MaxRise = 5;
-    private const int MinBatteryPercent = 60;
+    internal const int Minimum = 53;
+    internal const int Maximum = 93;
+    internal const int MaxRise = 5;
+    internal const int MinBatteryPercent = 60;
     private const int CycleSeconds = 60;
 
     /// <summary>
@@ -50,28 +59,72 @@ internal sealed class BrightnessRhythm : IDisposable
         get { lock (_gate) return _active; }
     }
 
-    internal void Start()
+    internal static NaturalLightStartFailure? EvaluateStartCondition(
+        int? brightness, bool powerAvailable, bool batterySaver, bool onAc, int batteryPercent)
     {
+        if (brightness is not { } level)
+            return NaturalLightStartFailure.BrightnessUnavailable;
+        if (level < Minimum || level >= Maximum)
+            return NaturalLightStartFailure.BrightnessOutOfRange;
+        if (!powerAvailable)
+            return NaturalLightStartFailure.PowerUnavailable;
+        if (batterySaver)
+            return NaturalLightStartFailure.BatterySaver;
+        if (!onAc && batteryPercent is 255 or < MinBatteryPercent)
+            return NaturalLightStartFailure.BatteryTooLow;
+        return null;
+    }
+
+    internal void Start() => _ = Start(validateConditions: false, out _, out _);
+
+    internal bool Start(bool validateConditions, out NaturalLightStartFailure? failure, out int? brightness)
+    {
+        failure = null;
+        brightness = null;
         int generation;
         lock (_gate)
         {
-            if (_disposed || _active)
-                return;
+            if (_disposed)
+            {
+                failure = NaturalLightStartFailure.BrightnessUnavailable;
+                return false;
+            }
+            if (_active)
+                return true;
             generation = _generation;
         }
 
         // Read WMI brightness outside _gate so Stop/Dispose are never blocked by a slow provider.
-        var current = BrightnessController.Read();
-        if (current is not { } level)
+        brightness = BrightnessController.Read();
+        if (validateConditions)
         {
-            AppLog.Info("Brightness rhythm could not start: initial brightness read failed");
-            return;
+            var powerAvailable = GetSystemPowerStatus(out var status);
+            failure = EvaluateStartCondition(
+                brightness,
+                powerAvailable,
+                powerAvailable && (status.SystemStatus & 1) != 0,
+                powerAvailable && status.AcLineStatus == 1,
+                powerAvailable ? status.BatteryLifePercent : 255);
+            if (failure is not null)
+                return false;
+        }
+        if (brightness is not { } level)
+        {
+            if (!validateConditions)
+                AppLog.Info("Brightness rhythm could not start: initial brightness read failed");
+            failure = NaturalLightStartFailure.BrightnessUnavailable;
+            return false;
         }
 
         lock (_gate)
         {
-            if (_disposed || _active || generation != _generation)
-                return;
+            if (_disposed || generation != _generation)
+            {
+                failure = NaturalLightStartFailure.BrightnessUnavailable;
+                return false;
+            }
+            if (_active)
+                return true;
 
             _baseline = level;
             _written = level;
@@ -81,6 +134,7 @@ internal sealed class BrightnessRhythm : IDisposable
             _active = true;
             _timer.Change(0, Timeout.Infinite);
             AppLog.Info($"Brightness rhythm started at {level} %");
+            return true;
         }
     }
 

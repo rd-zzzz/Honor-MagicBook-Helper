@@ -25,9 +25,9 @@ internal static class EyeCareMenu
             () => _ = eyeCare.SetNaturalLightAsync(!HardwareSettings.EyeCareNaturalLight),
             @checked: HardwareSettings.EyeCareNaturalLight,
             tooltip: L.T(
-                "Подсветка слегка плавает. Работает от сети или при заряде выше 60 %.",
-                "The backlight drifts slightly. Active on AC power or above 60 % battery.",
-                "背光轻微起伏。接通电源或电量高于 60% 时生效。"));
+                "Подсветка слегка плавает при яркости 53–92 % от сети или при заряде от 60 %.",
+                "The backlight drifts slightly at 53–92% brightness on AC or 60%+ battery.",
+                "亮度 53%–92% 且接通电源或电量 60% 以上时背光轻微起伏。"));
 
         var temperature = menu.AddSubMenu(
             L.T("Цветовая температура", "Colour temperature", "色温"));

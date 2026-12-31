@@ -440,9 +440,9 @@ internal sealed class EyeCarePage : ControlPanelPage
         var hint = new Label
         {
             Text = L.T(
-                "Работает от сети или при заряде выше 60 %.",
-                "Active on AC power or above 60 % battery.",
-                "接通电源或电量高于 60% 时生效。"),
+                "Работает при яркости 53–92 % от сети или при заряде от 60 %.",
+                "Active at 53–92% brightness on AC or at least 60% battery.",
+                "亮度 53%–92% 且接通电源或电量 60% 以上生效。"),
             Font = AppTheme.LegendFont,
             ForeColor = AppTheme.Muted,
             BackColor = AppTheme.Card,

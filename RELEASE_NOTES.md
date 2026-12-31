@@ -6,6 +6,7 @@ Added:
 - Added a unified read/write hardware capability snapshot (separate from the legacy 16-field sensor snapshot) that tracks model/BIOS fingerprint invalidation, requires matching fresh sensor and capability timestamps for automatic high performance activation, allows exit on unplug, low battery or suspend using the last valid capability record, keeps transient failures retryable, and separates BIOS `0x0E04` reads from `0x0F04` writes.
 - Added event-driven magnetic camera notifications (connected, lens orientation, privacy-off reminder, and confirmed storage) by correlating recent WMI events with the same camera interface without opening the camera or altering privacy settings.
 - Added internal-panel EDID chromaticity with checksum and coordinate validation as a fallback (marked approximate) when factory calibration tables and `HonorNative.icc` are absent, keeping BIOS ICC restore available.
+- Added 2026 33-byte touchpad support (`VID_347D:7853`, e.g. `ACPI\BLTP785`) using `HidD_SetOutputReport` for edge/corner gestures while keeping `WriteFile`, press sensitivity, and vibration strength limited to 9-byte force pads.
 
 Changed:
 
@@ -21,6 +22,8 @@ Changed:
 Fixed:
 
 - Driver catalog matching excludes numeric GPU, display and PCI specifications from board matches and no longer misreads `MRA-XXX` placeholders as verified series templates, rejects sibling board-code mismatches behind shared marketing names (such as `MRA-W5651` vs `MRA-W56510`), rejects conflicting CPU models and marketing-only placeholder matches, and isolates Intel, AMD, and Snapdragon platforms as well as conflicting model years without relaxing `MRA` prefix matching. `BRN-H56` / `BRN-H76` matching remains unchanged.
+- Natural light now validates brightness readability, the 53–92% range, battery saver, and AC/60%+ power conditions when enabled interactively, rolling back to off with the real reason instead of reporting applied. Startup and resume keep retrying without erasing saved preferences.
+- Keyboard backlight schedule level now preserves and honors **Off** alongside Weak/Strong in both the Keyboard page and the tray submenu instead of normalizing it to Weak.
 
 ## Honor MagicBook Helper 3.2.5
 

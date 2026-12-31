@@ -29,6 +29,53 @@ internal static partial class VerifyMain
         AssertEqual(BrightnessRhythm.ComputeTarget(70, 0), 70, "plateau start is baseline 70");
         AssertEqual(BrightnessRhythm.ComputeTarget(70, 40), 75, "peak at 40s is baseline+5");
         AssertEqual(BrightnessRhythm.ComputeTarget(70, 60), 70, "cycle end returns to baseline 70");
+
+        // Natural light start validation enforces 53-92% brightness and power prerequisites.
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(null, powerAvailable: true, batterySaver: false, onAc: true, batteryPercent: 100),
+            (NaturalLightStartFailure?)NaturalLightStartFailure.BrightnessUnavailable,
+            "Unreadable brightness fails natural light start");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(52, powerAvailable: true, batterySaver: false, onAc: true, batteryPercent: 100),
+            (NaturalLightStartFailure?)NaturalLightStartFailure.BrightnessOutOfRange,
+            "52% brightness is below natural light range");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(53, powerAvailable: true, batterySaver: false, onAc: true, batteryPercent: 100),
+            (NaturalLightStartFailure?)null,
+            "53% brightness on AC satisfies natural light start");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(92, powerAvailable: true, batterySaver: false, onAc: false, batteryPercent: 60),
+            (NaturalLightStartFailure?)null,
+            "92% brightness at 60% battery satisfies natural light start");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(93, powerAvailable: true, batterySaver: false, onAc: true, batteryPercent: 100),
+            (NaturalLightStartFailure?)NaturalLightStartFailure.BrightnessOutOfRange,
+            "93% brightness is above natural light range");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(70, powerAvailable: false, batterySaver: false, onAc: true, batteryPercent: 100),
+            (NaturalLightStartFailure?)NaturalLightStartFailure.PowerUnavailable,
+            "Unavailable power status fails natural light start");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(70, powerAvailable: true, batterySaver: true, onAc: true, batteryPercent: 100),
+            (NaturalLightStartFailure?)NaturalLightStartFailure.BatterySaver,
+            "Battery saver blocks natural light start");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(70, powerAvailable: true, batterySaver: false, onAc: false, batteryPercent: 59),
+            (NaturalLightStartFailure?)NaturalLightStartFailure.BatteryTooLow,
+            "59% battery on DC blocks natural light start");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(70, powerAvailable: true, batterySaver: false, onAc: false, batteryPercent: 255),
+            (NaturalLightStartFailure?)NaturalLightStartFailure.BatteryTooLow,
+            "Unknown battery percent on DC blocks natural light start");
+        AssertEqual(
+            BrightnessRhythm.EvaluateStartCondition(70, powerAvailable: true, batterySaver: false, onAc: true, batteryPercent: 20),
+            (NaturalLightStartFailure?)null,
+            "AC power allows natural light start even at 20% battery");
+        var outOfRangeText = EyeCareService.DescribeNaturalLightFailure(NaturalLightStartFailure.BrightnessOutOfRange, 40);
+        Assert(outOfRangeText.Contains("40", StringComparison.Ordinal)
+            && outOfRangeText.Contains("53", StringComparison.Ordinal)
+            && outOfRangeText.Contains("92", StringComparison.Ordinal),
+            "Out-of-range natural light message names current level and 53-92 range");
     }
 
     private static void VerifyProbeOrdering()

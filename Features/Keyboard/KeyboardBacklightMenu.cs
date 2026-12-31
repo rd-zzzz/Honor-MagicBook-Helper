@@ -128,9 +128,6 @@ internal static class KeyboardBacklightMenu
         var scheduleLevel = HardwareSettings.BacklightScheduleLevel;
         foreach (var (value, ru, en, zh) in Levels)
         {
-            if (value == KeyboardBacklightLevel.Off)
-                continue;
-
             levelSub.AddItem(
                 L.T(ru, en, zh),
                 async () =>

@@ -1019,17 +1019,17 @@ internal sealed class ControlPanelForm : Form
     private Action? _pendingAcPerformanceCallback;
     private Action? _replayStartupRestoreCallback;
 
-    private Func<bool, Task<PerformanceReadiness>>? _preparePerformance;
+    private Func<PerformanceProbeIntent, Task<PerformanceReadiness>>? _preparePerformance;
 
-    internal async Task<PerformanceReadiness> PreparePerformanceAsync(bool automatic)
+    internal async Task<PerformanceReadiness> PreparePerformanceAsync(PerformanceProbeIntent intent)
     {
         if (_preparePerformance is null || IsDisposed || IsSliding)
             return PerformanceReadiness.Superseded;
-        var result = await _preparePerformance(automatic);
+        var result = await _preparePerformance(intent);
         return IsDisposed || IsSliding ? PerformanceReadiness.Superseded : result;
     }
 
-    internal void SetPowerCallbacks(Func<bool, Task<PerformanceReadiness>> preparePerformance,
+    internal void SetPowerCallbacks(Func<PerformanceProbeIntent, Task<PerformanceReadiness>> preparePerformance,
         Action pendingAcPerformance, Action replayStartupRestore)
     {
         _preparePerformance = preparePerformance;

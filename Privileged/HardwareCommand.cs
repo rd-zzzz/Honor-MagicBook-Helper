@@ -12,6 +12,7 @@ internal enum HardwareApplyOutcome
     Applied,
     Declined,
     Busy,
+    PerformanceRejected,
     Failed
 }
 
@@ -139,6 +140,10 @@ internal static class HardwareCommand
             PrivilegedHardware.NoteElevationDeclined();
             return (HardwareApplyOutcome.Declined, null);
         }
+        catch (PerformanceRejectedException exception)
+        {
+            return (HardwareApplyOutcome.PerformanceRejected, exception.Message);
+        }
         catch (ElevationHandledException)
         {
             // The elevated instance has already shown the reason for the refusal itself.
@@ -181,6 +186,7 @@ internal static class HardwareCommand
             AppLog.Error($"Elevated command {argument} did not finish in time");
             return false;
         }
+        PrivilegedHardware.CheckElevatedPerformanceResult(argument, process.ExitCode);
         return process.ExitCode == 0;
     }
 }

@@ -2,7 +2,7 @@ using System.Windows.Forms;
 
 namespace HonorMagicBookHelper;
 
-internal enum PerformanceApplyKind { Applied, PowerModeSyncFailed, ConditionsChanged, Rejected }
+internal enum PerformanceApplyKind { Applied, WindowsOnly, PowerModeSyncFailed, ConditionsChanged, Rejected }
 
 internal readonly record struct PerformanceApplyResult(
     PerformanceApplyKind Kind,
@@ -24,7 +24,7 @@ internal static class PerformanceApplyService
         bool manual,
         Action notifyPerformanceModeChanged,
         Action requestReadback,
-        Func<bool, Task<PerformanceReadiness>> preparePerformance,
+        Func<PerformanceProbeIntent, Task<PerformanceReadiness>> preparePerformance,
         Func<bool> pageAlive)
     {
         if (!await _performanceGate.WaitAsync(0))
@@ -32,12 +32,26 @@ internal static class PerformanceApplyService
 
         try
         {
+            var startPerformanceGen = HardwareSettings.PerformancePreferenceGeneration;
+            var startAutoGen = HardwareSettings.AutoPowerModeGeneration;
+            var startLine = SystemInformation.PowerStatus.PowerLineStatus;
+            bool StillCurrent() => pageAlive()
+                && startLine == SystemInformation.PowerStatus.PowerLineStatus
+                && startPerformanceGen == HardwareSettings.PerformancePreferenceGeneration
+                && startAutoGen == HardwareSettings.AutoPowerModeGeneration
+                && (manual || WindowsPowerModeService.ShouldCommitAutoSwitch(
+                    startAutoGen, HardwareSettings.AutoPowerModeGeneration,
+                    HardwareSettings.WindowsPowerModeAutoSwitch, targetWindowsMode,
+                    WindowsPowerModeService.ResolveTargetForPowerLine(
+                        HardwareSettings.WindowsPowerModeAutoSwitch, SystemInformation.PowerStatus.PowerLineStatus,
+                        HardwareSettings.WindowsPowerModeOnBattery, HardwareSettings.WindowsPowerModeOnAc)));
+
             var preflight = await ResolveBeforeBiosWriteAsync(
                 enablePerformance,
                 targetWindowsMode,
                 manual,
                 preparePerformance,
-                pageAlive,
+                StillCurrent,
                 () => DeviceState.Read().Capabilities,
                 () => HardwareSettings.HunterModeActive,
                 () => PerformanceModePolicy.CanEnable(out var r) ? (true, string.Empty) : (false, r),
@@ -46,8 +60,6 @@ internal static class PerformanceApplyService
             if (preflight is not null)
                 return preflight.Value;
 
-            var startPerformanceGen = HardwareSettings.PerformancePreferenceGeneration;
-            var startAutoGen = HardwareSettings.AutoPowerModeGeneration;
             if (enablePerformance)
                 WindowsPowerModeService.RememberCurrentBeforePerformance();
 
@@ -123,10 +135,15 @@ internal static class PerformanceApplyService
                         PowerModeSyncError());
             }
 
-            if (enablePerformance && outcome != HardwareApplyOutcome.Busy && !HardwareSettings.PerformanceModeActive)
+            if (enablePerformance && outcome != HardwareApplyOutcome.Busy && !HardwareSettings.PerformanceModeActive
+                && startPerformanceGen == HardwareSettings.PerformancePreferenceGeneration
+                && startAutoGen == HardwareSettings.AutoPowerModeGeneration)
                 HardwareSettings.WindowsPowerModeBeforePerformance = null;
 
-            return new PerformanceApplyResult(PerformanceApplyKind.Rejected, outcome, error);
+            return ResolveAfterBiosFailure(outcome, error, targetWindowsMode, StillCurrent,
+                () => HardwareSettings.HunterModeActive, () => PerformanceModePolicy.CanEnable(out _),
+                overlay => WindowsPowerModeService.TrySetOverlayIfBalanced(overlay, trigger),
+                notifyPerformanceModeChanged);
         }
         finally
         {
@@ -134,11 +151,32 @@ internal static class PerformanceApplyService
         }
     }
 
+    internal static PerformanceApplyResult ResolveAfterBiosFailure(
+        HardwareApplyOutcome outcome, string? error, WindowsPowerMode? target,
+        Func<bool> stillCurrent, Func<bool> readHunter, Func<bool> canEnable,
+        Func<WindowsPowerMode, bool> applyOverlay, Action notify)
+    {
+        if (outcome == HardwareApplyOutcome.PerformanceRejected && target is { } overlay && stillCurrent()
+            && PerformanceModePolicy.CanApplyOverlayFallback(overlay, readHunter(), canEnable())
+            && applyOverlay(overlay))
+        {
+            notify();
+            return new PerformanceApplyResult(PerformanceApplyKind.WindowsOnly, outcome, error);
+        }
+
+        return new PerformanceApplyResult(PerformanceApplyKind.Rejected, outcome, error);
+    }
+
+    internal static string WindowsOnlyMessage() => L.T(
+        "Изменён только режим питания Windows.",
+        "Only the Windows power mode was applied.",
+        "仅应用了 Windows 电源模式。");
+
     internal static async Task<PerformanceApplyResult?> ResolveBeforeBiosWriteAsync(
         bool enablePerformance,
         WindowsPowerMode? targetWindowsMode,
         bool manual,
-        Func<bool, Task<PerformanceReadiness>> preparePerformance,
+        Func<PerformanceProbeIntent, Task<PerformanceReadiness>> preparePerformance,
         Func<bool> pageAlive,
         Func<HardwareCapabilities?> readCapabilities,
         Func<bool> readHunter,
@@ -146,7 +184,9 @@ internal static class PerformanceApplyService
         Func<WindowsPowerMode, bool> applyOverlay,
         Action notifyPerformanceModeChanged)
     {
-        var readiness = await preparePerformance(!manual);
+        var intent = manual ? PerformanceProbeIntent.Interactive
+            : enablePerformance ? PerformanceProbeIntent.AutomaticEnable : PerformanceProbeIntent.AutomaticExit;
+        var readiness = await preparePerformance(intent);
         if (!pageAlive() || readiness == PerformanceReadiness.Superseded)
             return new PerformanceApplyResult(PerformanceApplyKind.ConditionsChanged, HardwareApplyOutcome.Failed, null);
 
@@ -158,6 +198,8 @@ internal static class PerformanceApplyService
                 && applyOverlay(overlay))
             {
                 notifyPerformanceModeChanged();
+                return new PerformanceApplyResult(PerformanceApplyKind.WindowsOnly, HardwareApplyOutcome.Failed,
+                    PowerUnlockController.WriteUnavailableError(capabilities));
             }
             return new PerformanceApplyResult(
                 PerformanceApplyKind.Rejected,

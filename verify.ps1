@@ -122,6 +122,8 @@ internal static class VerifyMain
         Run("OverviewReadAndScheduleRecovery", VerifyOverviewReadAndScheduleRecovery);
         Run("Overview.TouchscreenShortcut", () => VerifyTouchscreenTileReplacement().GetAwaiter().GetResult());
         Run("Performance.PowerUnlockCommand", VerifyPowerUnlockCommand);
+        Run("Performance.FirmwareRejection", VerifyPerformanceRejection);
+        Run("WakeRecovery.CommandResults", VerifyWakeCommandResults);
         Run("Performance.Rollback", VerifyPerformanceRollback);
         Run("DriverUpdateService.BrnH56CatalogAndOutcomes", VerifyBrnH56CatalogAndOutcomes);
         Run("DriverTransferService.ProgressAndState", VerifyDriverTransferProgressAndState);
@@ -5432,6 +5434,122 @@ internal static class VerifyMain
             "invalid input does not write hardware or preferences and still attempts registration");
     }
 
+    private static void VerifyPerformanceRejection()
+    {
+        const string argument = PrivilegedHardware.PowerUnlockTaskArgument;
+        const string elevated = PrivilegedHardware.PowerUnlockElevationArgument;
+        var writes = 0;
+        var registrations = 0;
+        var operations = new Program.PowerUnlockOperations(
+            _ => { writes++; throw new PerformanceRejectedException("firmware refused"); },
+            _ => throw new Exception("refusal must not persist manual preferences"), () => registrations++);
+        var code = Program.RunCommand([elevated, "true"], operations);
+        Assert(code == PerformanceRejectedException.ExitCode && writes == 1 && registrations == 1,
+            "UAC returns a dedicated refusal and still registers once");
+
+        bool Decode(Elevation elevation) =>
+            PrivilegedHardware.DecodeCommandResult(argument, ["id", code.ToString(), "refused"], elevation);
+
+        foreach (var uac in new[] { false, true })
+        {
+            var calls = 0;
+            var (outcome, error) = HardwareCommand.ApplyInlineAsync(() =>
+            {
+                calls++;
+                if (uac)
+                    PrivilegedHardware.CheckElevatedPerformanceResult(elevated, code);
+                return Task.FromResult(Decode(Elevation.Interactive));
+            }, elevated, "true").GetAwaiter().GetResult();
+            Assert(calls == 1 && outcome == HardwareApplyOutcome.PerformanceRejected && !string.IsNullOrEmpty(error),
+                "both transports preserve explicit refusal without repeating the write");
+            foreach (var target in new WindowsPowerMode?[] { null, WindowsPowerMode.BestPerformance, WindowsPowerMode.Balanced })
+            foreach (var current in new[] { true, false })
+            foreach (var hunter in new[] { true, false })
+            foreach (var allowed in new[] { true, false })
+            foreach (var success in new[] { true, false })
+            {
+                var overlays = 0;
+                var notifications = 0;
+                var result = PerformanceApplyService.ResolveAfterBiosFailure(outcome, error, target,
+                    () => current, () => hunter, () => allowed,
+                    m => { Assert(m == target, "original overlay target"); overlays++; return success; },
+                    () => notifications++);
+                var attempt = current && target.HasValue && (target != WindowsPowerMode.BestPerformance || (!hunter && allowed));
+                Assert(overlays == (attempt ? 1 : 0) && notifications == (attempt && success ? 1 : 0)
+                    && result.Kind == (attempt && success ? PerformanceApplyKind.WindowsOnly : PerformanceApplyKind.Rejected)
+                    && result.Outcome == HardwareApplyOutcome.PerformanceRejected,
+                    "only an allowed, current Windows request can fall back and BIOS remains rejected");
+            }
+        }
+
+        foreach (var failure in new[] { HardwareApplyOutcome.Busy, HardwareApplyOutcome.Failed, HardwareApplyOutcome.Declined })
+        {
+            var result = PerformanceApplyService.ResolveAfterBiosFailure(failure, null, WindowsPowerMode.BestPerformance,
+                () => true, () => false, () => true, _ => throw new Exception("unexpected overlay"),
+                () => throw new Exception("unexpected notification"));
+            Assert(result.Kind == PerformanceApplyKind.Rejected && result.Outcome == failure,
+                "busy, unconfirmed, cancelled and generic failures cannot impersonate a refusal");
+        }
+
+        foreach (var current in new[] { true, false })
+        {
+            var overlays = 0;
+            var attempts = 0;
+            PerformanceModePolicy.ExecuteAutoBestPerformanceAsync(
+                () => false, () => true, () => PowerLineStatus.Online, () => false, () => WindowsPowerMode.Balanced,
+                _ => { }, _ => overlays++, () => throw new Exception("unexpected sync"), false,
+                () => Task.FromResult(PerformanceReadiness.Ready), () => attempts == 0 || current,
+                () => PerformanceModePolicy.TryAutomaticBiosChangeAsync(() =>
+                {
+                    attempts++;
+                    return Task.FromResult(Decode(Elevation.AutomaticPower));
+                })).GetAwaiter().GetResult();
+            Assert(attempts == 1 && overlays == (current ? 1 : 0),
+                "auto refusal rechecks the generation before setting Windows mode");
+        }
+
+        foreach (var failure in new Exception[] { new HardwareCommandBusyException("busy"),
+            new HardwareCommandUnconfirmedException("unknown"), new PrivilegedCommandException("generic") })
+        {
+            try
+            {
+                PerformanceModePolicy.TryAutomaticBiosChangeAsync(() => Task.FromException<bool>(failure))
+                    .GetAwaiter().GetResult();
+                throw new Exception("unexpected automatic fallback");
+            }
+            catch (Exception exception) when (ReferenceEquals(exception, failure)) { }
+        }
+    }
+
+    private static void VerifyWakeCommandResults()
+    {
+        Assert(!PrivilegedHardware.ResolveMissingResult(Elevation.Recovery, withdrawn: true),
+            "atomically withdrawn wake command can retry");
+        Assert(!PrivilegedHardware.ResolveMissingResult(Elevation.Never, withdrawn: false),
+            "ordinary silent reads retain their best-effort contract");
+        foreach (var elevation in new[] { Elevation.Recovery, Elevation.AutomaticPower, Elevation.Interactive })
+        foreach (var result in new string[]?[] { null, ["id"], ["id", "unexpected"] })
+        {
+            try
+            {
+                PrivilegedHardware.DecodeCommandResult("wake", result, elevation);
+                throw new Exception("unknown command result must not be retryable");
+            }
+            catch (HardwareCommandUnconfirmedException)
+            {
+                var outcome = WakeAttemptOutcome.Unconfirmed;
+                var timers = 0;
+                var recovery = WakeRecoveryPolicy.FinishBacklightAsync(outcome, () => timers++,
+                    () => throw new Exception("unconfirmed write repeated")).GetAwaiter().GetResult();
+                Assert(!WakeRecoveryPolicy.ShouldContinueAttempts(0, 3, outcome, true, false)
+                    && recovery == WakePowerRecovery.WindowsOnly && timers == 1,
+                    "missing result after pickup stops retries and allows only timer and overlay");
+            }
+        }
+        Assert(PrivilegedHardware.DecodeCommandResult("wake", ["id", "0"], Elevation.Recovery),
+            "confirmed wake result is still successful");
+    }
+
     private static void VerifyPerformanceRollback()
     {
         var active = true;
@@ -6575,13 +6693,22 @@ internal static class VerifyMain
         PerformanceReadiness Prepare(bool automatic, params HardwareCapabilities?[] results)
         {
             reads = 0;
-            return PerformanceProbePolicy.PrepareAsync(automatic, () => cache, () => current,
+            return PerformanceProbePolicy.PrepareAsync(automatic ? PerformanceProbeIntent.AutomaticEnable : PerformanceProbeIntent.Interactive, () => cache, () => current,
                 () =>
                 {
                     cache = results[reads++];
                     return Task.FromResult(cache is not null);
                 }, automatic ? () => Task.CompletedTask : null).GetAwaiter().GetResult();
         }
+        PerformanceReadiness Exit(HardwareCapabilities data, bool tasks) =>
+            PerformanceProbePolicy.PrepareAsync(PerformanceProbeIntent.AutomaticExit, () => data, () => true,
+                () => throw new Exception("unexpected refresh"), null, () => tasks).GetAwaiter().GetResult();
+        Assert(Exit(mraStale, true) == PerformanceReadiness.Ready,
+            "an automatic exit need not wait for a stale snapshot refresh");
+        Assert(Exit(mraRejected, true) == PerformanceReadiness.Unsupported,
+            "an urgent exit cannot bypass explicit refusal");
+        Assert(Exit(mraDown, false) == PerformanceReadiness.Unavailable,
+            "a missing task cannot turn an unavailable automatic exit into interactive repair");
         foreach (var initial in new HardwareCapabilities?[] { null, brnFresh, mraStale, legacyVerifiedFresh with { IsFresh = false } })
         {
             cache = initial;
@@ -6598,7 +6725,7 @@ internal static class VerifyMain
             Assert(Prepare(false) == PerformanceReadiness.Unsupported && reads == 0, "never probe a rejected write");
         }
         cache = mraDown;
-        var changed = PerformanceProbePolicy.PrepareAsync(false, () => cache, () => current,
+        var changed = PerformanceProbePolicy.PrepareAsync(PerformanceProbeIntent.Interactive, () => cache, () => current,
             () => { current = false; cache = mraCaps; return Task.FromResult(true); }, null).GetAwaiter().GetResult();
         Assert(changed == PerformanceReadiness.Superseded, "power, preference, HUNTER or wake change cancels pending write");
 
@@ -6611,7 +6738,7 @@ internal static class VerifyMain
             noTaskRefreshes = 0;
             noTaskDelays = 0;
             cache = initial;
-            return PerformanceProbePolicy.PrepareAsync(requireFresh, () => cache, () => true,
+            return PerformanceProbePolicy.PrepareAsync(requireFresh ? PerformanceProbeIntent.AutomaticEnable : PerformanceProbeIntent.Interactive, () => cache, () => true,
                 () => { noTaskRefreshes++; return Task.FromResult(false); },
                 () => { noTaskDelays++; return Task.CompletedTask; },
                 () => tasksReady).GetAwaiter().GetResult();
@@ -6630,7 +6757,7 @@ internal static class VerifyMain
         noTaskRefreshes = 0;
         noTaskDelays = 0;
         cache = mraDown;
-        var droppedBeforeDelay = PerformanceProbePolicy.PrepareAsync(true, () => cache, () => true,
+        var droppedBeforeDelay = PerformanceProbePolicy.PrepareAsync(PerformanceProbeIntent.AutomaticEnable, () => cache, () => true,
             () => { noTaskRefreshes++; tasksReady = false; return Task.FromResult(false); },
             () => { noTaskDelays++; return Task.CompletedTask; },
             () => tasksReady).GetAwaiter().GetResult();
@@ -6640,7 +6767,7 @@ internal static class VerifyMain
         tasksReady = true;
         noTaskRefreshes = 0;
         noTaskDelays = 0;
-        var droppedDuringDelay = PerformanceProbePolicy.PrepareAsync(true, () => cache, () => true,
+        var droppedDuringDelay = PerformanceProbePolicy.PrepareAsync(PerformanceProbeIntent.AutomaticEnable, () => cache, () => true,
             () => { noTaskRefreshes++; return Task.FromResult(false); },
             () => { noTaskDelays++; tasksReady = false; return Task.CompletedTask; },
             () => tasksReady).GetAwaiter().GetResult();
@@ -6809,7 +6936,7 @@ internal static class VerifyMain
             _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
             () => mraDown, () => false, () => (true, string.Empty),
             m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfRes is { Kind: PerformanceApplyKind.Rejected }
+        Assert(pfRes is { Kind: PerformanceApplyKind.WindowsOnly }
             && pfOverlay == WindowsPowerMode.BestPerformance && pfNotified == 1,
             "manual Windows BestPerformance still applies overlay when BIOS retry stays Unavailable");
 
@@ -6828,19 +6955,29 @@ internal static class VerifyMain
             _ => Task.FromResult(PerformanceReadiness.Unavailable), () => true,
             () => mraDown, () => true, () => (false, "offline"),
             m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfBalHunter is { Kind: PerformanceApplyKind.Rejected }
+        Assert(pfBalHunter is { Kind: PerformanceApplyKind.WindowsOnly }
             && pfOverlay == WindowsPowerMode.Balanced && pfNotified == 1,
             "Balanced overlay fallback still applies during HUNTER or offline");
 
         pfOverlay = null; pfNotified = 0;
         var pfNoTask = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
             enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
-            automatic => PerformanceProbePolicy.PrepareAsync(automatic, () => mraDown, () => true,
+            intent => PerformanceProbePolicy.PrepareAsync(intent, () => mraDown, () => true,
                 () => Task.FromResult(false), null, () => false),
             () => true, () => mraDown, () => false, () => (true, string.Empty),
             m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
         Assert(pfNoTask is null && pfOverlay is null,
             "manual Unavailable without tasks clears preflight so UAC fallback can run");
+
+        var autoExit = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
+            enablePerformance: false, WindowsPowerMode.Balanced, manual: false,
+            intent => PerformanceProbePolicy.PrepareAsync(intent, () => mraDown, () => true,
+                () => throw new Exception("missing task"), null, () => false),
+            () => true, () => mraDown, () => false, () => (false, string.Empty),
+            m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
+        Assert(autoExit is { Kind: PerformanceApplyKind.WindowsOnly } && pfOverlay == WindowsPowerMode.Balanced
+            && pfNotified == 1, "panel automatic exit without a task stays independent of UAC repair");
+        pfOverlay = null; pfNotified = 0;
 
         var pfDead = PerformanceApplyService.ResolveBeforeBiosWriteAsync(
             enablePerformance: true, WindowsPowerMode.BestPerformance, manual: true,
@@ -6856,7 +6993,7 @@ internal static class VerifyMain
             _ => Task.FromResult(PerformanceReadiness.Unsupported), () => true,
             () => mraRejected, () => false, () => (true, string.Empty),
             m => { pfOverlay = m; return true; }, () => pfNotified++).GetAwaiter().GetResult();
-        Assert(pfRej is { Kind: PerformanceApplyKind.Rejected }
+        Assert(pfRej is { Kind: PerformanceApplyKind.WindowsOnly }
             && pfOverlay == WindowsPowerMode.BestPerformance && pfNotified == 1,
             "explicit BIOS rejection keeps manual Windows power mode working independently");
 

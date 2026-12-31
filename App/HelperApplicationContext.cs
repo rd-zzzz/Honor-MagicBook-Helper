@@ -394,7 +394,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         if (_disposed)
             return;
 
-        await ApplyAutoWindowsPowerModeAsync("startup", Elevation.Never);
+        await ApplyAutoWindowsPowerModeAsync("startup");
         if (_disposed)
             return;
 
@@ -551,7 +551,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             || HardwareSettings.HunterModeActive || HardwareSettings.PerformanceModeActive)
             return;
 
-        if (await PreparePerformanceAsync(requireFresh: true, retry: true) != PerformanceReadiness.Ready)
+        if (await PreparePerformanceAsync(PerformanceProbeIntent.AutomaticEnable, retry: true) != PerformanceReadiness.Ready)
             return;
 
         var canEnable = PerformanceModePolicy.CanEnable(out _);
@@ -894,7 +894,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             var resolvedIndex = pageKind is { } targetKind && form.PageIndex(targetKind) is >= 0 and var mapped
                 ? mapped
                 : pageIndex;
-            form.SetPowerCallbacks(automatic => PreparePerformanceAsync(requireFresh: automatic, retry: false),
+            form.SetPowerCallbacks(intent => PreparePerformanceAsync(intent, retry: false),
                 () => Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 1),
                 () =>
                 {
@@ -1483,7 +1483,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                                 {
                                     // The user pressed Fn+Space or changed the panel while this resume write
                                     // was in flight; silently write the user's chosen level back once.
-                                    if (await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Never)
+                                    if (await PrivilegedHardware.TryRunBacklightTaskAsync(userLevel, Elevation.Recovery)
                                         && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
                                         HardwareSettings.KeyboardBacklight = userLevel;
                                 }
@@ -1501,7 +1501,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                                     && _batteryProtection.DesiredResumeMode() is { } latestBattery
                                     && latestBattery != appliedBattery)
                                 {
-                                    if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(latestBattery)
+                                    if (await PrivilegedHardware.TryRunBatteryTaskSilentlyAsync(latestBattery, recovering: true)
                                         && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
                                     {
                                         HardwareSettings.BatteryProtection = latestBattery;
@@ -1522,7 +1522,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                                     && HardwareSettings.PreferredFnLock is { } userFnLock
                                     && userFnLock != appliedFnLock)
                                 {
-                                    if (await PrivilegedHardware.TryRunFnLockTaskAsync(userFnLock, Elevation.Never)
+                                    if (await PrivilegedHardware.TryRunFnLockTaskAsync(userFnLock, Elevation.Recovery)
                                         && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
                                         HardwareSettings.FnLock = userFnLock;
                                     fnLockChecked = true;
@@ -1566,7 +1566,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
             if (!_disposed && generation == Volatile.Read(ref _resumeGeneration))
             {
                 var windowsOnly = recovery == WakePowerRecovery.WindowsOnly;
-                await ApplyAutoWindowsPowerModeAsync("resume", Elevation.Never, overlayOnly: windowsOnly);
+                await ApplyAutoWindowsPowerModeAsync("resume", overlayOnly: windowsOnly);
                 if (!windowsOnly && !_disposed && generation == Volatile.Read(ref _resumeGeneration))
                     await RestoreManualPerformanceModeAsync("resume");
             }
@@ -2386,9 +2386,9 @@ internal sealed class HelperApplicationContext : ApplicationContext
     }
 
     private Task<PerformanceReadiness> PrepareInteractivePerformanceAsync()
-        => PreparePerformanceAsync(requireFresh: false, retry: false);
+        => PreparePerformanceAsync(PerformanceProbeIntent.Interactive, retry: false);
 
-    private async Task<PerformanceReadiness> PreparePerformanceAsync(bool requireFresh, bool retry)
+    private async Task<PerformanceReadiness> PreparePerformanceAsync(PerformanceProbeIntent intent, bool retry)
     {
         var wake = Volatile.Read(ref _resumeGeneration);
         var preference = HardwareSettings.PerformancePreferenceGeneration;
@@ -2400,12 +2400,12 @@ internal sealed class HelperApplicationContext : ApplicationContext
             && line == SystemInformation.PowerStatus.PowerLineStatus
             && !HardwareSettings.HunterModeActive;
 
-        var result = await PerformanceProbePolicy.PrepareAsync(requireFresh,
+        var result = await PerformanceProbePolicy.PrepareAsync(intent,
             () => DeviceState.Read().Capabilities, Current, RequestPerformanceProbeAsync,
             retry && PrivilegedHardware.AreTasksAvailable() ? () => Task.Delay(1500) : null,
             PrivilegedHardware.AreTasksAvailable);
         if (result != PerformanceReadiness.Ready)
-            AppLog.Info($"BIOS performance request skipped ({result}, requireFresh={requireFresh})");
+            AppLog.Info($"BIOS performance request skipped ({result}, intent={intent})");
         return result;
     }
 
@@ -2731,7 +2731,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     currentPowerLine,
                     PerformanceModePolicy.CanEnable(out _)))
             {
-                await ApplyAutoWindowsPowerModeAsync("power", Elevation.Never, previousPowerLine, exitAttempted);
+                await ApplyAutoWindowsPowerModeAsync("power", previousPowerLine, exitAttempted);
             }
             if (Interlocked.CompareExchange(ref _pendingManualPerformanceOnWake, 0, 0) == 1)
             {
@@ -2791,7 +2791,6 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
     private async Task ApplyAutoWindowsPowerModeAsync(
         string trigger,
-        Elevation elevation,
         PowerLineStatus? previousPowerLine = null,
         bool overlayOnly = false)
     {
@@ -2851,7 +2850,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                         RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
                     },
                     overlayOnly,
-                    () => PreparePerformanceAsync(requireFresh: true, retry: true),
+                    () => PreparePerformanceAsync(PerformanceProbeIntent.AutomaticEnable, retry: true),
                     () => !_disposed
                         && wake == Volatile.Read(ref _resumeGeneration)
                         && currentPowerLine == SystemInformation.PowerStatus.PowerLineStatus
@@ -2860,8 +2859,15 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     async () =>
                     {
                         WindowsPowerModeService.RememberCurrentBeforePerformance();
-                        if (!await PrivilegedHardware.TryRunPowerUnlockTaskAsync(true, elevation))
+                        if (!await PerformanceModePolicy.TryAutomaticBiosChangeAsync(
+                                () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(true, Elevation.AutomaticPower)))
+                        {
+                            if (!_disposed && wake == Volatile.Read(ref _resumeGeneration)
+                                && startAutoGeneration == HardwareSettings.AutoPowerModeGeneration
+                                && !HardwareSettings.PerformanceModeActive)
+                                HardwareSettings.WindowsPowerModeBeforePerformance = null;
                             return false;
+                        }
 
                         if (_disposed || wake != Volatile.Read(ref _resumeGeneration))
                             return true;
@@ -2904,9 +2910,10 @@ internal sealed class HelperApplicationContext : ApplicationContext
             }
 
             Interlocked.Exchange(ref _pendingAcPerformanceOnCharge, 0);
+            var disabledBios = false;
             if (HardwareSettings.PerformanceModeActive && !HardwareSettings.HunterModeActive)
             {
-                var readiness = await PreparePerformanceAsync(requireFresh: false, retry: true);
+                var readiness = await PreparePerformanceAsync(PerformanceProbeIntent.AutomaticExit, retry: true);
                 if (readiness == PerformanceReadiness.Superseded || _disposed
                     || wake != Volatile.Read(ref _resumeGeneration)
                     || startAutoGeneration != HardwareSettings.AutoPowerModeGeneration
@@ -2914,11 +2921,13 @@ internal sealed class HelperApplicationContext : ApplicationContext
                     || !WindowsPowerModeController.IsBalancedSchemeActive())
                     return;
                 if (readiness == PerformanceReadiness.Ready && HardwareSettings.PerformanceModeActive
-                    && await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, elevation))
+                    && await PerformanceModePolicy.TryAutomaticBiosChangeAsync(
+                        () => PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, Elevation.AutomaticPower)))
                 {
                     if (_disposed || wake != Volatile.Read(ref _resumeGeneration))
                         return;
                     HardwareSettings.PerformanceModeActive = false;
+                    disabledBios = true;
                 }
                 if (_disposed || wake != Volatile.Read(ref _resumeGeneration))
                     return;
@@ -2929,15 +2938,19 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 SystemInformation.PowerStatus.PowerLineStatus,
                 HardwareSettings.WindowsPowerModeOnBattery,
                 HardwareSettings.WindowsPowerModeOnAc);
-            if (!WindowsPowerModeService.ShouldCommitAutoSwitch(
+            if (currentPowerLine != SystemInformation.PowerStatus.PowerLineStatus
+                || !WindowsPowerModeService.ShouldCommitAutoSwitch(
                     startAutoGeneration,
                     HardwareSettings.AutoPowerModeGeneration,
                     HardwareSettings.WindowsPowerModeAutoSwitch,
                     target,
                     latestDisableTarget))
             {
-                _ = WindowsPowerModeService.SyncForPerformanceMode(false, trigger);
-                RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+                if (disabledBios)
+                {
+                    _ = WindowsPowerModeService.SyncForPerformanceMode(false, trigger);
+                    RefreshPerformanceUiOnUiThread(clearPendingAutoAc: false);
+                }
                 return;
             }
 
@@ -3087,7 +3100,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
 
         try
         {
-            if (await PreparePerformanceAsync(requireFresh: false, retry: !suspending) != PerformanceReadiness.Ready
+            if (await PreparePerformanceAsync(PerformanceProbeIntent.AutomaticExit, retry: !suspending) != PerformanceReadiness.Ready
                 || !HardwareSettings.PerformanceModeActive || (!suspending && PerformanceModePolicy.CanEnable(out _)))
                 return;
             if (!await PrivilegedHardware.TryRunPowerUnlockTaskAsync(false, elevation))

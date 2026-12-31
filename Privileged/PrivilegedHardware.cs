@@ -15,6 +15,12 @@ internal enum Elevation
     /// <summary>The command goes only through the task: a human did not initiate it.</summary>
     Never,
 
+    // Silent wake writes may retry only when the command definitely did not run.
+    Recovery,
+
+    // A busy or unconfirmed command cannot authorize an automatic overlay fallback.
+    AutomaticPower,
+
     /// <summary>
     /// The prompt is allowed until a human declines it in this session: otherwise
     /// repeated interactive-fallback actions would show the UAC window again and again.
@@ -683,8 +689,8 @@ internal static class PrivilegedHardware
     /// so a UAC window is unacceptable there: without an installed background task
     /// the command simply does not run.
     /// </summary>
-    internal static Task<bool> TryRunBatteryTaskSilentlyAsync(BatteryProtectionMode mode)
-        => Task.Run(() => TryRunTask(Elevation.Never, "--apply-battery-mode", mode.ToString()));
+    internal static Task<bool> TryRunBatteryTaskSilentlyAsync(BatteryProtectionMode mode, bool recovering = false)
+        => Task.Run(() => TryRunTask(recovering ? Elevation.Recovery : Elevation.Never, "--apply-battery-mode", mode.ToString()));
 
     internal static Task<bool> TryRunBatteryThresholdsSilentlyAsync(int start, int end)
         => Task.Run(() => TryRunTask(Elevation.Never, BatteryThresholdsArgument, $"{start},{end}"));
@@ -710,7 +716,7 @@ internal static class PrivilegedHardware
         var payload = fnLockMode is { } fnLock
             ? $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")},{fnLock}"
             : $"{(level.HasValue ? level.Value.ToString() : "none")},{seconds},{(batteryMode.HasValue ? batteryMode.Value.ToString() : "none")}";
-        return Task.Run(() => TryRunTask(Elevation.Never, ResumeStateArgument, payload));
+        return Task.Run(() => TryRunTask(Elevation.Recovery, ResumeStateArgument, payload));
     }
 
     /// <summary>Raised when a silent sensor reconciliation finishes with fresh hardware state.</summary>
@@ -849,8 +855,9 @@ internal static class PrivilegedHardware
         catch (Exception exception)
         {
             AppLog.Error($"Privileged hardware command failed: {argument} {value}", exception);
-            HardwareSettings.HardwareCommandResult = string.Join(CommandSeparator, requestId, 1, exception.Message);
-            return 1;
+            var code = exception is PerformanceRejectedException ? PerformanceRejectedException.ExitCode : 1;
+            HardwareSettings.HardwareCommandResult = string.Join(CommandSeparator, requestId, code, exception.Message);
+            return code;
         }
         finally
         {
@@ -1168,9 +1175,11 @@ internal static class PrivilegedHardware
 
     /// <summary>
     /// Hands the command to the background task and waits for its outcome. true - the command was executed;
-    /// false - the task is unavailable or did not respond. If the privileged
+    /// false - the task is unavailable or the command was withdrawn. Silent reads can
+    /// also return false on timeout. Recovery and automatic power writes propagate
+    /// unknown outcomes so callers cannot mistake them for permission to retry. If the privileged
     /// instance executed the command but the hardware rejected it, throws
-    /// <see cref="PrivilegedCommandException"/>: there is no point repeating it via UAC.
+    /// <see cref="PrivilegedCommandException"/> or <see cref="PerformanceRejectedException"/>.
     ///
     /// The PendingHardwareCommand slot is a single registry value, not a queue,
     /// so our command is never written over someone else's: before writing,
@@ -1232,16 +1241,7 @@ internal static class PrivilegedHardware
 
                 if (!WaitForPickup(command, elevation))
                 {
-                    if (elevation == Elevation.Interactive)
-                    {
-                        // Decision 0.1 (A): do not fall back to UAC after task.Run. Still report
-                        // the exact state so an unpicked cancelled command does not say "may still be applying".
-                        var clearedOwn = ReleasePendingCommand(requestId);
-                        throw new HardwareCommandUnconfirmedException(clearedOwn
-                            ? NotPickedUpCommandMessage()
-                            : UnconfirmedCommandMessage());
-                    }
-                    return false;
+                    return ResolveMissingResult(elevation, ReleasePendingCommand(requestId));
                 }
             }
             catch (HardwareCommandBusyException)
@@ -1264,9 +1264,9 @@ internal static class PrivilegedHardware
             {
                 _tasksVerified = false;
                 AppLog.Error($"Could not run privileged hardware command: {argument} {value}", exception);
-                if (taskStarted && elevation == Elevation.Interactive)
-                    throw new HardwareCommandUnconfirmedException(UnconfirmedCommandMessage());
-                if (!taskStarted && CanElevate(elevation))
+                if (taskStarted)
+                    return ResolveMissingResult(elevation, withdrawn: false);
+                if (CanElevate(elevation))
                 {
                     ReleasePendingCommand(requestId);
                     return RunElevatedAndInstall(argument, value);
@@ -1282,7 +1282,16 @@ internal static class PrivilegedHardware
                 Release(service);
             }
 
-            return WaitForResult(requestId, argument, elevation, resultTimeoutMilliseconds);
+            try
+            {
+                return WaitForResult(requestId, argument, elevation, resultTimeoutMilliseconds);
+            }
+            catch (Exception exception) when (elevation == Elevation.Recovery
+                && exception is not (HardwareCommandUnconfirmedException or PrivilegedCommandException))
+            {
+                AppLog.Error("Could not confirm wake command after pickup", exception);
+                return ResolveMissingResult(elevation, withdrawn: false);
+            }
         }
         finally
         {
@@ -1372,13 +1381,13 @@ internal static class PrivilegedHardware
     /// Occupies the slot only if it is empty, serialized across processes via
     /// <see cref="SlotMutex"/>. Someone else's command is left alone.
     ///
-    /// Post-wake restores (<see cref="Elevation.Never"/>, excluding sensor reads) retry
+    /// Post-wake restores (<see cref="Elevation.Recovery"/>, excluding sensor reads) retry
     /// up to three times; sensor reads yield immediately because a fresh poll follows.
     /// </summary>
     private static bool TryReserveSlot(string command, Elevation elevation)
     {
         var isSensorRead = command.Contains($"{CommandSeparator}--read-sensors{CommandSeparator}", StringComparison.Ordinal);
-        var attempts = elevation == Elevation.Never && !isSensorRead ? 3 : 1;
+        var attempts = (elevation is Elevation.Never or Elevation.Recovery or Elevation.AutomaticPower) && !isSensorRead ? 3 : 1;
         for (var attempt = 1; ; attempt++)
         {
             var occupant = WithSlotLock(() =>
@@ -1612,14 +1621,14 @@ internal static class PrivilegedHardware
     /// <summary>
     /// The slot is occupied by someone else's command. An action that a human has just started
     /// must say so: otherwise the caller will decide that the task did not respond
-    /// and will go for UAC. Background steps simply skip the cycle.
+    /// and will go for UAC. Automatic power changes must distinguish busy from firmware refusal.
     /// </summary>
     private static void ReportConflict(string? occupant, Elevation elevation, string? fallbackArgument = null)
     {
         var argument = ResolveConflictArgument(occupant, fallbackArgument);
         AppLog.Info($"Pending hardware command slot is busy with {argument}; step skipped");
 
-        if (elevation != Elevation.Interactive)
+        if (elevation is not (Elevation.Interactive or Elevation.AutomaticPower))
             return;
 
         if (string.Equals(argument, "--read-sensors", StringComparison.OrdinalIgnoreCase))
@@ -1652,6 +1661,17 @@ internal static class PrivilegedHardware
         _ => false
     };
 
+    internal static bool ResolveMissingResult(Elevation elevation, bool withdrawn)
+    {
+        // Only atomic withdrawal proves a silent retry cannot duplicate a write.
+        if (elevation == Elevation.Interactive
+            || (!withdrawn && elevation is (Elevation.Recovery or Elevation.AutomaticPower)))
+            throw new HardwareCommandUnconfirmedException(withdrawn
+                ? NotPickedUpCommandMessage()
+                : UnconfirmedCommandMessage());
+        return false;
+    }
+
     internal static string UnconfirmedCommandMessage() => L.T(
         "Настройка, возможно, ещё применяется. Проверьте состояние через несколько секунд.",
         "The setting may still be applying. Check its state in a few seconds.",
@@ -1683,19 +1703,20 @@ internal static class PrivilegedHardware
                 && !occupant.StartsWith(requestId + CommandSeparator, StringComparison.Ordinal))
                 ReportConflict(occupant, elevation);
 
-            // The slot is empty or still ours: the task took the command and is either still
-            // working on it or was killed at the scheduler's time limit. The hardware may
-            // already have been written, and a second write through UAC can land after the
-            // first one with a different value. So this is reported as unconfirmed rather
-            // than as a command that did not run - only the caller that a person drove
-            // needs to hear about it.
-            if (elevation == Elevation.Interactive)
-                throw new HardwareCommandUnconfirmedException(UnconfirmedCommandMessage());
-
-            return false;
+            return DecodeCommandResult(argument, null, elevation);
         }
 
         HardwareSettings.HardwareCommandResult = null;
+        return DecodeCommandResult(argument, result, elevation);
+    }
+
+    internal static bool DecodeCommandResult(string argument, string[]? result, Elevation elevation)
+    {
+        if (result is not { Length: >= 2 })
+            return ResolveMissingResult(elevation, withdrawn: false);
+        if (argument == PowerUnlockTaskArgument && result[1] == PerformanceRejectedException.ExitCode.ToString())
+            throw new PerformanceRejectedException(result.Length > 2 ? result[2]
+                : PowerUnlockController.WriteUnavailableError(HardwareCapabilityState.Unsupported));
         return result[1] switch
         {
             "0" => true,
@@ -1704,7 +1725,8 @@ internal static class PrivilegedHardware
                 : L.T("Команда оборудования не выполнена.",
                     "The hardware command failed.",
                     "硬件命令执行失败。")),
-            _ => false
+            "2" => false,
+            _ => ResolveMissingResult(elevation, withdrawn: false)
         };
     }
 
@@ -1714,6 +1736,12 @@ internal static class PrivilegedHardware
         => argument == PowerUnlockTaskArgument
             ? PowerUnlockElevationArgument
             : argument.Replace("--apply-", "--set-", StringComparison.Ordinal);
+
+    internal static void CheckElevatedPerformanceResult(string argument, int exitCode)
+    {
+        if (argument == PowerUnlockElevationArgument && exitCode == PerformanceRejectedException.ExitCode)
+            throw new PerformanceRejectedException(PowerUnlockController.WriteUnavailableError(HardwareCapabilityState.Unsupported));
+    }
 
     private static bool RunElevatedAndInstall(string argument, string value)
     {
@@ -1743,6 +1771,7 @@ internal static class PrivilegedHardware
             }
             // Exit codes 1 and 2 stop here to avoid popping a second UAC prompt; log the code
             // because exit code 2 can also come from a missing or unparseable pending command.
+            CheckElevatedPerformanceResult(ResolveElevationArgument(argument), process.ExitCode);
             if (process.ExitCode is 1 or 2)
             {
                 AppLog.Error($"Elevated hardware command {argument} exited with code {process.ExitCode}");
@@ -1756,6 +1785,10 @@ internal static class PrivilegedHardware
             throw;
         }
         catch (HardwareCommandUnconfirmedException)
+        {
+            throw;
+        }
+        catch (PerformanceRejectedException)
         {
             throw;
         }

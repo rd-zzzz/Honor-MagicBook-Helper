@@ -67,7 +67,7 @@ internal static class Program
                 setting => ApplyPowerUnlock(setting, power, saveManualMode: true), power.Register), value),
             // Automatic switches and validated UI applies persist preferences in the caller.
             PrivilegedHardware.PowerUnlockElevationArgument => Interactive(AlsoRegister(
-                setting => ApplyPowerUnlock(setting, power), power.Register), value),
+                setting => ApplyPowerUnlock(setting, power), power.Register), value, reportPerformanceRejection: true),
             "--set-keyboard-backlight" => Interactive(AlsoRegister(SetKeyboardBacklight), value),
             "--set-keyboard-backlight-timeout" => Interactive(AlsoRegister(SetKeyboardBacklightTimeout), value),
             "--set-fn-lock" => Interactive(AlsoRegister(SetFnLock), value),
@@ -314,11 +314,16 @@ internal static class Program
     /// User-initiated launch: the error has to be reported, otherwise the UAC window
     /// would just flash and the person would not understand why the setting did not apply.
     /// </summary>
-    private static int Interactive(HardwareAction action, string? value)
+    private static int Interactive(HardwareAction action, string? value, bool reportPerformanceRejection = false)
     {
         try
         {
             return action(value) ? 0 : 2;
+        }
+        catch (PerformanceRejectedException exception) when (reportPerformanceRejection)
+        {
+            AppLog.Error("Elevated BIOS performance request rejected", exception);
+            return PerformanceRejectedException.ExitCode;
         }
         catch (Exception exception)
         {

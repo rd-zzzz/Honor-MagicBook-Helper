@@ -42,6 +42,7 @@ internal sealed class BatteryPage : ControlPanelPage
     private Label _reportStatus = null!;
     private Button _reportButton = null!;
     private Button _enableDiagnosticsButton = null!;
+    private Card? _performanceCard;
     private Label? _performanceHint;
     private Label? _performanceStatus;
     private Label? _performanceTitleStatus;
@@ -324,6 +325,7 @@ internal sealed class BatteryPage : ControlPanelPage
             out _performanceTitleStatus,
             PanelIcon.Bolt);
 
+        _performanceCard = section;
         _performanceSwitch = CreateSwitch(
             L.T("Включить высокую производительность", "Enable high performance", "启用高性能模式"),
             PanelIcon.Power);
@@ -354,16 +356,11 @@ internal sealed class BatteryPage : ControlPanelPage
 
     private void BuildWindowsPowerModeCard()
     {
-        var canWriteBios = PowerUnlockController.CanWrite();
         var section = CreateSection(
             L.T("Режим питания Windows", "Windows power mode", "Windows 电源模式"),
-            canWriteBios
-                ? L.T("Выбор «Производительности» включает высокую производительность.",
-                    "Controls the Windows power mode. Best performance also turns on high performance.",
-                    "调节 Windows 电源模式。选择最佳性能会同步开启高性能模式。")
-                : L.T("Управляет режимом питания Windows отдельно от режима BIOS.",
-                    "Controls the Windows power mode independently of BIOS performance mode.",
-                    "独立调节 Windows 电源模式，不改变 BIOS 性能模式。"),
+            L.T("Если BIOS поддерживает высокую производительность, режим максимальной производительности включает её.",
+                "Best performance also enables BIOS high performance when supported.",
+                "选择最佳性能时，支持高性能模式的机型会同步开启该模式。"),
             out var titleStatus,
             PanelIcon.Power);
         _powerModeTitleStatus = titleStatus;
@@ -741,6 +738,8 @@ internal sealed class BatteryPage : ControlPanelPage
     private void RefreshPerformance(DeviceState state)
     {
         var shouldShow = state.HunterModeActive || PowerUnlockController.ShouldShowEntry(state.Capabilities);
+        if (_performanceCard is not null)
+            _performanceCard.Visible = shouldShow;
         if (!shouldShow)
             return;
 
@@ -976,6 +975,10 @@ internal sealed class BatteryPage : ControlPanelPage
         {
             case PerformanceApplyKind.Applied:
                 SetApplied(label);
+                if (secondaryLabel is not null) SetStatus(secondaryLabel, string.Empty);
+                break;
+            case PerformanceApplyKind.WindowsOnly:
+                SetStatus(label, PerformanceApplyService.WindowsOnlyMessage());
                 if (secondaryLabel is not null) SetStatus(secondaryLabel, string.Empty);
                 break;
             case PerformanceApplyKind.PowerModeSyncFailed:

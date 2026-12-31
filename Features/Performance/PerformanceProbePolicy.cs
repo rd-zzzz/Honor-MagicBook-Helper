@@ -2,6 +2,9 @@ namespace HonorMagicBookHelper;
 
 internal enum PerformanceReadiness { Ready, Unavailable, Unsupported, Superseded }
 
+// An automatic exit may use stale evidence but must never request an interactive repair.
+internal enum PerformanceProbeIntent { Interactive, AutomaticEnable, AutomaticExit }
+
 internal static class PerformanceProbePolicy
 {
     internal static PerformanceReadiness Evaluate(HardwareCapabilities? capabilities, bool requireFresh)
@@ -16,11 +19,11 @@ internal static class PerformanceProbePolicy
     }
 
     // A failed probe cannot authorize a write from an older, otherwise usable cache.
-    // When no background task exists for an interactive request (requireFresh == false),
+    // When no background task exists for an interactive request,
     // a transient Unavailable state proceeds to HardwareCommand so UAC can repair the task
     // and re-probe 0x0E04 inside the elevated process; explicit Unsupported never bypasses.
     internal static async Task<PerformanceReadiness> PrepareAsync(
-        bool requireFresh,
+        PerformanceProbeIntent intent,
         Func<HardwareCapabilities?> read,
         Func<bool> stillCurrent,
         Func<Task<bool>> refresh,
@@ -29,12 +32,12 @@ internal static class PerformanceProbePolicy
     {
         if (!stillCurrent())
             return PerformanceReadiness.Superseded;
-        var state = Evaluate(read(), requireFresh);
+        var state = Evaluate(read(), requireFresh: intent == PerformanceProbeIntent.AutomaticEnable);
         if (state != PerformanceReadiness.Unavailable)
             return state;
 
         if (canRefresh is not null && !canRefresh())
-            return requireFresh ? PerformanceReadiness.Unavailable : PerformanceReadiness.Ready;
+            return intent == PerformanceProbeIntent.Interactive ? PerformanceReadiness.Ready : PerformanceReadiness.Unavailable;
 
         while (true)
         {

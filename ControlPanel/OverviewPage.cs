@@ -2621,6 +2621,10 @@ internal sealed class OverviewPage : ControlPanelPage
                 ShowTileApplied(kind);
                 if (secondaryLabel is not null) SetStatus(secondaryLabel, string.Empty);
                 break;
+            case PerformanceApplyKind.WindowsOnly:
+                ShowTileStatus(kind, PerformanceApplyService.WindowsOnlyMessage());
+                if (secondaryLabel is not null) SetStatus(secondaryLabel, string.Empty);
+                break;
             case PerformanceApplyKind.PowerModeSyncFailed:
                 ShowTileStatus(kind, L.T("Не удалось применить режим питания.", "Could not apply the power mode.", "无法应用电源模式。"), AppTheme.Danger);
                 if (secondaryLabel is not null) SetStatus(secondaryLabel, string.Empty);

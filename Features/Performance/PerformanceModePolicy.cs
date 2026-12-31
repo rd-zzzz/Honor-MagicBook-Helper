@@ -72,6 +72,20 @@ internal static class PerformanceModePolicy
             : AutoBestPerformanceStep.PrepareAndEnableBios;
     }
 
+    internal static async Task<bool> TryAutomaticBiosChangeAsync(Func<Task<bool>> write)
+    {
+        try
+        {
+            return await write();
+        }
+        catch (PerformanceRejectedException exception)
+        {
+            // A definite refusal allows the caller to recheck the independent Windows target.
+            AppLog.Error("Automatic BIOS performance change rejected", exception);
+            return false;
+        }
+    }
+
     internal static bool CanApplyOverlayFallback(
         WindowsPowerMode target,
         bool hunterModeActive,

@@ -1,5 +1,11 @@
 namespace HonorMagicBookHelper;
 
+// The parent must distinguish a firmware refusal from a failed launch or an unknown result.
+internal sealed class PerformanceRejectedException(string message) : InvalidOperationException(message)
+{
+    internal const int ExitCode = 3;
+}
+
 internal sealed class PowerUnlockController
 {
     private const ulong PowerUnlockSetCommand = 0x00000F04;
@@ -85,6 +91,8 @@ internal sealed class PowerUnlockController
                 HardwareCapabilitiesReader.RecordPerformanceReadOutcome,
                 out var failureState))
         {
+            if (failureState == HardwareCapabilityState.Unsupported)
+                throw new PerformanceRejectedException(WriteUnavailableError(failureState));
             throw new PrivilegedCommandException(WriteUnavailableError(failureState));
         }
 
@@ -94,10 +102,10 @@ internal sealed class PowerUnlockController
             HonorWmi.Call(command);
             HardwareCapabilitiesReader.RecordPerformanceWriteOutcome(PerformanceWriteEvidence.ConfirmedWrite);
         }
-        catch (HonorWmiCommandException)
+        catch (HonorWmiCommandException exception)
         {
             HardwareCapabilitiesReader.RecordPerformanceWriteOutcome(PerformanceWriteEvidence.ExplicitlyRejected);
-            throw;
+            throw new PerformanceRejectedException(exception.Message);
         }
     }
 }

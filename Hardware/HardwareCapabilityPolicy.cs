@@ -3,8 +3,8 @@ namespace HonorMagicBookHelper;
 /// <summary>
 /// Pure capability evaluation rules shared by the tray, control panel, self-test, and
 /// privileged execution paths. BIOS high performance mode (0x0F04) is enabled across HONOR
-/// models unless explicitly rejected or transiently unavailable; automatic writes still
-/// require matching fresh evidence, transient failures remain retryable without hiding
+/// models unless explicitly rejected or transiently unavailable; automatic activation still
+/// requires matching fresh evidence, transient failures remain retryable without hiding
 /// existing features, and any model or BIOS firmware change invalidates cached records.
 /// </summary>
 internal static class HardwareCapabilityPolicy

@@ -85,7 +85,9 @@ internal sealed record DriverCheckResult(
     DriverPlatformStatus PlatformStatus = DriverPlatformStatus.Succeeded,
     DriverSupportStatus SupportStatus = DriverSupportStatus.Matched,
     string? CatalogName = null,
-    bool BiosBlocked = false);
+    bool BiosBlocked = false,
+    bool SerialMatched = false,
+    bool DownloadCheckIncomplete = false);
 
 internal sealed partial class DriverUpdateService
 {
@@ -129,7 +131,8 @@ internal sealed partial class DriverUpdateService
 
     internal async Task<DriverCheckResult> CheckAsync(
         IReadOnlyList<DriverComponent> installedComponents,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        CatalogMatch? confirmedCatalog = null)
     {
         var requestComponents = AddMissingCatalogComponents(installedComponents);
         // Keep synthetic support-only IDs (>= 100, e.g. split AMD chipset packages) out of the
@@ -172,7 +175,7 @@ internal sealed partial class DriverUpdateService
 
         var platformTask = CheckAndFilterPlatformAsync(request, serverRequestComponents, cancellationToken);
         using var supportSiteCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var supportSiteTask = CheckSupportSiteAsync(machine, supportRequestComponents, supportSiteCts.Token);
+        var supportSiteTask = CheckSupportSiteAsync(machine, supportRequestComponents, supportSiteCts.Token, confirmedCatalog);
 
         IReadOnlyList<DriverUpdate> apiUpdates;
         IReadOnlyDictionary<int, string> apiVersions;
@@ -217,6 +220,7 @@ internal sealed partial class DriverUpdateService
         var biosBlocked = false;
         if (platformSucceeded
             && !platformHasMissingDownloads
+            && confirmedCatalog is null
             && platformCoversRequest
             && (availableApiUpdates.Count > 0 || apiVersions.Count > 0))
         {
@@ -239,7 +243,8 @@ internal sealed partial class DriverUpdateService
         }
         var siteCheckComplete = supportStatus is DriverSupportStatus.Skipped or DriverSupportStatus.Matched;
         var (availableSiteUpdates, unverifiedSite) = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
-        if (unverifiedSite || availableSiteUpdates.Count < siteUpdates.Count)
+        var downloadCheckIncomplete = unverifiedSite || availableSiteUpdates.Count < siteUpdates.Count;
+        if (downloadCheckIncomplete)
         {
             siteCheckComplete = false;
             if (supportStatus == DriverSupportStatus.Matched)
@@ -249,6 +254,8 @@ internal sealed partial class DriverUpdateService
         // can be compared with the installed driver (and for cameras, prefer the
         // matching branch or newest release date so an older higher-numbered branch
         // cannot shadow a newer release).
+        if (confirmedCatalog is not null && availableSiteUpdates.Count == 0)
+            throw new InvalidDataException("No usable packages from the selected HONOR family.");
         var updates = availableApiUpdates.Concat(availableSiteUpdates)
             .GroupBy(update => update.Component.Id)
             .Select(SelectPreferredUpdate)
@@ -273,7 +280,9 @@ internal sealed partial class DriverUpdateService
             AppLog.Info($"Update available for {update.Component.Name}: "
                 + $"{update.Component.CurrentVersion} -> {update.Version}");
         }
-        AppLog.Info($"HONOR driver update check completed; "
+        var serialMatched = confirmedCatalog is not null && catalogName is not null;
+        AppLog.Info($"HONOR driver update check completed; mode={(serialMatched ? "serial" : "anonymous")}, "
+            + $"catalogLinksIncomplete={downloadCheckIncomplete}, "
             + $"platform={platformStatus}, support={supportStatus}, "
             + $"{updates.Count(update => update.IsUpdate)} update(s), "
             + $"{updates.Count} package(s)");
@@ -290,7 +299,7 @@ internal sealed partial class DriverUpdateService
         }
         return new DriverCheckResult(
             components, updates, availableVersions, siteCheckComplete, platformSucceeded, answeredIds,
-            platformStatus, supportStatus, catalogName, biosBlocked);
+            platformStatus, supportStatus, catalogName, biosBlocked, serialMatched, downloadCheckIncomplete);
     }
 
     internal static DriverCheckUiStatus ClassifyUiStatus(DriverCheckResult result, bool allAnswered)
@@ -1382,7 +1391,8 @@ internal sealed partial class DriverUpdateService
         DriverSupportStatus Status, string? Name, bool Blocked)> CheckSupportSiteAsync(
         MachineIdentity machine,
         IReadOnlyList<DriverComponent> components,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CatalogMatch? confirmedCatalog)
     {
         var hadFailure = false;
         var hadAmbiguous = false;
@@ -1391,7 +1401,7 @@ internal sealed partial class DriverUpdateService
         // language is asked first and the others serve as spares. The package rows
         // themselves still come from the Chinese server (see ReadSupportPackagesAsync),
         // so a fallback region changes the category names, never where files download.
-        foreach (var endpoint in PreferredSupportEndpoints())
+        foreach (var endpoint in confirmedCatalog is null ? PreferredSupportEndpoints() : new[] { CnEndpoint })
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -1401,9 +1411,9 @@ internal sealed partial class DriverUpdateService
                 // check and occasionally stalls.  Prefer a verified model to
                 // offering mapping when one is available; package metadata is
                 // still fetched live from the official catalog.
-                var match = knownOfferings.Count > 0
+                var match = confirmedCatalog ?? (knownOfferings.Count > 0
                     ? DescribeCatalogMatch(machine, [], new(knownOfferings, false, "KnownOffering", null))
-                    : await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token);
+                    : await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token));
                 var offerings = match.Diagnosis.Offerings;
                 AppLog.Info($"HONOR support {endpoint.CountryCode}: basis={match.Diagnosis.Basis}, "
                     + $"offerings={string.Join(',', offerings)}, model={match.Name}, BIOS={match.BiosReason ?? match.Board}, "
@@ -1529,18 +1539,7 @@ internal sealed partial class DriverUpdateService
                     }, cancellationToken);
                 if (!TryProductList(productsDocument.RootElement, out var productList))
                     return Array.Empty<SupportProduct>();
-                return productList.EnumerateArray()
-                    .Select(item => new SupportProduct(
-                        Text(item, "offeringCode") ?? Text(item, "productId") ?? string.Empty,
-                        string.Join(' ', new[]
-                        {
-                            Text(item, "displayName"), Text(item, "productName"),
-                            Text(item, "backName"), Text(item, "keyword")
-                        }.Where(value => !string.IsNullOrWhiteSpace(value))),
-                        Text(item, "displayName") ?? Text(item, "productName"),
-                        string.Join(" ", Text(item, "displayName"), Text(item, "productName"), Text(item, "backName"))))
-                    .Where(product => !string.IsNullOrWhiteSpace(product.OfferingCode))
-                    .ToArray();
+                return ReadProducts(productList);
             }
             finally
             {
@@ -1553,6 +1552,20 @@ internal sealed partial class DriverUpdateService
             AppLog.Info($"HONOR support match on {endpoint.CountryCode}: basis={diagnosis.Basis}, ambiguous={diagnosis.Ambiguous}, reason={diagnosis.Reason ?? "none"}");
         return DescribeCatalogMatch(machine, products, diagnosis);
     }
+
+    private static SupportProduct[] ReadProducts(JsonElement productList)
+        => productList.EnumerateArray()
+            .Select(item => new SupportProduct(
+                Text(item, "offeringCode") ?? Text(item, "productId") ?? string.Empty,
+                string.Join(' ', new[]
+                {
+                    Text(item, "displayName"), Text(item, "productName"),
+                    Text(item, "backName"), Text(item, "keyword")
+                }.Where(value => !string.IsNullOrWhiteSpace(value))),
+                Text(item, "displayName") ?? Text(item, "productName"),
+                string.Join(" ", Text(item, "displayName"), Text(item, "productName"), Text(item, "backName"))))
+            .Where(product => !string.IsNullOrWhiteSpace(product.OfferingCode))
+            .ToArray();
 
     internal sealed record CatalogMatch(SupportMatchDiagnosis Diagnosis, string? Name, string? Board, string? BiosReason);
 

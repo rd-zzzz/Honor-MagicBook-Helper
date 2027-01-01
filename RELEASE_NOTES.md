@@ -1,8 +1,12 @@
 ## Honor MagicBook Helper 3.3.5
 
+Added:
+
+- Added optional one-time serial lookup beside Back up. The verification dialog opens immediately and can be cancelled while loading. Each lookup keeps its own HONOR session and distinguishes expired codes from missing or ambiguous product results. Configuration checks stay local and BIOS safeguards still apply.
+
 Changed:
 
-- Show the matched HONOR catalog model in the driver window and distinguish rejected requests from unavailable servers and unmatched models.
+- Show the matched HONOR catalog model and distinguish standard checks from successful serial matches. Report unverified download links separately from model matching, server failures and rejected requests.
 
 Fixed:
 

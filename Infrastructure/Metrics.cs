@@ -316,9 +316,13 @@ internal static class Metrics
     internal const int DriverTitleHeight = 44;
     internal const int DriverTitleIconSize = 20;
     internal const int DriverTitleTextLeft = 28;
+    internal const int SerialDialogWidth = 440;
+    internal const int SerialPictureWidth = 144;
+    internal const int SerialPictureHeight = 56;
+    internal const int SerialDialogGap = 16;
     internal const int DriverButtonHeight = 36;
     internal const int DriverRefreshButtonWidth = 44;
-    internal const int DriverUpdatesLabelWidth = 360;
+    internal const int DriverUpdatesLabelLeft = 112;
     internal const int DriverUpdatesLabelGap = 10;
     internal const int DriverButtonGap = 8;
     internal const int DriverTransferButtonPadding = 24;

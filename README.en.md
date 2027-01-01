@@ -121,6 +121,7 @@ Choose **Drivers** in the tray menu, or open **Settings → Drivers and BIOS** i
 
 - Looks up BIOS, driver, and software updates for your model in HONOR's official catalogue: green means up to date, red means an update is available, grey means the installed version could not be read.
 - The window title shows the matched HONOR catalog model. BIOS downloads require an exact board match or a verified model mapping. You can still check drivers when BIOS is skipped.
+- Select **Match by serial** to the left of **Back up**, enter the verification code and confirm. HONOR China identifies the product family. The app checks the configuration locally and keeps the previous list if it cannot verify a match. The button requires a valid serial number. The status line shows the lookup method, updates found and any incomplete checks. A successful serial match can still have unverified download links.
 - Click a version number to download. Only official HONOR domains are accepted; SHA-256 is verified when provided by the server, and every downloaded `.exe` has its digital signature checked.
 - **Nothing is installed automatically.** You decide whether to run any downloaded file.
 - From **Settings → Drivers and BIOS** or the driver window, use **Back up / Restore** to save third-party system drivers to a fast-compressed `.zip` archive or a new backup subfolder, or restore them from a `.zip`, a single `.inf`, or a driver folder (each operation requires one UAC confirmation, backups show live progress, and closing either window does not cancel an active transfer).
@@ -128,12 +129,13 @@ Choose **Drivers** in the tray menu, or open **Settings → Drivers and BIOS** i
 
 ## Network and privacy
 
-The app has no telemetry and never sends serial numbers or unique device IDs. Every network request is listed below (connections to HONOR servers bypass the system proxy; GitHub self-update requests use the system proxy when configured and fall back to a direct connection if unreachable):
+The app has no telemetry. Ordinary checks and refreshes do not send the serial number. Every network request is listed below (connections to HONOR servers bypass the system proxy; GitHub self-update requests use the system proxy when configured and fall back to a direct connection if unreachable):
 
 | When | Connects to | Why |
 | --- | --- | --- |
 | 2 minutes after start, then every 6 hours; on clicking **Check for updates** or opening the driver window | GitHub Releases | Checks for a new version of the app and downloads the update; requests go through the system proxy when one is configured and fall back to a direct connection when it cannot carry them |
 | When the driver window opens | HONOR update platform `update.platform.hihonorcloud.com`, `update.hihonorcdn.com`, and official support site `selfservice-{ap,eu,cn}.honor.com` | Sends model name, region code, installed driver/BIOS versions, language, and OS version to look up updates |
+| Opening and confirming Match by serial | `selfservice-cn.honor.com`, `selfservice-cn.hihonor.com` | Fetch a verification image. Only **Send once** submits the serial number, code and session ID once to `selfservice-cn.honor.com`. No saved permission or automatic retry. Further catalog requests omit the serial number |
 | When you click download or update | The addresses above | Downloads the file |
 
 **Self-updates**: When a new version is available, a red dot appears on the tray icon and **Update to …** appears in the menu and panel top bar. Downloaded updates are verified (size, SHA-256, version metadata) before replacing the exe and restarting; any failure restores the previous version.

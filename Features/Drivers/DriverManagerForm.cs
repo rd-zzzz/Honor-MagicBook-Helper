@@ -29,6 +29,7 @@ internal sealed class DriverManagerForm : Form
     private readonly TableLayoutPanel _driversTable = CreateUpdateTable();
     private readonly Label _updatesLabel = new();
     private readonly FlatActionButton _refreshButton = new();
+    private readonly FlatActionButton _matchButton = new() { Visible = false };
     private readonly FlatActionButton _exportButton = new();
     private readonly FlatActionButton _importButton = new();
     private readonly Panel _footer = new();
@@ -360,7 +361,7 @@ internal sealed class DriverManagerForm : Form
         _updatesLabel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _updatesLabel.Font = BoldFont;
         _updatesLabel.TextAlign = ContentAlignment.MiddleRight;
-        _updatesLabel.Size = new Size(Scale(Metrics.DriverUpdatesLabelWidth), Scale(Metrics.DriverButtonHeight));
+        _updatesLabel.Height = Scale(Metrics.DriverButtonHeight);
         _updatesLabel.ForeColor = _eco;
         _updatesLabel.AutoEllipsis = true;
         _updatesLabel.BackColor = _card;
@@ -376,6 +377,7 @@ internal sealed class DriverManagerForm : Form
             _refreshButton.Location = new Point(
                 panel.ClientSize.Width - _refreshButton.Width,
                 (panel.ClientSize.Height - _refreshButton.Height) / 2);
+            _updatesLabel.Width = Math.Max(0, _refreshButton.Left - Scale(Metrics.DriverUpdatesLabelLeft + Metrics.DriverUpdatesLabelGap));
             _updatesLabel.Location = new Point(
                 _refreshButton.Left - _updatesLabel.Width - Scale(Metrics.DriverUpdatesLabelGap),
                 (panel.ClientSize.Height - _updatesLabel.Height) / 2);
@@ -409,6 +411,17 @@ internal sealed class DriverManagerForm : Form
             L.T("Восстановить драйверы из архива (.zip), файла INF или папки.",
                 "Restore drivers from an archive (.zip), an INF file, or a folder.",
                 "从压缩包（.zip）、INF 文件或文件夹恢复驱动程序。"));
+        var match = L.T("Точный подбор", "Match by serial", "精确匹配驱动更新");
+        ConfigureTransferButton(_matchButton, match, new Size(TransferButtonWidth(match), size.Height),
+            L.T("По серийному номеру с подтверждением", "Confirm before sending the serial number", "确认后仅发送一次序列号"));
+        _matchButton.Click += async (_, _) =>
+        {
+            if (_scanCancellation is not null || IsBusyWithTransfer || _initializing)
+                return;
+            _showTransferResult = false;
+            await ScanAsync(force: false, precise: true);
+        };
+        panel.Controls.Add(_matchButton);
         _exportButton.Click += (_, _) => ShowBackupTargetMenu();
         _importButton.Click += (_, _) => ShowRestoreSourceMenu();
         panel.Controls.Add(_exportButton);
@@ -419,6 +432,7 @@ internal sealed class DriverManagerForm : Form
             _importButton.Location = new Point(panel.ClientSize.Width - _importButton.Width, top);
             _exportButton.Location = new Point(
                 _importButton.Left - _exportButton.Width - Scale(Metrics.DriverButtonGap), top);
+            _matchButton.Location = new Point(_exportButton.Left - _matchButton.Width - Scale(Metrics.DriverButtonGap), top);
         }
         panel.Resize += (_, _) => Align();
         Align();
@@ -729,19 +743,117 @@ internal sealed class DriverManagerForm : Form
         return label;
     }
 
-    private async Task ScanAsync(bool force)
+    private async Task<string?> ConfirmSerialAsync(DriverUpdateService.SerialChallenge challenge, CancellationToken token)
+    {
+        using var loading = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var dialog = new Form
+        {
+            Text = _matchButton.Text, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+            AutoScaleMode = AutoScaleMode.None, Font = BaseFont, BackColor = _background, ForeColor = _foreground
+        };
+        var gap = Scale(Metrics.SerialDialogGap);
+        var width = Scale(Metrics.SerialDialogWidth);
+        var inner = width - gap * 2;
+        var note = new Label
+        {
+            Text = L.T(
+                "Введите код с картинки. При нажатии кнопки серийный номер будет отправлен в HONOR в Китае один раз для подбора драйверов и BIOS. Разрешение не сохраняется.",
+                "Enter the code shown. Sending shares your serial number once with HONOR in China to match drivers and BIOS. Permission is not saved.",
+                "请输入图片验证码。点击发送后，设备序列号将仅发送一次至荣耀中国官网，用于匹配驱动和 BIOS。不会保存授权。"),
+            Location = new Point(gap, gap), MaximumSize = new Size(inner, 0), AutoSize = true
+        };
+        dialog.Controls.Add(note);
+        note.Size = note.GetPreferredSize(new Size(inner, 0));
+        var box = new PictureBox
+        {
+            SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(gap, note.Bottom + gap),
+            Size = new Size(Scale(Metrics.SerialPictureWidth), Scale(Metrics.SerialPictureHeight))
+        };
+        var code = new TextBox
+        {
+            MaxLength = 12, BackColor = AppTheme.Surface, ForeColor = _foreground, TabIndex = 0,
+            Width = inner - box.Width - gap, AccessibleName = L.T("Код", "Verification code", "验证码")
+        };
+        code.Location = new Point(box.Right + gap, box.Top + (box.Height - code.Height) / 2);
+        var buttonSize = new Size((inner - gap) / 2, Scale(Metrics.DriverButtonHeight));
+        var cancel = new FlatActionButton
+        {
+            Text = L.T("Отмена", "Cancel", "取消"), DialogResult = DialogResult.Cancel,
+            Size = buttonSize, Location = new Point(gap, box.Bottom + gap)
+        };
+        var send = new FlatActionButton
+        {
+            Text = L.T("Отправить один раз", "Send once", "仅发送一次"), DialogResult = DialogResult.OK,
+            Variant = ActionButtonVariant.Primary, Enabled = false,
+            Size = buttonSize, Location = new Point(cancel.Right + gap, cancel.Top)
+        };
+        code.Enabled = false;
+        var pending = new Label
+        {
+            Bounds = box.Bounds, TextAlign = ContentAlignment.MiddleCenter,
+            Text = L.T("Загрузка…", "Loading code…", "正在获取验证码…")
+        };
+        code.TextChanged += (_, _) => send.Enabled = code.Enabled && !string.IsNullOrWhiteSpace(code.Text);
+        dialog.Controls.Add(pending);
+        dialog.Controls.AddRange([box, code, cancel, send]);
+        dialog.ClientSize = new Size(width, send.Bottom + gap);
+        dialog.CancelButton = cancel;
+        async Task LoadCodeAsync()
+        {
+            try
+            {
+                await challenge.LoadAsync(loading.Token);
+                loading.Token.ThrowIfCancellationRequested();
+                using var stream = new MemoryStream(challenge.Picture);
+                using var image = Image.FromStream(stream);
+                box.Image = new Bitmap(image);
+                pending.Visible = false;
+                code.Enabled = true;
+                code.Focus();
+            }
+            catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
+            catch
+            {
+                if (!loading.IsCancellationRequested)
+                    dialog.DialogResult = DialogResult.Abort;
+                throw;
+            }
+        }
+
+        Task load = Task.CompletedTask;
+        dialog.Shown += (_, _) => load = LoadCodeAsync();
+        using var registration = token.Register(() => dialog.DialogResult = DialogResult.Cancel, useSynchronizationContext: true);
+        try
+        {
+            var result = dialog.ShowDialog(this);
+            return result == DialogResult.OK && send.Enabled ? code.Text.Trim() : null;
+        }
+        finally
+        {
+            loading.Cancel();
+            try { await load; }
+            finally { box.Image?.Dispose(); }
+        }
+    }
+
+    private async Task ScanAsync(bool force, bool precise = false)
     {
         if (IsBusyWithTransfer)
             return;
 
         var attemptRestoreVersion = DriverTransferService.RestoreCompletionVersion;
+        if (precise && _inventoryVersion != attemptRestoreVersion)
+            return;
         force |= _inventoryVersion != attemptRestoreVersion;
         _scanCancellation?.Cancel();
         var scanCts = new CancellationTokenSource();
         _scanCancellation = scanCts;
         _scanRestoreVersion = attemptRestoreVersion;
-        _scanCompleted = false;
+        if (!precise) _scanCompleted = false;
         var cancellation = scanCts.Token;
+        var previousStatus = _updatesLabel.Text;
+        var previousColor = _updatesLabel.ForeColor;
         SetBusy(true);
         SetScanStatus(L.T("Проверка…", "Checking…", "正在检查…"), _eco, isIdle: false);
         Task<UpdateCheck>? attempted = null;
@@ -759,8 +871,58 @@ internal sealed class DriverManagerForm : Form
                 _inventoryVersion = attemptRestoreVersion;
             }
 
-            attempted = GetUpdateCheckTask(force, _components, cancellation, attemptRestoreVersion);
-            var check = await attempted.WaitAsync(cancellation);
+            UpdateCheck check;
+            if (precise)
+            {
+                using var challenge = new DriverUpdateService.SerialChallenge();
+                var answer = await ConfirmSerialAsync(challenge, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (IsDisposed || IsBusyWithTransfer || !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
+                    return;
+                if (answer is null)
+                {
+                    SetScanStatus(previousStatus, previousColor, isIdle: false);
+                    return;
+                }
+                SetScanStatus(L.T("Проверка кода…", "Verifying code…", "正在验证序列号和验证码…"), _eco, isIdle: false);
+                var family = await challenge.SubmitAsync(_serialNumber.Text.Trim(), answer, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                if (IsDisposed || IsBusyWithTransfer || !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
+                    return;
+                if (family is null)
+                {
+                    AppLog.Info($"HONOR serial match: HTTP {challenge.HttpStatus}, result={challenge.Failure}");
+                    var message = challenge.Failure switch
+                    {
+                        DriverUpdateService.SerialFailure.Verification => L.T("Код неверен или устарел", "Code incorrect or expired", "验证码错误或已过期，请重新获取"),
+                        DriverUpdateService.SerialFailure.Rejected => L.T("Запрос отклонён HONOR", "HONOR rejected the request", "荣耀官网拒绝了查询请求"),
+                        DriverUpdateService.SerialFailure.NoProduct => L.T("Модель не найдена", "No product found for this serial", "官网未查到该序列号对应的产品"),
+                        DriverUpdateService.SerialFailure.MultipleFamilies => L.T("Найдено несколько серий", "Multiple product families found", "官网返回多个产品系列，已保留原列表"),
+                        DriverUpdateService.SerialFailure.InvalidProduct => L.T("Неизвестный код модели", "Unrecognized product ID", "无法识别官网返回的产品编号"),
+                        _ => L.T("Неверный ответ HONOR", "Unexpected HONOR response", "荣耀官网返回的数据格式异常")
+                    };
+                    SetScanStatus(message, _turbo, isIdle: true);
+                    return;
+                }
+                SetScanStatus(L.T("Проверка модели…", "Verifying configuration…", "正在核对具体配置…"), _eco, isIdle: false);
+                check = await Task.Run(async () =>
+                {
+                    var match = await DriverUpdateService.ResolveFamilyAsync(family, cancellation);
+                    if (match is null)
+                        throw new InvalidDataException();
+                    // Do not carry packages discovered by a previous anonymous catalog into the new family.
+                    var inventory = await _service.BuildDeviceListAsync(cancellation);
+                    var drivers = await _service.CheckAsync(inventory, cancellation, match);
+                    if (drivers.SupportStatus is not (DriverSupportStatus.Matched or DriverSupportStatus.Incomplete) || drivers.CatalogName is null)
+                        throw new InvalidDataException();
+                    return new UpdateCheck(drivers, null);
+                }, cancellation);
+            }
+            else
+            {
+                attempted = GetUpdateCheckTask(force, _components, cancellation, attemptRestoreVersion);
+                check = await attempted.WaitAsync(cancellation);
+            }
             cancellation.ThrowIfCancellationRequested();
             if (IsDisposed || IsBusyWithTransfer)
                 return;
@@ -814,58 +976,10 @@ internal sealed class DriverManagerForm : Form
             ShowCatalogMatch(result);
             var count = result.Updates.Count(update => update.IsUpdate
                 && _driverRows.ContainsKey(update.Component.Id));
-            if (result.BiosBlocked || result.PlatformStatus == DriverPlatformStatus.Rejected)
-            {
-                var reason = result.BiosBlocked
-                    ? L.T("BIOS пропущен", "BIOS skipped", "无法确认机型，已跳过 BIOS")
-                    : L.T("Запрос отклонён", "Platform rejected request", "更新平台拒绝查询");
-                var prefix = count > 0 ? L.T($"Обновлений: {count} · ", $"{count} updates · ", $"有 {count} 项更新 · ") : "";
-                SetScanStatus(prefix + reason, _turbo, isIdle: true);
-            }
-            else if (count > 0)
-            {
-                SetScanStatus(
-                    uiStatus switch
-                    {
-                        DriverCheckUiStatus.FullyChecked => L.T($"Новых обновлений: {count}", $"New updates: {count}", $"有 {count} 项更新"),
-                        DriverCheckUiStatus.PartialCatalogUnmatched => L.T(
-                            $"Новых обновлений: {count}, модель не найдена в каталоге",
-                            $"New updates: {count}, model not matched in catalog",
-                            $"有 {count} 项更新，目录未匹配当前机型"),
-                        DriverCheckUiStatus.PartialCatalogAmbiguous => L.T(
-                            $"Новых обновлений: {count}, в каталоге найдено несколько моделей",
-                            $"New updates: {count}, multiple matching models in catalog",
-                            $"有 {count} 项更新，目录存在多个候选配置"),
-                        _ => L.T($"Новых обновлений: {count}, часть данных не проверена", $"New updates: {count}, some items unverified", $"有 {count} 项更新，部分项目未确认")
-                    },
-                    _turbo, isIdle: true);
-            }
-            else if (!fullyChecked)
-            {
-                SetScanStatus(
-                    uiStatus switch
-                    {
-                        DriverCheckUiStatus.PartialCatalogUnmatched => L.T(
-                            "Модель не найдена в каталоге HONOR",
-                            "This model was not matched in the HONOR catalog",
-                            "暂未在荣耀目录中匹配到当前机型"),
-                        DriverCheckUiStatus.PartialCatalogAmbiguous => L.T(
-                            "Найдено несколько похожих моделей в каталоге HONOR, подбор пропущен",
-                            "Multiple matching models found in the HONOR catalog, match skipped",
-                            "荣耀目录存在多个候选配置，已跳过自动匹配"),
-                        _ => L.T("Часть данных не проверена, повторите позже",
-                            "Some items could not be verified, try again later",
-                            "部分项目未能确认，请稍后重试")
-                    },
-                    _turbo, isIdle: true);
-            }
-            else
-            {
-                SetScanStatus(L.T("Новых обновлений нет", "No new updates", "暂无更新"), _eco, isIdle: true);
-            }
+            SetScanStatus(ScanSummary(result, uiStatus, count), fullyChecked && count == 0 ? _eco : _turbo, isIdle: true);
             _scanCompleted = true;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!precise || cancellation.IsCancellationRequested)
         {
             ClearUpdateCheckCache(attempted);
             if (!IsDisposed && !IsBusyWithTransfer && ReferenceEquals(_scanCancellation, scanCts))
@@ -873,6 +987,19 @@ internal sealed class DriverManagerForm : Form
         }
         catch (Exception exception)
         {
+            if (precise)
+            {
+                // Never propagate the serial response or challenge URL into diagnostics.
+                if (!IsDisposed && !IsBusyWithTransfer && !cancellation.IsCancellationRequested &&
+                    ReferenceEquals(_scanCancellation, scanCts) && attemptRestoreVersion == DriverTransferService.RestoreCompletionVersion)
+                {
+                    var text = exception is HttpRequestException or OperationCanceledException
+                        ? L.T("Ошибка связи. Список сохранён", "Connection failed. Previous list kept", "连接失败，已保留原列表")
+                        : L.T("Подбор не удался. Список сохранён", "No verified match. Previous list kept", "精确匹配未成功，已保留原列表");
+                    SetScanStatus(text, _turbo, isIdle: true);
+                }
+                return;
+            }
             AppLog.Error("Driver update check failed", exception);
             ClearUpdateCheckCache(attempted);
             if (IsDisposed || IsBusyWithTransfer || cancellation.IsCancellationRequested ||
@@ -899,7 +1026,33 @@ internal sealed class DriverManagerForm : Form
                 if (!IsBusyWithTransfer && !IsDisposed)
                     SetBusy(false);
             }
+            if (precise)
+                scanCts.Dispose();
         }
+    }
+
+    // Catalog identification and package availability are independent outcomes.
+    internal static string ScanSummary(DriverCheckResult result, DriverCheckUiStatus status, int count)
+    {
+        var mode = result.SerialMatched
+            ? L.T("Модель подтверждена по номеру", "Serial match confirmed", "精确匹配成功")
+            : L.T("Обычная проверка", "Standard check", "普通检查");
+        var found = count == 0 && status == DriverCheckUiStatus.FullyChecked
+            ? L.T("Нет обновлений", "No updates", "暂无更新")
+            : L.T($"Обновлений найдено: {count}", $"Updates found: {count}", $"检出 {count} 项更新");
+        var reason = result switch
+        {
+            { BiosBlocked: true } => L.T("BIOS пропущен", "BIOS skipped", "无法确认 BIOS 兼容性，已跳过"),
+            { PlatformStatus: DriverPlatformStatus.Rejected } => L.T("Запрос отклонён", "Platform rejected request", "更新平台拒绝查询"),
+            { PlatformStatus: DriverPlatformStatus.Failed } => L.T("Ошибка запроса", "Platform unavailable", "更新平台请求失败"),
+            { SupportStatus: DriverSupportStatus.NoCatalogMatch } => L.T("Модель не найдена", "No catalog match", "目录未匹配当前机型"),
+            { SupportStatus: DriverSupportStatus.AmbiguousMatch } => L.T("Несколько моделей", "Multiple catalog matches", "目录存在多个候选配置"),
+            { SupportStatus: DriverSupportStatus.Failed } => L.T("Каталог недоступен", "Catalog unavailable", "官网目录查询失败"),
+            { DownloadCheckIncomplete: true } => L.T("Часть ссылок не проверена", "Some download links unverified", "部分下载链接未确认"),
+            _ when status != DriverCheckUiStatus.FullyChecked => L.T("Часть данных не проверена", "Some items unverified", "部分项目未确认"),
+            _ => ""
+        };
+        return reason.Length == 0 ? $"{mode} · {found}" : $"{mode} · {found} · {reason}";
     }
 
     internal static bool HaveComponentIdsChanged(
@@ -1072,7 +1225,11 @@ internal sealed class DriverManagerForm : Form
         {
             var serialNumber = await Task.Run(ReadSerialNumber);
             if (!IsDisposed)
+            {
                 _serialNumber.Text = serialNumber;
+                _matchButton.Visible = DriverUpdateService.CanMatchSerial(serialNumber.Trim());
+                _matchButton.Enabled = _scanCancellation is null && !IsBusyWithTransfer;
+            }
         }
         catch (Exception exception)
         {
@@ -1266,6 +1423,7 @@ internal sealed class DriverManagerForm : Form
         var local = _components.FirstOrDefault(component => component.Id == 23)?.CurrentVersion;
         var caption = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
         var catalog = string.IsNullOrWhiteSpace(result?.CatalogName) ? "" :
+            result.SerialMatched ? L.T("   По серийному номеру · ", "   Serial match · ", "   精确匹配 · ") + result.CatalogName :
             L.T("   Каталог HONOR · ", "   HONOR catalog · ", "   荣耀目录 · ") + result.CatalogName;
         Text = $"{caption}: {ReadModel()} {local}{catalog}";
         var status = result?.PlatformStatus switch
@@ -1435,6 +1593,7 @@ internal sealed class DriverManagerForm : Form
 
     private void SetDownloadInteractionEnabled(bool enabled)
     {
+        _matchButton.Enabled = enabled && _scanCancellation is null;
         _refreshButton.Enabled = enabled;
         _exportButton.Enabled = enabled;
         _importButton.Enabled = enabled;
@@ -1444,6 +1603,7 @@ internal sealed class DriverManagerForm : Form
 
     private void SetBusy(bool busy)
     {
+        _matchButton.Enabled = !busy;
         _refreshButton.Enabled = !busy;
         _progress.Visible = busy;
     }

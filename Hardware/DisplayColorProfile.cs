@@ -23,7 +23,43 @@ internal enum PanelColorSource
 /// </summary>
 internal static class DisplayColorProfile
 {
-    private const string ColorDirectory = @"C:\Windows\System32\spool\drivers\color";
+    private static readonly (string Path, string Source) DirectoryInfo =
+        ResolveDirectory(ReadColorDirectory(), Environment.SystemDirectory);
+    private static string ColorDirectory => DirectoryInfo.Path;
+    internal static string DirectorySource => DirectoryInfo.Source;
+
+    internal static (string Path, string Source) ResolveDirectory(string? reported, string system)
+    {
+        if (!string.IsNullOrWhiteSpace(reported) && Path.IsPathFullyQualified(reported))
+            return (reported, "GetColorDirectoryW");
+        if (Path.IsPathFullyQualified(system))
+            return (Path.Combine(system, "spool", "drivers", "color"), "SystemDirectory");
+        return (@"C:\Windows\System32\spool\drivers\color", "legacy");
+    }
+
+    private static string? ReadColorDirectory()
+    {
+        try
+        {
+            uint bytes = 0;
+            GetColorDirectoryW(null, null, ref bytes);
+            if (bytes is < 2 or > 65536 || bytes % 2 != 0)
+                return null;
+            var buffer = new StringBuilder((int)bytes / 2);
+            if (GetColorDirectoryW(null, buffer, ref bytes))
+                return buffer.ToString();
+            AppLog.Info($"GetColorDirectoryW failed: {Marshal.GetLastWin32Error()}");
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
+        {
+            AppLog.Error("Windows color directory lookup unavailable", error);
+        }
+        return null;
+    }
+
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool GetColorDirectoryW(string? machine, StringBuilder? buffer, ref uint size);
+
     private const string NativeProfile = "HonorNative.icc";
 
     // WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1 (SYSTEM_WIDE = 0 requires elevation),

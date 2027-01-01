@@ -11,6 +11,7 @@ Changed:
 
 Fixed:
 
+- Resolve the system ICC directory for profile detection and calibration recovery on non-default Windows installations.
 - Withhold BIOS downloads when the board cannot be verified or the package names a conflicting board. Keep ordinary driver results available.
 
 - Prevented a second hardware write through UAC when Task Scheduler loses the launch response.

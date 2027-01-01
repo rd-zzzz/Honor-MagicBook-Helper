@@ -10,6 +10,16 @@ internal static partial class VerifyMain
         AssertEqual(RefreshRateController.Nearest([60u, 90u], 120u), 90u, "Nearest on 60/90 panel returns 90");
     }
 
+    private static void VerifyColorDirectory()
+    {
+        AssertEqual(DisplayColorProfile.ResolveDirectory(@"E:\ICC", @"D:\Windows\System32").Path, @"E:\ICC", "API wins");
+        foreach (var invalid in new[] { null, "", "relative", @"C:color" })
+            AssertEqual(DisplayColorProfile.ResolveDirectory(invalid, @"D:\OS\System32").Path,
+                @"D:\OS\System32\spool\drivers\color", "Non-default Windows volume");
+        AssertEqual(DisplayColorProfile.ResolveDirectory(null, "").Source, "legacy", "Last resort");
+        Assert(Path.IsPathFullyQualified(DisplayColorProfile.NativeProfilePath), "Resolved ICC path");
+    }
+
     private static void VerifyColorProfile()
     {
         var id = new double[,] { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };

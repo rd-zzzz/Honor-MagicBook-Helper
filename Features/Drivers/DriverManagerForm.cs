@@ -48,10 +48,6 @@ internal sealed class DriverManagerForm : Form
     private readonly Color _separator;
     private readonly float _scale;
     private readonly Action<DriverManagerForm> _scaleChanged;
-    // Set while a package download is running: the window must not be replaced or closed then.
-    // Driver backup/restore runs in the shared service and survives closing this window.
-    private bool _busyWithDownload;
-    private bool _scaleChangePending;
     private bool _transferActiveShown;
     private bool _scanCompleted;
     private long _scanRestoreVersion;
@@ -62,7 +58,6 @@ internal sealed class DriverManagerForm : Form
     private bool _showTransferResult;
     private static bool IsDriverTransferActive
         => DriverTransferService.CurrentSnapshot is { IsActive: true } or { StillRunningInBackground: true };
-    private bool IsBusyWithTransfer => _busyWithDownload || IsDriverTransferActive;
     private Panel _headerPanel = new();
     private Card _biosCard = null!;
     private Card _driversCard = null!;
@@ -70,9 +65,6 @@ internal sealed class DriverManagerForm : Form
     private Panel _driversTitle = new();
     private Panel _spacer = new();
     private CancellationTokenSource? _scanCancellation;
-    // A package download outlives the window closing if it is not cancelled:
-    // after Dispose the progress and MessageBox would address a dead form.
-    private readonly CancellationTokenSource _downloadCancellation = new();
     private Task<IReadOnlyList<DriverComponent>>? _initialComponentsTask;
     private IReadOnlyList<DriverComponent> _components = [];
     private bool _initialListRendered;
@@ -112,7 +104,7 @@ internal sealed class DriverManagerForm : Form
         KeyPreview = true;
         KeyDown += (_, eventArgs) =>
         {
-            if (eventArgs.KeyCode != Keys.Escape || _busyWithDownload)
+            if (eventArgs.KeyCode != Keys.Escape)
                 return;
 
             eventArgs.Handled = true;
@@ -176,7 +168,6 @@ internal sealed class DriverManagerForm : Form
         {
             DriverTransferService.ActiveStateChanged -= OnDriverTransferStateChanged;
             _scanCancellation?.Cancel();
-            _downloadCancellation.Cancel();
             _toolTip.Dispose();
             ScheduleClosedCacheRelease();
         };
@@ -202,9 +193,7 @@ internal sealed class DriverManagerForm : Form
     /// <summary>
     /// The window is on a monitor of another scale. There is no second layout - every control
     /// was built with the factor it opened with - so the window is rebuilt instead of being
-    /// left at the size of the previous screen. A transfer or a download holds files and the
-    /// cancellation token: closing the window would cancel it, so the rebuild waits until it
-    /// has finished.
+    /// left at the size of the previous screen.
     /// </summary>
     protected override void OnDpiChanged(DpiChangedEventArgs eventArgs)
     {
@@ -212,21 +201,6 @@ internal sealed class DriverManagerForm : Form
         if (!IsHandleCreated || !Visible)
             return;
 
-        if (_busyWithDownload)
-        {
-            _scaleChangePending = true;
-            return;
-        }
-
-        _scaleChanged(this);
-    }
-
-    private void RebuildWhenIdle()
-    {
-        if (!_scaleChangePending || IsDisposed)
-            return;
-
-        _scaleChangePending = false;
         _scaleChanged(this);
     }
 
@@ -416,7 +390,7 @@ internal sealed class DriverManagerForm : Form
             L.T("По серийному номеру с подтверждением", "Confirm before sending the serial number", "确认后仅发送一次序列号"));
         _matchButton.Click += async (_, _) =>
         {
-            if (_scanCancellation is not null || IsBusyWithTransfer || _initializing)
+            if (_scanCancellation is not null || IsDriverTransferActive || _initializing)
                 return;
             _showTransferResult = false;
             await ScanAsync(force: false, precise: true);
@@ -491,7 +465,7 @@ internal sealed class DriverManagerForm : Form
 
     private void SyncDriverTransferState(bool initialize = false)
     {
-        if (IsDisposed || _busyWithDownload)
+        if (IsDisposed)
             return;
 
         var snapshot = DriverTransferService.CurrentSnapshot;
@@ -502,7 +476,7 @@ internal sealed class DriverManagerForm : Form
         {
             _transferActiveShown = true;
             _scanCancellation?.Cancel();
-            SetDownloadInteractionEnabled(false);
+            SetDriverInteractionEnabled(false);
             _progress.Style = ProgressBarStyle.Marquee;
             _progress.Visible = true;
             SetUpdatesStatus(DriverTransferService.FormatStatus(snapshot), _muted, isIdle: false);
@@ -513,7 +487,7 @@ internal sealed class DriverManagerForm : Form
         {
             _transferActiveShown = true;
             _scanCancellation?.Cancel();
-            SetDownloadInteractionEnabled(false);
+            SetDriverInteractionEnabled(false);
             if (snapshot.Percent is { } percent)
             {
                 _progress.Style = ProgressBarStyle.Continuous;
@@ -534,7 +508,7 @@ internal sealed class DriverManagerForm : Form
             _transferActiveShown = false;
             _progress.Visible = false;
             _progress.Style = ProgressBarStyle.Marquee;
-            SetDownloadInteractionEnabled(true);
+            SetDriverInteractionEnabled(true);
             if (_initializing || _scanCancellation is not null)
                 _refreshButton.Enabled = false;
         }
@@ -551,8 +525,6 @@ internal sealed class DriverManagerForm : Form
                 snapshot.LastResult?.Succeeded == true ? _eco : _turbo, isIdle: false);
         }
 
-        // A download can span several transfers. Only mark the inventory current
-        // once its rows have actually been rebuilt for the latest restore.
         if (_initializing)
             return;
         // Several queued progress callbacks can all see the same terminal snapshot.
@@ -577,9 +549,6 @@ internal sealed class DriverManagerForm : Form
 
     private async Task StartTransferAsync(Func<Task<DriverTransferResult>> start)
     {
-        if (_busyWithDownload)
-            return;
-
         try
         {
             var result = await start();
@@ -839,7 +808,7 @@ internal sealed class DriverManagerForm : Form
 
     private async Task ScanAsync(bool force, bool precise = false)
     {
-        if (IsBusyWithTransfer)
+        if (IsDriverTransferActive)
             return;
 
         var attemptRestoreVersion = DriverTransferService.RestoreCompletionVersion;
@@ -863,7 +832,7 @@ internal sealed class DriverManagerForm : Form
             {
                 var freshComponents = await _service.BuildDeviceListAsync(cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                if (IsDisposed || _busyWithDownload ||
+                if (IsDisposed ||
                     !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
                     return;
                 _components = freshComponents;
@@ -877,7 +846,7 @@ internal sealed class DriverManagerForm : Form
                 using var challenge = new DriverUpdateService.SerialChallenge();
                 var answer = await ConfirmSerialAsync(challenge, cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                if (IsDisposed || IsBusyWithTransfer || !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
+                if (IsDisposed || IsDriverTransferActive || !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
                     return;
                 if (answer is null)
                 {
@@ -887,7 +856,7 @@ internal sealed class DriverManagerForm : Form
                 SetScanStatus(L.T("Проверка кода…", "Verifying code…", "正在验证序列号和验证码…"), _eco, isIdle: false);
                 var family = await challenge.SubmitAsync(_serialNumber.Text.Trim(), answer, cancellation);
                 cancellation.ThrowIfCancellationRequested();
-                if (IsDisposed || IsBusyWithTransfer || !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
+                if (IsDisposed || IsDriverTransferActive || !CanApplyInventory(attemptRestoreVersion, DriverTransferService.CurrentSnapshot))
                     return;
                 if (family is null)
                 {
@@ -924,7 +893,7 @@ internal sealed class DriverManagerForm : Form
                 check = await attempted.WaitAsync(cancellation);
             }
             cancellation.ThrowIfCancellationRequested();
-            if (IsDisposed || IsBusyWithTransfer)
+            if (IsDisposed || IsDriverTransferActive)
                 return;
             if (attemptRestoreVersion != DriverTransferService.RestoreCompletionVersion)
             {
@@ -982,7 +951,7 @@ internal sealed class DriverManagerForm : Form
         catch (OperationCanceledException) when (!precise || cancellation.IsCancellationRequested)
         {
             ClearUpdateCheckCache(attempted);
-            if (!IsDisposed && !IsBusyWithTransfer && ReferenceEquals(_scanCancellation, scanCts))
+            if (!IsDisposed && !IsDriverTransferActive && ReferenceEquals(_scanCancellation, scanCts))
                 RestoreIdleUpdatesStatus();
         }
         catch (Exception exception)
@@ -990,7 +959,7 @@ internal sealed class DriverManagerForm : Form
             if (precise)
             {
                 // Never propagate the serial response or challenge URL into diagnostics.
-                if (!IsDisposed && !IsBusyWithTransfer && !cancellation.IsCancellationRequested &&
+                if (!IsDisposed && !IsDriverTransferActive && !cancellation.IsCancellationRequested &&
                     ReferenceEquals(_scanCancellation, scanCts) && attemptRestoreVersion == DriverTransferService.RestoreCompletionVersion)
                 {
                     var text = exception is HttpRequestException or OperationCanceledException
@@ -1002,7 +971,7 @@ internal sealed class DriverManagerForm : Form
             }
             AppLog.Error("Driver update check failed", exception);
             ClearUpdateCheckCache(attempted);
-            if (IsDisposed || IsBusyWithTransfer || cancellation.IsCancellationRequested ||
+            if (IsDisposed || IsDriverTransferActive || cancellation.IsCancellationRequested ||
                 attemptRestoreVersion != DriverTransferService.RestoreCompletionVersion)
                 return;
             ResetRowsToUnchecked();
@@ -1023,7 +992,7 @@ internal sealed class DriverManagerForm : Form
             if (ReferenceEquals(_scanCancellation, scanCts))
             {
                 _scanCancellation = null;
-                if (!IsBusyWithTransfer && !IsDisposed)
+                if (!IsDriverTransferActive && !IsDisposed)
                     SetBusy(false);
             }
             if (precise)
@@ -1228,7 +1197,7 @@ internal sealed class DriverManagerForm : Form
             {
                 _serialNumber.Text = serialNumber;
                 _matchButton.Visible = DriverUpdateService.CanMatchSerial(serialNumber.Trim());
-                _matchButton.Enabled = _scanCancellation is null && !IsBusyWithTransfer;
+                _matchButton.Enabled = _scanCancellation is null && !IsDriverTransferActive;
             }
         }
         catch (Exception exception)
@@ -1270,8 +1239,8 @@ internal sealed class DriverManagerForm : Form
                 AddRow(_driversTable, component, updatesById.GetValueOrDefault(component.Id),
                     answeredIds?.Contains(component.Id) ?? checkedOnline);
             ShowCatalogMatch(null);
-            if (IsBusyWithTransfer)
-                SetDownloadInteractionEnabled(false);
+            if (IsDriverTransferActive)
+                SetDriverInteractionEnabled(false);
             _initialListRendered = true;
             FitWindowToRows();
         }
@@ -1393,14 +1362,11 @@ internal sealed class DriverManagerForm : Form
         versionCell.Controls.Add(version);
         version.Tag = update;
         if (update is not null)
-            _toolTip.SetToolTip(version, L.T(
-                $"Нажмите, чтобы скачать драйвер версии {update.Version}.",
-                $"Click to download driver version {update.Version}.",
-                $"点击下载 {update.Version} 版驱动程序。"));
-        version.Click += async (_, _) =>
+            _toolTip.SetToolTip(version, BrowserHint());
+        version.Click += (_, _) =>
         {
             if (version.Tag is DriverUpdate driverUpdate)
-                await DownloadDriverAsync(driverUpdate, version);
+                OpenBrowserDownload(driverUpdate, version);
         };
         table.Controls.Add(versionCell, 4, row);
         _driverRows[component.Id] = new DriverRow(component, date, version);
@@ -1472,7 +1438,7 @@ internal sealed class DriverManagerForm : Form
                 _toolTip.SetToolTip(row.Version,
                     L.T($"Доступно: {update.Version}\nУстановлено: {installedVersion}",
                         $"Available: {update.Version}\nInstalled: {installedVersion}",
-                        $"可用版本：{update.Version}\n已安装：{installedVersion}"));
+                        $"可用版本：{update.Version}\n已安装：{installedVersion}") + "\n" + BrowserHint());
             }
 
             // A package that the server no longer offers used to remain
@@ -1498,100 +1464,39 @@ internal sealed class DriverManagerForm : Form
         }
     }
 
-    private async Task DownloadDriverAsync(DriverUpdate update, FlatActionButton link)
+    private static string BrowserHint() => L.T("Скачать через браузер", "Download in your default browser", "通过默认浏览器下载");
+
+    private void OpenBrowserDownload(DriverUpdate update, FlatActionButton link)
     {
-        if (IsBusyWithTransfer)
+        if (IsDriverTransferActive || DriverUpdateService.BrowserDownloadUri(update) is not { } uri)
             return;
 
-        using var lease = MaintenanceGate.TryEnter();
-        if (lease is null)
-        {
-            MessageBox.Show(this, MaintenanceGate.BusyMessage, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (update.Component.Id == 23 && MessageBox.Show(this, L.T(
+            $"Скачать BIOS {update.Version} через браузер? Перед прошивкой проверьте модель и подпись файла.",
+            $"Download BIOS {update.Version} in your browser? Check the model and file signature before flashing.",
+            $"通过默认浏览器下载 BIOS {update.Version}？刷写前请核对机型并检查文件数字签名。"),
+            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
-        }
 
-        var versionText = link.Text;
-        _showTransferResult = false;
-        _busyWithDownload = true;
-        _scanCancellation?.Cancel();
-        RestoreIdleUpdatesStatus();
-        SetDownloadInteractionEnabled(false);
-        link.Text = L.T("Подключение…", "Connecting…", "正在连接…");
-        _progress.Style = ProgressBarStyle.Continuous;
-        _progress.Value = 0;
-        _progress.Visible = true;
+        // A scan or window rebuild can finish while the confirmation dialog is open.
+        if (IsDisposed || link.IsDisposed || !ReferenceEquals(link.Tag, update) || IsDriverTransferActive)
+            return;
         try
         {
-            var savedPath = await _service.DownloadAsync(update, new Progress<DriverDownloadProgress>(progress =>
+            using var browser = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri)
             {
-                if (IsDisposed)
-                    return;
-                if (progress.Phase == DriverDownloadPhase.Verifying)
-                {
-                    _progress.Style = ProgressBarStyle.Continuous;
-                    _progress.Value = _progress.Maximum;
-                    link.Text = L.T("Проверка файла...", "Verifying file...", "正在验证文件…");
-                    return;
-                }
-                if (progress.TotalBytes is > 0)
-                {
-                    var percent = (int)Math.Clamp(progress.BytesWritten * 100 / progress.TotalBytes.Value,
-                        _progress.Minimum, _progress.Maximum);
-                    _progress.Style = ProgressBarStyle.Continuous;
-                    _progress.Value = percent;
-                    link.Text = percent < 100
-                        ? L.T($"Загрузка... {percent}%", $"Downloading... {percent}%", $"正在下载… {percent}%")
-                        : L.T("Проверка файла...", "Verifying file...", "正在验证文件…");
-                }
-                else
-                {
-                    _progress.Style = ProgressBarStyle.Marquee;
-                    var mb = (progress.BytesWritten / (1024d * 1024d)).ToString("0.0");
-                    link.Text = L.T($"Загрузка... {mb} МБ", $"Downloading... {mb} MB", $"正在下载… {mb} MB");
-                }
-            }), _downloadCancellation.Token, owner: this);
-
-            if (!IsDisposed && !string.IsNullOrEmpty(savedPath))
-            {
-                MessageBox.Show(
-                    this,
-                    L.T($"Файл сохранён.\n{savedPath}",
-                        $"File saved.\n{savedPath}",
-                        $"文件已保存。\n{savedPath}"),
-                    Text,
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Information);
-            }
+                UseShellExecute = true
+            });
         }
-        catch (OperationCanceledException) { }
-        catch (Exception exception)
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            AppLog.Error("Driver download failed", exception);
-            // The window could have been closed while the package was downloading or being verified.
-            if (!IsDisposed)
-                MessageBox.Show(this, exception.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            _busyWithDownload = false;
-            if (!IsDisposed)
-            {
-                _progress.Visible = false;
-                _progress.Style = ProgressBarStyle.Marquee;
-                link.Text = versionText;
-                SetDownloadInteractionEnabled(true);
-                if (_scanCancellation is not null)
-                    _refreshButton.Enabled = false;
-                // Unconditionally reconcile transfer state so a restore that finished during the
-                // download still invalidates caches, refreshes rows, and shows any reboot notice.
-                SyncDriverTransferState();
-            }
-
-            RebuildWhenIdle();
+            AppLog.Info($"Browser launch failed for {uri.Host}: {error.GetType().Name}");
+            MessageBox.Show(this, L.T("Не удалось открыть браузер по умолчанию.",
+                "Could not open the default browser.", "无法打开默认浏览器。"), Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
-    private void SetDownloadInteractionEnabled(bool enabled)
+    private void SetDriverInteractionEnabled(bool enabled)
     {
         _matchButton.Enabled = enabled && _scanCancellation is null;
         _refreshButton.Enabled = enabled;

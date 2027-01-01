@@ -50,7 +50,7 @@
 | Audio & privacy keys | Five speaker profiles (Dynamic, Standard or Auto depending on the backend / Movie / Music / Game / Call), three microphone modes (Single / Group / Surroundings), call noise reduction; one-key mic & camera toggles | Panel, tray, F7 / F8 |
 | System status | CPU temp/load/power, fan speed, battery temp & charge/discharge power, memory, drive C free space, network speed, plus customizable shortcut tiles on the Overview page | Overview page, tray hover |
 | HONOR services | Stop or restore HONOR PC Manager background services and QiAnXin protection (risky actions ask for confirmation) | Panel, tray |
-| Drivers & BIOS | Look up BIOS and driver updates in HONOR's official catalogue, download with verification; back up third-party drivers to `.zip` or a folder, and restore from `.zip`, `.inf`, or folder in Settings or the Drivers window | Settings page, Drivers and BIOS window |
+| Drivers & BIOS | Look up BIOS and driver updates in HONOR's official catalogue, download in your default browser; back up third-party drivers to `.zip` or a folder, and restore from `.zip`, `.inf`, or folder in Settings or the Drivers window | Settings page, Drivers and BIOS window |
 | Magnetic camera | On models with magnetic camera events, notifications show connection, orientation, privacy restrictions and storage. The app never opens the camera or changes privacy settings. | Notifications |
 | Internal display colour | When factory tables and ICC data are missing, validated internal display EDID data can provide an approximate colour profile. The display page labels the estimate. | Display |
 | Offline audio diagnostics | The self-test distinguishes installed audio components, registry settings, service status and live interface checks. | Settings |
@@ -121,8 +121,8 @@ Choose **Drivers** in the tray menu, or open **Settings → Drivers and BIOS** i
 
 - Looks up BIOS, driver, and software updates for your model in HONOR's official catalogue: green means up to date, red means an update is available, grey means the installed version could not be read.
 - The window title shows the matched HONOR catalog model. BIOS downloads require an exact board match or a verified model mapping. You can still check drivers when BIOS is skipped.
-- Select **Match by serial** to the left of **Back up**, enter the verification code and confirm. HONOR China identifies the product family. The app checks the configuration locally and keeps the previous list if it cannot verify a match. The button requires a valid serial number. The status line shows the lookup method, updates found and any incomplete checks. A successful serial match can still have unverified download links.
-- Click a version number to download. Only official HONOR domains are accepted; SHA-256 is verified when provided by the server, and every downloaded `.exe` has its digital signature checked.
+- Select **Match by serial** to the left of **Back up**, enter the verification code and confirm. HONOR China identifies the product family. The app checks the configuration locally and keeps the previous list if it cannot verify a match. The button requires a valid serial number. The status line shows the lookup method, updates found and any incomplete checks.
+- Click a version to open an official HONOR HTTPS link in your default browser. BIOS downloads require confirmation. The browser handles redirects, storage and progress. The app cannot verify the saved file. Check the model, digital signature and published SHA-256 if available before installation.
 - **Nothing is installed automatically.** You decide whether to run any downloaded file.
 - From **Settings → Drivers and BIOS** or the driver window, use **Back up / Restore** to save third-party system drivers to a fast-compressed `.zip` archive or a new backup subfolder, or restore them from a `.zip`, a single `.inf`, or a driver folder (each operation requires one UAC confirmation, backups show live progress, and closing either window does not cancel an active transfer).
 - Updates for the app itself live in **Settings → About**; opening the driver window only checks once whether a newer app version exists.
@@ -136,7 +136,7 @@ The app has no telemetry. Ordinary checks and refreshes do not send the serial n
 | 2 minutes after start, then every 6 hours; on clicking **Check for updates** or opening the driver window | GitHub Releases | Checks for a new version of the app and downloads the update; requests go through the system proxy when one is configured and fall back to a direct connection when it cannot carry them |
 | When the driver window opens | HONOR update platform `update.platform.hihonorcloud.com`, `update.hihonorcdn.com`, and official support site `selfservice-{ap,eu,cn}.honor.com` | Sends model name, region code, installed driver/BIOS versions, language, and OS version to look up updates |
 | Opening and confirming Match by serial | `selfservice-cn.honor.com`, `selfservice-cn.hihonor.com` | Fetch a verification image. Only **Send once** submits the serial number, code and session ID once to `selfservice-cn.honor.com`. No saved permission or automatic retry. Further catalog requests omit the serial number |
-| When you click download or update | The addresses above | Downloads the file |
+| Clicking a driver or BIOS version | Official HONOR HTTPS address | The default browser downloads the file. App updates stay in the app |
 
 **Self-updates**: When a new version is available, a red dot appears on the tray icon and **Update to …** appears in the menu and panel top bar. Downloaded updates are verified (size, SHA-256, version metadata) before replacing the exe and restarting; any failure restores the previous version.
 
@@ -252,7 +252,7 @@ For **administrative cleanup** alone, run `HonorMagicBookHelper.exe --uninstall-
 | Driver transfer results, progress and lock file | `driver-transfer-{runId}.json`, `driver-transfer-progress-{runId}.json`, `driver-transfer.json` and `driver-transfer.lock` in `%ProgramData%\HonorMagicBookHelper\` |
 | Driver staging folder | `%ProgramData%\HonorMagicBookHelper\Staging\`. Cleanup also removes the legacy folder `%Temp%\HonorMagicBookHelper\` |
 | PC Manager call noise reduction state | `HKCU\SOFTWARE\HONOR\PCManager\SmartAudio\CallNoiseStatus`, updated only when the subkey already exists and a manual change succeeds |
-| Temporary downloads (auto-cleaned) | `%LocalAppData%\HonorMagicBookHelper\DriverUpdates`, `…\AppUpdates` |
+| Temporary downloads (auto-cleaned) | `%LocalAppData%\HonorMagicBookHelper\AppUpdates` |
 | Scheduled task | Task Scheduler → `Honor MagicBook Helper Privileged Hardware` |
 
 The charge limit, backlight timeout, and F1–F12 hotkey mode live in hardware; the app also stores your preferences in `HKCU\Software\HonorMagicBookHelper` to restore them after wake-up if firmware resets them.

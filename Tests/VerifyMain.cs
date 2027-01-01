@@ -113,7 +113,6 @@ internal static partial class VerifyMain
         Run("DriverUpdateService.MraCatalogAndBoundaries", VerifyMraCatalogAndBoundaries);
         Run("Transfer.ArchivePaths", VerifyArchivePaths);
         Run("Transfer.OwnershipAndResults", VerifyOwnershipAndResults);
-        Run("Transfer.AtomicCopy", VerifyAtomicCopy);
         Run("Transfer.ExportProgress", VerifyExportProgress);
         Run("Transfer.TransferLifecycle", VerifyTransferLifecycle);
         Run("DriverTransferService.ZipLimitsAndRoundTrip", VerifyDriverZipLimitsAndRoundTrip);
@@ -179,7 +178,7 @@ internal static partial class VerifyMain
         Run("Startup.SettingsBroadcast", VerifySettingsBroadcast);
         Run("ApplicationUpdateService.ProxyRoute", VerifyProxyRoute);
         Run("ApplicationUpdateService.RateLimit", VerifyRateLimit);
-        Run("Updates.OfflineRevocation", VerifyOfflineRevocation);
+        Run("DriverUpdateService.BrowserDownload", VerifyBrowserDownload);
         Run("Updates.ReleaseAssets", VerifyReleaseAssets);
         Run("Updates.UninstallGuards", VerifyUninstallGuards);
         Run("Updates.RestoreCandidates", VerifyRestoreCandidates);

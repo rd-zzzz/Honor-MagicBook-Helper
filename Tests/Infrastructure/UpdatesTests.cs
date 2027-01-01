@@ -71,15 +71,6 @@ internal static partial class VerifyMain
             "a successful answer is never a limit");
     }
 
-    private static void VerifyOfflineRevocation()
-    {
-        // WinTrust offline revocation classification (never accepts CERT_E_REVOKED).
-        Assert(WinTrust.IsOfflineRevocationStatus(0x800B010E), "CERT_E_REVOCATION_FAILURE is offline status");
-        Assert(WinTrust.IsOfflineRevocationStatus(0x80092013), "CRYPT_E_REVOCATION_OFFLINE is offline status");
-        Assert(!WinTrust.IsOfflineRevocationStatus(0x800B010C), "CERT_E_REVOKED must not be treated as offline");
-        Assert(!WinTrust.IsOfflineRevocationStatus(0x800B0100), "TRUST_E_NOSIGNATURE must not be treated as offline");
-    }
-
     private static void VerifyReleaseAssets()
     {
         const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

@@ -6,7 +6,8 @@ Added:
 
 Changed:
 
-- Show the matched HONOR catalog model and distinguish standard checks from successful serial matches. Report unverified download links separately from model matching, server failures and rejected requests.
+- Show the matched HONOR catalog model and distinguish standard checks from successful serial matches. Report invalid links separately from server failures and rejected requests.
+- Open validated HONOR driver and BIOS links in the default browser after a version click, with confirmation for BIOS. Skip bulk link probes. The browser handles redirects and downloads, so the app no longer checks the saved package hash or signature. App updates retain SHA-256 verification.
 
 Fixed:
 
@@ -14,7 +15,7 @@ Fixed:
 
 - Prevented a second hardware write through UAC when Task Scheduler loses the launch response.
 - Corrected stale performance readings after mode changes and kept charge thresholds from the same sensor reading.
-- Prevented tray exit, updates and uninstall cleanup from interrupting driver downloads, backups and restores.
+- Prevented tray exit, updates and uninstall cleanup from interrupting driver backups and restores.
 - Reconciled late performance writes after suspend, preserved the previous Windows power mode across duplicate events and surfaced overlay failures.
 - Prevented delayed unplug checks from suppressing a new charger alert.
 - Used the current charge limit for temporary full charging and rejected malformed combined settings.

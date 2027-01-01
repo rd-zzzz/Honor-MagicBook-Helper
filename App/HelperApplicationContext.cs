@@ -1012,7 +1012,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
         // The panel can be above all windows; a normal window cannot come above it
         // even when activated, and the driver window would open underneath. It
         // follows the panel for its own lifetime instead of becoming its child:
-        // a driver download must survive closing the panel.
+        // the driver window must survive closing the panel.
         var abovePanel = Application.OpenForms
             .OfType<ControlPanelForm>()
             .Any(panel => panel is { Visible: true, TopMostEnabled: true });

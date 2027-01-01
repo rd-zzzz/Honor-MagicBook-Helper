@@ -7,6 +7,25 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
+    private static void VerifyBrowserDownload()
+    {
+        var driver = new DriverUpdate(new(1, "Audio", "Audio", "1", ""), "2", "",
+            "http://update.hihonorcdn.com/packages/f1/?id=1", 0, null);
+        AssertEqual(Catalog.BrowserDownloadUri(driver)?.AbsoluteUri,
+            "https://update.hihonorcdn.com/packages/f1/full/update.zip?id=1", "CDN directory upgraded to HTTPS");
+        foreach (var url in new[] { "file:///C:/test.exe", "ms-settings:display", "ftp://honor.com/file.zip",
+            "https://honor.com.evil.example/a", "https://evil@honor.com/a", "https://honor.com:8443/a",
+            "https://honor.com/", "relative.zip", "https://notahonor.com/a" })
+            Assert(Catalog.BrowserDownloadUri(driver with { DownloadBaseUrl = url }) is null, "Rejected " + url);
+        var bios = driver with { Component = driver.Component with { Id = 23 },
+            DownloadBaseUrl = "https://consumer.honor.com/bios.zip" };
+        Assert(Catalog.BrowserDownloadUri(bios) is null, "BIOS needs board approval");
+        AssertEqual(Catalog.BrowserDownloadUri(bios with { BiosVerified = true })?.AbsoluteUri,
+            bios.DownloadBaseUrl, "Verified BIOS direct link");
+        Assert(Catalog.BrowserDownloadUri(bios with { BiosVerified = true, DownloadBaseUrl = "https://example.org/a" }) is null,
+            "Board approval never bypasses host validation");
+    }
+
     private static void VerifyDriverHostAndVersions()
     {
         Assert(Catalog.IsOfficialDriverHost("honor.com"), "honor.com");

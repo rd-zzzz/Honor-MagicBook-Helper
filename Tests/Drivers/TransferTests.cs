@@ -349,7 +349,10 @@ internal static partial class VerifyMain
                 s.Write(new byte[60]);
             }
             var sharedBudget = new DriverArchive.ExtractionBudget(maxTotalBytes: 100);
-            AssertThrows<InvalidDataException>(() => DriverUpdateService.ExtractNestedArchivesSafely(nestedRoot, sharedBudget),
+            AssertThrows<InvalidDataException>(() => {
+                foreach (var archive in Directory.GetFiles(nestedRoot, "*.zip"))
+                    DriverArchive.Extract(archive, archive + ".out", sharedBudget);
+            },
                 "combined nested zip bytes exceeding shared budget throws");
             Assert(sharedBudget.TotalBytes > 100, "budget tracked combined bytes across zips");
         }
@@ -402,53 +405,5 @@ internal static partial class VerifyMain
             "stale JSON rejected");
         Assert(DriverTransferService.ShouldAcceptResult(new DriverTransferResult(false, 0, false, "err", startUtc.AddSeconds(1)), 1, startUtc),
             "failure JSON accepted with failing exit code");
-    }
-
-    private static void VerifyAtomicCopy()
-    {
-        // CopyFileAtomically leaves existing destination untouched on copy/replace failure and cleans temp files.
-        var atomDir = Path.Combine(Path.GetTempPath(), "HonorAtom_" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(atomDir);
-        try
-        {
-            var src = Path.Combine(atomDir, "src.bin");
-            var dst = Path.Combine(atomDir, "dst.bin");
-            var newDst = Path.Combine(atomDir, "new.bin");
-            File.WriteAllText(src, "NEW_CONTENT");
-            File.WriteAllText(dst, "OLD_CONTENT");
-
-            static void PartialCopy(string _, string temp)
-            {
-                File.WriteAllText(temp, "HALF");
-                throw new IOException("disk");
-            }
-
-            void CheckFailure<T>(Action operation, string scenario) where T : Exception
-            {
-                AssertThrows<T>(operation, scenario);
-                AssertEqual(File.ReadAllText(dst), "OLD_CONTENT", $"original preserved after {scenario}");
-                Assert(!File.Exists(newDst), $"no partial destination after {scenario}");
-                AssertEqual(Directory.GetFiles(atomDir, "*.tmp").Length, 0, $"no temp file after {scenario}");
-            }
-
-            CheckFailure<IOException>(() => DriverUpdateService.CopyFileAtomically(src, dst, copyAction: PartialCopy),
-                "partial copy");
-            CheckFailure<IOException>(() => DriverUpdateService.CopyFileAtomically(src, dst,
-                replaceAction: (_, _) => throw new IOException("replace failed")), "failed replacement");
-            CheckFailure<IOException>(() => DriverUpdateService.CopyFileAtomically(src, newDst, copyAction: PartialCopy),
-                "partial copy to new file");
-            using var cts = new CancellationTokenSource();
-            cts.Cancel();
-            CheckFailure<OperationCanceledException>(() =>
-                DriverUpdateService.CopyFileAtomically(src, dst, cancellationToken: cts.Token), "cancelled copy");
-
-            DriverUpdateService.CopyFileAtomically(src, dst);
-            AssertEqual(File.ReadAllText(dst), "NEW_CONTENT", "atomic replace updates target");
-            AssertEqual(Directory.GetFiles(atomDir, "*.tmp").Length, 0, "temp deleted after success");
-        }
-        finally
-        {
-            try { Directory.Delete(atomDir, recursive: true); } catch { }
-        }
     }
 }

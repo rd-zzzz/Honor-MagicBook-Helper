@@ -87,7 +87,7 @@
 - 固件事件 ≠ 固件动作：触控板 `0E` 只上报手势/按压，窗口动作须自实现（`WindowCornerActions`）；不认识的 `0E` 字节至少记一行日志。
 - 需提权的一次性系统工具（如 `powercfg /batteryreport`）加参数交特权任务，勿另开 UAC（特例：`DriverTransferService` 驱动导入导出有意每次弹 UAC）。
 - 每次读传感器会起特权进程：托盘悬停等 400 ms，之后 30 s 一次。
-- 驱动下载、导入导出、程序更新和卸载清理共用 `MaintenanceGate`，从异步操作开始持有到收尾完成，避免托盘退出或清理中断传输。
+- 驱动导入导出、程序更新和卸载清理共用 `MaintenanceGate`，从异步操作开始持有到收尾完成，避免托盘退出或清理中断传输。
 - 卸载只删自有项：任务、HKLM 授权、`HKLM\SOFTWARE\HonorMagicBookHelper`、`%ProgramData%\HonorMagicBookHelper` 走一次 `--remove-privileged-task`；Run 值、`HKCU\Software\HonorMagicBookHelper`、`%LocalAppData%\HonorMagicBookHelper` 由托盘在 `Application.Run` 返回后删（运行中删会重建）；不改硬件充电上限。
 
 ### 桌面壁纸
@@ -133,7 +133,7 @@
 ### 驱动检查与下载
 
 - 双源互补：荣耀更新平台（无 BIOS）与支持站（含 BIOS），按组件覆盖决定是否跳过支持站。平台文件在 `<目录>/full/update.zip`。
-- 域名白名单（`honor.com`/`hihonor.com`/`hihonorcloud.com`/`hihonorcdn.com`）须「等于或 `.域名` 结尾」。连接/传输分别受 `ConnectTimeout`/`StallTimeout` 限制并反馈进度。
+- 域名白名单（`honor.com`/`hihonor.com`/`hihonorcloud.com`/`hihonorcdn.com`）须「等于或 `.域名` 结尾」。驱动与 BIOS 仅将校验后的 HTTPS 链接交给默认浏览器，交接前复核 BIOS 适配标记，不批量探测文件链接。
 - 代理分链：GitHub 自更新走 `SystemProxyRoute` 并在不可达时回退直连；荣耀平台与支持站保持 `UseProxy = false` 直连。
 
 ### 协议与第三方代码

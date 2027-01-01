@@ -1,12 +1,9 @@
-using System.Buffers;
-using System.IO.Compression;
 using System.Globalization;
 using System.Management;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -33,18 +30,6 @@ internal sealed record DriverUpdate(
     bool IsUpdate = true,
     string? PackageTitle = null,
     bool BiosVerified = false);
-
-internal enum DriverDownloadPhase
-{
-    Connecting,
-    Downloading,
-    Verifying
-}
-
-internal readonly record struct DriverDownloadProgress(
-    DriverDownloadPhase Phase,
-    long BytesWritten,
-    long? TotalBytes);
 
 internal enum DriverPlatformStatus
 {
@@ -95,9 +80,6 @@ internal sealed partial class DriverUpdateService
         "https://update.platform.hihonorcloud.com/hid_and_common/v2/CheckEx.action?latest=true&verType=true&defenceHijack=true";
     private const string LaptopProductId = "CMCG10000120";
     private const int SupportRequestConcurrency = 6;
-    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromMinutes(1);
-
     // Driver endpoints must not inherit a stale local WinINET proxy.  A number
     // of VPN/proxy clients leave 127.0.0.1 configured after they stop, which
     // otherwise turns every update check into a timeout.
@@ -173,18 +155,16 @@ internal sealed partial class DriverUpdateService
             + $"{installedComponents.Count} detected, {serverRequestComponents.Count} requested");
         AppLog.Info($"Installed component versions: {dashboard}");
 
-        var platformTask = CheckAndFilterPlatformAsync(request, serverRequestComponents, cancellationToken);
+        var platformTask = CheckPlatformAsync(request, serverRequestComponents, cancellationToken);
         using var supportSiteCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var supportSiteTask = CheckSupportSiteAsync(machine, supportRequestComponents, supportSiteCts.Token, confirmedCatalog);
 
         IReadOnlyList<DriverUpdate> apiUpdates;
         IReadOnlyDictionary<int, string> apiVersions;
-        IReadOnlyList<DriverUpdate> availableApiUpdates;
         DriverPlatformStatus platformStatus;
-        bool platformHasUnverifiedDownloads;
         try
         {
-            (apiUpdates, apiVersions, availableApiUpdates, platformStatus, platformHasUnverifiedDownloads) = await platformTask;
+            (apiUpdates, apiVersions, platformStatus) = await platformTask;
         }
         catch
         {
@@ -203,7 +183,8 @@ internal sealed partial class DriverUpdateService
             throw;
         }
         var platformSucceeded = platformStatus == DriverPlatformStatus.Succeeded;
-        var platformHasMissingDownloads = availableApiUpdates.Count < apiUpdates.Count || platformHasUnverifiedDownloads;
+        var availableApiUpdates = apiUpdates.Where(update => BrowserDownloadUri(update) is not null).ToList();
+        var platformHasMissingDownloads = availableApiUpdates.Count < apiUpdates.Count;
         // A component the platform did not answer for is not a component that is up to date:
         // on the tested model the platform lists 9 packages where the catalog has 58, and the
         // BIOS version and the firmware packages exist only in the catalog. The catalog is
@@ -242,8 +223,8 @@ internal sealed partial class DriverUpdateService
             (siteComponents, siteUpdates, siteVersions, supportStatus, catalogName, biosBlocked) = await supportSiteTask;
         }
         var siteCheckComplete = supportStatus is DriverSupportStatus.Skipped or DriverSupportStatus.Matched;
-        var (availableSiteUpdates, unverifiedSite) = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
-        var downloadCheckIncomplete = unverifiedSite || availableSiteUpdates.Count < siteUpdates.Count;
+        var availableSiteUpdates = siteUpdates.Where(update => BrowserDownloadUri(update) is not null).ToList();
+        var downloadCheckIncomplete = availableSiteUpdates.Count < siteUpdates.Count;
         if (downloadCheckIncomplete)
         {
             siteCheckComplete = false;
@@ -431,104 +412,6 @@ internal sealed partial class DriverUpdateService
         bool fullyChecked)
         => locallyReadable && !updateAvailable && (componentAnswered || fullyChecked);
 
-    private static async Task<(IReadOnlyList<DriverUpdate> Updates, bool HasUnverified)> FilterAvailableDownloadsAsync(
-        IEnumerable<DriverUpdate> updates,
-        CancellationToken cancellationToken)
-    {
-        // A single package with a relative or broken address used to break the whole check:
-        // UriBuilder threw before GroupBy. We simply skip such a package.
-        var groups = updates
-            .Select(update =>
-            {
-                try
-                {
-                    return (Update: update, Url: (Uri?)GetDownloadUrl(update.DownloadBaseUrl));
-                }
-                catch (Exception exception)
-                {
-                    AppLog.Error($"Ignoring driver package with invalid URL: "
-                        + $"{update.Component.Name} {update.Version}", exception);
-                    return (Update: update, Url: null);
-                }
-            })
-            .Where(item => item.Url is not null)
-            .GroupBy(item => item.Url!)
-            .Select(group => (Url: group.Key, Updates: group.Select(item => item.Update).ToArray()))
-            .ToArray();
-        var unverified = 0;
-        using var requestSlots = new SemaphoreSlim(SupportRequestConcurrency);
-        var checks = groups.Select(async group =>
-        {
-            await requestSlots.WaitAsync(cancellationToken);
-            try
-            {
-                // The download path checks the host both before the request and after
-                // all redirects. The probe has to follow the same rule: otherwise it
-                // sends a request to a host the download would refuse, and a link that
-                // can only fail is shown as an available update.
-                if (!IsOfficialDriverHost(group.Url.Host))
-                {
-                    AppLog.Info($"Ignoring driver package on a foreign host: {group.Url.Host}");
-                    return Array.Empty<DriverUpdate>();
-                }
-
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeout.CancelAfter(TimeSpan.FromSeconds(10));
-                using var request = new HttpRequestMessage(HttpMethod.Head, group.Url);
-                using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-                var finalHost = response.RequestMessage?.RequestUri?.Host;
-                if (finalHost is null || !IsOfficialDriverHost(finalHost))
-                {
-                    AppLog.Info($"Ignoring driver package redirected outside the HONOR server: {group.Url.Host}");
-                    return Array.Empty<DriverUpdate>();
-                }
-                if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-                {
-                    AppLog.Info($"Ignoring missing driver package: {group.Updates[0].Component.Name} "
-                        + $"{group.Updates[0].Version} returned {(int)response.StatusCode}");
-                    return Array.Empty<DriverUpdate>();
-                }
-                if (!response.IsSuccessStatusCode)
-                    Interlocked.Exchange(ref unverified, 1);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                Interlocked.Exchange(ref unverified, 1);
-                AppLog.Info($"Driver package availability check timed out for {group.Url.Host}");
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                Interlocked.Exchange(ref unverified, 1);
-                AppLog.Error($"Driver package availability check failed for {group.Url.Host}", exception);
-            }
-            finally
-            {
-                requestSlots.Release();
-            }
-            return group.Updates;
-        });
-        return ((await Task.WhenAll(checks)).SelectMany(group => group).ToArray(), Volatile.Read(ref unverified) != 0);
-    }
-
-    private static async Task<(
-        IReadOnlyList<DriverUpdate> Updates,
-        IReadOnlyDictionary<int, string> AvailableVersions,
-        IReadOnlyList<DriverUpdate> AvailableUpdates,
-        DriverPlatformStatus PlatformStatus,
-        bool HasUnverifiedDownloads)> CheckAndFilterPlatformAsync(
-        object request,
-        IReadOnlyList<DriverComponent> components,
-        CancellationToken cancellationToken)
-    {
-        var (updates, versions, status) = await CheckPlatformAsync(request, components, cancellationToken);
-        var (availableUpdates, hasUnverified) = await FilterAvailableDownloadsAsync(updates, cancellationToken);
-        return (updates, versions, availableUpdates, status, hasUnverified);
-    }
-
     private static async Task<(
         IReadOnlyList<DriverUpdate> Updates,
         IReadOnlyDictionary<int, string> AvailableVersions,
@@ -570,399 +453,6 @@ internal sealed partial class DriverUpdateService
             AppLog.Error("HONOR update platform request failed; using support catalog", exception);
             return ([], new Dictionary<int, string>(), DriverPlatformStatus.Failed);
         }
-    }
-
-    internal async Task<string> DownloadAsync(
-        DriverUpdate update,
-        IProgress<DriverDownloadProgress>? progress = null,
-        CancellationToken cancellationToken = default,
-        IWin32Window? owner = null)
-    {
-        if (update.Component.Id == 23 && !update.BiosVerified)
-            throw new InvalidOperationException(L.T("Совместимость BIOS не подтверждена", "BIOS compatibility unverified", "无法确认 BIOS 兼容性"));
-        var safeVersion = SafeFileName(update.Version);
-        var packageDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "HonorMagicBookHelper", "DriverUpdates", $"{update.Component.Id}_{safeVersion}");
-
-        var downloadUrl = GetDownloadUrl(update.DownloadBaseUrl);
-        // The package is downloaded only from an HONOR domain: previously EndsWith("honor.com")
-        // let through notahonor.com and similar impostor hosts.
-        if (!IsOfficialDriverHost(downloadUrl.Host))
-            throw new InvalidDataException(L.T(
-                "Адрес пакета драйвера не принадлежит серверу HONOR.",
-                "The driver package is not hosted on an HONOR server.",
-                "驱动包地址不属于荣耀服务器。"));
-        string? finalHost = null;
-        var originalPackageName = GetOriginalPackageName(downloadUrl) is { } packageName
-            && !packageName.Equals("update.zip", StringComparison.OrdinalIgnoreCase)
-                ? packageName
-                : SafeFileName(update.PackageTitle ?? update.Component.DisplayName);
-        var extension = Path.GetExtension(downloadUrl.AbsolutePath);
-        if (string.IsNullOrWhiteSpace(extension) || extension.Length > 8)
-            extension = ".download";
-        var saveExtension = extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)
-            || extension.Equals(".download", StringComparison.OrdinalIgnoreCase)
-            ? ".exe"
-            : extension;
-        using var dialog = new SaveFileDialog
-        {
-            Title = L.T("Сохранить драйвер", "Save driver", "保存驱动"),
-            FileName = Path.ChangeExtension(originalPackageName, saveExtension),
-            Filter = $"{L.T("Файл драйвера", "Driver file", "驱动文件")} (*{saveExtension})|*{saveExtension}",
-            AddExtension = true,
-            DefaultExt = saveExtension.TrimStart('.'),
-            OverwritePrompt = true
-        };
-        if (dialog.ShowDialog(owner) != DialogResult.OK)
-            throw new OperationCanceledException(cancellationToken);
-
-        var saveRoot = Path.GetFullPath(ApplicationUpdateService.DriverUpdateRoot).TrimEnd(Path.DirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
-        if (Path.GetFullPath(dialog.FileName).StartsWith(saveRoot, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(L.T(
-                "Выберите другую папку: временная папка обновлений очищается при следующем запуске.",
-                "Choose a different folder: the update staging folder is cleared on the next launch.",
-                "请选择其他文件夹，更新暂存目录会在下次启动时清空。"));
-
-        // Clear any leftover renamed packages from an earlier failed attempt before starting.
-        if (Directory.Exists(packageDirectory))
-            TryDeleteDirectory(packageDirectory);
-        Directory.CreateDirectory(packageDirectory);
-        var packagePath = Path.Combine(packageDirectory, "package" + extension);
-        // An incomplete file must not end up under the package name: the hash check
-        // would see truncated data, and .part is replaced as a whole.
-        var partialPath = packagePath + ".part";
-        var extractDirectory = Path.Combine(packageDirectory, "package");
-
-        AppLog.Info($"Downloading driver {update.Component.Name} {update.Version} from {downloadUrl.Host}");
-        try
-        {
-            HttpResponseMessage response;
-            using (var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-            {
-                connect.CancelAfter(ConnectTimeout);
-                try
-                {
-                    response = await Http.GetAsync(
-                        downloadUrl, HttpCompletionOption.ResponseHeadersRead, connect.Token);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                {
-                    throw new TimeoutException(L.T(
-                        "Сервер HONOR не ответил вовремя.",
-                        "The HONOR server did not respond in time.",
-                        "荣耀服务器连接超时。"));
-                }
-            }
-
-            using (response)
-            {
-                if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
-                    throw new HttpRequestException(L.T(
-                        "Файл драйвера больше недоступен на сервере HONOR. Обновите список драйверов.",
-                        "The driver file is no longer available on the HONOR server. Refresh the driver list.",
-                        "该驱动文件已无法从荣耀服务器获取。请刷新驱动列表。"),
-                        null, response.StatusCode);
-                response.EnsureSuccessStatusCode();
-                // The final address after all redirects is checked, not the
-                // original one: otherwise an official host could lead to a foreign one.
-                finalHost = response.RequestMessage?.RequestUri?.Host;
-                if (finalHost is null || !IsOfficialDriverHost(finalHost))
-                    throw new InvalidDataException(L.T(
-                        "Загрузка драйвера была перенаправлена за пределы сервера HONOR.",
-                        "The driver download was redirected outside the HONOR server.",
-                        "驱动下载被重定向到荣耀服务器之外。"));
-                // Content-Length can be omitted by chunked responses or stripped by gzip decompression.
-                long? total = response.Content.Headers.ContentLength ?? (update.Size > 0 ? update.Size : null);
-                long written = 0;
-                long lastReportedBytes = -1;
-                progress?.Report(new DriverDownloadProgress(DriverDownloadPhase.Downloading, 0, total));
-                await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
-                await using (var destination = new FileStream(partialPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
-                {
-                    var buffer = new byte[81920];
-                    while (true)
-                    {
-                        using var stall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                        stall.CancelAfter(DownloadStallTimeout);
-                        int read;
-                        try
-                        {
-                            read = await source.ReadAsync(buffer, stall.Token);
-                        }
-                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                        {
-                            throw new TimeoutException(L.T(
-                                "Загрузка драйвера остановилась и превысила время ожидания.",
-                                "The driver download stalled and timed out.",
-                                "驱动下载停滞并已超时。"));
-                        }
-
-                        if (read == 0)
-                            break;
-
-                        await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                        written += read;
-                        if (lastReportedBytes < 0 || written - lastReportedBytes >= 262_144 || (total is > 0 && written >= total.Value))
-                        {
-                            lastReportedBytes = written;
-                            progress?.Report(new DriverDownloadProgress(DriverDownloadPhase.Downloading, written, total));
-                        }
-                    }
-                }
-
-                if ((total is > 0 && written != total.Value)
-                    || (update.Size > 0 && written != update.Size))
-                    throw new InvalidDataException(L.T(
-                        "Загрузка драйвера прервалась: размер файла не совпал с ожидаемым.",
-                        "The driver download was incomplete: the file size does not match.",
-                        "驱动下载不完整，文件大小与预期不符。"));
-
-                progress?.Report(new DriverDownloadProgress(DriverDownloadPhase.Verifying, written, total ?? written));
-            }
-
-            // Run post-download hashing, extraction, and Authenticode checks off the UI thread.
-            var (fileToSave, verifiedPackagePath) = await Task.Run(async () =>
-            {
-                if (!string.IsNullOrWhiteSpace(update.Sha256))
-                {
-                    await using var partialStream = File.OpenRead(partialPath);
-                    var actualHash = Convert.ToHexString(await SHA256.HashDataAsync(partialStream, cancellationToken));
-                    if (!actualHash.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException(L.T(
-                            "Контрольная сумма пакета драйвера не совпадает.",
-                            "The driver package checksum does not match.",
-                            "驱动包校验和不匹配。"));
-                }
-
-                // Detect real file type when the URL omitted a usable extension so standalone
-                // PEs get a .exe extension and always go through Authenticode verification.
-                var resolvedExtension = DetectPackageExtension(partialPath) ?? extension;
-                var finalPackagePath = resolvedExtension.Equals(extension, StringComparison.OrdinalIgnoreCase)
-                    ? packagePath
-                    : Path.Combine(packageDirectory, "package" + resolvedExtension);
-                File.Move(partialPath, finalPackagePath, overwrite: true);
-
-                var candidate = finalPackagePath;
-                if (IsZipPackage(finalPackagePath))
-                {
-                    Directory.CreateDirectory(extractDirectory);
-                    var budget = new DriverArchive.ExtractionBudget();
-                    DriverArchive.Extract(finalPackagePath, extractDirectory, budget, cancellationToken);
-                    ExtractNestedArchivesSafely(extractDirectory, budget, cancellationToken);
-                    var installer = Directory.GetFiles(extractDirectory, "*.exe", SearchOption.AllDirectories)
-                        .OrderByDescending(path => new FileInfo(path).Length)
-                        .FirstOrDefault();
-                    if (installer is not null)
-                        candidate = installer;
-                }
-
-                var candidateExt = Path.GetExtension(candidate);
-                if (candidateExt.Equals(".exe", StringComparison.OrdinalIgnoreCase)
-                    || candidateExt.Equals(".msi", StringComparison.OrdinalIgnoreCase)
-                    || IsPeExecutable(candidate))
-                    VerifyInstallerSignature(candidate);
-
-                return (candidate, finalPackagePath);
-            }, cancellationToken);
-            packagePath = verifiedPackagePath;
-
-            if (owner is Control control && control.IsDisposed)
-                throw new OperationCanceledException(cancellationToken);
-
-            var destinationPath = Path.ChangeExtension(dialog.FileName, Path.GetExtension(fileToSave));
-            if (!destinationPath.Equals(dialog.FileName, StringComparison.OrdinalIgnoreCase)
-                && File.Exists(destinationPath)
-                && MessageBox.Show(
-                    owner,
-                    L.T($"Файл {Path.GetFileName(destinationPath)} уже существует. Заменить его?",
-                        $"The file {Path.GetFileName(destinationPath)} already exists. Replace it?",
-                        $"文件 {Path.GetFileName(destinationPath)} 已存在。是否替换？"),
-                    dialog.Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                throw new OperationCanceledException(cancellationToken);
-            await Task.Run(
-                () => CopyFileAtomically(fileToSave, destinationPath, cancellationToken: cancellationToken),
-                cancellationToken);
-            AppLog.Info($"Saved verified driver package to {destinationPath}");
-
-            if (!destinationPath.StartsWith(
-                    packageDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                TryDeleteDirectory(packageDirectory);
-            return destinationPath;
-        }
-        catch
-        {
-            TryDeleteFile(partialPath);
-            TryDeleteDirectory(packageDirectory);
-            throw;
-        }
-    }
-
-    internal static void CopyFileAtomically(
-        string sourcePath,
-        string destinationPath,
-        Action<string, string>? copyAction = null,
-        Action<string, string>? replaceAction = null,
-        Action<string, string>? moveAction = null,
-        CancellationToken cancellationToken = default)
-    {
-        var fullDestination = Path.GetFullPath(destinationPath);
-        var directory = Path.GetDirectoryName(fullDestination)
-            ?? throw new IOException("Destination directory could not be determined.");
-        var tempPath = Path.Combine(directory, $".{Path.GetFileName(fullDestination)}.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            if (copyAction is not null)
-                copyAction(sourcePath, tempPath);
-            else
-                CopyToTempWithFlush(sourcePath, tempPath, cancellationToken);
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (File.Exists(fullDestination))
-            {
-                if (replaceAction is not null)
-                    replaceAction(tempPath, fullDestination);
-                else
-                    ReplaceExistingFile(tempPath, fullDestination);
-            }
-            else
-            {
-                if (moveAction is not null)
-                    moveAction(tempPath, fullDestination);
-                else
-                    File.Move(tempPath, fullDestination);
-            }
-        }
-        finally
-        {
-            TryDeleteFile(tempPath);
-        }
-    }
-
-    private static void CopyToTempWithFlush(string sourcePath, string tempPath, CancellationToken cancellationToken)
-    {
-        using var source = File.OpenRead(sourcePath);
-        using var destination = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920);
-        var buffer = new byte[81920];
-        int read;
-        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            destination.Write(buffer, 0, read);
-        }
-        destination.Flush(flushToDisk: true);
-    }
-
-    private static void ReplaceExistingFile(string tempPath, string destinationPath)
-    {
-        try
-        {
-            File.Replace(tempPath, destinationPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
-        }
-        catch (Exception exception) when (exception is PlatformNotSupportedException or IOException)
-        {
-            // Fallback for filesystems (e.g. FAT/exFAT/network shares) that refuse File.Replace;
-            // tempPath resides in the same directory so Move stays on the same volume.
-            File.Move(tempPath, destinationPath, overwrite: true);
-        }
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private static void TryDeleteDirectory(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path))
-                Directory.Delete(path, recursive: true);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // The next launch sweeps the whole DriverUpdates root.
-            AppLog.Error($"Could not remove the driver staging directory {path}", exception);
-        }
-    }
-
-    private static bool IsZipPackage(string path)
-    {
-        Span<byte> signature = stackalloc byte[4];
-        using var stream = File.OpenRead(path);
-        return stream.Read(signature) == signature.Length
-            && signature[0] == (byte)'P' && signature[1] == (byte)'K';
-    }
-
-    private static bool IsPeExecutable(string path)
-    {
-        Span<byte> signature = stackalloc byte[2];
-        using var stream = File.OpenRead(path);
-        return stream.Read(signature) == signature.Length
-            && signature[0] == (byte)'M' && signature[1] == (byte)'Z';
-    }
-
-    private static string? DetectPackageExtension(string path)
-    {
-        Span<byte> signature = stackalloc byte[4];
-        using var stream = File.OpenRead(path);
-        var read = stream.Read(signature);
-        if (read >= 2 && signature[0] == (byte)'M' && signature[1] == (byte)'Z')
-            return ".exe";
-        if (read >= 4 && signature[0] == (byte)'P' && signature[1] == (byte)'K')
-            return ".zip";
-        if (read >= 4 && signature[0] == 0xD0 && signature[1] == 0xCF && signature[2] == 0x11 && signature[3] == 0xE0)
-            return ".msi";
-        return null;
-    }
-
-    private static readonly SearchValues<char> InvalidFileNameChars =
-        SearchValues.Create(Path.GetInvalidFileNameChars());
-
-    private static string SafeFileName(string value)
-    {
-        var name = string.Create(value.Length, value, (span, source) =>
-        {
-            for (var index = 0; index < source.Length; index++)
-                span[index] = InvalidFileNameChars.Contains(source[index]) ? '_' : source[index];
-        }).Trim();
-        return string.IsNullOrWhiteSpace(name) ? "HONOR-driver" : name;
-    }
-
-    private static string? GetOriginalPackageName(Uri downloadUrl)
-    {
-        var pathName = Uri.UnescapeDataString(Path.GetFileName(downloadUrl.AbsolutePath));
-        var encoded = Path.GetFileNameWithoutExtension(pathName);
-        if (encoded.Length is > 0 and <= 8192)
-        {
-            try
-            {
-                var base64 = encoded.Replace('-', '+').Replace('_', '/');
-                base64 += new string('=', (4 - base64.Length % 4) % 4);
-                using var compressed = new MemoryStream(Convert.FromBase64String(base64));
-                using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
-                using var document = JsonDocument.Parse(gzip);
-                var fileName = Text(document.RootElement, "fileName");
-                if (!string.IsNullOrWhiteSpace(fileName))
-                    return SafeFileName(Path.GetFileName(fileName));
-            }
-            catch (Exception exception) when (exception is FormatException
-                or InvalidDataException or JsonException)
-            {
-                // Some support links use a regular file path instead of an encoded descriptor.
-            }
-        }
-
-        return string.IsNullOrWhiteSpace(Path.GetExtension(pathName)) ? null : SafeFileName(pathName);
     }
 
     private static List<DriverComponent> ReadInstalledComponents()
@@ -2459,9 +1949,19 @@ internal sealed partial class DriverUpdateService
             identifiers.Add(value.Trim());
     }
 
-    internal static Uri GetDownloadUrl(string baseUrl)
+    // Apply the same checks when listing a package and immediately before shell dispatch.
+    internal static Uri? BrowserDownloadUri(DriverUpdate update)
     {
-        var builder = new UriBuilder(baseUrl) { Scheme = Uri.UriSchemeHttps, Port = -1 };
+        if (update.Component.Id == 23 && !update.BiosVerified)
+            return null;
+        if (!Uri.TryCreate(update.DownloadBaseUrl, UriKind.Absolute, out var source)
+            || (source.Scheme != Uri.UriSchemeHttps && source.Scheme != Uri.UriSchemeHttp)
+            || !source.IsDefaultPort || source.UserInfo.Length != 0
+            || source.HostNameType != UriHostNameType.Dns || !IsOfficialDriverHost(source.Host)
+            || source.AbsolutePath == "/")
+            return null;
+
+        var builder = new UriBuilder(source) { Scheme = Uri.UriSchemeHttps, Port = -1 };
         var extension = Path.GetExtension(builder.Path);
         // The platform hands out a package *directory* (/TDS/data/files/.../f1/), and both
         // HONOR package hosts keep the archive inside it under the same name: asking for the
@@ -2487,40 +1987,6 @@ internal sealed partial class DriverUpdateService
     private static bool IsHostWithin(string host, string domain)
         => host.Equals(domain, StringComparison.OrdinalIgnoreCase)
             || host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase);
-
-    internal static void ExtractNestedArchivesSafely(
-        string rootDirectory,
-        DriverArchive.ExtractionBudget budget,
-        CancellationToken cancellationToken = default)
-    {
-        var extracted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var depth = 0; depth < 4; depth++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var archives = Directory.GetFiles(rootDirectory, "*.zip", SearchOption.AllDirectories)
-                .Where(path => extracted.Add(Path.GetFullPath(path)))
-                .ToArray();
-            if (archives.Length == 0)
-                return;
-            foreach (var archive in archives)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var destination = Path.Combine(Path.GetDirectoryName(archive)!,
-                    Path.GetFileNameWithoutExtension(archive));
-                Directory.CreateDirectory(destination);
-                DriverArchive.Extract(archive, destination, budget, cancellationToken);
-            }
-        }
-    }
-
-    private static void VerifyInstallerSignature(string path)
-    {
-        if (!WinTrust.IsSignatureValid(path))
-            throw new InvalidDataException(L.T(
-                "Цифровая подпись установщика недействительна.",
-                "The installer digital signature is invalid.",
-                "安装程序数字签名无效。"));
-    }
 
     // Matches a device name.  Short keywords are matched as whole words, because as
     // a plain substring they hit unrelated devices: "npu" occurs inside "Microsoft
@@ -2840,120 +2306,6 @@ internal sealed partial class DriverUpdateService
                     return difference;
             }
             return 0;
-        }
-    }
-}
-
-internal static class WinTrust
-{
-    private static readonly Guid ActionGenericVerifyV2 = new("00AAC56B-CD44-11D0-8CC2-00C04FC295EE");
-    // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT (recommended over checking root CAs).
-    private const uint RevocationCheckChainExcludeRoot = 0x00000080;
-    private const uint RevocationCheckNone = 0x00000010;
-    private const uint CacheOnlyUrlRetrieval = 0x00001000;
-    private const uint CertERevocationFailure = 0x800B010E;
-    private const uint CryptERevocationOffline = 0x80092013;
-
-    internal static bool IsSignatureValid(string filePath)
-    {
-        var status = Verify(filePath, RevocationCheckChainExcludeRoot);
-        if (status == 0)
-            return true;
-
-        // If the only problem was unreachable CRL/OCSP servers (e.g., offline or stale
-        // WinINET proxy), retry with WTD_REVOCATION_CHECK_NONE | WTD_CACHE_ONLY_URL_RETRIEVAL
-        // so valid signed installers are not blocked when revocation endpoints cannot be
-        // reached. Trade-off: this offline fallback disables revocation checking on the retry
-        // (including cached revocations) while still verifying the signature and chain.
-        if (IsOfflineRevocationStatus(status))
-        {
-            var offlineStatus = Verify(filePath, RevocationCheckNone | CacheOnlyUrlRetrieval);
-            if (offlineStatus == 0)
-            {
-                AppLog.Info($"Installer signature valid, but revocation check could not reach server (0x{status:X8}) for {Path.GetFileName(filePath)}");
-                return true;
-            }
-
-            AppLog.Error($"Installer signature verification failed (0x{status:X8}, offline recheck 0x{offlineStatus:X8}) for {Path.GetFileName(filePath)}");
-            return false;
-        }
-
-        AppLog.Error($"Installer signature verification failed (0x{status:X8}) for {Path.GetFileName(filePath)}");
-        return false;
-    }
-
-    internal static bool IsOfflineRevocationStatus(uint status)
-        => status is CertERevocationFailure or CryptERevocationOffline;
-
-    private static uint Verify(string filePath, uint providerFlags)
-    {
-        var fileInfo = new WinTrustFileInfo(filePath);
-        var data = new WinTrustData(fileInfo, providerFlags);
-        try
-        {
-            return WinVerifyTrust(IntPtr.Zero, ActionGenericVerifyV2, data);
-        }
-        finally
-        {
-            data.Dispose();
-            fileInfo.Dispose();
-        }
-    }
-
-    [DllImport("wintrust.dll", ExactSpelling = true, PreserveSig = true)]
-    private static extern uint WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid actionId,
-        WinTrustData data);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private sealed class WinTrustFileInfo : IDisposable
-    {
-        private readonly uint StructSize = (uint)Marshal.SizeOf<WinTrustFileInfo>();
-        private IntPtr FilePath;
-        private readonly IntPtr FileHandle = IntPtr.Zero;
-        private readonly IntPtr KnownSubject = IntPtr.Zero;
-
-        internal WinTrustFileInfo(string path) => FilePath = Marshal.StringToCoTaskMemUni(path);
-
-        public void Dispose()
-        {
-            if (FilePath != IntPtr.Zero)
-            {
-                Marshal.FreeCoTaskMem(FilePath);
-                FilePath = IntPtr.Zero;
-            }
-        }
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private sealed class WinTrustData : IDisposable
-    {
-        private readonly uint StructSize = (uint)Marshal.SizeOf<WinTrustData>();
-        private readonly IntPtr PolicyCallbackData = IntPtr.Zero;
-        private readonly IntPtr SIPClientData = IntPtr.Zero;
-        private readonly uint UIChoice = 2;
-        private readonly uint RevocationChecks = 0;
-        private readonly uint UnionChoice = 1;
-        private IntPtr FileInfoPtr;
-        private readonly uint StateAction = 0;
-        private readonly IntPtr StateData = IntPtr.Zero;
-        private readonly string? URLReference = null;
-        private readonly uint ProviderFlags;
-        private readonly uint UIContext = 0;
-
-        internal WinTrustData(WinTrustFileInfo fileInfo, uint providerFlags)
-        {
-            ProviderFlags = providerFlags;
-            FileInfoPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<WinTrustFileInfo>());
-            Marshal.StructureToPtr(fileInfo, FileInfoPtr, false);
-        }
-
-        public void Dispose()
-        {
-            if (FileInfoPtr != IntPtr.Zero)
-            {
-                Marshal.FreeCoTaskMem(FileInfoPtr);
-                FileInfoPtr = IntPtr.Zero;
-            }
         }
     }
 }

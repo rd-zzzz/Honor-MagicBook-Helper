@@ -158,6 +158,7 @@ internal static partial class VerifyMain
         Run("Sensors.ModeReconciliation", VerifyModeReconciliation);
         Run("HardwareSensors.NormalizeFanRpm", VerifyFanRpmFilter);
         Run("Touchpad.DevicePaths", VerifyDevicePaths);
+        Run("Touchpad.ReadOnlyCandidates", VerifyReadOnlyTouchpads);
         Run("Touchpad.Discovery", VerifyDiscovery);
         Run("Touchpad.CornerActions", VerifyCornerActions);
         Run("Touchpad.CapabilityChanges", VerifyCapabilityChanges);

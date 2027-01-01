@@ -585,13 +585,35 @@ internal static class TouchpadVendorLink
         }
     }
 
+    internal static bool IsControlDevice(HidDeviceInfo device, (ushort Vendor, ushort Product)[] candidates)
+        => candidates.Contains((device.VendorId, device.ProductId))
+            && device.UsagePage == VendorUsagePage
+            && device.Usage == VendorUsage
+            && device.OutputReportLength >= 3;
+
+    // Sharing a VID/PID with a Precision Touchpad collection is a diagnostic hint only.
+    // Never feed this list into FindDeviceCore or send vendor reports to test candidates.
+    internal static string[] DescribeReadOnlyCandidates(IReadOnlyList<HidDeviceInfo> devices,
+        (ushort Vendor, ushort Product)[] allowed)
+    {
+        var pads = devices.Where(d => d.UsagePage == 0x0D && d.Usage == 0x05 && d.VendorId != 0)
+            .Select(d => (d.VendorId, d.ProductId)).ToHashSet();
+        var known = devices.Where(d => IsControlDevice(d, allowed))
+            .Select(d => (d.VendorId, d.ProductId)).ToHashSet();
+        return devices.Where(d => !known.Contains((d.VendorId, d.ProductId))
+                && ((d.VendorId == 0x27C6 && d.ProductId == 0x01E0)
+                    || (pads.Contains((d.VendorId, d.ProductId)) && d.UsagePage == VendorUsagePage
+                        && d.Usage == VendorUsage && d.OutputReportLength >= 3)))
+            .OrderByDescending(d => d.UsagePage == VendorUsagePage && d.Usage == VendorUsage)
+            .Select(d => $"VID_{d.VendorId:X4}&PID_{d.ProductId:X4} "
+                + $"(UP=0x{d.UsagePage:X4}/U=0x{d.Usage:X4}, In={d.InputReportLength}/Out={d.OutputReportLength}, "
+                + $"touchpadPeer={pads.Contains((d.VendorId, d.ProductId))})")
+            .Distinct().Take(8).ToArray();
+    }
+
     private static HidDeviceInfo? FindDeviceCore()
     {
         var candidates = GetCandidateDevices();
-        return HidDevice.Enumerate().FirstOrDefault(device =>
-            candidates.Contains((device.VendorId, device.ProductId))
-            && device.UsagePage == VendorUsagePage
-            && device.Usage == VendorUsage
-            && device.OutputReportLength >= 3);
+        return HidDevice.Enumerate().FirstOrDefault(device => IsControlDevice(device, candidates));
     }
 }

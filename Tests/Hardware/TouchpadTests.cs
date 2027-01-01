@@ -7,6 +7,25 @@ internal static partial class VerifyMain
 {
     private static byte[] ZqcGestureReport() => [0x0E, 0xF0, 0x78, 0x80, 0x15, 0x08, 0x00, 0x00, 0x00];
 
+    private static void VerifyReadOnlyTouchpads()
+    {
+        var vendor = new HidDeviceInfo("private-path", 123, 456, 0xff00, 1, 33, 33);
+        var pad = vendor with { UsagePage = 13, Usage = 5, OutputReportLength = 0 };
+        var known = vendor with { ProductId = 321, OutputReportLength = 9 };
+        (ushort, ushort)[] allowed = [(123, 321)];
+        var candidates = VendorLink.DescribeReadOnlyCandidates([known, vendor, pad, vendor], allowed);
+        Assert(candidates.Length == 1 && candidates[0].Contains("Out=33")
+            && !candidates[0].Contains(vendor.Path), "Unique sanitized candidate alongside known pad");
+        Assert(VendorLink.IsControlDevice(known, allowed) && !VendorLink.IsControlDevice(vendor, allowed),
+            "Discovery never authorizes a vendor write");
+        Assert(VendorLink.DescribeReadOnlyCandidates([vendor, pad with { ProductId = 99 }], allowed).Length == 0,
+            "Unrelated vendor collection excluded");
+        Assert(VendorLink.DescribeReadOnlyCandidates([pad, vendor with { OutputReportLength = 2 }], allowed).Length == 0,
+            "Short reports excluded");
+        Assert(VendorLink.DescribeReadOnlyCandidates([vendor with { VendorId = 0x27C6, ProductId = 0x01E0 }], allowed).Length == 1,
+            "Retain legacy diagnostic hint");
+    }
+
     private static void VerifyDiscovery()
     {
         var parsed = VendorLink.ParseHardwareIds(

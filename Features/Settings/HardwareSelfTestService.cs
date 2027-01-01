@@ -651,26 +651,22 @@ internal static class HardwareSelfTestService
             var hidDevices = HidDevice.Enumerate();
             var allowedTouchpads = TouchpadVendorLink.GetCandidateDevices();
             var touchpadMatches = hidDevices
-                .Where(dev => dev.UsagePage == 0xFF00
-                    && dev.Usage == 0x0001
-                    && allowedTouchpads.Any(pair =>
-                        pair.Vendor == dev.VendorId && pair.Product == dev.ProductId))
+                .Where(dev => TouchpadVendorLink.IsControlDevice(dev, allowedTouchpads))
                 .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4} (In={dev.InputReportLength}/Out={dev.OutputReportLength})")
                 .Distinct()
                 .ToList();
             var discoveryNote = SafeCall(TouchpadVendorLink.DescribeDiscovery, out _) ?? "discovery unavailable";
 
+            var readOnly = TouchpadVendorLink.DescribeReadOnlyCandidates(hidDevices, allowedTouchpads);
+            if (readOnly.Length > 0)
+                addUnverified("Touchpad read-only candidates",
+                    $"{string.Join(", ", readOnly)}; gestures unverified, writes disabled"
+                    + (touchpadMatches.Count == 0 ? $"; {discoveryNote}" : ""));
+
             if (touchpadMatches.Count > 0)
-            {
                 addOk("Touchpad vendor HID", $"{string.Join(", ", touchpadMatches)}; {discoveryNote}");
-            }
-            else
+            else if (readOnly.Length == 0)
             {
-                var readOnlyCandidate = hidDevices
-                    .Where(dev => dev.VendorId == 0x27C6 && dev.ProductId == 0x01E0)
-                    .Select(dev => $"VID_{dev.VendorId:X4}&PID_{dev.ProductId:X4} (UP=0x{dev.UsagePage:X4}/U=0x{dev.Usage:X4}, In={dev.InputReportLength}/Out={dev.OutputReportLength})")
-                    .Distinct()
-                    .ToList();
                 var candidates = hidDevices
                     .Where(dev => (dev.UsagePage == 0x000D && dev.Usage == 0x0005)
                         || (dev.UsagePage == 0xFF00 && dev.VendorId != 0))
@@ -679,12 +675,8 @@ internal static class HardwareSelfTestService
                     .Take(8)
                     .ToList();
                 var candidateNote = candidates.Count > 0 ? $"; candidates: {string.Join(", ", candidates)}" : string.Empty;
-                if (readOnlyCandidate.Count > 0)
-                    addUnverified("Touchpad vendor HID",
-                        $"read-only candidate seen ({string.Join(", ", readOnlyCandidate)}), writes disabled; {discoveryNote}{candidateNote}");
-                else
-                    addUnsupported("Touchpad vendor HID",
-                        $"not matched (total HID interfaces scanned: {hidDevices.Count}; {discoveryNote}{candidateNote})");
+                addUnsupported("Touchpad vendor HID",
+                    $"not matched (total HID interfaces scanned: {hidDevices.Count}; {discoveryNote}{candidateNote})");
             }
         }
         catch (Exception exception)

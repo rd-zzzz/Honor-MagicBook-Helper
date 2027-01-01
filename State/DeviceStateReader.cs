@@ -31,8 +31,11 @@ internal readonly record struct DeviceState(
     FnLockMode? FnLock,
     bool? LidOpenPowerOn = null,
     ushort? KeyboardBacklightTimeout = null,
-    HardwareCapabilities? Capabilities = null)
+    HardwareCapabilities? Capabilities = null,
+    CoreControlVisibility Controls = default)
 {
+    private static readonly CoreControlCache ControlCache = new();
+
     internal static DeviceState Read()
     {
         var settings = HardwareSettings.ReadTooltipState();
@@ -74,6 +77,17 @@ internal readonly record struct DeviceState(
             fresh ? hardware.SampledAt : null,
             settings.HunterModeActive);
 
+        // Keep recovery paths accessible even if a later read is rejected.
+        bool Rejected(HardwareFeature feature) => capabilities.Get(feature).Read == HardwareCapabilityState.Unsupported;
+        var controls = ControlCache.Evaluate(capabilities, DateTime.UtcNow,
+            mode.HasValue || (fresh && hardware.ChargeEnd > 0)
+                || (Rejected(HardwareFeature.BatteryThresholds)
+                    && (HardwareSettings.OneTimeFullChargeRestoreMode.HasValue || HardwareSettings.PreferredBatteryProtection.HasValue)),
+            backlight.HasValue || (Rejected(HardwareFeature.KeyboardBacklightFixed)
+                && (HardwareSettings.BacklightScheduleEnabled || HardwareSettings.PreferredKeyboardBacklight.HasValue)),
+            (fresh && hardware.KeyboardBacklightTimeout.HasValue)
+                || (Rejected(HardwareFeature.KeyboardBacklightTimeout) && HardwareSettings.HasStoredKeyboardBacklightTimeout));
+
         return new DeviceState(
             fresh,
             fresh ? hardware.SampledAt : null,
@@ -93,7 +107,7 @@ internal readonly record struct DeviceState(
             fnLock,
             lidOpenPowerOn,
             backlightTimeout,
-            capabilities);
+            capabilities, controls);
     }
 
     /// <summary>

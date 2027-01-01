@@ -6,6 +6,43 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
+    private static void VerifyCoreVisibility()
+    {
+        var now = DateTime.UtcNow;
+        var id = new HardwareIdentityInfo("HONOR", "Model", "1", "", "");
+        var cache = new CoreControlCache();
+        string? stored = null;
+        CoreControlVisibility Read(bool recover = false)
+        {
+            var caps = HardwareCapabilitiesReader.Evaluate(id,
+                HardwareCapabilityRecord.TryParse(stored, out var parsed) ? parsed : null,
+                false, null, null, null, false, now);
+            return cache.Evaluate(caps, now, recover, recover, recover);
+        }
+        AssertEqual(Read(), default(CoreControlVisibility), "Fresh install");
+        var rejected = HardwareCapabilityRecord.Create(id.Fingerprint, now, Probe.Unsupported,
+            Probe.Unsupported, Probe.Unsupported, Probe.Unknown, PerformanceWriteEvidence.None,
+            Probe.Unknown, Probe.Unknown, false);
+        stored = rejected.Serialize();
+        AssertEqual(Read(), new CoreControlVisibility(true, true, true), "Explicit rejection on old schema");
+        AssertEqual(Read(true), default(CoreControlVisibility), "Keep restore and schedule access");
+        Assert(Read().HideCharge, "Recovery flag clears");
+        stored = (rejected with { BacklightFixedRead = Probe.Supported }).Serialize();
+        AssertEqual(Read(), new CoreControlVisibility(true, false, true), "Independent timeout");
+        stored = (rejected with { BacklightTimeoutRead = Probe.Unavailable }).Serialize();
+        AssertEqual(Read(), new CoreControlVisibility(true, false, false), "Conflict and timeout remain usable");
+        now = now.AddDays(1);
+        AssertEqual(Read(), default(CoreControlVisibility), "Expired negative evidence");
+        stored = (rejected with { SampledAtUtc = now }).Serialize();
+        Assert(Read().HideLevel, "Recheck after expiry");
+        id = id with { BiosVersion = "2" };
+        AssertEqual(Read(), default(CoreControlVisibility), "BIOS change");
+        stored = "broken";
+        AssertEqual(Read(), default(CoreControlVisibility), "Corrupt external state");
+        stored = (rejected with { Fingerprint = id.Fingerprint, SampledAtUtc = now.AddMinutes(1) }).Serialize();
+        AssertEqual(Read(), default(CoreControlVisibility), "Future sample cannot hide features");
+    }
+
     private static void VerifyHardwareCapabilities()
     {
         var zqcIdentity = new HardwareIdentityInfo("HONOR", "ZQC-P", "1.12", "ZhuqueC", "C233");
@@ -160,6 +197,9 @@ internal static partial class VerifyMain
             Probe.Supported, "Unknown does not overwrite prior probe outcome");
         AssertEqual(HardwareCapabilityPolicy.MergeProbeOutcome(Probe.Supported, Probe.Unavailable),
             Probe.Unavailable, "Unavailable replaces stale success until retry succeeds");
-        Assert(mraEvaluated.FormatSummaryLines().Count == 10, "summary formats all 10 hardware features");
+        var summary = mraEvaluated.FormatSummaryLines();
+        foreach (var feature in Enum.GetValues<Feature>())
+            Assert(summary.Count(line => line.StartsWith($"{feature}:", StringComparison.Ordinal)) == 1,
+                $"Summary includes {feature} once");
     }
 }

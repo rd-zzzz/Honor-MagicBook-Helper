@@ -6,6 +6,7 @@ Added:
 
 Changed:
 
+- Check charge limits, keyboard lighting and its timeout independently. Keep recovery controls and saved shortcuts when firmware reads fail.
 - Show the matched HONOR catalog model and distinguish standard checks from successful serial matches. Report invalid links separately from server failures and rejected requests.
 - Open validated HONOR driver and BIOS links in the default browser after a version click, with confirmation for BIOS. Skip bulk link probes. The browser handles redirects and downloads, so the app no longer checks the saved package hash or signature. App updates retain SHA-256 verification.
 

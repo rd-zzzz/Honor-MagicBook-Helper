@@ -39,7 +39,8 @@ internal enum HardwareFeature
     LidOpenPowerOn,
     AmbientLightSensor,
     MagneticCamera,
-    TouchpadGestures
+    TouchpadGestures,
+    KeyboardBacklightTimeout
 }
 
 internal readonly record struct HardwareCapabilityEntry(

@@ -26,6 +26,7 @@ internal sealed record HardwareCapabilities(
         {
             HardwareFeature.BatteryThresholds,
             HardwareFeature.KeyboardBacklightFixed,
+            HardwareFeature.KeyboardBacklightTimeout,
             HardwareFeature.KeyboardBacklightAuto,
             HardwareFeature.FnLock,
             HardwareFeature.PerformanceMode,

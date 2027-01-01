@@ -11,6 +11,10 @@ namespace HonorMagicBookHelper;
 internal sealed class KeyboardPage : ControlPanelPage
 {
     private readonly BacklightScheduleService _schedule;
+    private readonly Card _backlightCard;
+    private readonly List<Control> _levelControls = [];
+    private readonly List<Control> _timeoutControls = [];
+    private readonly Control _timeoutRule;
     private readonly WinKeyLockService _winKeyLock;
     private readonly List<(KeyboardBacklightLevel Level, RadioButton Button)> _levelButtons = [];
     private readonly List<(ushort Seconds, RadioButton Button)> _timeoutButtons = [];
@@ -56,12 +60,18 @@ internal sealed class KeyboardPage : ControlPanelPage
 
         // One card with three groups instead of three cards: the page is the tallest
         // of the panel, and every extra card costs a border, a padding and a title row.
-        var card = CreateCard();
+        var card = _backlightCard = CreateCard();
         BuildLevelSection(card);
-        card.Controls.Add(CreateRule());
+        _timeoutRule = CreateRule();
+        card.Controls.Add(_timeoutRule);
+        var firstTimeout = card.Controls.Count;
         BuildTimeoutSection(card);
+        _timeoutControls.AddRange(card.Controls.Cast<Control>().Skip(firstTimeout).Where(c => c != _timeoutStatus));
+        var firstSchedule = card.Controls.Count;
         card.Controls.Add(CreateRule());
         BuildScheduleSection(card);
+        _levelControls.AddRange(card.Controls.Cast<Control>().Skip(firstSchedule).TakeWhile(c => c != _scheduleRule));
+        RefreshBacklightVisibility(DeviceState.Read().Controls);
 
         if (FnLockController.IsSupported())
             BuildFnLockSection(insertBeforeHotkeys: false);
@@ -173,7 +183,9 @@ internal sealed class KeyboardPage : ControlPanelPage
             _levelButtons.Add((level, button));
             choices.Add(button);
         }
-        card.Controls.Add(CreateChoiceGroup(choices));
+        var levels = CreateChoiceGroup(choices);
+        card.Controls.Add(levels);
+        _levelControls.Add(levels);
 
         _levelStatus = CreateStatusLabel();
         card.Controls.Add(_levelStatus);
@@ -418,13 +430,12 @@ internal sealed class KeyboardPage : ControlPanelPage
         menu.GetCallback(commandId)?.Invoke();
     }
 
-    /// <summary>
-    /// The touchscreen action is only offered where there is a touchscreen; the rest work on
-    /// every machine this application runs on, including the ones that only forward the
-    /// standard keys to Windows.
-    /// </summary>
-    private static bool IsActionAvailable(HotkeyAction action)
-        => action != HotkeyAction.Touchscreen || TouchscreenController.IsSupported();
+    private static bool IsActionAvailable(HotkeyAction action) => action switch
+    {
+        HotkeyAction.Touchscreen => TouchscreenController.IsSupported(),
+        HotkeyAction.BacklightCycle => DeviceState.Read().Controls.ShowLevel,
+        _ => true
+    };
 
     private void AssignHotkey(HotkeyKey key, HotkeyAction action, FlatPickerButton button)
     {
@@ -513,7 +524,8 @@ internal sealed class KeyboardPage : ControlPanelPage
         var timeout = DisplayedTimeout(state);
         foreach (var (seconds, button) in _timeoutButtons)
             button.Checked = seconds == timeout;
-        _backlightTitleStatus.Text = BacklightName(state.Backlight);
+        RefreshBacklightVisibility(state.Controls);
+        _backlightTitleStatus.Text = state.Controls.ShowLevel ? BacklightName(state.Backlight) : "";
 
         var scheduleEnabled = HardwareSettings.BacklightScheduleEnabled;
         _scheduleEnabled.Checked = scheduleEnabled;
@@ -537,6 +549,24 @@ internal sealed class KeyboardPage : ControlPanelPage
         UpdateHotkeysDisabledNote();
 
         _updating = false;
+    }
+
+    private void RefreshBacklightVisibility(CoreControlVisibility controls)
+    {
+        foreach (var control in _levelControls)
+            control.Visible = controls.ShowLevel;
+        foreach (var control in _timeoutControls)
+            control.Visible = controls.ShowTimeout;
+        _timeoutRule.Visible = controls.ShowLevel && controls.ShowTimeout;
+        if (!controls.ShowLevel)
+        {
+            SetStatus(_levelStatus, null);
+            SetStatus(_scheduleStatus, null);
+            SetScheduleEditingEnabled(false);
+        }
+        if (!controls.ShowTimeout)
+            SetStatus(_timeoutStatus, null);
+        _backlightCard.Visible = controls.ShowLevel || controls.ShowTimeout;
     }
 
     private void SetScheduleEditingEnabled(bool enabled)

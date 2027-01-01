@@ -127,6 +127,7 @@ internal static partial class VerifyMain
         Run("DeviceState.BatteryPercent", VerifyBatteryPercent);
         Run("BatteryCapacityReader.ParseBatteryInformation", VerifyBatteryCapacityIoctl);
         Run("PowerAlertService.ChargerEvents", VerifyChargerEventAlerts);
+        Run("HardwareCapabilities.CoreVisibility", VerifyCoreVisibility);
         Run("HardwareCapabilities.PolicyAndPersistence", VerifyHardwareCapabilities);
         Run("WinKeyHookFilter", VerifyWinKeyHookFilter);
         Run("Keyboard.MuteIndicator", VerifyMuteIndicator);

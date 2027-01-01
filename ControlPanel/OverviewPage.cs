@@ -801,13 +801,12 @@ internal sealed class OverviewPage : ControlPanelPage
 
     private bool IsTileSupported(OverviewTileKind kind) => kind switch
     {
-        OverviewTileKind.Battery
-            or OverviewTileKind.Backlight
-            or OverviewTileKind.RefreshRate
+        OverviewTileKind.Battery or OverviewTileKind.OneTimeFullCharge => _state.Controls.ShowCharge,
+        OverviewTileKind.Backlight or OverviewTileKind.BacklightSchedule => _state.Controls.ShowLevel,
+        OverviewTileKind.RefreshRate
             or OverviewTileKind.KeepAwake
             or OverviewTileKind.EyeCare
             or OverviewTileKind.WinKeyLock
-            or OverviewTileKind.BacklightSchedule
             or OverviewTileKind.NaturalLight
             or OverviewTileKind.FunctionHotkeys
             or OverviewTileKind.LowChargerAlert
@@ -816,8 +815,7 @@ internal sealed class OverviewPage : ControlPanelPage
             or OverviewTileKind.AutoStart
             or OverviewTileKind.WindowTopMost
             or OverviewTileKind.WindowsTheme
-            or OverviewTileKind.MicMute
-            or OverviewTileKind.OneTimeFullCharge => true,
+            or OverviewTileKind.MicMute => true,
         OverviewTileKind.CameraMute => _cameraSupported,
         OverviewTileKind.Performance => _state.HunterModeActive || PowerUnlockController.ShouldShowEntry(_state.Capabilities),
         OverviewTileKind.WindowsPowerMode => WindowsPowerModeController.IsOverlaySupported,

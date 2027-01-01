@@ -758,16 +758,20 @@ internal sealed class HelperApplicationContext : ApplicationContext
             () => ShowControlPanel());
         menu.AddSeparator();
 
-        var batterySub = menu.AddSubMenu(
-            L.T("Ограничение заряда", "Charge limit", "充电限制"),
-            L.T("Ограничение диапазона заряда для продления срока службы батареи.",
-                "Limit the charge range to extend battery lifespan.",
-                "限制充电上限，延长电池寿命。"));
-        BatteryProtectionMenu.Build(batterySub);
+        var controls = DeviceState.Read().Controls;
+        if (controls.ShowCharge)
+        {
+            var batterySub = menu.AddSubMenu(
+                L.T("Ограничение заряда", "Charge limit", "充电限制"),
+                L.T("Ограничение диапазона заряда для продления срока службы батареи.",
+                    "Limit the charge range to extend battery lifespan.",
+                    "限制充电上限，延长电池寿命。"));
+            BatteryProtectionMenu.Build(batterySub);
+        }
 
         var backlightSub = menu.AddSubMenu(
             L.T("Клавиатура", "Keyboard", "键盘"));
-        KeyboardBacklightMenu.Build(backlightSub, _backlightSchedule, _winKeyLock,
+        KeyboardBacklightMenu.Build(backlightSub, controls, _backlightSchedule, _winKeyLock,
             (title, icon) => ShowNotification(title, icon));
 
         if (TouchpadVendorLink.IsSupported())
@@ -1842,6 +1846,8 @@ internal sealed class HelperApplicationContext : ApplicationContext
     /// </summary>
     private async Task CycleBacklightAsync()
     {
+        if (!DeviceState.Read().Controls.ShowLevel)
+            return;
         var next = HardwareSettings.KeyboardBacklight switch
         {
             KeyboardBacklightLevel.Off => KeyboardBacklightLevel.Low,

@@ -31,6 +31,7 @@ internal sealed class BatteryPage : ControlPanelPage
     ];
 
     private readonly List<(BatteryProtectionMode Mode, RadioButton Button)> _buttons = [];
+    private readonly Card _chargeCard;
     private readonly Label _titleStatus;
     private readonly RangeBar _rangeBar;
     private readonly InfoRow _conclusion;
@@ -77,7 +78,7 @@ internal sealed class BatteryPage : ControlPanelPage
         BuildHeader(
             L.T("Батарея и производительность", "Battery & performance", "电池与性能"));
 
-        var section = CreateSection(
+        var section = _chargeCard = CreateSection(
             L.T("Диапазон заряда", "Charge range", "充电范围"),
             L.T("Ограничение заряда продлевает срок службы батареи.",
                 "Limiting the charge extends battery lifespan.",
@@ -124,6 +125,7 @@ internal sealed class BatteryPage : ControlPanelPage
 
         BuildPowerAlertsCard();
         var initialState = DeviceState.Read();
+        _chargeCard.Visible = initialState.Controls.ShowCharge;
         if (initialState.HunterModeActive || PowerUnlockController.ShouldShowEntry(initialState.Capabilities))
             BuildPerformanceCard();
         if (WindowsPowerModeController.IsOverlaySupported)
@@ -680,6 +682,7 @@ internal sealed class BatteryPage : ControlPanelPage
         if (_busy)
             return;
 
+        _chargeCard.Visible = state.Controls.ShowCharge;
         _updating = true;
         foreach (var (mode, button) in _buttons)
             button.Checked = state.BatteryMode == mode;

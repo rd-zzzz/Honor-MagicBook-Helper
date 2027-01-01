@@ -37,36 +37,44 @@ internal static class KeyboardBacklightMenu
 
     internal static void Build(
         NativePopupMenu menu,
+        CoreControlVisibility controls,
         BacklightScheduleService scheduleService,
         WinKeyLockService winKeyLock,
         Action<string, PanelIcon?> notify)
     {
-        AddHeader(menu, "Подсветка", "Backlight", "背光");
-        var level = HardwareSettings.KeyboardBacklight;
-        foreach (var (value, ru, en, zh) in Levels)
-            menu.AddItem(
-                L.T(ru, en, zh),
-                async () => await ApplyLevelAsync(value, scheduleService),
-                @checked: level == value);
+        if (controls.ShowLevel)
+        {
+            AddHeader(menu, "Подсветка", "Backlight", "背光");
+            var level = HardwareSettings.KeyboardBacklight;
+            foreach (var (value, ru, en, zh) in Levels)
+                menu.AddItem(
+                    L.T(ru, en, zh),
+                    async () => await ApplyLevelAsync(value, scheduleService),
+                    @checked: level == value);
+            menu.AddSeparator();
+        }
 
-        menu.AddSeparator();
+        if (controls.ShowTimeout)
+        {
+            AddHeader(menu, "Таймаут", "Timeout", "熄灭时间");
+            var timeout = DeviceState.Read().KeyboardBacklightTimeout ?? HardwareSettings.KeyboardBacklightTimeout;
+            foreach (var (seconds, ru, en, zh) in Timeouts)
+                menu.AddItem(
+                    L.T(ru, en, zh),
+                    async () => await ApplyTimeoutAsync(seconds),
+                    @checked: timeout == seconds);
+            menu.AddSeparator();
+        }
 
-        AddHeader(menu, "Таймаут", "Timeout", "熄灭时间");
-        var timeout = DeviceState.Read().KeyboardBacklightTimeout ?? HardwareSettings.KeyboardBacklightTimeout;
-        foreach (var (seconds, ru, en, zh) in Timeouts)
-            menu.AddItem(
-                L.T(ru, en, zh),
-                async () => await ApplyTimeoutAsync(seconds),
-                @checked: timeout == seconds);
-
-        menu.AddSeparator();
-
-        AddHeader(menu, "Расписание", "Schedule", "计划");
-        BuildScheduleItems(menu, scheduleService, notify);
+        if (controls.ShowLevel)
+        {
+            AddHeader(menu, "Расписание", "Schedule", "计划");
+            BuildScheduleItems(menu, scheduleService, notify);
+            menu.AddSeparator();
+        }
 
         if (FnLockController.IsSupported())
         {
-            menu.AddSeparator();
             AddHeader(menu, "Режим F1–F12", "F1–F12 mode", "F1–F12 快捷键模式");
             var fnLock = DeviceState.Read().FnLock;
             foreach (var (mode, ru, en, zh) in FnLockModes)
@@ -74,9 +82,9 @@ internal static class KeyboardBacklightMenu
                     L.T(ru, en, zh),
                     async () => await ApplyFnLockAsync(mode, notify),
                     @checked: fnLock == mode);
+            menu.AddSeparator();
         }
 
-        menu.AddSeparator();
         AddHeader(menu, "Клавиша Windows", "Windows key", "Windows 键");
         var winKeyMode = winKeyLock.Mode;
         foreach (var (mode, ru, en, zh) in WinKeyModes)

@@ -540,6 +540,7 @@ internal static class HardwareSensorController
     }
 
     // Both charge thresholds come back in a single response, so read them together.
+    // HonorWmiSession also uses 255 for an empty reply. That cannot establish lack of support.
     private static (int? Start, int? End, HardwareProbeOutcome Outcome) ReadBatteryThresholds(HonorWmiSession session)
     {
         try
@@ -552,7 +553,7 @@ internal static class HardwareSensorController
                 : HardwareProbeOutcome.Unavailable;
             return outcome == HardwareProbeOutcome.Supported ? (start, end, outcome) : (null, null, outcome);
         }
-        catch (HonorWmiCommandException)
+        catch (HonorWmiCommandException error) when (error.ErrorCode != 255)
         {
             return (null, null, HardwareProbeOutcome.Unsupported);
         }
@@ -584,7 +585,7 @@ internal static class HardwareSensorController
             outcome = parsed.HasValue ? HardwareProbeOutcome.Supported : HardwareProbeOutcome.Unavailable;
             return parsed;
         }
-        catch (HonorWmiCommandException)
+        catch (HonorWmiCommandException error) when (error.ErrorCode != 255)
         {
             outcome = HardwareProbeOutcome.Unsupported;
             return null;
@@ -615,7 +616,7 @@ internal static class HardwareSensorController
             outcome = HardwareProbeOutcome.Unavailable;
             return null;
         }
-        catch (HonorWmiCommandException)
+        catch (HonorWmiCommandException error) when (error.ErrorCode != 255)
         {
             outcome = HardwareProbeOutcome.Unsupported;
             return null;

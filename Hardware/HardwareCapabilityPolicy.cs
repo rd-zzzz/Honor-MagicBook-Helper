@@ -121,6 +121,7 @@ internal static class HardwareCapabilityPolicy
         => feature switch
         {
             HardwareFeature.BatteryThresholds or HardwareFeature.KeyboardBacklightFixed
+                or HardwareFeature.KeyboardBacklightTimeout
                 => entry.Read != HardwareCapabilityState.Unsupported
                     && entry.Write != HardwareCapabilityState.Unsupported,
             HardwareFeature.FnLock or HardwareFeature.LidOpenPowerOn
@@ -180,6 +181,7 @@ internal static class HardwareCapabilityPolicy
         {
             [HardwareFeature.BatteryThresholds] = EvaluateLegacyCoreFeature(batteryRead),
             [HardwareFeature.KeyboardBacklightFixed] = EvaluateLegacyCoreFeature(backlightRead),
+            [HardwareFeature.KeyboardBacklightTimeout] = EvaluateLegacyCoreFeature(record?.BacklightTimeoutRead ?? HardwareProbeOutcome.Unknown),
             [HardwareFeature.KeyboardBacklightAuto] = new(
                 HardwareCapabilityState.Unverified,
                 HardwareCapabilityState.Unverified,

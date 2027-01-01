@@ -86,7 +86,7 @@ internal static class HardwareSelfTestService
     /// </summary>
     internal static Func<IReadOnlyList<uint>>? DiagnosticEventCodesProvider { get; set; }
 
-    internal static Task<SelfTestReport> RunAsync()
+    internal static Task<SelfTestReport> RunAsync(Task sensorRefresh)
     {
         lock (RunGate)
         {
@@ -94,10 +94,14 @@ internal static class HardwareSelfTestService
                 return existing;
 
             var generation = ++_activeGeneration;
-            var task = Task.Run(() =>
+            var task = Task.Run(async () =>
             {
                 try
                 {
+                    // The tray owns the underlying work even if the diagnostic budget expires.
+                    try { await sensorRefresh.WaitAsync(TimeSpan.FromSeconds(3)); }
+                    catch (TimeoutException) { AppLog.Info("Self-test using cached sensor evidence after timeout"); }
+                    catch (Exception error) { AppLog.Error("Self-test sensor refresh unavailable", error); }
                     return Execute(generation);
                 }
                 finally
@@ -111,6 +115,31 @@ internal static class HardwareSelfTestService
             });
             _activeRun = task;
             return task;
+        }
+    }
+
+    internal static IEnumerable<string> DescribeCoreControls(HardwareCapabilities caps,
+        CoreControlVisibility controls, DateTime now)
+    {
+        var sampled = caps.SampledAtUtc;
+        var status = sampled is null || sampled == DateTime.UnixEpoch ? "no full probe"
+            : sampled > now ? "future timestamp"
+            : CoreControlCache.IsCurrent(sampled, now) ? "within 24h" : "expired";
+        yield return $"Capability snapshot: fresh={caps.IsFresh}, source={caps.ProbeSource}, cache={status}, "
+            + $"sample UTC={(sampled is null || sampled == DateTime.UnixEpoch ? "none" : sampled.Value.ToString("u"))}";
+
+        foreach (var (feature, shown) in new[]
+        {
+            (HardwareFeature.BatteryThresholds, controls.ShowCharge),
+            (HardwareFeature.KeyboardBacklightFixed, controls.ShowLevel),
+            (HardwareFeature.KeyboardBacklightTimeout, controls.ShowTimeout)
+        })
+        {
+            var read = caps.Get(feature).Read;
+            var reason = !shown ? "firmware rejection"
+                : read == HardwareCapabilityState.Unsupported ? "recovery, conflicting or stale evidence"
+                : read == HardwareCapabilityState.Supported ? "read supported" : "awaiting reliable evidence";
+            yield return $"{feature} control: {(shown ? "visible" : "hidden")} ({reason})";
         }
     }
 
@@ -227,7 +256,8 @@ internal static class HardwareSelfTestService
         var deviceState = DeviceState.Read();
         if (deviceState.Capabilities is { } capabilities)
         {
-            AddNote($"Capability snapshot: fresh={capabilities.IsFresh}");
+            foreach (var detail in DescribeCoreControls(capabilities, deviceState.Controls, DateTime.UtcNow))
+                AddNote(detail);
             foreach (var capLine in capabilities.FormatSummaryLines())
                 AddNote(capLine);
 
@@ -304,6 +334,7 @@ internal static class HardwareSelfTestService
 
         // --- Display / Color / DDC-CI ---
         AddSection("Display, Colour & DDC/CI");
+        AddNote($"ICC directory source={DisplayColorProfile.DirectorySource}, accessible={Directory.Exists(DisplayColorProfile.ColorDirectoryPath)}");
         ProbeDisplaySubsystems(AddOk, AddUnsupported, AddNotPresent, AddUnavailable, AddAttention);
 
         // --- Audio ---

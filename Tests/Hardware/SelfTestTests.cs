@@ -2,6 +2,19 @@ namespace HonorMagicBookHelper;
 
 internal static partial class VerifyMain
 {
+    private static void VerifyControlReport()
+    {
+        var now = DateTime.UtcNow;
+        var identity = new HardwareIdentityInfo("HONOR", "Model", "1", "private-token", "");
+        var caps = HardwareCapabilitiesReader.Evaluate(identity, null, true, now, null, null, false, now);
+        string Report(HardwareCapabilities sample) => string.Join(" ", HardwareSelfTestService.DescribeCoreControls(sample, default, now));
+        Assert(Report(caps).Contains("no full probe") && !Report(caps).Contains("PRIVATE-TOKEN"), "No stale sensor attribution or fingerprint");
+        Assert(Report(caps with { SampledAtUtc = now.AddDays(-2) }).Contains("expired"), "Expiry in diagnostics");
+        Assert(Report(caps with { SampledAtUtc = now.AddDays(1) }).Contains("future timestamp"), "Clock rollback");
+        Assert(Report(caps with { SampledAtUtc = now }).Contains("within 24h") && Report(caps).Contains("KeyboardBacklightTimeout control"),
+            "Timeout and display cache reported separately");
+    }
+
     private static void VerifySanitizedIds()
     {
         var cameraTokens = HardwareSelfTestService.ExtractHardwareIdTokens(

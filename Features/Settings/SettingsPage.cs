@@ -704,7 +704,10 @@ internal sealed class SettingsPage : ControlPanelPage
 
         try
         {
-            var run = HardwareSelfTestService.RunAsync();
+            // A rebuilt settings page joins the existing run without another privileged request.
+            var run = HardwareSelfTestService.ActiveRun is { IsCompleted: false } existing
+                ? existing
+                : HardwareSelfTestService.RunAsync(Owner.RequestSensorRefreshAsync());
             if (await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30))) != run)
             {
                 // The worker may still be inside a wedged native call. Stop blocking the

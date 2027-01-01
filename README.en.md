@@ -53,6 +53,7 @@
 | Drivers & BIOS | Look up BIOS and driver updates in HONOR's official catalogue, download in your default browser; back up third-party drivers to `.zip` or a folder, and restore from `.zip`, `.inf`, or folder in Settings or the Drivers window | Settings page, Drivers and BIOS window |
 | Magnetic camera | On models with magnetic camera events, notifications show connection, orientation, privacy restrictions and storage. The app never opens the camera or changes privacy settings. | Notifications |
 | Internal display colour | When factory tables and ICC data are missing, validated internal display EDID data can provide an approximate colour profile. The display page labels the estimate. | Display |
+| Hardware self-test | Reports charge and lighting capabilities, control visibility, cache age and the ICC directory source. Unknown touchpads are listed for diagnosis only and receive no commands. | Settings |
 | Offline audio diagnostics | The self-test distinguishes installed audio components, registry settings, service status and live interface checks. | Settings |
 | Utilities & settings | Hardware compatibility self-test, Windows dark/light mode & per-theme wallpaper, 3-language UI, notification cards, always-on-top, Updates & About, Uninstall cleanup | Settings page, tray |
 

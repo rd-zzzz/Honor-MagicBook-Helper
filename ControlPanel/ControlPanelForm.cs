@@ -76,7 +76,7 @@ internal sealed class ControlPanelForm : Form
     private readonly Func<bool, Task<RefreshRateApplyOutcome>> _applyRefreshRate;
     private readonly Func<Task<(RefreshRateApplyOutcome Outcome, uint Rate, IReadOnlyList<uint> Rates)>> _cycleRefreshRate;
     private readonly Action _performanceModeChanged;
-    private readonly Action _requestSensorRefresh;
+    private readonly Func<Task> _requestSensorRefresh;
     private readonly Action<string, PanelIcon?> _notify;
     private readonly Action<PanelPageKind, int, Screen?> _reopen;
     // Ends the tray: the uninstall card is the only place on the panel that does it, and it
@@ -196,7 +196,7 @@ internal sealed class ControlPanelForm : Form
         Func<bool, Task<RefreshRateApplyOutcome>> applyRefreshRate,
         Func<Task<(RefreshRateApplyOutcome Outcome, uint Rate, IReadOnlyList<uint> Rates)>> cycleRefreshRate,
         Action performanceModeChanged,
-        Action requestSensorRefresh,
+        Func<Task> requestSensorRefresh,
         Action<string, PanelIcon?> notify,
         Action<PanelPageKind, int, Screen?> reopen,
         Action exitApplication,
@@ -1120,7 +1120,8 @@ internal sealed class ControlPanelForm : Form
     /// the tray already owns the single read in flight and the command slot behind it, and
     /// the answer arrives through <see cref="NotifySensorsFinished"/>.
     /// </summary>
-    internal void RequestSensorRefresh() => _requestSensorRefresh();
+    internal void RequestSensorRefresh() => _ = RequestSensorRefreshAsync();
+    internal Task RequestSensorRefreshAsync() => _requestSensorRefresh();
 
     /// <summary>
     /// Called from the UI thread when the tray's sensor read has finished, whether it

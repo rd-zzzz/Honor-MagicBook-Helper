@@ -149,6 +149,7 @@ internal static partial class VerifyMain
         Run("SelfTest.ShortUsernames", VerifyShortUsernames);
         Run("SelfTest.ReportSafety", VerifyReportSafety);
         Run("SelfTest.ReportCleanup", VerifyReportCleanup);
+        Run("SelfTest.ControlReport", VerifyControlReport);
         Run("SelfTest.SanitizedIds", VerifySanitizedIds);
         Run("HardwareSelfTestService.EnhancedReportAndRedaction", VerifyEnhancedSelfTest);
         Run("HardwareSensorSnapshot", VerifySensorSnapshot);

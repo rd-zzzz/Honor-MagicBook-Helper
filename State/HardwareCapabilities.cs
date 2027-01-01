@@ -7,7 +7,8 @@ internal sealed record HardwareCapabilities(
     string Fingerprint,
     bool IsFresh,
     DateTime? SampledAtUtc,
-    IReadOnlyDictionary<HardwareFeature, HardwareCapabilityEntry> Entries)
+    IReadOnlyDictionary<HardwareFeature, HardwareCapabilityEntry> Entries,
+    string ProbeSource)
 {
     internal HardwareCapabilityEntry Get(HardwareFeature feature)
         => Entries.TryGetValue(feature, out var entry)
@@ -69,18 +70,17 @@ internal static class HardwareCapabilitiesReader
     internal static HardwareCapabilities ReadCurrent(bool snapshotFresh, DateTime? sampledAtUtc, bool hunterModeActive)
     {
         var identity = GetCurrentIdentity();
-        HardwareCapabilityRecord? record = HardwareCapabilityRecord.TryParse(
-            HardwareSettings.HardwareCapabilityCache, out var parsed)
-            ? parsed
-            : null;
-        return Evaluate(
+        var raw = HardwareSettings.HardwareCapabilityCache;
+        var valid = HardwareCapabilityRecord.TryParse(raw, out var parsed);
+        var evaluated = Evaluate(
             identity,
-            record,
+            valid ? parsed : null,
             snapshotFresh,
             sampledAtUtc,
             HardwareSettings.FnLockSupported,
             HardwareSettings.LidOpenPowerOnSupported,
             hunterModeActive);
+        return !valid && raw is not null ? evaluated with { ProbeSource = "invalid record or obsolete schema" } : evaluated;
     }
 
     internal static HardwareCapabilities Evaluate(
@@ -109,8 +109,9 @@ internal static class HardwareCapabilitiesReader
         return new HardwareCapabilities(
             fingerprint,
             fresh,
-            matchedRecord?.SampledAtUtc ?? sampledAtUtc,
-            entries);
+            matchedRecord?.SampledAtUtc,
+            entries,
+            matchedRecord is not null ? "identity match" : record is null ? "missing" : "identity or schema changed");
     }
 
     internal static void RecordPerformanceReadOutcome(HardwareProbeOutcome outcome)

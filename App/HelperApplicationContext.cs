@@ -896,7 +896,7 @@ internal sealed class HelperApplicationContext : ApplicationContext
                 // The overview asks for a read when the panel is opened some way that does
                 // not touch the tray icon - a function key or the touchpad gesture - and its
                 // snapshot is already too old to show.
-                () => _ = RefreshSensorsAsync(force: true),
+                () => RefreshSensorsAsync(force: true),
                 (title, icon) => ShowNotification(title, icon),
                 // A language or theme change closes the window and rebuilds it from the
                 // same factories, so the new controls read the new strings and colors. It is

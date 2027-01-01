@@ -71,7 +71,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         card.Controls.Add(CreateRule());
         BuildScheduleSection(card);
         _levelControls.AddRange(card.Controls.Cast<Control>().Skip(firstSchedule).TakeWhile(c => c != _scheduleRule));
-        RefreshBacklightVisibility(DeviceState.Read().Controls);
+        RefreshBacklightVisibility(DeviceState.Read().Controls, HardwareSettings.BacklightScheduleEnabled);
 
         if (FnLockController.IsSupported())
             BuildFnLockSection(insertBeforeHotkeys: false);
@@ -524,16 +524,15 @@ internal sealed class KeyboardPage : ControlPanelPage
         var timeout = DisplayedTimeout(state);
         foreach (var (seconds, button) in _timeoutButtons)
             button.Checked = seconds == timeout;
-        RefreshBacklightVisibility(state.Controls);
+        var scheduleEnabled = HardwareSettings.BacklightScheduleEnabled;
+        RefreshBacklightVisibility(state.Controls, scheduleEnabled);
         _backlightTitleStatus.Text = state.Controls.ShowLevel ? BacklightName(state.Backlight) : "";
 
-        var scheduleEnabled = HardwareSettings.BacklightScheduleEnabled;
         _scheduleEnabled.Checked = scheduleEnabled;
         _onHour.Value = HardwareSettings.BacklightOnHour;
         _offHour.Value = HardwareSettings.BacklightOffHour;
         foreach (var (level, button) in _scheduleLevelButtons)
             button.Checked = HardwareSettings.BacklightScheduleLevel == level;
-        SetScheduleEditingEnabled(scheduleEnabled);
 
         if (_fnLockSection is null && FnLockController.IsSupported())
             BuildFnLockSection(insertBeforeHotkeys: true);
@@ -551,7 +550,7 @@ internal sealed class KeyboardPage : ControlPanelPage
         _updating = false;
     }
 
-    private void RefreshBacklightVisibility(CoreControlVisibility controls)
+    private void RefreshBacklightVisibility(CoreControlVisibility controls, bool scheduleEnabled)
     {
         foreach (var control in _levelControls)
             control.Visible = controls.ShowLevel;
@@ -562,8 +561,8 @@ internal sealed class KeyboardPage : ControlPanelPage
         {
             SetStatus(_levelStatus, null);
             SetStatus(_scheduleStatus, null);
-            SetScheduleEditingEnabled(false);
         }
+        SetScheduleEditingEnabled(controls.ShowLevel && scheduleEnabled);
         if (!controls.ShowTimeout)
             SetStatus(_timeoutStatus, null);
         _backlightCard.Visible = controls.ShowLevel || controls.ShowTimeout;

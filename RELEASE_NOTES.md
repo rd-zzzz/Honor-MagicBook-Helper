@@ -1,6 +1,12 @@
 ## Honor MagicBook Helper 3.3.5
 
+Changed:
+
+- Show the matched HONOR catalog model in the driver window and distinguish rejected requests from unavailable servers and unmatched models.
+
 Fixed:
+
+- Withhold BIOS downloads when the board cannot be verified or the package names a conflicting board. Keep ordinary driver results available.
 
 - Prevented a second hardware write through UAC when Task Scheduler loses the launch response.
 - Corrected stale performance readings after mode changes and kept charge thresholds from the same sensor reading.

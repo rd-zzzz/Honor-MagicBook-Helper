@@ -120,6 +120,7 @@ On the Keyboard page, assign **F7, F8, F10, F12, Fn+R and YOYO** to any of 23 ac
 Choose **Drivers** in the tray menu, or open **Settings → Drivers and BIOS** in the control panel, to view your BIOS version and driver list:
 
 - Looks up BIOS, driver, and software updates for your model in HONOR's official catalogue: green means up to date, red means an update is available, grey means the installed version could not be read.
+- The window title shows the matched HONOR catalog model. BIOS downloads require an exact board match or a verified model mapping. You can still check drivers when BIOS is skipped.
 - Click a version number to download. Only official HONOR domains are accepted; SHA-256 is verified when provided by the server, and every downloaded `.exe` has its digital signature checked.
 - **Nothing is installed automatically.** You decide whether to run any downloaded file.
 - From **Settings → Drivers and BIOS** or the driver window, use **Back up / Restore** to save third-party system drivers to a fast-compressed `.zip` archive or a new backup subfolder, or restore them from a `.zip`, a single `.inf`, or a driver folder (each operation requires one UAC confirmation, backups show live progress, and closing either window does not cancel an active transfer).

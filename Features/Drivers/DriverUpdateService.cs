@@ -31,7 +31,8 @@ internal sealed record DriverUpdate(
     string? Sha256,
     string? ReleaseDate = null,
     bool IsUpdate = true,
-    string? PackageTitle = null);
+    string? PackageTitle = null,
+    bool BiosVerified = false);
 
 internal enum DriverDownloadPhase
 {
@@ -70,6 +71,7 @@ internal enum DriverCheckUiStatus
     ModelAmbiguous,
     PartialCatalogUnmatched,
     PartialCatalogAmbiguous,
+    PlatformRejected,
     ServerNoResponse
 }
 
@@ -81,7 +83,9 @@ internal sealed record DriverCheckResult(
     bool PlatformSucceeded = true,
     IReadOnlySet<int>? AnsweredComponentIds = null,
     DriverPlatformStatus PlatformStatus = DriverPlatformStatus.Succeeded,
-    DriverSupportStatus SupportStatus = DriverSupportStatus.Matched);
+    DriverSupportStatus SupportStatus = DriverSupportStatus.Matched,
+    string? CatalogName = null,
+    bool BiosBlocked = false);
 
 internal sealed partial class DriverUpdateService
 {
@@ -209,6 +213,8 @@ internal sealed partial class DriverUpdateService
         IReadOnlyList<DriverUpdate> siteUpdates;
         IReadOnlyDictionary<int, string> siteVersions;
         DriverSupportStatus supportStatus;
+        string? catalogName = null;
+        var biosBlocked = false;
         if (platformSucceeded
             && !platformHasMissingDownloads
             && platformCoversRequest
@@ -229,7 +235,7 @@ internal sealed partial class DriverUpdateService
         }
         else
         {
-            (siteComponents, siteUpdates, siteVersions, supportStatus) = await supportSiteTask;
+            (siteComponents, siteUpdates, siteVersions, supportStatus, catalogName, biosBlocked) = await supportSiteTask;
         }
         var siteCheckComplete = supportStatus is DriverSupportStatus.Skipped or DriverSupportStatus.Matched;
         var (availableSiteUpdates, unverifiedSite) = await FilterAvailableDownloadsAsync(siteUpdates, cancellationToken);
@@ -284,7 +290,7 @@ internal sealed partial class DriverUpdateService
         }
         return new DriverCheckResult(
             components, updates, availableVersions, siteCheckComplete, platformSucceeded, answeredIds,
-            platformStatus, supportStatus);
+            platformStatus, supportStatus, catalogName, biosBlocked);
     }
 
     internal static DriverCheckUiStatus ClassifyUiStatus(DriverCheckResult result, bool allAnswered)
@@ -298,7 +304,8 @@ internal sealed partial class DriverUpdateService
         }
 
         if (result.Updates.Count == 0 && !result.IsComplete && !result.PlatformSucceeded)
-            return DriverCheckUiStatus.ServerNoResponse;
+            return result.PlatformStatus == DriverPlatformStatus.Rejected
+                ? DriverCheckUiStatus.PlatformRejected : DriverCheckUiStatus.ServerNoResponse;
 
         if (!result.IsComplete && result.PlatformSucceeded && result.Updates.Count > 0)
         {
@@ -308,7 +315,7 @@ internal sealed partial class DriverUpdateService
                 return DriverCheckUiStatus.PartialCatalogUnmatched;
         }
 
-        return result.IsComplete && result.PlatformSucceeded && allAnswered
+        return !result.BiosBlocked && result.IsComplete && result.PlatformSucceeded && allAnswered
             ? DriverCheckUiStatus.FullyChecked
             : DriverCheckUiStatus.PartiallyChecked;
     }
@@ -562,6 +569,8 @@ internal sealed partial class DriverUpdateService
         CancellationToken cancellationToken = default,
         IWin32Window? owner = null)
     {
+        if (update.Component.Id == 23 && !update.BiosVerified)
+            throw new InvalidOperationException(L.T("Совместимость BIOS не подтверждена", "BIOS compatibility unverified", "无法确认 BIOS 兼容性"));
         var safeVersion = SafeFileName(update.Version);
         var packageDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -1330,7 +1339,7 @@ internal sealed partial class DriverUpdateService
         return true;
     }
 
-    private static (
+    internal static (
         IReadOnlyList<DriverUpdate> Updates,
         IReadOnlyDictionary<int, string> AvailableVersions) ParseUpdates(
         JsonElement serverComponents,
@@ -1344,6 +1353,12 @@ internal sealed partial class DriverUpdateService
         {
             if (!TryInt(item, "componentID", out var id) || !byId.TryGetValue(id, out var component))
                 continue;
+            // The platform reply carries no board evidence. Only the verified catalog may supply firmware.
+            if (id == 23)
+            {
+                AppLog.Info("Ignoring platform BIOS without catalog board confirmation");
+                continue;
+            }
             var version = Text(item, "version") ?? Text(item, "name") ?? string.Empty;
             var url = Text(item, "url") ?? string.Empty;
             if (string.IsNullOrWhiteSpace(version) || string.IsNullOrWhiteSpace(url))
@@ -1364,7 +1379,7 @@ internal sealed partial class DriverUpdateService
         IReadOnlyList<DriverComponent> Components,
         IReadOnlyList<DriverUpdate> Updates,
         IReadOnlyDictionary<int, string> AvailableVersions,
-        DriverSupportStatus Status)> CheckSupportSiteAsync(
+        DriverSupportStatus Status, string? Name, bool Blocked)> CheckSupportSiteAsync(
         MachineIdentity machine,
         IReadOnlyList<DriverComponent> components,
         CancellationToken cancellationToken)
@@ -1386,20 +1401,14 @@ internal sealed partial class DriverUpdateService
                 // check and occasionally stalls.  Prefer a verified model to
                 // offering mapping when one is available; package metadata is
                 // still fetched live from the official catalog.
-                IReadOnlyList<string> offerings;
-                var resolutionAmbiguous = false;
-                if (knownOfferings.Count > 0)
-                {
-                    offerings = knownOfferings;
-                }
-                else
-                {
-                    var match = await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token);
-                    offerings = match.Offerings;
-                    resolutionAmbiguous = match.Ambiguous;
-                }
-
-                if (resolutionAmbiguous)
+                var match = knownOfferings.Count > 0
+                    ? DescribeCatalogMatch(machine, [], new(knownOfferings, false, "KnownOffering", null))
+                    : await ResolveSupportOfferingsAsync(endpoint, machine, timeout.Token);
+                var offerings = match.Diagnosis.Offerings;
+                AppLog.Info($"HONOR support {endpoint.CountryCode}: basis={match.Diagnosis.Basis}, "
+                    + $"offerings={string.Join(',', offerings)}, model={match.Name}, BIOS={match.BiosReason ?? match.Board}, "
+                    + $"reason={match.Diagnosis.Reason ?? "none"}");
+                if (match.Diagnosis.Ambiguous)
                 {
                     hadAmbiguous = true;
                     continue;
@@ -1418,8 +1427,21 @@ internal sealed partial class DriverUpdateService
                 {
                     AppLog.Info($"Official HONOR support matched {string.Join(',', offerings)}; "
                         + $"{result.Updates.Count} package(s) (incomplete={result.Incomplete})");
-                    return (result.Components, result.Updates, result.AvailableVersions,
-                        result.Incomplete ? DriverSupportStatus.Incomplete : DriverSupportStatus.Matched);
+                    var filtered = FilterCatalogBios(result.Updates, match);
+                    var blocked = result.Updates.Any(u => u.Component.Id == 23) && !filtered.Any(u => u.Component.Id == 23);
+                    if (filtered.Count != result.Updates.Count)
+                    {
+                        var versions = result.AvailableVersions.ToDictionary();
+                        versions.Remove(23);
+                        if (!blocked)
+                            versions[23] = SelectPreferredUpdate(filtered.Where(u => u.Component.Id == 23)).Version;
+                        result.AvailableVersions = versions;
+                        AppLog.Info($"Withheld BIOS for {match.Name}: {match.BiosReason ?? "package board conflict"}");
+                    }
+                    return (result.Components, filtered,
+                        result.AvailableVersions,
+                        result.Incomplete ? DriverSupportStatus.Incomplete : DriverSupportStatus.Matched,
+                        match.Name, blocked);
                 }
                 if (result.Incomplete)
                 {
@@ -1447,7 +1469,7 @@ internal sealed partial class DriverUpdateService
         var outcome = ClassifySupportOutcome(hadFailure, hadAmbiguous);
         AppLog.Info($"Official HONOR support has no catalog match for {machine.DeviceName}/{machine.CVersion} "
             + $"(outcome={outcome}, hadFailure={hadFailure}, hadAmbiguous={hadAmbiguous})");
-        return ([], [], new Dictionary<int, string>(), outcome);
+        return ([], [], new Dictionary<int, string>(), outcome, null, false);
     }
 
     // A verified model to offering shortcut for the machine this project is
@@ -1472,7 +1494,7 @@ internal sealed partial class DriverUpdateService
             : [];
     }
 
-    private static async Task<(IReadOnlyList<string> Offerings, bool Ambiguous)> ResolveSupportOfferingsAsync(
+    private static async Task<CatalogMatch> ResolveSupportOfferingsAsync(
         SupportEndpoint endpoint,
         MachineIdentity machine,
         CancellationToken cancellationToken)
@@ -1485,7 +1507,7 @@ internal sealed partial class DriverUpdateService
                 ["productId"] = LaptopProductId
             }, cancellationToken);
         if (!TryProductList(seriesDocument.RootElement, out var series))
-            return ([], false);
+            throw new InvalidDataException("Missing HONOR product series");
 
         var productIds = series.EnumerateArray()
             .Select(item => Text(item, "productId"))
@@ -1514,7 +1536,9 @@ internal sealed partial class DriverUpdateService
                         {
                             Text(item, "displayName"), Text(item, "productName"),
                             Text(item, "backName"), Text(item, "keyword")
-                        }.Where(value => !string.IsNullOrWhiteSpace(value)))))
+                        }.Where(value => !string.IsNullOrWhiteSpace(value))),
+                        Text(item, "displayName") ?? Text(item, "productName"),
+                        string.Join(" ", Text(item, "displayName"), Text(item, "productName"), Text(item, "backName"))))
                     .Where(product => !string.IsNullOrWhiteSpace(product.OfferingCode))
                     .ToArray();
             }
@@ -1524,10 +1548,55 @@ internal sealed partial class DriverUpdateService
             }
         });
         var products = (await Task.WhenAll(productTasks)).SelectMany(items => items).ToList();
-        var diagnosis = EvaluateSupportMatch(products, machine);
+        var diagnosis = EvaluateSupportMatch(products, machine, message => AppLog.Info(message));
         if (diagnosis.Offerings.Count == 0)
             AppLog.Info($"HONOR support match on {endpoint.CountryCode}: basis={diagnosis.Basis}, ambiguous={diagnosis.Ambiguous}, reason={diagnosis.Reason ?? "none"}");
-        return (diagnosis.Offerings, diagnosis.Ambiguous);
+        return DescribeCatalogMatch(machine, products, diagnosis);
+    }
+
+    internal sealed record CatalogMatch(SupportMatchDiagnosis Diagnosis, string? Name, string? Board, string? BiosReason);
+
+    internal static CatalogMatch DescribeCatalogMatch(MachineIdentity machine, IReadOnlyList<SupportProduct> products,
+        SupportMatchDiagnosis diagnosis)
+    {
+        var local = machine.BoardIdentities ?? [machine.DeviceName];
+        var boards = ExtractConcreteBoardCodes(string.Join(' ', local));
+        var known = diagnosis.Basis == "KnownOffering";
+        var selected = products.Where(p => diagnosis.Offerings.Contains(p.OfferingCode)).ToArray();
+        var names = selected.Select(p => p.Name ?? p.Description).Distinct().Select(n => n.Replace('\r', ' ').Replace('\n', ' '));
+        var name = known ? "HONOR MagicBook Pro 14 2026 (ZQC-P)" : string.Join(" / ", names);
+        var board = boards.Count == 1 ? boards.Single() : null;
+        // Keywords can mention sibling models. Require the board in each product's own fields.
+        string? reason = null;
+        if (diagnosis.Ambiguous || diagnosis.Offerings.Count == 0)
+            reason = "no unique match";
+        else if (known)
+        {
+            if (boards.Any(code => code != "ZQC-P") || !local.Any(id => NormalizeIdentity(id) is "ZQCP" or "ZHUQUEC"))
+                reason = "unconfirmed or conflicting known model";
+        }
+        else if (board is null)
+            reason = "missing or conflicting local board codes";
+        else if (diagnosis.Basis != "ExactHardwareCode")
+            reason = "no exact catalog board";
+        else if (!diagnosis.Offerings.All(id => selected.Any(p => p.OfferingCode == id))
+            || selected.Any(p => !ExtractConcreteBoardCodes(p.BoardText ?? p.Description).SetEquals([board])))
+            reason = "catalog board mismatch";
+        return new(diagnosis, name, known ? "ZQC-P" : board, reason);
+    }
+
+    internal static IReadOnlyList<DriverUpdate> FilterCatalogBios(IReadOnlyList<DriverUpdate> updates, CatalogMatch match)
+    {
+        var result = new List<DriverUpdate>();
+        foreach (var update in updates)
+        {
+            if (update.Component.Id != 23)
+                result.Add(update);
+            else if (match.BiosReason is null && match.Board is not null
+                && ExtractConcreteBoardCodes(update.PackageTitle).All(code => code == match.Board))
+                result.Add(update with { BiosVerified = true });
+        }
+        return result;
     }
 
     internal static (IReadOnlyList<string> Offerings, bool Ambiguous) MatchSupportOfferings(
@@ -1539,7 +1608,7 @@ internal sealed partial class DriverUpdateService
 
     internal static SupportMatchDiagnosis EvaluateSupportMatch(
         IReadOnlyList<SupportProduct> products,
-        MachineIdentity machine)
+        MachineIdentity machine, Action<string>? log = null)
     {
         var machinePlatforms = ExtractProcessorPlatforms(machine.ProcessorName);
         var machineYears = ExtractModelYears(
@@ -1562,19 +1631,23 @@ internal sealed partial class DriverUpdateService
             products = products.Where(product => boards.Any(board => ContainsExactHardwareCode(product.Description, board))).ToArray();
         }
 
+        if (log is not null)
+        {
+            foreach (var candidate in products.Where(p => boards.Any(b => ContainsExactHardwareCode(p.Description, b))
+                         && ScoreProduct(p, machine, machinePlatforms, machineYears) < 100).Take(5))
+                log($"Catalog excluded {candidate.OfferingCode}: {ExclusionReason(candidate.Description, machine, machinePlatforms, machineYears) ?? "insufficient identifier score"}");
+        }
         var scored = products
             .Select(product => (Product: product, Score: ScoreProduct(product, machine, machinePlatforms, machineYears)))
             .Where(item => item.Score >= 100)
             .OrderByDescending(item => item.Score)
             .ToList();
+        foreach (var candidate in scored.Take(5))
+            log?.Invoke($"Catalog candidate {candidate.Product.OfferingCode}: score={candidate.Score}, "
+                + $"boards={string.Join(',', ExtractConcreteBoardCodes(candidate.Product.Description))}, "
+                + $"decision={(candidate.Score == scored[0].Score ? "finalist" : "lower score")}");
         if (scored.Count == 0)
-        {
-            var templateResult = EvaluateTemplateMatch(products, machine, machinePlatforms, machineYears);
-            if (templateResult.Offerings.Count > 0 || templateResult.Ambiguous)
-                return templateResult;
-
-            return templateResult;
-        }
+            return EvaluateTemplateMatch(products, machine, machinePlatforms, machineYears);
 
         var bestScore = scored[0].Score;
         var topCandidates = scored.Where(item => item.Score == bestScore).ToList();
@@ -1898,27 +1971,36 @@ internal sealed partial class DriverUpdateService
         return offeredModels.Count > 0 && !offeredModels.Any(match => models.Contains(NormalizeIdentity(match.Value)));
     }
 
+    private static string? ExclusionReason(string description, MachineIdentity machine,
+        HashSet<string> machinePlatforms, HashSet<int> machineYears)
+    {
+        var productPlatforms = ExtractProcessorPlatforms(description);
+        if (machinePlatforms.Count > 0 && productPlatforms.Count > 0 && !productPlatforms.Overlaps(machinePlatforms))
+            return "processor platform conflict";
+
+        var productYears = ExtractModelYears(description);
+        if (machineYears.Count > 0 && productYears.Count > 0 && !productYears.Overlaps(machineYears))
+            return "model year conflict";
+
+        if (HasProcessorConflict(machine.ProcessorName, description))
+            return "processor model conflict";
+
+        // Do not let a shared marketing name match a sibling SKU carrying a different concrete board code.
+        var machineBoards = ExtractConcreteBoardCodes(string.Join(' ', machine.Identifiers.Append(machine.DeviceName)));
+        var productBoards = ExtractConcreteBoardCodes(description);
+        if (machineBoards.Count > 0 && productBoards.Count > 0 && !machineBoards.Overlaps(productBoards))
+            return "board conflict";
+
+        return null;
+    }
+
     private static int ScoreProduct(
         SupportProduct product,
         MachineIdentity machine,
         HashSet<string> machinePlatforms,
         HashSet<int> machineYears)
     {
-        var productPlatforms = ExtractProcessorPlatforms(product.Description);
-        if (machinePlatforms.Count > 0 && productPlatforms.Count > 0 && !productPlatforms.Overlaps(machinePlatforms))
-            return 0;
-
-        var productYears = ExtractModelYears(product.Description);
-        if (machineYears.Count > 0 && productYears.Count > 0 && !productYears.Overlaps(machineYears))
-            return 0;
-
-        if (HasProcessorConflict(machine.ProcessorName, product.Description))
-            return 0;
-
-        // Do not let a shared marketing name match a sibling SKU carrying a different concrete board code.
-        var machineBoards = ExtractConcreteBoardCodes(string.Join(' ', machine.Identifiers.Append(machine.DeviceName)));
-        var productBoards = ExtractConcreteBoardCodes(product.Description);
-        if (machineBoards.Count > 0 && productBoards.Count > 0 && !machineBoards.Overlaps(productBoards))
+        if (ExclusionReason(product.Description, machine, machinePlatforms, machineYears) is not null)
             return 0;
 
         var productText = NormalizeIdentity(product.Description);
@@ -2214,6 +2296,8 @@ internal sealed partial class DriverUpdateService
     // Chinese package server.
     internal static int SupportComponentId(string title, string category)
     {
+        // A firmware title can contain a driver keyword. The BIOS category must win.
+        if (category == "6310") return 23;
         if (category == "630") return 0;
         if (title.Contains("HonorCamera", StringComparison.OrdinalIgnoreCase)
             || title.Contains("Honor Camera", StringComparison.OrdinalIgnoreCase)
@@ -2255,7 +2339,6 @@ internal sealed partial class DriverUpdateService
         if (category == "637") return 18;
         if (category == "638") return HotkeyOsdComponentId;
         if (category == "639") return 14;
-        if (category == "6310") return 23;
         return 0;
     }
 
@@ -2322,10 +2405,13 @@ internal sealed partial class DriverUpdateService
             AddIdentity(identifiers, Convert.ToString(product["SKUNumber"]));
         }
 
+        var boardIdentities = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        AddIdentity(boardIdentities, systemModel);
         using var boardSearcher = new ManagementObjectSearcher("SELECT Product FROM Win32_BaseBoard");
         using var boardResults = boardSearcher.Get();
         foreach (var board in boardResults.Cast<ManagementObject>())
-            AddIdentity(identifiers, Convert.ToString(board["Product"]));
+            AddIdentity(boardIdentities, Convert.ToString(board["Product"]));
+        identifiers.UnionWith(boardIdentities);
 
         if (string.IsNullOrWhiteSpace(deviceName))
             deviceName = systemModel ?? Convert.ToString(Registry.GetValue(
@@ -2344,7 +2430,7 @@ internal sealed partial class DriverUpdateService
             cVersion ?? string.Empty,
             processor,
             (int)Math.Round(memoryBytes / 1024d / 1024d / 1024d),
-            identifiers.ToList());
+            identifiers.ToList(), boardIdentities.Append(deviceName ?? string.Empty).ToArray());
     }
 
     internal static string? NonPlaceholderIdentity(string? value)
@@ -2648,14 +2734,15 @@ internal sealed partial class DriverUpdateService
         string CVersion,
         string ProcessorName,
         int MemoryGb,
-        IReadOnlyList<string> Identifiers);
+        IReadOnlyList<string> Identifiers,
+        IReadOnlyList<string>? BoardIdentities = null);
     private sealed record SupportEndpoint(
         string ApiUrl,
         string CountryCode,
         string Language,
         string SiteCode,
         bool MinimalParameters = false);
-    internal sealed record SupportProduct(string OfferingCode, string Description);
+    internal sealed record SupportProduct(string OfferingCode, string Description, string? Name = null, string? BoardText = null);
     internal sealed record SupportMatchDiagnosis(
         IReadOnlyList<string> Offerings,
         bool Ambiguous,

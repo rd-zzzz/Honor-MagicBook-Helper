@@ -106,6 +106,7 @@ internal static partial class VerifyMain
         Run("Catalog.UiStatus", VerifyUiStatus);
         Run("Catalog.BranchSelection", VerifyBranchSelection);
         Run("Catalog.InstalledDevices", VerifyInstalledDevices);
+        Run("Catalog.BiosGate", VerifyBiosCatalogGate);
         Run("Catalog.BoardTemplates", VerifyBoardTemplates);
         Run("DriverUpdateService.MraCatalogAndBoundaries", VerifyMraCatalogAndBoundaries);
         Run("Transfer.ArchivePaths", VerifyArchivePaths);

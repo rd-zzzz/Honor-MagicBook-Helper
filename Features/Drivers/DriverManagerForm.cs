@@ -773,7 +773,7 @@ internal sealed class DriverManagerForm : Form
             var allAnswered = result.AnsweredComponentIds is null
                 || DriverUpdateService.AreAllComponentsAnswered(result.Components, result.AnsweredComponentIds);
             var uiStatus = DriverUpdateService.ClassifyUiStatus(result, allAnswered);
-            if (uiStatus is DriverCheckUiStatus.ServerNoResponse
+            if (uiStatus is DriverCheckUiStatus.ServerNoResponse or DriverCheckUiStatus.PlatformRejected
                 or DriverCheckUiStatus.ModelNotMatched
                 or DriverCheckUiStatus.ModelAmbiguous)
             {
@@ -782,6 +782,8 @@ internal sealed class DriverManagerForm : Form
                 SetScanStatus(
                     uiStatus switch
                     {
+                        DriverCheckUiStatus.PlatformRejected => L.T(
+                            "Сервер HONOR отклонил запрос", "HONOR rejected the update request", "荣耀更新平台拒绝了查询请求"),
                         DriverCheckUiStatus.ModelNotMatched => L.T(
                             "Модель не найдена в каталоге HONOR",
                             "This model was not matched in the HONOR catalog",
@@ -809,9 +811,18 @@ internal sealed class DriverManagerForm : Form
             else
                 ApplyUpdates(result.Updates, fullyChecked, result.AnsweredComponentIds);
 
+            ShowCatalogMatch(result);
             var count = result.Updates.Count(update => update.IsUpdate
                 && _driverRows.ContainsKey(update.Component.Id));
-            if (count > 0)
+            if (result.BiosBlocked || result.PlatformStatus == DriverPlatformStatus.Rejected)
+            {
+                var reason = result.BiosBlocked
+                    ? L.T("BIOS пропущен", "BIOS skipped", "无法确认机型，已跳过 BIOS")
+                    : L.T("Запрос отклонён", "Platform rejected request", "更新平台拒绝查询");
+                var prefix = count > 0 ? L.T($"Обновлений: {count} · ", $"{count} updates · ", $"有 {count} 项更新 · ") : "";
+                SetScanStatus(prefix + reason, _turbo, isIdle: true);
+            }
+            else if (count > 0)
             {
                 SetScanStatus(
                     uiStatus switch
@@ -825,7 +836,7 @@ internal sealed class DriverManagerForm : Form
                             $"Новых обновлений: {count}, в каталоге найдено несколько моделей",
                             $"New updates: {count}, multiple matching models in catalog",
                             $"有 {count} 项更新，目录存在多个候选配置"),
-                        _ => L.T($"Новых обновлений: {count}, часть серверов не ответила", $"New updates: {count}, some servers did not respond", $"有 {count} 项更新，部分服务器未响应")
+                        _ => L.T($"Новых обновлений: {count}, часть данных не проверена", $"New updates: {count}, some items unverified", $"有 {count} 项更新，部分项目未确认")
                     },
                     _turbo, isIdle: true);
             }
@@ -842,9 +853,9 @@ internal sealed class DriverManagerForm : Form
                             "Найдено несколько похожих моделей в каталоге HONOR, подбор пропущен",
                             "Multiple matching models found in the HONOR catalog, match skipped",
                             "荣耀目录存在多个候选配置，已跳过自动匹配"),
-                        _ => L.T("Часть серверов не ответила, попробуйте позже",
-                            "Some servers did not respond, try again later",
-                            "部分服务器未响应，请稍后重试")
+                        _ => L.T("Часть данных не проверена, повторите позже",
+                            "Some items could not be verified, try again later",
+                            "部分项目未能确认，请稍后重试")
                     },
                     _turbo, isIdle: true);
             }
@@ -1101,7 +1112,7 @@ internal sealed class DriverManagerForm : Form
                          .OrderBy(Category).ThenBy(c => c.DisplayName))
                 AddRow(_driversTable, component, updatesById.GetValueOrDefault(component.Id),
                     answeredIds?.Contains(component.Id) ?? checkedOnline);
-            Text = $"{L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新")}: {ReadModel()} {bios?.CurrentVersion}";
+            ShowCatalogMatch(null);
             if (IsBusyWithTransfer)
                 SetDownloadInteractionEnabled(false);
             _initialListRendered = true;
@@ -1250,12 +1261,35 @@ internal sealed class DriverManagerForm : Form
                 ? _turbo
                 : checkedOnline ? _eco : _foreground;
 
+    private void ShowCatalogMatch(DriverCheckResult? result)
+    {
+        var local = _components.FirstOrDefault(component => component.Id == 23)?.CurrentVersion;
+        var caption = L.T("BIOS и обновления драйверов", "BIOS and Driver Updates", "BIOS 与驱动更新");
+        var catalog = string.IsNullOrWhiteSpace(result?.CatalogName) ? "" :
+            L.T("   Каталог HONOR · ", "   HONOR catalog · ", "   荣耀目录 · ") + result.CatalogName;
+        Text = $"{caption}: {ReadModel()} {local}{catalog}";
+        var status = result?.PlatformStatus switch
+        {
+            DriverPlatformStatus.Rejected => L.T("Запрос отклонён", "Platform rejected request", "更新平台拒绝查询"),
+            DriverPlatformStatus.Failed => L.T("Ошибка запроса", "Platform request failed", "更新平台请求失败"),
+            _ => ""
+        };
+        _toolTip.SetToolTip(_updatesLabel, (status + catalog).Trim());
+        if (result?.BiosBlocked == true && _driverRows.TryGetValue(23, out var row))
+        {
+            row.Date.Text = L.T("Не проверено", "Unverified", "机型未确认");
+            _toolTip.SetToolTip(row.Version, L.T("Совместимость BIOS не подтверждена",
+                "BIOS compatibility could not be confirmed", "无法确认 BIOS 与本机兼容，已跳过下载") + catalog);
+        }
+    }
+
     private void ResetRowsToUnchecked()
     {
         if (_driverRows.Count == 0)
             return;
 
         ApplyUpdates([], fullyChecked: false);
+        ShowCatalogMatch(null);
     }
 
     private void ApplyUpdates(

@@ -75,7 +75,7 @@ internal static partial class VerifyMain
         }
 
         Check(Platform.Rejected, Support.NoCatalogMatch, Ui.ModelNotMatched);
-        Check(Platform.Rejected, Support.Failed, Ui.ServerNoResponse);
+        Check(Platform.Rejected, Support.Failed, Ui.PlatformRejected);
         Check(Platform.Failed, Support.NoCatalogMatch, Ui.ServerNoResponse);
         Check(Platform.Rejected, Support.AmbiguousMatch, Ui.ModelAmbiguous);
         Check(Platform.Failed, Support.AmbiguousMatch, Ui.ServerNoResponse);
@@ -205,6 +205,43 @@ internal static partial class VerifyMain
             "equal synthetic AMDI2C package stays IsUpdate=false");
         Assert(mappedSupport.Updates.Single(u => u.Component.Id == Catalog.HonorCameraComponentId).IsUpdate,
             "newer spaced Honor Camera package flags IsUpdate=true");
+    }
+
+    private static void VerifyBiosCatalogGate()
+    {
+        var bios = new DriverUpdate(new(23, "BIOS", "BIOS", "1.0", ""), "1.1", "", "", 0, null);
+        var wifi = bios with { Component = new(15, "WiFi", "Wi-Fi", "1.0", "") };
+        var product = new Catalog.SupportProduct("01", "MagicBook X16 R5 (BRN-H56)");
+        var retail = new Catalog.MachineIdentity("BRN-H56", "C233", "AMD Ryzen 5 5600H", 16, ["BRN-H56"]);
+        void Check(Catalog.MachineIdentity machine, Catalog.SupportProduct candidate, bool allow, string scenario,
+            string? title = null)
+        {
+            var diagnosis = Catalog.EvaluateSupportMatch([candidate], machine);
+            var match = Catalog.DescribeCatalogMatch(machine, [candidate], diagnosis);
+            var updates = Catalog.FilterCatalogBios([wifi, bios with { PackageTitle = title }], match);
+            Assert(updates[0] == wifi && updates.Count == (allow ? 2 : 1), scenario);
+            Assert(updates.Any(item => item.BiosVerified) == allow, scenario + " download permission");
+        }
+        AssertEqual(Catalog.SupportComponentId("Intel SerialIO BIOS", "6310"), 23, "Firmware category wins");
+        using var response = System.Text.Json.JsonDocument.Parse("""
+            [{"componentID":23,"version":"2","url":"https://honor.com/test"},
+             {"componentID":15,"version":"2","url":"https://honor.com/test"}]
+            """);
+        var platform = Catalog.ParseUpdates(response.RootElement, [bios.Component, wifi.Component]);
+        Assert(platform.Updates.Single().Component.Id == 15 && !platform.AvailableVersions.ContainsKey(23),
+            "Unverified platform BIOS cannot bypass the catalog or mark BIOS current");
+        Check(retail, product, true, "Exact retail board");
+        Check(retail with { DeviceName = "Unknown", BoardIdentities = ["BRN-H56"] }, product, true, "Board supplied by WMI");
+        Check(new("ZhuqueC", "C233", "Intel Core Ultra X7 358H", 32, ["ZhuqueC"]), product, true, "Verified alias");
+        Check(new("Unknown", "C233", "Intel Core Ultra X7 358H", 32, ["ZhuqueC"]), product, false, "Alias only in family");
+        Check(retail, product, false, "Wrong package", "BIOS FRI-H56");
+        Check(retail, product with { BoardText = "MagicBook X16" }, false, "Keyword only");
+        Check(retail, product with { Description = "BRN-H56 FRI-H56" }, false, "Multiple catalog boards");
+        Check(retail with { BoardIdentities = ["BRN-H56", "FRI-H56"] }, product, false, "Local conflict");
+        Check(retail with { BoardIdentities = [] }, product, false, "SKU alone");
+        Check(retail with { DeviceName = "BRN-HXXB", Identifiers = ["BRN-HXXB"] }, product, false, "Template alone");
+        Check(new("ZQC-P", "C233", "Intel Core Ultra X7 358H", 32, ["ZQC-P"]), product, true, "Known retail shortcut");
+        Check(new("ZQC-P", "C233", "Intel Core Ultra X7 358H", 32, ["ZQC-P"], ["ZQC-P", "FRI-H56"]), product, false, "Shortcut conflict");
     }
 
     private static void VerifyBoardTemplates()

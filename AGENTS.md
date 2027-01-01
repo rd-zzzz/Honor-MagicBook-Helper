@@ -32,7 +32,7 @@
 3. **exe 完整路径即任务身份**：`PrivilegedHardware.AreTasksAvailable()` 比对完整路径，挪路径或改名后下次写入会重弹 UAC。
 4. **状态唯一来源 `State/DeviceStateReader.cs`**：托盘 tooltip 与面板共用，不在 Menu/Page 各自解析。
 5. **传感器只由托盘读**：面板经 `ControlPanelForm.RequestSensorRefresh` / `NotifySensorsFinished` 获取，否则会和托盘抢命令槽位。CPU/内存/磁盘/网络走用户态 API。
-6. **不支持的功能不显示**：先用 `IsSupported()` 类检测决定是否创建，不置灰不点击后报错。（已知缺口：充电上限、键盘背光、高性能模式暂无探测，新功能勿照抄。）
+6. **不支持的功能不显示**：先用 `IsSupported()` 类检测决定是否创建，不置灰不点击后报错。充电、背光亮度与熄灭时间分别依据 `DeviceState.Controls` 判断，读取异常不代表不支持，保留已启用功能的恢复入口。
 7. **「已应用」只来自真实结果**：返回 `Skipped`/`Busy`/`Failed` 时显示对应状态。
 8. **自更新唯一入口 `ControlPanelForm.InstallApplicationUpdate`**：下载、SHA-256 校验、替换、重启均在 `ApplicationUpdateService`；驱动窗口只检查并共享更新结果，不负责安装。
 
@@ -84,6 +84,7 @@
 - 结果等待不能短于最长耗时：普通写入 30s，荣耀服务启停 120s，任务 `ExecutionTimeLimit` 为 `PT5M`。交互式命令在 `task.Run` 返回后等待 15 秒。若任务未取走命令，按 requestId 原子撤槽。撤槽成功提示「命令已取消」，无法确认撤回则提示「设置可能仍在应用中」。两种情况都通过 `HardwareCommandUnconfirmedException` 阻止重复写入。
 - 等结果用 `RegNotifyChangeKeyValue`，先注册通知再查结果，勿 sleep 轮询。
 - 写入成功后 `RefreshSensorsBestEffort` 回填快照，并保留刚写入的阈值/背光/性能模式（防 EC 滞后回旧值）。
+- 触控板自检发现的未知 HID 候选只用于诊断，不能仅凭 VID/PID 关联或报告长度开放写入。
 - 固件事件 ≠ 固件动作：触控板 `0E` 只上报手势/按压，窗口动作须自实现（`WindowCornerActions`）；不认识的 `0E` 字节至少记一行日志。
 - 需提权的一次性系统工具（如 `powercfg /batteryreport`）加参数交特权任务，勿另开 UAC（特例：`DriverTransferService` 驱动导入导出有意每次弹 UAC）。
 - 每次读传感器会起特权进程：托盘悬停等 400 ms，之后 30 s 一次。

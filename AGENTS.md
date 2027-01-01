@@ -10,7 +10,7 @@
 | 硬件接口 | 荣耀 BIOS WMI（`root\WMI` `OemWMIMethod`）、ACPI 数据块、EC 寄存器、HID |
 | 构建/检查 | `dotnet build`（0 警告 0 错误）；`.\build.ps1` → `dist\HonorMagicBookHelper.exe`（自包含单文件） |
 | Shell / 测试 | PowerShell 7（`pwsh`）；零依赖 `.\verify.ps1`（CI [`.github/workflows/build.yml`](.github/workflows/build.yml) 先跑它，再构建、校验 tag 与 `<Version>` 并发布） |
-| 结构 | 全部类型在根命名空间 `HonorMagicBookHelper`；无参常驻托盘，带 `--set-*` / `--apply-*` 为一次性调用（见 `Program.cs`） |
+| 结构 | 全部类型在根命名空间 `HonorMagicBookHelper`；无参常驻托盘，带 `--set-*` / `--apply-*` 为一次性调用（见 [App/Program.cs](App/Program.cs)） |
 | 忽略目录 | `.verify/`、`.screenshots/`、`verification/` 为本地验证产物，`.gitignore` 已排除，不必读 |
 | 定位/上游 | 无安装程序、无常驻服务、无遥测；上游 [Wintego/Honor-PC-Helper](https://github.com/Wintego/Honor-PC-Helper)（保留版权，从 `v1.0.0` 重新计数） |
 
@@ -27,14 +27,14 @@
 
 ## 架构不变量（违反前先停下问）
 
-1. **交互式硬件提权统一走 `HardwareCommand`**。托盘用 `ApplyAsync`，面板用 `ApplyInlineAsync`。优先交给特权计划任务，仅任务不可用或确认未启动时可回退 UAC。任务已启动但结果未知时禁止重复写入。用户态直写例外：一次性授权后的 `HonorAcpiDirect` 亮度/麦克风灯与 `CameraMuteService`、触控板 HID `0E` 报告 `TouchpadVendorLink`、音频用户态后端 `DtsAudioRpc` / `SenaryPropertyStore`（仅拒绝访问时提权）与 `MicrophoneSceneController` / `SenaryElevocRpc` / `ForteMediaRpc` / `CallNoiseReductionController`、DDC/CI、IGCL LUT、`AmdAdlWhitePoint` 与 Gamma API。
+1. **交互式硬件提权统一走 `HardwareCommand`**。托盘用 `ApplyAsync`，面板用 `ApplyInlineAsync`。优先交给特权计划任务，仅任务不可用或确认未启动时可回退 UAC。一旦尝试调用 `task.Run`，即使 COM 抛错也不能回退 UAC，调度器可能已启动任务。用户态直写例外：一次性授权后的 `HonorAcpiDirect` 亮度/麦克风灯与 `CameraMuteService`、触控板 HID `0E` 报告 `TouchpadVendorLink`、音频用户态后端 `DtsAudioRpc` / `SenaryPropertyStore`（仅拒绝访问时提权）与 `MicrophoneSceneController` / `SenaryElevocRpc` / `ForteMediaRpc` / `CallNoiseReductionController`、DDC/CI、IGCL LUT、`AmdAdlWhitePoint` 与 Gamma API。
 2. **单一命令槽位 `PendingHardwareCommand`**：带 requestId 和时间戳，托盘启动清过期占用（否则崩溃后永久报忙）。
 3. **exe 完整路径即任务身份**：`PrivilegedHardware.AreTasksAvailable()` 比对完整路径，挪路径或改名后下次写入会重弹 UAC。
 4. **状态唯一来源 `State/DeviceStateReader.cs`**：托盘 tooltip 与面板共用，不在 Menu/Page 各自解析。
 5. **传感器只由托盘读**：面板经 `ControlPanelForm.RequestSensorRefresh` / `NotifySensorsFinished` 获取，否则会和托盘抢命令槽位。CPU/内存/磁盘/网络走用户态 API。
 6. **不支持的功能不显示**：先用 `IsSupported()` 类检测决定是否创建，不置灰不点击后报错。（已知缺口：充电上限、键盘背光、高性能模式暂无探测，新功能勿照抄。）
 7. **「已应用」只来自真实结果**：返回 `Skipped`/`Busy`/`Failed` 时显示对应状态。
-8. **自更新唯一入口 `ControlPanelForm.InstallApplicationUpdate`**：下载、SHA-256 校验、替换、重启均在 `ApplicationUpdateService`；驱动窗口不管程序更新。
+8. **自更新唯一入口 `ControlPanelForm.InstallApplicationUpdate`**：下载、SHA-256 校验、替换、重启均在 `ApplicationUpdateService`；驱动窗口只检查并共享更新结果，不负责安装。
 
 ## 工作流程
 
@@ -81,12 +81,13 @@
 
 ### 硬件写入与特权命令
 
-- 结果等待不能短于最长耗时：普通写入 30s，荣耀服务启停 120s，任务 `ExecutionTimeLimit` 为 `PT5M`。`task.Run` 启动后 15s 内未取走不再回退 UAC：原子撤槽成功报「未取走已取消」，槽位已空则抛 `HardwareCommandUnconfirmedException`（「可能仍在应用」，防写两次寄存器）；仅 `task.Run` 之前失败/未启动时回退 UAC。
+- 结果等待不能短于最长耗时：普通写入 30s，荣耀服务启停 120s，任务 `ExecutionTimeLimit` 为 `PT5M`。交互式命令在 `task.Run` 返回后等待 15 秒。若任务未取走命令，按 requestId 原子撤槽。撤槽成功提示「命令已取消」，无法确认撤回则提示「设置可能仍在应用中」。两种情况都通过 `HardwareCommandUnconfirmedException` 阻止重复写入。
 - 等结果用 `RegNotifyChangeKeyValue`，先注册通知再查结果，勿 sleep 轮询。
 - 写入成功后 `RefreshSensorsBestEffort` 回填快照，并保留刚写入的阈值/背光/性能模式（防 EC 滞后回旧值）。
 - 固件事件 ≠ 固件动作：触控板 `0E` 只上报手势/按压，窗口动作须自实现（`WindowCornerActions`）；不认识的 `0E` 字节至少记一行日志。
 - 需提权的一次性系统工具（如 `powercfg /batteryreport`）加参数交特权任务，勿另开 UAC（特例：`DriverTransferService` 驱动导入导出有意每次弹 UAC）。
 - 每次读传感器会起特权进程：托盘悬停等 400 ms，之后 30 s 一次。
+- 驱动下载、导入导出、程序更新和卸载清理共用 `MaintenanceGate`，从异步操作开始持有到收尾完成，避免托盘退出或清理中断传输。
 - 卸载只删自有项：任务、HKLM 授权、`HKLM\SOFTWARE\HonorMagicBookHelper`、`%ProgramData%\HonorMagicBookHelper` 走一次 `--remove-privileged-task`；Run 值、`HKCU\Software\HonorMagicBookHelper`、`%LocalAppData%\HonorMagicBookHelper` 由托盘在 `Application.Run` 返回后删（运行中删会重建）；不改硬件充电上限。
 
 ### 桌面壁纸

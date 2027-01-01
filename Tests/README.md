@@ -14,6 +14,7 @@
 在独立的临时源码副本里一次只模拟一个错误。确认对应套件失败，恢复后再运行完整验证。
 
 - [Performance.FirmwareRejection](Performance/CommandsTests.cs) 分别模拟计划任务拒绝和通过 UAC 执行后拒绝。让 UAC 忽略拒绝码时，测试应失败。两条路径不能互相代替解码。
+- [Updates.UninstallGuards](Infrastructure/UpdatesTests.cs) 检查驱动下载期间能否阻止卸载和更新。若允许第二个操作同时取得 `MaintenanceGate`，测试应失败。
 - [WakeRecovery.CommandResults](Hardware/WakeRecoveryTests.cs) 从实际恢复入口接收命令策略。将该入口的 `Elevation.Recovery` 改回 `Elevation.Never` 时，测试应发现超时被误判为可重试。
 
 自动化验证覆盖命令分发和结果处理。真实固件响应、睡眠唤醒时序、UAC 对话框和不同 DPI 下的交互仍需在目标设备上验证。

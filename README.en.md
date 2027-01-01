@@ -94,6 +94,8 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 
 The task uses the full path to the executable. Keep the app in a fixed folder where only you or an administrator can change the files. Moving or renaming the executable may require another UAC prompt to register the new path.
 
+If the command was cancelled, you can retry. If the setting may still be applying, wait a few seconds and check its status before trying again.
+
 ## Function keys
 
 | Key | Default action |
@@ -265,7 +267,6 @@ For scripted use, run the following commands from an elevated terminal. The `--s
 | `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | Sets the charge limit |
 | `--set-battery-thresholds <start,end>` | Sets the charge range, e.g. `40,80`. Use integers from 0 to 100 with start ≤ end. The pair `0,0` is invalid |
 | `--set-keyboard-backlight <Off\|Low\|High>` | Sets the backlight level |
-| `--apply-scheduled-backlight-elevated <Off\|Low\|High>` | Internal elevated schedule action that preserves the manual backlight preference |
 | `--set-keyboard-backlight-timeout <seconds>` | Accepts whole seconds from 0 to 65535. `0` keeps the backlight on. Values above 300 are capped at 300 seconds |
 | `--set-fn-lock <Multimedia\|FunctionKeys>` | Switches F1–F12 hotkey mode |
 | `--set-power-unlock <true\|false>` | Turns performance mode on or off and saves the manual preference |
@@ -279,7 +280,7 @@ For scripted use, run the following commands from an elevated terminal. The `--s
 
 For these commands, `0` means success, `1` means failure and `2` indicates invalid arguments or incomplete cleanup.
 
-The app uses the following arguments internally.
+The app uses the following arguments internally. The scheduler uses `--apply-scheduled-backlight-elevated` to change brightness with elevated privileges while preserving the manual backlight preference.
 
 `--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--set-bios-color-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`
 
@@ -287,13 +288,13 @@ The app uses the following arguments internally.
 
 ## Developers and feedback
 
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). From the repository root, run:
+On Windows, install PowerShell 7 and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Run these commands in PowerShell 7 from the repository root.
 
 ```powershell
-.\build.ps1
+.\verify.ps1 && .\build.ps1
 ```
 
-The output binary is `dist\HonorMagicBookHelper.exe`. Run `.\verify.ps1` to execute automated checks. Test sources are grouped by feature in [Tests/](Tests/). Only the verification script compiles them. They are excluded from the application.
+After verification passes, build the app. The output is `dist\HonorMagicBookHelper.exe`. The build excludes test code. See the [verification guide](Tests/README.md) (in Chinese).
 
 - **Model compatibility & issues**: [Issues](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues) and Pull Requests are welcome. When reporting compatibility on another MagicBook model, please run the **hardware compatibility self-test** in Settings and attach the sanitized report.
 - Code conventions, architecture rules, and commit workflow: [`AGENTS.md`](AGENTS.md) (in Chinese).

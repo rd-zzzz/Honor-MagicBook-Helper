@@ -94,6 +94,8 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 
 计划任务绑定可执行文件的完整路径。请将程序放在固定目录，确保只有你或管理员可以修改文件。移动或改名后，下次需要提权时可能要求重新绑定。
 
+看到「命令已取消」时可以重试。看到「设置可能仍在应用中」时，请等几秒再检查实际状态，避免重复写入。
+
 ## 功能键
 
 | 按键 | 默认作用 |
@@ -265,7 +267,6 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 | `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | 设置充电限制档位 |
 | `--set-battery-thresholds <下限,上限>` | 设置充电区间，如 `40,80`。两值均为 0–100 的整数，下限不能大于上限，禁止 `0,0` |
 | `--set-keyboard-backlight <Off\|Low\|High>` | 设置背光亮度 |
-| `--apply-scheduled-backlight-elevated <Off\|Low\|High>` | 内部定时背光提权入口，仅应用亮度，保留手动偏好 |
 | `--set-keyboard-backlight-timeout <秒>` | 接受 0–65535 的整数秒数。`0` 表示常亮，超过 300 秒按 300 秒处理 |
 | `--set-fn-lock <Multimedia\|FunctionKeys>` | 切换 F1–F12 快捷键模式 |
 | `--set-power-unlock <true\|false>` | 开关高性能模式并保存手动偏好 |
@@ -279,7 +280,7 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 
 上表命令返回 `0` 表示成功，`1` 表示执行失败，`2` 表示参数无效或清理未全部完成。
 
-以下参数供程序内部使用。
+以下参数供程序内部使用。定时背光通过 `--apply-scheduled-backlight-elevated` 提权时只调整亮度，保留手动偏好。
 
 `--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--set-bios-color-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`
 
@@ -287,13 +288,13 @@ Windows 电池报告依赖**诊断策略服务**（Diagnostic Policy Service）�
 
 ## 开发者与反馈
 
-需要 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)，在仓库根目录运行：
+在 Windows 上安装 PowerShell 7 和 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。在仓库根目录用 PowerShell 7 运行以下命令。
 
 ```powershell
-.\build.ps1
+.\verify.ps1 && .\build.ps1
 ```
 
-构建产物位于 `dist\HonorMagicBookHelper.exe`。运行 `.\verify.ps1` 可执行自动化验证测试。测试源码按功能放在 [Tests/](Tests/)，仅由验证脚本编译，不会打包到正式程序中。
+验证通过后再构建。输出文件为 `dist\HonorMagicBookHelper.exe`。测试代码不会打包进应用。详见[自动化验证说明](Tests/README.md)。
 
 - **反馈机型兼容性 / 提 Issue**：欢迎提交 [Issue](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues) 或 Pull Request。反馈新机型支持情况时，建议在面板「设置」页运行一次**硬件兼容性自检**并附上脱敏报告。
 - 代码约定、架构规则与提交流程见 [`AGENTS.md`](AGENTS.md)。

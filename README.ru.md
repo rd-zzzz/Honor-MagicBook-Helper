@@ -94,6 +94,8 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 
 Задача привязана к полному пути исполняемого файла. Храните приложение в постоянной папке, где изменять файлы можете только вы и администраторы. После перемещения или переименования файла для привязки нового пути может снова потребоваться подтверждение UAC.
 
+Если команда отменена, её можно повторить. Если настройка ещё может применяться, подождите несколько секунд и проверьте результат перед повторной попыткой.
+
 ## Функциональные клавиши
 
 | Клавиша | Действие по умолчанию |
@@ -265,7 +267,6 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 | `--set-battery-mode <Disabled\|Home\|Office\|Travel>` | Задаёт режим ограничения заряда |
 | `--set-battery-thresholds <начало,конец>` | Задаёт диапазон заряда, например `40,80`. Оба значения целые, от 0 до 100. Начало ≤ конец. Пара `0,0` недопустима |
 | `--set-keyboard-backlight <Off\|Low\|High>` | Задаёт уровень подсветки |
-| `--apply-scheduled-backlight-elevated <Off\|Low\|High>` | Внутренняя команда расписания с повышенными правами сохраняет ручную настройку подсветки |
 | `--set-keyboard-backlight-timeout <секунды>` | Принимает целое число секунд от 0 до 65535. При `0` подсветка не гаснет. Значения свыше 300 ограничиваются 300 секундами |
 | `--set-fn-lock <Multimedia\|FunctionKeys>` | Переключает режим клавиш F1–F12 |
 | `--set-power-unlock <true\|false>` | Включает или выключает производительный режим и сохраняет ручной выбор |
@@ -279,7 +280,7 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 
 Для команд из таблицы `0` означает успех, `1` — ошибку, `2` — неверные параметры или неполную очистку.
 
-Следующие параметры используются внутри приложения.
+Следующие параметры используются внутри приложения. Для изменения яркости по расписанию с повышенными правами используется `--apply-scheduled-backlight-elevated`. Ручная настройка подсветки сохраняется.
 
 `--set-honor-services`, `--set-honor-security-sdk`, `--set-audio-profile`, `--set-microphone-scene`, `--set-bios-color-profile`, `--apply-*`, `--grant-*`, `--read-sensors`, `--write-battery-report`, `--enable-diagnostic-policy`, `--remove-privileged-task`, `--run-pending-hardware-command`, `--restart-after`
 
@@ -287,13 +288,13 @@ Get-FileHash .\HonorMagicBookHelper.exe -Algorithm SHA256
 
 ## Для разработчиков и обратная связь
 
-Нужен [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). В корне репозитория выполните:
+В Windows установите PowerShell 7 и [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Выполните следующие команды в PowerShell 7 из корня репозитория.
 
 ```powershell
-.\build.ps1
+.\verify.ps1 && .\build.ps1
 ```
 
-Результат — `dist\HonorMagicBookHelper.exe`. Для автоматической проверки запустите `.\verify.ps1`. Исходный код тестов сгруппирован по функциям в [Tests/](Tests/). Он компилируется только при проверке и не входит в приложение.
+После успешной проверки соберите приложение. Результат сборки — `dist\HonorMagicBookHelper.exe`. Тесты в приложение не входят. См. [инструкцию по проверке](Tests/README.md) на китайском языке.
 
 - **Совместимость моделей и предложения**: приветствуются [Issues](https://github.com/rd-zzzz/Honor-MagicBook-Helper/issues) и Pull Request. При сообщении о работе на другой модели MagicBook запустите **проверку совместимости оборудования** в «Настройках» и приложите обезличенный отчёт.
 - Соглашения по коду, правила архитектуры и порядок коммитов: [`AGENTS.md`](AGENTS.md) (на китайском).

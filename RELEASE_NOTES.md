@@ -1,4 +1,4 @@
-## Honor MagicBook Helper 3.3.5
+## Honor MagicBook Helper 3.4.0
 
 Added:
 
